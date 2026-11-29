@@ -171,7 +171,8 @@ const host=createServer(async(req,res)=>{
     question==='narration_why'&&relationshipMiss?{question,status:'fix',answer:relationshipMiss.reason}:
     question==='picture_support'&&attachedPictureVerdict?{...criterion(question),status:attachedPictureVerdict,frame_index:1}:criterion(question)),
     analogy:{status:'ok',answer:'同框给出当前落点的参照。',evidence_id:group.analogy.evidence_ids[0]},
-    ...(data.creatorWorksheet.copy?.length?{conclusion_line_id:data.creatorWorksheet.copy.find((copy:any)=>copy.unit_id===group.unit_id)?.conclusion}:{})})),
+    ...(data.creatorWorksheet.copy?.length&&attachedPictureVerdict!=='fix'
+     ?{conclusion_line_id:data.creatorWorksheet.copy.find((copy:any)=>copy.unit_id===group.unit_id)?.conclusion}:{})})),
   }}:{}),
   ...(data.confirmedDecisions?{confirmed_teaching_checks:data.confirmedDecisions.map((decision:any)=>({
    id:decision.confirmedDecisionId,status:'covered',reason:'选题仍由原片证据支持。',
@@ -917,6 +918,15 @@ try{
     'each image is immediately preceded by its own reference, even after transport serialization');
   }
   assert.equal(visual.review.creator_checks?.groups[0].checks.find(check=>check.question==='picture_support')?.frame_index,1);
+  assert.equal(visual.review.creator_checks?.groups[0].conclusion_line_id,undefined);
+  assert.equal(visual.review.narration_checks?.[0].line_id,goodId);
+  assert.equal(visual.review.creator_checks?.groups[0].checks.find(check=>check.question==='narration_why')?.status,'ok',
+   'a bound narration pass survives a located picture failure without a secondary line selector');
+  const wrongVisualLine=structuredClone(visual.review);
+  wrongVisualLine.creator_checks!.groups[0].conclusion_line_id=wrongId;
+  const wrongVisual=validateTeachingBaselineReview(wrongVisualLine,teachingBaselineSource(doc,task,[]),true,true);
+  assert.equal(wrongVisual.creator_checks?.groups[0].checks.find(check=>check.question==='narration_why')?.status,'fix',
+   'an explicit contradictory conclusion still fails with a picture rejection');
   const visualEffect=Object.values(task.effects).find(effect=>effect.operationId==='creator-v3-inline-pictures')!;
   assert.deepEqual((visualEffect.result as {visualBinding:{revision:string;frames:Array<{sha256:string}>}}).visualBinding.frames.map(f=>f.sha256),
    visuals.frames.map(frame=>frame.sha256));

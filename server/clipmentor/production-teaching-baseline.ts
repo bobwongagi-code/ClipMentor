@@ -745,9 +745,14 @@ function corroborateCreatorConclusion(checks:CreatorChecks,answers:NarrationDeci
     &&(!visualWorksheet||(check.question!=='copy_form'&&check.question!=='picture_support'))))continue;
   const current=answers.filter(answer=>answer.unit_id===group.unit_id);
   const expected=visualWorksheet?.copy?.find(entry=>entry.unit_id===group.unit_id);
-  if((group.conclusion_line_id||expected?.narrated)&&(
-    expected?.narrated&&expected.conclusion!==group.conclusion_line_id
-    ||!current.some(answer=>answer.line_id===group.conclusion_line_id&&answer.status==='ok'))){
+  // A failed visual or form criterion makes the secondary line selector optional.
+  // The independent narration receipt still has to pass on the expected line.
+  const pictureOrFormFailed=group.checks.some(check=>check.status!=='ok'
+   &&(check.question==='picture_support'||check.question==='copy_form'));
+  const line=group.conclusion_line_id??(pictureOrFormFailed?expected?.conclusion:undefined);
+  if((line||expected?.narrated)&&(
+    expected?.narrated&&expected.conclusion!==line
+    ||!current.some(answer=>answer.line_id===line&&answer.status==='ok'))){
    const criterion=group.checks.find(check=>check.question==='narration_why')!;
    criterion.status='fix';
    criterion.answer='当前标为结论的句子没有通过对应口播的独立核对。请选出实际讲清取舍与作用的句子。';
