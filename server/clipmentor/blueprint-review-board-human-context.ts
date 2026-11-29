@@ -32,12 +32,16 @@ export function translatedLabels(data:Data,lineId:string){
 }
 export const frameFloor=(value:number)=>
  Math.abs(value-Math.round(value))<=4*Number.EPSILON*Math.max(1,Math.abs(value))?Math.round(value):Math.floor(value);
+export function movingWindowFrameBounds([from,to]:[number,number],fps:number){
+ const first=Math.ceil(from*fps-1e-8);
+ return {first,last:Math.max(first,frameFloor((to-1/fps)*fps))};
+}
 export function contextReviewFrame([from,to]:[number,number],fps:number,duration:number,hasLabel:boolean){
  if(from===to){
   const frame=Math.ceil(sourceFrameSeekMs(from*1000)*fps/1000-1e-8);
   return frame/fps<duration?frame:undefined;
  }
- const first=Math.ceil(from*fps-1e-8),middle=frameFloor((from+to)*fps/2);
+ const {first}=movingWindowFrameBounds([from,to],fps),middle=frameFloor((from+to)*fps/2);
  const frame=Math.min(Math.max(0,frameFloor(duration*fps-1)),hasLabel?Math.max(first,middle):first);
  return frame/fps<from-1e-8||frame/fps>=to?undefined:frame;
 }

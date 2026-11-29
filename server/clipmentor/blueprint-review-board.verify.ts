@@ -381,6 +381,74 @@ try{
  let green=clone(c.green) as unknown as Record<string,unknown>;
  for(const asset of bindings[0].assets){const path=join(media,asset.src.split('/').at(-1)!);if(asset.kind==='video')await exec(ffmpegBin(),['-v','error','-y','-f','lavfi','-i','testsrc2=size=96x160:rate=30:duration=69.2','-c:v','libx264','-pix_fmt','yuv420p',path]);else await exec(ffmpegBin(),['-v','error','-y','-f','lavfi','-i',`testsrc=size=${asset.width}x${asset.height}:rate=1`,'-frames:v','1',path]);const original=asset.sourceContentHash!,replacement=hash(await readFile(path));green=JSON.parse(JSON.stringify(green).replaceAll(original,replacement));for(let k=0;k<bindings.length;k++)bindings[k]=JSON.parse(JSON.stringify(bindings[k]).replaceAll(original,replacement));}
  const source=bindings[0].assets.find(a=>a.kind==='video')!,sourceFile=join(media,source.src.split('/').at(-1)!);
+ await test('An overlapping registered range cannot precede the saved explanation entry',async()=>{
+  const doc=clone(bindings[0]);
+  const ledger=doc.clipMentorAnalysis!.source_breakdown!;
+  const base=ledger.segments.find(segment=>segment.segment_id==='GM-S03')!;
+  const narrow={...base,segment_id:'overlapping-cue',source_range_seconds:[24,40.75] as [number,number]};
+  ledger.segments.unshift(narrow);
+  const unit=ledger.units.find(unit=>unit.unit_id==='GM-G3')!;
+  unit.explanation_segment_ids.unshift(narrow.segment_id);
+  ledger.points.filter(point=>point.segment_ids.includes(base.segment_id)).forEach(point=>point.segment_ids.unshift(narrow.segment_id));
+  const board=planReviewBoards(input(doc)).plans[0];
+  const row=board.rows.find(row=>row.unit_id===unit.unit_id&&row.stage==='explanation')!;
+  assert.equal(row.range?.[0],23.5);
+  assert.deepEqual(row.replayFrames?.map(frame=>frame.seconds),[23.5,24]);
+  const {blueprintReviewPictures}=await import('./blueprint-review-board');
+  const pictures=await blueprintReviewPictures(doc,undefined,[unit.unit_id]);
+  assert.equal(pictures[0].seconds,23.5);
+ });
+ await test('Author pairing adds only media and preserves the first actual explanation window',async()=>{
+  const {prepareAuthorPictures}=await import('./production-author-pictures');
+  const doc=clone(bindings[0]);
+  const ledger=doc.clipMentorAnalysis!.source_breakdown!;
+  const [unit,another]=ledger.units;
+  const [point]=ledger.points;
+  const [segment]=ledger.segments;
+  segment.source_range_seconds=[10,16];
+  unit.explanation_segment_ids=[segment.segment_id];
+  unit.coverage=[{point_id:point.point_id,treatment:'explain'}];
+  point.segment_ids=[segment.segment_id];
+  const signal=new AbortController().signal;
+  const text=(await prepareAuthorPictures(doc,'text',signal,[unit.unit_id]))!;
+  const images=(await prepareAuthorPictures(doc,'images',signal,[unit.unit_id]))!;
+  const textParts=text.content({brief:'same across arms'});
+  const imageParts=images.content({brief:'same across arms'});
+  assert(Array.isArray(textParts)&&Array.isArray(imageParts));
+  assert.deepEqual(imageParts.filter(part=>part.type==='text'),textParts);
+  const [card]=images.audit.context.groups[0].windows;
+  assert(card.alternative);
+  assert.deepEqual(imageParts.flatMap(part=>part.type==='image'?[hash(Buffer.from(part.image as Uint8Array))]:[]),
+   card.frames.map(frame=>frame.sha256));
+  assert.equal(images.audit.metrics.cacheHits,card.frames.length);
+  const phase={mode:'explanation',line_id:'L-test',window_choice:card.alternative.selection,window_reason:'可同时对照。'};
+  const later={mode:'explanation',line_id:'L-test',source_range_seconds:[14,16]};
+  const lines=[{id:'L-test',point_ids:[point.point_id]}];
+  const write={action:'set_copy_candidate',id:unit.unit_id,record:{lines,plan:{phases:[phase,later]}}};
+  const chosen=images.resolve(write,doc);
+  assert(!chosen.failure);
+  assert.deepEqual(chosen.selections?.[0].range,card.alternative.source_range_seconds);
+  assert.deepEqual((chosen.args.record as typeof write.record).plan.phases[0],{
+   mode:'explanation',line_id:'L-test',source_range_seconds:card.alternative.source_range_seconds});
+  assert.equal(images.resolve({...write,id:another.unit_id},doc).failure?.code,'picture_pairing_selection');
+  assert.equal(images.resolve({...write,record:{lines,plan:{phases:[later,phase]}}},doc).failure?.code,'picture_pairing_phase');
+  assert.equal(images.resolve({...write,record:{lines,plan:{phases:[later]}}},doc).failure?.code,'picture_pairing_required');
+  assert.equal(images.resolve({action:'revise',collection:'blueprint',id:unit.unit_id,record:{}},doc).failure?.code,'picture_pairing_whole_blueprint');
+  const changed=clone(doc);
+  changed.clipMentorAnalysis!.source_breakdown!.segments[0].source_range_seconds=[9,16];
+  assert.equal(images.resolve(write,changed).failure?.code,'picture_pairing_selection');
+  assert(images.evidenceWriteChangesChoices({action:'set_source_breakdown',record:changed.clipMentorAnalysis!.source_breakdown},doc));
+  const sameWindows=clone(ledger);
+  sameWindows.units[0].revisit_purpose='把并排位置留给观众回看。';
+  assert(!images.evidenceWriteChangesChoices({action:'set_source_breakdown',record:sameWindows},doc));
+  const noWindow=clone(doc);
+  noWindow.clipMentorAnalysis!.source_breakdown!.units[0].explanation_segment_ids=[];
+  const unavailable=(await prepareAuthorPictures(noWindow,'images',signal,[unit.unit_id]))!;
+  assert.equal(unavailable.audit.metrics.pictureCount,0);
+  assert.equal(unavailable.audit.context.groups[0].windows.length,0);
+  assert(!unavailable.resolve({...write,record:{lines,plan:{phases:[later]}}},noWindow).failure);
+  assert.equal(networks,0);
+ });
  await test('Panel Storyboard creates a reusable local image from the bound original',async()=>{
   const {createPanelStoryboard}=await import('./production-panel-delivery');
   const project=clone(bindings[0]),signal=new AbortController().signal;

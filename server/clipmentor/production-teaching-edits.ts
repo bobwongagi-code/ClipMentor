@@ -113,7 +113,7 @@ export function teachingEditMaterial(doc:ProjectDoc,targets:Target[]){
  });
 }
 
-export function teachingEditSchema(schema:AgentToolSchema,targets:Target[]):AgentToolSchema {
+export function teachingEditSchema(schema:AgentToolSchema,targets:Target[],pictureChoices?:(unitId:string,phaseIndex:number)=>number[]|undefined):AgentToolSchema {
  if(schema.name!==tool)return schema;
  const identifiers=(action:Target['action'],ids:Array<string|number>)=>action===copy
   ? {line_id:{type:'string',enum:ids},narration_ms:{type:'string',minLength:1},zh:{type:'string',minLength:1}}
@@ -122,9 +122,14 @@ export function teachingEditSchema(schema:AgentToolSchema,targets:Target[]):Agen
   input_schema:{type:'object',additionalProperties:false,required:rootFields,properties:{
    action:{type:'string',enum:[...new Set(targets.map(target=>target.action))]},
    id:{type:'string',enum:[...new Set(targets.map(target=>target.unitId))]},record:{type:'object'}},
-   oneOf:targets.map(target=>({properties:{action:{const:target.action},id:{const:target.unitId},
-    record:{type:'object',additionalProperties:false,required:target.action===copy?copyFields:pictureFields,
-     properties:identifiers(target.action,[target.action===copy?target.lineId:target.phaseIndex])}}}))}};
+   oneOf:targets.map(target=>{
+    const choices=target.action===picture?pictureChoices?.(target.unitId,target.phaseIndex):undefined;
+    const id=target.action===copy?target.lineId:target.phaseIndex;
+    return {properties:{action:{const:target.action},id:{const:target.unitId},
+     record:{type:'object',additionalProperties:false,required:choices?['phase_index','window_choice']:target.action===copy?copyFields:pictureFields,
+      properties:choices?{phase_index:{const:id},window_choice:{type:'integer',enum:choices},window_reason:{type:'string',minLength:1}}
+       :identifiers(target.action,[id])}}};
+   })}};
 }
 
 /** Validate before the canonical tool validator so rejected writes still get normal tool receipts. */

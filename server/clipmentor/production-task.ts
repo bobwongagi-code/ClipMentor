@@ -100,6 +100,8 @@ export interface ProductionInput {
  humanBlueprintReview?:true;
  gatewayRecovery?:'bounded'|'none';
  blueprintGeneration?:ProductionGeneration;
+ /** Internal, first-pass comparison only. The workbench does not set it. */
+ authorPicturePairing?:'text'|'images';
  panelDelivery?:{productAssetId:string;productAssetHash:string;salesAssetId:string;ctaAssetId:string;ctaAssetHash:string;
   bookends?:'layered-v1';partnerEnding?:'product_storyboard_pdf';editorialPolicy?:'exemplar-v1';selectionPolicy?:'v1';firstGlanceWriting?:true;blueprintQuality?:'v1';creatorQuality?:'v1';creatorReference?:CreatorConfirmedReference;salesAssetHash?:string;salesEvidenceId?:string;salesEvidenceSha256?:string;audience?:'new_contact'|'existing_partner'};
  authorBackend?:'codex';
@@ -534,6 +536,13 @@ export function validateProductionInput(v:ProductionInput){
    throw Error('Invalid blueprint generation metadata');
  }
  if(v.gatewayRecovery!==undefined&&!['bounded','none'].includes(v.gatewayRecovery))throw Error('Invalid gateway recovery policy');
+ if(v.authorPicturePairing!==undefined&&(!['text','images'].includes(v.authorPicturePairing)||!v.budget?.firstPassOnly
+  ||v.budget.maxRepairs!==0||!v.humanBlueprintReview||v.panelDelivery?.blueprintQuality!=='v1'
+  ||v.panelDelivery.audience||v.blueprintGeneration?.revisitPolicy!=='picture-phases-v1'
+  ||v.blueprintGeneration.visualReview!=='candidate-frames-v1'||v.blueprintGeneration.creatorRules!=='creator-teaching-v3'
+  ||v.panelDelivery.creatorQuality!=='v1'
+  ||v.authorBackend!==undefined||v.author?.apiMode!=='chat'))
+  throw Error('Invalid author picture pairing scope');
  for(const config of [v.author,v.reviewer])if(!config?.model?.trim()||!LLM_PROVIDER_PRESETS.some(p=>p.id===config.provider)||!['responses','chat'].includes(config.apiMode))throw new Error('Explicit API author/reviewer configuration required');
  if(v.panelDelivery){
   const {productAssetId,productAssetHash,salesAssetId,ctaAssetId,ctaAssetHash}=v.panelDelivery;

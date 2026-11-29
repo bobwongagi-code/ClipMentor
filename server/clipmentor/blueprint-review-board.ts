@@ -20,7 +20,7 @@ import {loadOfflineStoredProject} from '../external-agent/offline-project-store'
 import {revisionOf} from '../../src/agent/external-edit-session';
 import {blueprintReviewBoardPage} from './blueprint-review-board-page';
 import {humanReviewBoardPage} from './blueprint-review-board-human';
-import {contextReviewFrame,frameFloor,matchingContextLabel,inspectReviewReplay,translatedLabels} from './blueprint-review-board-human-context';
+import {contextReviewFrame,frameFloor,matchingContextLabel,inspectReviewReplay,movingWindowFrameBounds,translatedLabels} from './blueprint-review-board-human-context';
 import {deliveryLayoutStages,renderDeliveryLayoutFrames} from './delivery-layout-frames';
 import type {VisualReferenceFrame} from './visual-done-criteria';
 import type {PublishedNarrationDecision} from './production-teaching-baseline';
@@ -44,15 +44,16 @@ const SOURCE_FRAME_CACHE_BYTES=24*1024*1024;
 let recentSourceFrameBytes=0;
 
 type FrameBatch=Map<string,Buffer>;
-async function sourceFrameBytes(batch:FrameBatch,key:string,file:string,seconds:number,temp:string,crop?:ReviewBoardRow['crop'],signal?:AbortSignal){
+async function sourceFrameBytes(batch:FrameBatch,key:string,file:string,seconds:number,temp:string,crop?:ReviewBoardRow['crop'],signal?:AbortSignal,onReuse?:()=>void){
  signal?.throwIfAborted();
  const cacheKey=JSON.stringify([key,seconds,crop]);
  const pending=batch.get(cacheKey);
- if(pending)return pending;
+ if(pending){onReuse?.();return pending;}
  const cached=recentSourceFrames.get(cacheKey);
  if(cached){
   recentSourceFrames.delete(cacheKey);
   recentSourceFrames.set(cacheKey,cached);
+  onReuse?.();
   return cached;
  }
  const path=join(temp,key+'.jpg');
@@ -74,6 +75,32 @@ function publishSourceFrames(batch:FrameBatch){
   recentSourceFrames.set(cacheKey,frame);
   recentSourceFrameBytes+=frame.length;
  }
+}
+
+/** Same source and frame keys as the saved blueprint review. */
+export async function blueprintSourceSample(doc:ProjectDoc,frames:readonly number[],signal:AbortSignal){
+ const source=doc.clipMentorAnalysis?.source;
+ const asset=doc.assets.find(entry=>entry.id===source?.asset_id);
+ const name=asset?.src.startsWith('/media/uploads/')?asset.src.slice('/media/uploads/'.length):'';
+ const file=isSafeUploadName(name)?resolveUploadFile(name):null;
+ const started=performance.now();
+ const pictures=new Map<number,{bytes:Buffer;sha256:string}>();
+ let cacheHits=0,encodedBytes=0;
+ if(!file||!source?.sourceContentHash||asset?.sourceContentHash!==source.sourceContentHash
+  ||await sha256File(file).catch(()=>undefined)!==source.sourceContentHash)return;
+ const temp=await mkdtemp(join(tmpdir(),'blueprint-author-pictures-'));
+ const batch:FrameBatch=new Map();
+ try{
+  for(const frame of frames){
+   const bytes=await sourceFrameBytes(batch,hash(source.sourceContentHash+':'+frame),file,frame/source.fps,temp,undefined,signal,()=>cacheHits++);
+   encodedBytes+=4*Math.ceil(bytes.length/3);
+   if(encodedBytes>8*1024*1024)return;
+   pictures.set(frame,{bytes,sha256:hash(bytes)});
+  }
+  if(await sha256File(file).catch(()=>undefined)!==source.sourceContentHash)return;
+  publishSourceFrames(batch);
+  return {pictures,cacheHits,encodedBytes,elapsedMs:Math.round(performance.now()-started)};
+ }finally{await rm(temp,{recursive:true,force:true});}
 }
 
 export interface ReviewBoardRow {
@@ -219,11 +246,14 @@ export function planReviewBoards(input:BoardInput,variant?:string):{plans:Review
     const from=Math.max(start,range[0]),to=Math.min(end,range[1]);
     return from<to?[{segment_id,source_range_seconds:[from,to]}]:[];
    })??[];
-   const selectedRanges=[...explicitRanges,...boundRanges.filter(bound=>!explicitRanges.some(value=>{
+   const implicitRanges=boundRanges.filter(bound=>!explicitRanges.some(value=>{
     const entry=obj(value),slice=window(entry.source_range_seconds);
     return entry.segment_id===bound.segment_id&&slice?.[0]===bound.source_range_seconds[0]
      &&slice[1]===bound.source_range_seconds[1];
-   }))];
+   }));
+   // Derived evidence follows the source, regardless of segment registration order.
+   if(!explicitRanges.length)implicitRanges.sort((a,b)=>a.source_range_seconds[0]-b.source_range_seconds[0]);
+   const selectedRanges=[...explicitRanges,...implicitRanges];
    const useScopedRanges=!!explicitRanges.length||selectedRanges.some(value=>{
     const slice=window(obj(value).source_range_seconds);
     return slice?.[0]!==range[0]||slice?.[1]!==range[1];
@@ -250,8 +280,8 @@ export function planReviewBoards(input:BoardInput,variant?:string):{plans:Review
      const frame=contextReviewFrame(range,fps,duration,false);
      replayFrames=frame===undefined?[]:[{...samples([frame])[0],seekSeconds:range[0]}];
     }else{
-     const first=Math.ceil(range[0]*fps-1e-8);
-     const allowed=[...new Set(frames.map(frame=>Math.max(frame,first)))].filter(frame=>frame/fps<range[1]);
+     const {first,last}=movingWindowFrameBounds(range,fps);
+     const allowed=[...new Set(frames.map(frame=>Math.min(last,Math.max(frame,first))))].filter(frame=>frame/fps<range[1]);
      if(!isDeepStrictEqual(allowed,frames))replayFrames=samples(allowed);
     }
     if(replayFrames?.length===0)replayIncomplete=true;
@@ -347,6 +377,7 @@ export async function blueprintReviewPictures(doc:ProjectDoc,signal?:AbortSignal
     const selectionKey=JSON.stringify([row.key,window,frame.key]);
     selected.set(selectionKey,{unit:row.unit_id,lineIds:row.line_ids,row:row.key,window,frame});
     if(!selection||window[0]===window[1])continue;
+    // Explicit slices retain their existing frame references and edge samples.
     const first=Math.ceil(window[0]*source.fps-1e-8);
     const last=Math.ceil(window[1]*source.fps-1e-8)-1;
     for(const at of [first,last]){
