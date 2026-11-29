@@ -41,6 +41,8 @@ export function isSelectionReference(ref: AgentReference): ref is SelectionRefer
 export interface AgentContext {
   /** Host-only transport for service-owned tools. Never supplied by model arguments. */
   hostFetch?: typeof fetch;
+  /** First ClipMentor teaching registration for a new workbench task. Set only by its host. */
+  registerInitialClipMentorBreakdown?: boolean;
   commands: EditorCommands;
   /** the ACTIVE timeline (per-clip tools read this) */
   getState: () => TimelineState;

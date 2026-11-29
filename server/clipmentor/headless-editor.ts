@@ -155,6 +155,7 @@ export async function openHeadlessEditor(options:HeadlessOptions) {
   return local(path,init);
  };
  const ctx:AgentContext={...engine,templates:[],audio:[],hostFetch,getCreativeMode:()=>engine.getDoc().clipMentorAnalysis?'clipmentor':null,
+  registerInitialClipMentorBreakdown:options.registerInitialBreakdown,
   getProjectId:()=>options.projectId,getAgentRunId:()=>options.runId,...(options.signal?{getAgentRunSignal:()=>options.signal!}:{})};
  let operationTail:Promise<unknown>=Promise.resolve();
  function exclusive<T>(work:()=>Promise<T>):Promise<T>{const pending=operationTail.then(work,work);operationTail=pending.catch(()=>undefined);return pending;}
@@ -321,7 +322,7 @@ export async function openHeadlessEditor(options:HeadlessOptions) {
    let result:unknown;
    if(creatorStoryboardDraft)result=await execEditAssetTool(name,args,ctx);
    else if(name==='edit_item')result=executeCoreEditItem(args,ctx);
-   else if(name.includes('clipmentor'))result=await execClipMentorAnalysisTool(name,args,ctx,options.registerInitialBreakdown);
+   else if(name.includes('clipmentor'))result=await execClipMentorAnalysisTool(name,args,ctx);
    else if(isExternalServerDirectCall(name,args))result=await executeOfflineTool(name,args,ctx);
    else throw new Error(`Tool/action requires an unsupported browser host: ${name}`);
    if(result&&typeof result==='object'&&'error' in result){engine=makeDraft(before);sync();return result;}

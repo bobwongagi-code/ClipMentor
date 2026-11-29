@@ -40,7 +40,7 @@ function captureAnalysisSnapshot(ctx: AgentContext, liveDoc: ProjectDoc, signal:
   return { doc, isCurrent, projectId };
 }
 
-export async function execClipMentorAnalysisTool(name: string, args: Args, ctx: AgentContext, registerInitial = false): Promise<unknown> {
+export async function execClipMentorAnalysisTool(name: string, args: Args, ctx: AgentContext): Promise<unknown> {
   if(name==='render_clipmentor_review_board')return renderClipMentorReviewBoard(ctx,args.view);
   if (name === 'edit_clipmentor_preview') return editClipMentorPreview(args, ctx);
   if (name === 'review_clipmentor_preview') return requestPreviewReview(args, ctx);
@@ -375,7 +375,7 @@ export async function execClipMentorAnalysisTool(name: string, args: Args, ctx: 
         const error = breakdownRevisionError(a.source_breakdown, record, confirmed);
         if (error) return { error };
         const changes = selectedPointChanges(a.source_breakdown, record);
-        if (registerInitial && !a.source_breakdown && !a.points.length && !a.blueprint.length) {
+        if (ctx.registerInitialClipMentorBreakdown && !a.source_breakdown && !a.points.length && !a.blueprint.length) {
           const registration = registerInitialBreakdown(a, record);
           if ('error' in registration) return registration;
           a.points = registration.points;

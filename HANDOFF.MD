@@ -38,6 +38,8 @@ Five targeted checks for initial registration: (1) the old model schema still ex
 
 Re-review found two compatibility edges. Modern coverage may cite one point in more than one unit. The old index uses one owner and the breakdown retains all its original coverage. A resume checkpoint records the task's frozen registration choice even when the loaded service has a newer default.
 
+The aggregate build also compiles the browser tool executor, whose fourth argument already carries its harness context. Put the registration capability on the host-owned editor context, with no model argument or browser flag. A server-only TypeScript check does not cover this boundary.
+
 The paused first-pass workbench now shows its hard automatic repair limit of zero beside the existing status or stop reason. This comes from the frozen first-pass rule. Routine tasks have stage-specific allowances and remain on their existing display. This projection neither grants further action nor changes the repair budget. Verified via the actual paused Green Makes workbench GET and the browser regression.
 
 ## 2026-11-09 · reference comparison and teaching-screen composition
