@@ -25,7 +25,7 @@ import { reviewBoardArtifactRoot } from './blueprint-review-board-artifacts';
 import {representativeTeachingExcerpt,renderTeachingExcerpt,verifyTeachingExcerptAsset,TEACHING_EXCERPT_MAX_BYTES} from './blueprint-teaching-excerpt';
 import { productionFeedbackAnchor,matchesExportedPreviewProject } from './production-feedback';
 import {blueprintNotices,opinionClarificationText,reviewMessages} from '../../shared/clipmentor-review-feedback';
-import { panelDeliveryIssues,panelDeliveryFindings,declaredPanelOpening,panelSalesEvidence,panelPartnerCardIssue,assertPanelDeliveryReady } from './production-panel-delivery';
+import { panelDeliveryIssues,panelDeliveryFindings,declaredPanelOpening,panelOpeningComparison,panelSalesEvidence,panelPartnerCardIssue,assertPanelDeliveryReady } from './production-panel-delivery';
 import { createBlueprintContinuations,publishedProductionParent,queueBlueprintContinuations,readProductionOutput,readProductionOutputs } from './production-continuation';
 import { assertVisualCriteriaPlan,boundVisualCriteria,visualCriteriaPlanApproved,visualReferenceFrames } from './visual-done-criteria';
 import {checkCopyProduction} from '../../src/clipmentor/production-gate';
@@ -48,6 +48,7 @@ import {frozenTeachingTopics} from './production-source-policy';
 import {readPanelSourceCriteria,readPanelSourceRegistration} from './production-panel-source-requirements';
 import {canResumeFirstGlanceReview,resumeFirstGlanceReview} from './production-blueprint-recovery';
 import {readableSourceObservationDraft} from './production-observation-continuation';
+import {openingMetricImageLimit,readOpeningMetrics,type OpeningMetricsRead} from './production-opening-metrics';
 import type {PublishedNarrationDecision} from './production-teaching-baseline';
 import {loadAgentRuntimeSidecar} from '../../src/persist/agentRuntimeStore';
 import {authorSelfCheckReceiptText,selectAuthorSelfCheckReceipt} from './production-author-self-check';
@@ -189,7 +190,7 @@ export function combinePanelBlueprintEndings(primary:import('../../src/editor/ty
 }
 
 /** Fixed-project local frontend adapter, using the existing task ledger and worker. */
-export function createProductionPanel(launch:(task:ProductionTask)=>void, active:(id:string,projectId:string)=>boolean, controls = new Set<string>(), renderExcerpt=renderTeachingExcerpt, reserveSlot: (projectId:string)=>()=>void = ()=>()=>{}, deferred: (taskId:string)=>boolean = ()=>false) {
+export function createProductionPanel(launch:(task:ProductionTask)=>void, active:(id:string,projectId:string)=>boolean, controls = new Set<string>(), renderExcerpt=renderTeachingExcerpt, reserveSlot: (projectId:string)=>()=>void = ()=>()=>{}, deferred: (taskId:string)=>boolean = ()=>false, readMetrics=readOpeningMetrics) {
   const launchQueuedOutputs=(children:ProductionTask[],origin:string)=>{
     for(const child of children)if(child.status==='queued'&&!active(child.taskId,child.projectId)){
       child.input.author.origin=origin;child.input.reviewer.origin=origin;
@@ -235,6 +236,32 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
       if(!await verified||!await unchanged())throw Error('随片资料暂不可用');
       return {file,handle,unchanged};
     }catch(error){await handle.close();throw error;}
+  }
+  const metricsCache=new Map<string,Promise<OpeningMetricsRead>>();
+  async function readPanelOpeningMetrics(projectId:string,revision:string,materials:NonNullable<ReturnType<typeof registeredAssets>>){
+    const [source,,sales]=materials;
+    const hash=sales.sourceContentHash!;
+    const opened=await openPanelMaterial(sales).catch(()=>undefined);
+    if(!opened)return {status:'unreadable' as const};
+    try{
+      if((await opened.handle.stat()).size>openingMetricImageLimit)return {status:'unreadable' as const};
+      let reading=metricsCache.get(hash);
+      if(!reading){
+        const bytes=await opened.handle.readFile();
+        if(!await opened.unchanged())return {status:'unreadable' as const};
+        reading=metricsCache.get(hash);
+        if(!reading){
+          reading=readMetrics(bytes);
+          metricsCache.set(hash,reading);
+          if(metricsCache.size>8)metricsCache.delete(metricsCache.keys().next().value!);
+        }
+      }
+      const read=await reading;
+      if(!await opened.unchanged())return {status:'unreadable' as const};
+      if(read.status!=='ready')return read;
+      const identity=digestValue([projectId,revision,source.sourceContentHash,hash,read.results]);
+      return {...read,identity};
+    }finally{await opened.handle.close();}
   }
   async function previewPoster(file:string,signature:string){
     const key=JSON.stringify([file,signature]);
@@ -659,6 +686,11 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
         return;
       }
       const config = task ? null : await settings();
+      const intakeSnapshot=task?null:await loadOfflineStoredProject(projectId);
+      const intakeMaterials=intakeSnapshot&&registeredAssets(intakeSnapshot.doc.assets);
+      const openingMetrics=intakeSnapshot&&intakeMaterials
+        &&!sourcePerformanceCriterion(await readPanelSourceCriteria(projectId,intakeMaterials[0],intakeMaterials[2])??[])
+        ?await readPanelOpeningMetrics(projectId,intakeSnapshot.revision,intakeMaterials):undefined;
       const running = !!task && active(task.taskId,projectId);
       const queued=!!task&&!running&&deferred(task.taskId);
       const waiting=!!task?.sharedProduction&&!task.sharedProduction.prepared&&task.status==='queued';
@@ -813,6 +845,7 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
           :materialId&&currentPreviewProject?{materialAttachmentUnavailable:true}:{}),
         ...(attachments.length?{attachments}:{}),...(deliveryUnavailable?{deliveryUnavailable:true}:{}),
       } : null,
+        openingMetrics,
         unavailable: (config && 'unavailable' in config) || (!task && isProjectConnected(projectId)) ? panelServiceUnavailable : undefined,
       });
       return;
@@ -844,7 +877,19 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
         const name = entry?.clipMentorTask ? undefined : entry?.name;
         if(body.doneCriteria!==undefined)throw Error('source_requirements_maintenance_only');
         const registration=await readPanelSourceRegistration(projectId,source,sales);
-        const {doneCriteria,creatorReference}=registration??{};
+        let doneCriteria=registration?.doneCriteria;
+        const creatorReference=registration?.creatorReference;
+        if(!sourcePerformanceCriterion(doneCriteria??[])){
+          if(typeof body.confirmOpeningMetrics!=='string')
+            throw new PanelReviewIssue('content',reviewMessages.openingMetricsConfirm);
+          const read=await readPanelOpeningMetrics(projectId,saved.revision,materials);
+          if(read.status!=='ready'||read.identity!==body.confirmOpeningMetrics||(await snapshot()).revision!==saved.revision)
+            throw new PanelReviewIssue('binding',reviewMessages.openingMetricsRefresh);
+          doneCriteria=[...(doneCriteria??[]),{kind:'source_performance',quote:panelOpeningComparison().quote,results:read.results,
+            source:{assetId:source.id,sha256:source.sourceContentHash!},evidence:{assetId:sales.id,sha256:sales.sourceContentHash!}}];
+        }else if(body.confirmOpeningMetrics!==undefined){
+          throw new PanelReviewIssue('binding',reviewMessages.openingMetricsRefresh);
+        }
         const openingComparison=declaredPanelOpening(saved.doc,sourcePerformanceCriterion(doneCriteria??[]),source.id,sales.id);
         if(!creatorOpeningMetricsValid(openingComparison.results))throw new PanelReviewIssue('content',reviewMessages.openingPerformanceMissing);
         if(doneCriteria)frozenTeachingTopics(saved.doc,{input:{sourceAssetId:source.id,doneCriteria}});

@@ -16,6 +16,8 @@ export const reviewMessages={
   emptyBoard:'当前蓝图暂无讲解可供审核。',
   feedbackTarget:'请选择意见针对的片段、讲解组或整部成片。',
   openingPerformanceMissing:'请联系维护人员核实并登记成绩图中的播放量、销量和成交额。素材已保存。',
+  openingMetricsConfirm:'请先对照成绩图，确认三项总数。',
+  openingMetricsRefresh:'成绩图或识别结果已变化。请查看当前结果后重新确认。',
   openingPerformanceDeclaration:'成绩数字格式无法放入片头，请联系维护人员核对原片成绩声明。',
   feedbackRangeEmpty:'这段时间没有包含完整片段，请扩大时间段，或改选一组。',
   endingMissing:'片尾素材暂时无法显示。',

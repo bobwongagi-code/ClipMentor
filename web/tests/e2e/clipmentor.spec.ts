@@ -770,6 +770,36 @@ test('the saved blueprint is readable after an observation 502', async ({ page }
   expect(writes).toBe(0)
 })
 
+test('opening numbers can only be confirmed against the recognised screenshot', async ({ page }) => {
+  await page.route('**/api/clipmentor/intake',route=>route.fulfill({json:{
+    receipt:{projectId:'fixture',assets:['source.mp4','product.png','sales.png','cta.png'].map((name,id)=>({id:String(id),name}))},
+  }}))
+  const crop='data:image/png;base64,'+image.buffer.toString('base64')
+  const posts:unknown[]=[]
+  let readable=false
+  await page.route('**/api/clipmentor/production*',route=>{
+    if(route.request().method()==='GET')return route.fulfill({json:{task:null,openingMetrics:readable?{
+      status:'ready',identity:'bound-read',results:{views:'339.32k',units:'135',revenue:'RM5.31k'},
+      images:{views:crop,units:crop,revenue:crop},
+    }:{status:'unreadable'}}})
+    posts.push(route.request().postDataJSON())
+    return route.fulfill({json:{accepted:true}})
+  })
+  await page.goto('/')
+  await expect(page.getByText('没有读清三项总数，请核对成绩图。')).toBeVisible()
+  await expect(page.getByRole('button',{name:'开始制作',exact:true})).toBeDisabled()
+  readable=true
+  await page.reload()
+  await expect(page.getByRole('group',{name:'核对成绩图'}).getByText('RM5.31k')).toBeVisible()
+  await expect(page.getByAltText('成交额原图局部')).toBeVisible()
+  await expect(page.getByRole('textbox')).toHaveCount(0)
+  await page.setViewportSize({width:390,height:844})
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  await page.getByRole('button',{name:'确认成绩并开始'}).click()
+  await expect.poll(()=>posts.length).toBe(1)
+  expect(posts[0]).toEqual({action:'start',confirmOpeningMetrics:'bound-read'})
+})
+
 test('intake for another project uses the same neutral upload instructions', async ({page}) => {
   await page.route('**/api/clipmentor/intake',route=>route.fulfill({json:{receipt:null}}))
   await page.goto('/')

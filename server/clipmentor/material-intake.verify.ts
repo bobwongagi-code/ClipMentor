@@ -478,6 +478,76 @@ try {
   const nativeWebm = await submitWebm(genuine);
   assert.equal(nativeWebm.status,200,await nativeWebm.clone().text());
   assert.equal((await nativeWebm.json()).assets[0].sourceContentHash,await hashIntakeFile(genuine));
+  const {readOpeningMetrics}=await import('./production-opening-metrics');
+  const {default:sharp}=await import('sharp');
+  const screenshot=await sharp({create:{width:1050,height:255,channels:3,background:'#ffffff'}}).png().toBuffer();
+  const word=(left:number,top:number,width:number,height:number,value:string)=>
+    [5,1,1,1,1,1,left,top,width,height,95,value].join('\t');
+  const labels=[word(75,89,75,21,'Views'),word(445,89,55,21,'Item'),word(507,89,49,21,'Sold'),word(812,89,108,21,'Revenue')];
+  const totals=[word(39,139,170,36,'339.32k'),word(408,139,76,36,'135'),word(778,139,154,36,'RM5.31k')];
+  const daily=[word(40,201,48,18,'5.3k'),word(90,201,33,18,'Per'),word(130,201,42,18,'Day')];
+  const expected={views:'339.32k',units:'135',revenue:'RM5.31k'};
+  let lines=0;
+  const accepted=await readOpeningMetrics(screenshot,async(_bytes,layout)=>layout==='sparse'
+    ?[...labels,...totals,...daily].join('\n'):Object.values(expected)[lines++]);
+  assert(accepted.status==='ready');
+  assert.deepEqual(accepted.results,expected);
+  assert(Object.values(accepted.images).every(image=>image.startsWith('data:image/png;base64,')));
+  assert.equal(lines,3);
+  for(const tokens of [[...labels,...daily],[...labels,...totals.slice(0,2),...daily],[...labels,labels[0],...totals],
+    [...labels,...totals.slice(0,2),word(778,139,154,36,'RMD.31k')]]){
+    assert.deepEqual(await readOpeningMetrics(screenshot,async(_bytes,layout)=>{
+      assert.equal(layout,'sparse','unbound totals must not reach crop recognition');
+      return tokens.join('\n');
+    }),{status:'unreadable'});
+  }
+  assert.deepEqual(await readOpeningMetrics(screenshot,async(_bytes,layout)=>layout==='sparse'
+    ?[...labels,...totals].join('\n'):'339.320k'),{status:'unreadable'},'a disagreeing digit must never be accepted');
+  assert.deepEqual(await readOpeningMetrics(screenshot,async()=>{throw Error('engine unavailable');}),{status:'unavailable'});
+  const {seedKeystore}=await import('../keystore');
+  seedKeystore({ROOTIFY_GATEWAY_API_KEY:'fixture-only',MINIMAX_API_KEY:'fixture-only',LLM_OPENAI_API_KEY:'fixture-only',LLM_OPENAI_MODEL:'fixture'});
+  const starts:import('./production-task').ProductionTask[]=[];
+  let recognitions=0;
+  const openingPanel=createProductionPanel(task=>starts.push(task),()=>false,undefined,undefined,undefined,undefined,async()=>{
+    recognitions++;
+    return accepted;
+  });
+  const openingServer=createServer((req,res)=>{
+    const query=new URL(req.url!,'http://localhost').searchParams;
+    void openingPanel(query.get('projectId')!,origin,query,req,res,async()=>{
+      const chunks:Buffer[]=[];
+      for await(const chunk of req)chunks.push(chunk);
+      return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    }).catch(()=>{res.statusCode=409;res.end();});
+  });
+  openingServer.listen(0,'127.0.0.1');await once(openingServer,'listening');
+  const openingOrigin='http://127.0.0.1:'+(openingServer.address() as {port:number}).port;
+  try{
+    const panelUrl=(projectId:string)=>openingOrigin+'/?view=panel&projectId='+projectId;
+    const start=(identity?:string)=>fetch(panelUrl(uncertainId),{method:'POST',
+      headers:{Origin:openingOrigin,'Sec-Fetch-Site':'same-origin','Content-Type':'application/json'},
+      body:JSON.stringify({action:'start',confirmOpeningMetrics:identity,openingPerformance:{...expected,units:'1350'}})});
+    const read=async(projectId:string)=>(await (await fetch(panelUrl(projectId))).json()).openingMetrics;
+    const shown=await read(uncertainId);
+    assert.deepEqual(shown.results,expected);
+    const other=await read(webmId);
+    assert.notEqual(other.identity,shown.identity,'confirmation binds to the project and original, even when reusing recognition on identical screenshot bytes');
+    assert.equal(recognitions,1);
+    assert.equal((await start()).status,409);
+    assert.equal((await start(other.identity)).status,409);
+    assert.equal(starts.length,0);
+    assert.equal((await start(shown.identity)).status,200);
+    const [task]=starts;
+    const [source,,salesScreenshot]=committed.doc.assets;
+    assert.deepEqual(task.input.openingComparison?.results,expected,'ignore values typed into forged browser fields');
+    const {sourcePerformanceCriterion}=await import('../../shared/clipmentor-handoff');
+    const criterion=sourcePerformanceCriterion(task.input.doneCriteria??[]);
+    assert.deepEqual(criterion?.source,{assetId:source.id,sha256:source.sourceContentHash});
+    assert.deepEqual(criterion?.evidence,{assetId:salesScreenshot.id,sha256:salesScreenshot.sourceContentHash});
+    assert.equal((await read(uncertainId)),undefined,'a task never repeats intake recognition');
+    assert.equal(recognitions,1);
+    assert.equal(starts.length,1);
+  }finally{await new Promise<void>(resolve=>openingServer.close(()=>resolve()));}
   console.log('material intake verified: real-byte receipts, exact-content missing/corrupt repair, stale-read refusal, post-commit preservation, origin, idempotence and cleanup');
 } finally {
   if (server.listening) await new Promise<void>(resolve => server.close(() => resolve()));

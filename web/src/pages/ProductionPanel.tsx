@@ -33,7 +33,13 @@ export type Task = {
 export type Audience = 'new_contact' | 'existing_partner'
 export const audienceTitleFor=(audience:Audience)=>audience==='new_contact'?'新建联达人版':'已合作达人版'
 const playbackTime=(seconds:number)=>`${Math.floor(seconds/60)}:${String(Math.floor(seconds%60)).padStart(2,'0')}`
-type State = { task: Task | null; unavailable?: string; outputs?: {audience:Audience}[]; outputOwner?:{taskId:string;sequence:number} }
+const openingMetricLabels={views:'播放量',units:'销量',revenue:'成交额'} as const
+const openingMetricFields=['views','units','revenue'] as const
+type OpeningMetric=typeof openingMetricFields[number]
+type OpeningMetrics=
+  |{status:'ready';identity:string;results:Record<OpeningMetric,string>;images:Record<OpeningMetric,string>}
+  |{status:'unreadable'|'unavailable'}
+type State = { task: Task | null; unavailable?: string; openingMetrics?:OpeningMetrics; outputs?: {audience:Audience}[]; outputOwner?:{taskId:string;sequence:number} }
 
 export function matchesPanelOutput(task: Task | null | undefined, audience: Audience, sourceTaskId?: string): task is Task {
   return !!task && (sourceTaskId ? task.sourceTaskId === sourceTaskId && task.audience === audience && !!task.taskId
@@ -134,6 +140,12 @@ export async function readPanelState(response: Response): Promise<State | undefi
   const data = await readApiJson<State>(response)
   if (!data || typeof data !== 'object' || !('task' in data)) return
   if (data.task !== null && (typeof data.task?.status !== 'string' || !Number.isSafeInteger(data.task.sequence))) return
+  const metrics=data.openingMetrics
+  if(metrics!==undefined&&(!metrics||data.task!==null||
+    (metrics.status==='ready'?(typeof metrics.identity!=='string'||!metrics.identity
+      ||openingMetricFields.some(field=>typeof metrics.results?.[field]!=='string'
+        ||typeof metrics.images?.[field]!=='string'||!metrics.images[field].startsWith('data:image/png;base64,')))
+     :metrics.status!=='unreadable'&&metrics.status!=='unavailable')))return
   if (data.outputs !== undefined && (!data.outputOwner || data.task !== null || !Array.isArray(data.outputs) ||
     data.outputs.length === 0 || data.outputs.some(output => output?.audience !== 'new_contact' && output?.audience !== 'existing_partner') ||
     new Set(data.outputs.map(output => output.audience)).size !== data.outputs.length)) return
@@ -265,7 +277,9 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
     +(identity?`&${new URLSearchParams({boardIdentity:identity})}`:'')
     +(boardPresentation?`&${new URLSearchParams({boardPresentation})}`:''),[outputAudience,projectId,boardPresentation])
   const currentBoard=board?.key===boardKey&&board.presentation===boardPresentation?board:undefined
-  const actionKey=JSON.stringify([boardKey,boardPresentation,task?.renderId,visual?.digest,state?.outputOwner?.taskId])
+  const metrics=state?.openingMetrics
+  const metricsIdentity=metrics?.status==='ready'?metrics.identity:undefined
+  const actionKey=JSON.stringify([boardKey,boardPresentation,task?.renderId,visual?.digest,state?.outputOwner?.taskId,metricsIdentity])
   const feedbackKey=JSON.stringify([endpoint,task?.taskId,task?.renderId])
   const videoKey=JSON.stringify([feedbackKey,videoReload])
   const draftProject=reviewProjectId??task?.taskId
@@ -527,6 +541,7 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
       const submit = () => requestApi(endpoint, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, signal:AbortSignal.any([signal,AbortSignal.timeout(30_000)]),
         body: JSON.stringify({action:name,revision,boardIdentity:identity,boardPresentation:currentBoard?.presentation,renderId:task?.renderId,
+          ...(name==='start'&&metricsIdentity?{confirmOpeningMetrics:metricsIdentity}:{}),
           ...(name==='continue_blueprint_review'?{taskId:task?.taskId,sequence:task?.sequence}:{}),
           ...(name==='accept'?{previewWatched,languageConfirmed,visualCriteriaDigest:visual?.digest}:{}),
           ...(['approve_blueprint','produce_versions'].includes(name)?{blueprintReview:{scope:'whole_blueprint'}}:{}),
@@ -773,9 +788,21 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
         <ul className="cm-saved-assets">{assets.map(asset => <li key={asset.id}>
           <Check size={17} aria-hidden="true" /> <strong>{asset.title}</strong><span>{asset.name}</span>
         </li>)}</ul>
+        {metrics?.status==='ready'&&<div className="cm-opening-metrics" role="group" aria-label="核对成绩图">
+          {openingMetricFields.map(field=><figure key={field}>
+            <figcaption>{openingMetricLabels[field]} <strong>{metrics.results[field]}</strong></figcaption>
+            <img src={metrics.images[field]} alt={openingMetricLabels[field]+'原图局部'}/>
+          </figure>)}
+        </div>}
+        {(error||reviewIssue)&&<p className="cm-upload-error" role="alert">{error||displayReviewCopy(reviewIssue?.message??'')}</p>}
         <div className="cm-footer cm-action-bar">
-          <p>{state?.unavailable ? serviceUnavailable : state ? '蓝图生成后请你审核，确认了才开始剪辑。' : '正在获取进度…'}</p>
-          <button className="cm-button" disabled={!state || !!state.unavailable || pending || slotsFull} onClick={() => void action('start')}><Play size={17} /> {slotsFull?'等待空位':'开始制作'}</button>
+          <p>{state?.unavailable ? serviceUnavailable : metrics?.status==='unreadable'?'没有读清三项总数，请核对成绩图。'
+            :metrics?.status==='unavailable'?'当前无法识别成绩图，素材已保存。'
+            :metrics?.status==='ready'?'请确认成绩图属于这支原片，并核对三项总数。'
+            :state?'蓝图生成后请你审核，确认了才开始剪辑。':'正在获取进度…'}</p>
+          <button className="cm-button" disabled={!state||!!state.unavailable||pending||slotsFull||(!!metrics&&!metricsIdentity)} onClick={() => void action('start')}>
+            <Play size={17} /> {slotsFull?'等待空位':metricsIdentity?'确认成绩并开始':'开始制作'}
+          </button>
         </div>
       </section>
     </> : boardRevision || awaitingPreview || completed || pendingPreview ? <>
