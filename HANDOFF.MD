@@ -15,6 +15,7 @@
 - 配对帧已接入蓝图作者的内部 API Chat 试验入口。A、B 文字和窗口选项相同，B 在同一请求附原片 JPEG；代码把选择写入本句第一个讲解阶段，后续只改口播或片尾时保留该窗口。无可用配对帧时继续使用已登记证据。三轮对抗复审覆盖首阶段与局部保存、逐帧与审核顺序、来源窗口在写稿期间被改和试验成本。Green Makes 两版零调用绑定和 TeaShell 单组抽样见 [验收资料](/Users/wangbo5/.openchatcut/clipmentor-delivery-audit.WBus5yEv/author-picture-pairing.mFgaEXZs)。实际送图字节按每个出站请求累计，缓存节省的是本地取帧。
 - TeaShell 单组运行器的正反例皆通过本地模拟。原片上下文 69.8–85.3 秒有未登记处，两格固定播放有连续登记的 76.8–84.2 秒。作者读原片并保存候选后，由宿主冷读现行口播及入点帧，匿名包只送一次独立审核。重复写入错误第二次即停，无效审核回执原样留档。[运行器零调用复验](/Users/wangbo5/.openchatcut/clipmentor-delivery-audit.WBus5yEv/author-picture-pairing.mFgaEXZs/TeaShell-运行器零调用复验.json)
 - TeaShell 第 3 组在 `7d29a7fd` 以 ABBA 顺序完成 16 份首稿和独立盲审，自动返修和技术失败均为 0。B 提前看到配对帧后，入点原判和全过数从 2/8 到 7/8，按原片复核为 1/8 到 7/8。分歧来自 82.067 秒托触遮挡，模型原判照存。其余四项均为 8/8，证据越界为 0。每份写稿仍两次模型请求，B 的配对帧随请求再次传输，图片编码字节中位数从 234,906 到 1,037,654，端到端中位数从 90.3 秒到 164.2 秒。满足继续试验门槛，保持现有试验入口，独立新原片复验后再决定常规启用。[实跑结论与证据](/Users/wangbo5/.openchatcut/clipmentor-delivery-audit.WBus5yEv/author-picture-pairing.mFgaEXZs/teashell-live.wU1Vi7v7/TeaShell-配对帧AB实跑结论.md)
+- TeaShell 第 3 组同请求重复图试验在 `8b1c89df` 用上轮 B 组的 8 份首轮配对帧与查帧回执做配对。代码只省掉仍可在本请求前文找到的同帧同字节 JPEG，首轮图和独有画面保留。实际删图的 7 对请求体配对中位数减少约 24%，第二次写稿快 20.5 秒，完全相同请求的一对也相差 14.7 秒。8 对全部保存并独立盲审，入点的原判与原片复核均为原版 7/8、去重版 8/8，自动返修为 0。耗时来自隔离 Chat 请求，工作台端到端和异素材待验。[实跑对照和原判](/Users/wangbo5/.openchatcut/clipmentor-delivery-audit.WBus5yEv/author-picture-pairing.mFgaEXZs/teashell-dedup-live.idUjg2cr/TeaShell-同请求重复图去重对照.md)
 
 ### Blueprint delivery implementation and verification
 
