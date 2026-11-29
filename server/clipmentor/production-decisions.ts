@@ -2,6 +2,7 @@ import type {ProductionTask} from './production-task';
 import {createHash} from 'node:crypto';
 import {productionReferenceStop} from './production-references';
 import {reviewMessages} from '../../shared/clipmentor-review-feedback';
+import {teachingWriteStopped} from './production-teaching-edits';
 
 /** Decisions over existing facts only. These routes are candidates, never permissions:
  * the worker must still verify current source, receipts, ownership and budgets. */
@@ -112,9 +113,11 @@ const creatorQualityStopped=(task:Pick<ProductionTask,'status'|'error'>)=>
 
 export function blueprintRepairStopped(task:Pick<ProductionTask,'status'|'error'>){
  return pictureRepairStopped(task)||narrationRepairStopped(task)||sourceAnalysisStopped(task)||creatorQualityStopped(task)
+  ||task.status==='blocked'&&teachingWriteStopped(task.error)
   ||task.status==='blocked'&&task.error?.endsWith(reviewMessages.repairScopeUnlocated)===true;
 }
 export function blueprintRepairNotice(task:Pick<ProductionTask,'status'|'error'|'repairContext'>){
+ if(teachingWriteStopped(task.error))return '同一局部写入错误再次出现。已保存请求与回执，待维护侧核对。';
  if(creatorQualityStopped(task))return task.error?.includes('creator_opening_metrics_unconfirmed')
   ?'片头成绩待维护侧核实。进度已保存。':'同一教学缺口再次出现。已保留候选和审核记录，待维护侧核对。';
  if(sourceAnalysisStopped(task))return '制作已暂停，同一个引用或填写问题再次出现。已保留素材和回执，待维护侧核对。';

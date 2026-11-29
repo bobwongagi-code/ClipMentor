@@ -2,6 +2,8 @@ import {usesCreatorRubric} from './production-generation';
 import {creatorAuthorInstruction,creatorBlueprintFacts,creatorNarrationRelationships,creatorOpeningMetricsValid,creatorRegressionGaps,creatorRubricFindings,creatorReviewIssues,creatorSharedTeaching,creatorWorksheetGaps} from './production-creator-quality';
 import {productionWorkDeadline} from './production-shared-clock';
 import {recoveredAnalysisWrite,sourceBreakdownFailures} from './production-analysis-recovery';
+import {prepareTeachingEdit,recordTeachingWriteFailure,resolveTeachingEdit,stopTeachingWrite,
+ teachingEditMaterial,teachingEditSchema,teachingEditTargets,uneditedTeachingTargets} from './production-teaching-edits';
 import {productionReferenceSelection,productionReferenceTool,productionReferenceKinds} from './production-references';
 import {assertReferenceRepairTeaching,frozenTeachingTopics,retainedReferenceRepairTeaching,sourceClosingPolicy,sourceTeachingAdvice} from './production-source-policy';
 import {compactProductionTaskHistory,findArchivedProductionGatewayDecision} from './production-task-history';
@@ -583,6 +585,8 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
  let analysisCopyDigest:string|undefined;
  let retainedReferenceTeaching:ReturnType<typeof retainedReferenceRepairTeaching>;
  let assertQualifiedWrite:((doc:ProjectDoc)=>void)|undefined;
+ let assertLocalTeachingWrite:((doc:ProjectDoc)=>void)|undefined;
+ let locallySavedRevision:string|undefined;
  const opinions=task.repairContext?.pending_blueprint_feedback?undefined:task.blueprintOpinions;
  let opinionStop:Error|undefined;
  const styleTeaching=()=>!!task.input.panelDelivery&&!reflowBaseline
@@ -604,6 +608,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
     }
    }
    if(repairScope)assertTeachingRepairScope(repairScope,next,task.stage!=='analysis');
+   assertLocalTeachingWrite?.(next);
    if(analysisCopyDigest&&teachingDraftPointersDigest(next)!==analysisCopyDigest)throw Error('teaching_baseline_analysis_cannot_write_copy');
    assertQualifiedWrite?.(next);
   }}:{}),
@@ -693,6 +698,11 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
   if(isBoundCanvasReflow(task,editor.getDoc()))reflowBaseline=structuredClone(editor.getDoc());
   else if(task.input.panelDelivery)assertProductionCanvas(editor.getDoc());
   const policy=await productionReviewRequirements(task.projectId),criteria=boundVisualCriteria(policy);
+  const analyzedAgain=repairScope&&repairScope.revision!==editor.revision&&task.completed.analysis?.artifact.revision===editor.revision;
+  const editTargets=task.stage==='blueprint'&&repairScope&&!analyzedAgain?teachingEditTargets(repairScope,editor.getDoc()):undefined;
+  if(editTargets&&!editTargets.length)throw Error(unlocatedTeachingRepair);
+  const localCopyReview=task.stage==='copy_review'
+   &&task.completed?.blueprint?.artifact.revision===editor.revision&&!!task.completed.blueprint.artifact.teaching_edit;
   if(!editor.getDoc().clipMentorAnalysis){
    const doc=editor.getDoc(),source=doc.assets.find(a=>a.id===task.input.sourceAssetId);
    if(!source||source.kind!=='video')throw new Error('Original video asset missing');
@@ -764,7 +774,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
   // after exhausting a repair limit. Scoped repairs keep the evidence shown to the reviewer.
   // A saved observation remains readable on a confirmed continuation. Importing
   // it into segment registration would change what the editor already approved.
-  if(!approvedOutput&&!opinions&&(task.stage==='blueprint'||task.stage==='copy_review')){
+  if(!approvedOutput&&!opinions&&!editTargets&&!localCopyReview&&(task.stage==='blueprint'||task.stage==='copy_review')){
    const operations=completedSourceEvidenceOperations(task);
    let changed=false;
    for(const id of operations){
@@ -803,7 +813,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
    const prepared=await preparePanelAssets();
    if(prepared.issue)task.repairContext={...task.repairContext,creator_storyboard_issue:prepared.issue};
   }
-  const localSpeech=panelDraft&&['analysis','blueprint'].includes(task.stage)
+  const localSpeech=panelDraft&&['analysis','blueprint'].includes(task.stage)&&!editTargets
    ?await productionLocalSpeech(editor.getDoc(),task.taskId,stage.signal):undefined;
   if(localSpeech){
    const previous=editor.getDoc(),withSpeech=registerProductionLocalSpeech(previous.clipMentorAnalysis!,localSpeech);
@@ -1077,8 +1087,10 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
      if(writingSelectionDigest(next,!!creatorDecisions)===teachingDefinition)qualifiedCopy=copy;
      else if(repairScope||copy!==qualifiedCopy)throw Error('teaching_baseline_changed_before_copy');
     };
-    const prepared=await preparePanelAssets();
-    if(prepared.issue)task.repairContext={...task.repairContext,creator_storyboard_issue:prepared.issue};
+    if(!editTargets){
+     const prepared=await preparePanelAssets();
+     if(prepared.issue)task.repairContext={...task.repairContext,creator_storyboard_issue:prepared.issue};
+    }
    }
    if(task.stage==='copy_review'&&rebuild){
     const stale=staleRebuiltTeaching(source,doc,rebuild,repairScope);
@@ -1206,7 +1218,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
   const evidenceTask=productionReviewObservation(doc,task);
   let priorSourceOperation:string|undefined;
   let currentSourceOperation:string|undefined;
-  if(fixingSelfCheck){
+  if(fixingSelfCheck&&!editTargets){
    const dependencies=sourceVideoDependencies();
    for(const effect of Object.values(task.effects).reverse()){
     if(effect.kind!=='observation'||effect.status!=='completed')continue;
@@ -1220,7 +1232,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
     }
    }
   }
-  const recoveryTask=!approvedOutput&&task.stage==='blueprint'&&!pictureOnlyRepair&&!task.sourceObservationUnavailableOperation?(task.repairContext?.source_observation_recovery
+  const recoveryTask=!editTargets&&!approvedOutput&&task.stage==='blueprint'&&!pictureOnlyRepair&&!task.sourceObservationUnavailableOperation?(task.repairContext?.source_observation_recovery
    ??(!currentSourceOperation&&productionSourceObservationAllowed(task)?evidenceTask:undefined)):undefined;
   let recoveredSourceOperation:string|undefined=currentSourceOperation;
   if(recoveryTask){
@@ -1304,16 +1316,29 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
     !!taskData.analysisRegistration,phaseOwnedRevisits):undefined;
   const run=createRun({projectId:task.projectId,sessionGeneration:await currentAgentSessionGeneration(task.projectId),backend:task.input.authorBackend??'api',provider:task.input.author.provider,model:task.input.author.model,context:{productionTaskId:task.taskId,stage:task.stage}});
   await flushRunPersistence(run);
+  const edits:Record<string,unknown>[]=[];
+  const editBase=editor.revision;
+  const previousWriteFailures=task.teachingWriteFailures;
+  if(editTargets&&previousWriteFailures?.epoch===task.repairs&&previousWriteFailures.feedbackUsed===task.feedbackUsed){
+   const stopped=stopTeachingWrite(previousWriteFailures);
+   if(stopped)throw stopped;
+  }
   const sourceObservationAllowed=!approvedOutput&&!panelDraft&&productionSourceObservationAllowed(task,recoveredSourceOperation);
   const tools=canonicalServerRunToolCatalog(false,true).filter(s=>s.name===productionReferenceTool?!!referenceSelection:
    (hostNames.has(s.name)||isExternalServerDirectTool(s.name))&&productionStageToolAllowed(task.stage,s.name)
-   &&(sourceObservationAllowed||s.name!=='observe_clipmentor_source_video'));
+   &&(sourceObservationAllowed||s.name!=='observe_clipmentor_source_video')).filter(s=>!editTargets
+     ||['read_clipmentor_analysis','read_clipmentor_references','revise_clipmentor_analysis','load_skill','view_asset_frames'].includes(s.name));
   const executeTool=productionAuthorToolExecutor({task,editor,panelDraft,panelScope,pictureOnlyRepair,sourceObservationAllowed,
    source:a.source,hasQualifiedTeaching:()=>writingSelectionDigest(editor.getDoc(),!!creatorDecisions)===teachingDefinition,
    executeWithRecovery,requestObservation,preparePanelAssets});
   const writableUnits=repairScope&&writableTeachingUnits(repairScope,task.stage==='blueprint');
   const copyWrites=['set_copy_candidate','set_picture_plan','select_copy_lines'];
-  const scopedAuthorData=repairScope?{...taskData,feedback:null,teachingRepair:repairReflectionInput(repairScope,editor.getDoc(),task.stage==='blueprint'),
+  const scopedAuthorData=editTargets&&repairScope?{
+   goal:'按整组证据和播放顺序，只提交点名句的新马来语和中文大意，或点名窗口的新起止秒数。',
+   teachingRepair:repairReflectionInput(repairScope,editor.getDoc(),true),
+   groups:teachingEditMaterial(editor.getDoc(),editTargets),
+   narrationBrief:taskData.narrationBrief?.groups.filter(group=>editTargets.some(target=>target.unitId===group.unit_id)),
+  }:repairScope?{...taskData,feedback:null,teachingRepair:repairReflectionInput(repairScope,editor.getDoc(),task.stage==='blueprint'),
    goal:task.stage==='analysis'?'只修 teachingRepair 中的待修组选题和证据。保留其余组的已核选题。'
     :'只修 teachingRepair 中的待修组口播、字幕及画面。按已核选题保留其他组，尚无首稿的组可首次写稿。',
    ...(taskData.narrationBrief?{narrationBrief:{...taskData.narrationBrief,groups:taskData.narrationBrief.groups.filter(group=>writableUnits?.includes(group.unit_id))}}:{}),
@@ -1323,19 +1348,33 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
    messages:[{role:'user',content:JSON.stringify(referenceSelection?{...scopedAuthorData,
     assetChoices:referenceSelection.assetChoices(),
     referenceInstructions:'引用素材、证据、帧、观察和来源时，只选当前登记清单的数字 selection。用 read_clipmentor_references 按 kind 查询或翻页。填证据的 source_ids 时，查询 kind:"source" 并用 evidenceKind 选本条证据的类型。此规则覆盖技能示例中的字符串 ID。布局、拆解、逐句画面等嵌套字段也传编号，代码会写回完整 ID。visible_action 的 supporting_evidence_ids 和 Storyboard 的 source_frames 选择 frame，其他支持证据选 evidence。新证据省略 evidence_id，由工具登记；登记后再选择引用。收到 referenceRetry 时保留同一操作的其余参数，按候选补调一次。'}:scopedAuthorData)}],
-   instructions:`${guidance}\n服务端制作任务；只使用可用工具。临时网关故障由系统在额度内处理；不要自行换服务或重提同一技术故障。不要等待逐阶段人工指令，不能调用本机Codex、文件脚本或自签审核。先读当前工程与现行稿，不读旧稿替代当前指针。阶段目标：${scopedAuthorData.goal}${recoveredSourceOperation?' 本轮已经完成连续观察，直接使用任务所附的只读回执。':''}${feedbackSource?' 完成本轮后，在最终回复末尾附 <feedback_summary>["位置：用户希望的效果", "另一位置：另一项要求"]</feedback_summary>。用中文归并本次意见的独立修改目标，通常2至5点，每点短句；保留范围、否定和条件，不逐句照抄口语，不添加要求或声称已解决。只用于页面显示，原始意见始终是修改与审核依据。不要为摘要追加模型调用或工具。':''}`,
+   instructions:editTargets?'读整组的拍摄决定、马来语、实际播放顺序与证据。让达人明白下一条怎么拍和为什么。只用工具清单里的局部写入格式。给出点名位置和实际改动，现行画面、字幕和证据由宿主继承或派生。可用备注说明取舍，不自行送审或宣布通过。'
+    :`${guidance}\n服务端制作任务；只使用可用工具。临时网关故障由系统在额度内处理；不要自行换服务或重提同一技术故障。不要等待逐阶段人工指令，不能调用本机Codex、文件脚本或自签审核。先读当前工程与现行稿，不读旧稿替代当前指针。阶段目标：${scopedAuthorData.goal}${recoveredSourceOperation?' 本轮已经完成连续观察，直接使用任务所附的只读回执。':''}${feedbackSource?' 完成本轮后，在最终回复末尾附 <feedback_summary>["位置：用户希望的效果", "另一位置：另一项要求"]</feedback_summary>。用中文归并本次意见的独立修改目标，通常2至5点，每点短句；保留范围、否定和条件，不逐句照抄口语，不添加要求或声称已解决。只用于页面显示，原始意见始终是修改与审核依据。不要为摘要追加模型调用或工具。':''}`,
    ...(task.input.humanBlueprintReview&&task.input.authorBackend==='codex'?{localProductionCodex:true as const}:{}),
-   host:{signal:teachingAnalysis||referenceSelection?AbortSignal.any([stage.signal,breakdownStop.signal]):stage.signal,
+   host:{signal:teachingAnalysis||referenceSelection||editTargets?AbortSignal.any([stage.signal,breakdownStop.signal]):stage.signal,
     ...(teachingAnalysis?{afterFailure:sourceBreakdownFailures(breakdownStop)}:{}),
-    ...(referenceSelection?{modelSchema:schema=>{
-     const selected=referenceSelection.modelSchema(schema);
+    ...(editTargets?{afterFailure:async(name,args,result)=>{
+     if(name!=='revise_clipmentor_analysis')return;
+     const failures=recordTeachingWriteFailure(task.teachingWriteFailures,task.repairs,task.feedbackUsed,task.stage,editor.revision,args,result);
+     if(!failures)return;
+     const stop=stopTeachingWrite(failures);
+     if(stop)breakdownStop.abort(stop);
+     try{await stage.checkpointTeachingWriteFailure?.(failures);}
+     catch(error){breakdownStop.abort(error);throw error;}
+     task.teachingWriteFailures=failures;
+    }}:{}),
+    ...(referenceSelection||editTargets?{modelSchema:schema=>{
+     if(editTargets&&schema.name==='revise_clipmentor_analysis')return teachingEditSchema(schema,editTargets);
+     const selected=referenceSelection?.modelSchema(schema)??schema;
      if(!writableUnits||schema.name!=='revise_clipmentor_analysis')return selected;
      const prior=selected.input_schema.allOf;
      return {...selected,input_schema:{...selected.input_schema,allOf:[...(Array.isArray(prior)?prior:[]),{
       if:{required:['action'],properties:{action:{enum:copyWrites}}},
       then:{required:['id'],properties:{id:{type:'string',enum:writableUnits}}},
      }]}};
-    },resolveReferences:referenceSelection.resolveReferences}:{}),
+    },resolveReferences:(name,args,id)=>editTargets&&name==='revise_clipmentor_analysis'
+     ?resolveTeachingEdit(args,editTargets,editor.getDoc(),task.input.brief)
+     :referenceSelection?.resolveReferences(name,args,id)??{args}}:{}),
     maxTurns:Math.max(1,task.input.budget.model-task.attempts.model),deadlineAt:productionWorkDeadline(task),
     normalizeArgs:(name,args)=>name==='load_skill'&&typeof args.limit==='number'&&Number.isSafeInteger(args.limit)&&args.limit>48000
      ?{...args,limit:48000}:args,
@@ -1346,6 +1385,21 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
     execute:async(name,args,id)=>{
      if(name===productionReferenceTool&&referenceSelection)return referenceSelection.list(args.kind as typeof productionReferenceKinds[number],
       Number(args.offset??0),args.timelineId as string|undefined,args.referenceRetry as number|undefined,args.evidenceKind as Parameters<typeof referenceSelection.list>[4]);
+     if(editTargets&&name==='revise_clipmentor_analysis'){
+      const prepared=prepareTeachingEdit(editor.getDoc(),args,editTargets);
+      if('failure' in prepared)return prepared.failure;
+      assertLocalTeachingWrite=prepared.assertWrite;
+      try{
+       const result=await executeTool(name,prepared.write,id);
+       if(result&&typeof result==='object'&&'saved' in result&&result.saved===true){
+        locallySavedRevision=editor.revision;
+        edits.push(prepared.change);
+        task.repairContext={...task.repairContext,teaching_edit:{baseRevision:editBase,revision:editor.revision,changes:edits}};
+        return {...result,change:prepared.change};
+       }
+       return result;
+      }finally{assertLocalTeachingWrite=undefined;}
+     }
      if(repairScope&&name==='revise_clipmentor_analysis'){
       if(copyWrites.includes(String(args.action))&&!writableUnits?.includes(String(args.id)))return {error:'此组已冻结，不能写入。'};
       if(args.action==='set_source_breakdown'){
@@ -1373,6 +1427,17 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
   let next=editor.getDoc();const analysis=next.clipMentorAnalysis;
   if(repairScope)assertTeachingRepairScope(repairScope,next,task.stage!=='analysis');
   if(!isClipMentorAnalysis(analysis)||!analysis.points.length||!analysis.blueprint.length||!analysis.evidence.length)throw new Error('analysis_stage_incomplete');
+  if(editTargets&&repairScope){
+   const missing=uneditedTeachingTargets(editTargets,edits);
+   if(missing.length)throw Error('teaching_final_narration_repair_no_progress: 点名内容未写入。'+missing.map(target=>target.location).join('、'));
+   const saved=await loadOfflineStoredProject(task.projectId);
+   if(saved?.revision!==editor.revision)throw Error('production_saved_readback_mismatch');
+   return {artifact:{revision:saved.revision,analysisRevision:analysis.revision,runId:run.id,
+    teaching_baseline_digest:teachingDigest,teaching_edit:{baseRevision:editBase,changes:edits,
+     frozenGroups:repairScope.groups.filter(group=>!editTargets.some(target=>target.unitId===group.id)).map(group=>group.id),
+     inheritedDelivery:deliverySectionsFromDoc(saved.doc).map(section=>section.section_id),
+     groups:teachingEditMaterial(saved.doc,editTargets)}}};
+  }
   if(task.stage==='blueprint'){
    if(panelDraft){
     const source=baselineSource(next);
@@ -1466,7 +1531,8 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
  }catch(error){
   // Tool commits are durable even when the subsequent audio verifier fails.
   // Never reconcile an already-stale opening snapshot or someone else's write.
-  if((task.stage==='audio'||task.stage==='edit')&&task.projectRevision===openedRevision&&editor.revision!==openedRevision){
+  if((task.stage==='audio'||task.stage==='edit'||locallySavedRevision===editor.revision)
+   &&task.projectRevision===openedRevision&&editor.revision!==openedRevision){
    const committed=await loadOfflineStoredProject(task.projectId);
    if(committed?.revision===editor.revision)task.projectRevision=editor.revision;
   }

@@ -33,6 +33,7 @@ import {resolveUploadFile,isSafeUploadName} from '../media-dir';
 import {boundPanelSalesEvidence,declaredPanelOpening,panelSalesEvidence} from './production-panel-delivery';
 import {firstSuspectedGateDefect} from './production-gate-probes';
 import type {BlueprintOpinionRecord} from './production-blueprint-opinions';
+import {stopTeachingWrite,type TeachingWriteFailures} from './production-teaching-edits';
 
 /** Keep independent findings through intermediate author/structure repairs, never overwrite them with a self-check. */
 export function productionRepairContext(previous:Record<string,unknown>|undefined,artifact:Record<string,unknown>){
@@ -133,6 +134,7 @@ export interface ProductionTask {
  completed:Partial<Record<ProductionStage,{at:number;artifact:Record<string,unknown>}>>;
  effects:Record<string,{kind:EffectKind;operationId:string;status:'reserved'|'completed'|'failed';submission?:unknown;result?:unknown;error?:string;transportUnsubmitted?:true}>;
  attempts:EffectCounts;error?:string;projectRevision?:string;repairContext?:Record<string,unknown>;
+ teachingWriteFailures?:TeachingWriteFailures;
  approvedSourceReadRecovered?:true;
  editPublication?:EditPublication;
  teachingAnalysisPublication?:TeachingAnalysisPublication;
@@ -592,6 +594,7 @@ export interface StageContext {
  hasEffect?(kind:EffectKind,key:string):boolean;
  checkpointEditPublication?(publication:EditPublication):Promise<void>;
  checkpointTeachingAnalysis?(publication:TeachingAnalysisPublication):Promise<void>;
+ checkpointTeachingWriteFailure?(failures:TeachingWriteFailures):Promise<void>;
 }
 export interface StageResult {artifact:Record<string,unknown>;repair?:'analysis'|'blueprint'|'edit'|'copy_review';pause?:string;awaitBlueprintFeedback?:true}
 export type StageWorker=(task:ProductionTask,ctx:StageContext)=>Promise<StageResult>;
@@ -673,6 +676,14 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
  const effectKey=(name:string)=>`${task.stage}:${task.feedbackUsed?'feedback':'initial'}:${task.repairs}:${name}`;
  const activeEffects=new Set<string>();
  const ctx:StageContext={signal:abort.signal,remaining,assertCurrent:async()=>{check();await published();check();},
+ async checkpointTeachingWriteFailure(failures){
+  if(task.stage!=='blueprint'||failures.epoch!==task.repairs||failures.feedbackUsed!==task.feedbackUsed)
+   throw Error('production_teaching_write_failure_scope_changed');
+  task.teachingWriteFailures=failures;
+  const stop=stopTeachingWrite(failures);
+  if(stop){task.status='blocked';task.error=String(stop);task.projectRevision=failures.second!.revision;}
+  await publishStage();
+ },
  async checkpointEditPublication(publication){
   if(task.stage!=='edit'||publication.repairEpoch!==task.repairs||publication.feedbackUsed!==task.feedbackUsed
     ||task.projectRevision!==undefined&&publication.baseRevision!==task.projectRevision)

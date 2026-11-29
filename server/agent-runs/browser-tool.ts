@@ -29,7 +29,7 @@ export interface ServerToolHost {
     args:Record<string,unknown>; operation?:string; failure?:Record<string,unknown>; stop?:()=>void;
   };
   normalizeArgs?(name:string,args:Record<string,unknown>):Record<string,unknown>;
-  afterFailure?(name:string,args:Record<string,unknown>,result:unknown):void;
+  afterFailure?(name:string,args:Record<string,unknown>,result:unknown):void|Promise<void>;
   execute(name:string,args:Record<string,unknown>,callId:string):Promise<unknown>;
   beforeRequest():Promise<void>;
   signal?:AbortSignal;
@@ -130,7 +130,7 @@ export async function executeBrowserTool(
       activation.toolFailures.record(schema.name,{success:false,result:shaped.result},operation);
       const r=shaped.result as Record<string,unknown>;
       pushRunEvent(run,'server-tool-diagnostic',{toolCallId,name:schema.name,...(structuredToolFailure(r)??{error:toolFailureReason(r),production_gate:r.production_gate,issues:r.issues,breakdown_check:r.breakdown_check})});
-      activation.host.afterFailure?.(schema.name, args, delivered);
+      await activation.host.afterFailure?.(schema.name, args, delivered);
       references?.stop?.();
       return shaped.result;
     }
@@ -159,14 +159,17 @@ export function createServerTools(
   schemas: readonly AgentToolSchema[],
   activation: ActivationState,
 ) {
-  return Object.fromEntries(schemas.map((schema) => [schema.name, tool({
-    description: schema.description,
+  return Object.fromEntries(schemas.map((schema) => {
+   const offered=activation.host?.modelSchema?.(schema)??schema;
+   return [schema.name, tool({
+    description: offered.description,
     inputSchema: jsonSchema<Record<string, unknown>>(
-      (activation.host?.modelSchema?.(schema)??schema).input_schema as Parameters<typeof jsonSchema<Record<string, unknown>>>[0],
+      offered.input_schema as Parameters<typeof jsonSchema<Record<string, unknown>>>[0],
     ),
     execute: (args: Record<string, unknown>, options: { toolCallId: string }) => (
       executeBrowserTool(run, schema, args, options.toolCallId, activation)
     ),
     toModelOutput: ({ output }) => toolResultModelOutput(output, schema.name === 'load_skill'),
-  })]));
+   })];
+  }));
 }

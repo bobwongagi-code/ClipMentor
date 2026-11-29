@@ -20,6 +20,7 @@ import type { ProductionTask, StageContext } from './production-task';
 import type { UserContent } from 'ai';
 import type { blueprintReviewPictures } from './blueprint-review-board';
 import {assertTeachingDependencies,scopedReviewFrames,unlocatedTeachingRepair,type TeachingRepairScope} from './production-teaching-repair-scope';
+import {submittedTeachingEdits} from './production-teaching-edits';
 
 import {frozenTeachingTopics,sourceClosingPolicy} from './production-source-policy';
 export {frozenTeachingTopics} from './production-source-policy';
@@ -1242,7 +1243,9 @@ export async function checkTeachingBaseline(task:ProductionTask,stage:StageConte
  let runId:string|undefined;
  const modelInput=baselineReviewInput(modelSource);
  const retainedWhole=scope?retainedWholeFilm(source,scope):undefined;
+ const changedLocations=scope?submittedTeachingEdits(task.completed.blueprint?.artifact,visuals?.revision,scope.reviewUnits):[];
  const reviewInput=scope?{...modelInput,retainedGroupIds:scope.groups.map(group=>group.id).filter(id=>!scope.reviewUnits.includes(id)),
+  ...(changedLocations.length?{changedLocations}:{}),
   ...(scope.review.whole_film&&scope.review.whole_film.status!=='ok'?{wholeFilmFinding:scope.review.whole_film}:{}),
   ...(retainedWhole?{retainedMainPoint:retainedWhole.main_point_id}
    :source.pointReview?{wholeFilmBindingRequired:true}:{})}:modelInput;

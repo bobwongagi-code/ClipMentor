@@ -342,6 +342,62 @@ try{
   extraGroup.clipMentorAnalysis!.blueprint.push({...extraGroup.clipMentorAnalysis!.blueprint[0],unit_id:'U-unregistered'});
   assert.throws(()=>assertTeachingRepairScope(scope,extraGroup),/不可改变组数或顺序/u,
    'a new legacy blueprint row cannot bypass the frozen actual list');
+  const {teachingEditTargets,resolveTeachingEdit,prepareTeachingEdit,recordTeachingWriteFailure,stopTeachingWrite}
+   =await import('./production-teaching-edits');
+  const local=structuredClone(old);
+  const current=local.clipMentorAnalysis!.blueprint[0] as unknown as {internal_review:Record<string,any>};
+  const internal=current.internal_review;
+  const currentPlan=internal[internal.current_picture_plan];
+  const currentLines=internal[internal.current_script_candidate].lines;
+  const [{id:firstLine},{id:siblingLine}]=currentLines;
+  const {registerGroupedPlayback}=await import('../../src/clipmentor/source-breakdown');
+  registerGroupedPlayback(local.clipMentorAnalysis!.source_breakdown!.units[0],currentPlan,{lines:currentLines});
+  currentPlan.lines=currentLines.map((line:Record<string,unknown>)=>({...line,picture:'保留画面说明',source_range_seconds:[0,3]}));
+  const localFinding={unitId:'U-01',reason:'Explain the purpose in the named line.'};
+  const localReport={...report,affected_unit_ids:[],narration_checks:[
+   {unit_id:'U-01',point_id:'fixture-first',status:'fix' as const,reason:localFinding.reason,line_id:firstLine},
+   {unit_id:'U-01',point_id:'fixture-other',status:'fix' as const,reason:'An unrelated historical finding.',line_id:siblingLine},
+  ]};
+  const localScope=createTeachingRepairScope(local,'actual-version','policy','copy_review',localReport,'local-review',[],[localFinding]);
+  const targets=teachingEditTargets(localScope,local);
+  assert.equal(targets?.length,1,'a second historical rejection does not open a sibling sentence');
+  const allowed={action:'set_copy_candidate',id:'U-01',record:{line_id:firstLine,
+   narration_ms:'Perhatikan kesan yang masih jelas pada pipi.',zh:'注意脸上仍能看清的色痕。'}};
+  const sameGroup={...allowed,record:{...allowed.record,line_id:siblingLine}};
+  assert.equal(resolveTeachingEdit(sameGroup,targets!,local,'brief').failure?.code,'frozen_location');
+  const resolved=resolveTeachingEdit(allowed,targets!,local,'brief');
+  assert(!resolved.failure);
+  const edit=prepareTeachingEdit(local,resolved.args,targets!);
+  assert('write'in edit&&edit.write);
+  const expanded=edit.write.record as {lines:typeof currentLines;plan:typeof currentPlan};
+  assert.deepEqual(expanded.lines[1],currentLines[1]);
+  assert.deepEqual(expanded.plan.phases,currentPlan.phases);
+  assert.deepEqual(expanded.plan.lines,expanded.lines.map((line:Record<string,unknown>)=>({...line,picture:'保留画面说明',source_range_seconds:[0,3]})),
+   'legacy mirrors sync only the copy fields, preserving other data');
+  assert.equal(expanded.lines[0].caption_lines.join(' '),allowed.record.narration_ms);
+  assert.equal(resolveTeachingEdit(null,targets!,local,'brief').failure?.code,'operation');
+  const aliased={...allowed,record:{lineId:firstLine,extra:true}};
+  const stillExtra={...allowed,record:{...allowed.record,other:true}};
+  const one=recordTeachingWriteFailure(undefined,2,false,'analysis','actual-version',aliased,
+   resolveTeachingEdit(aliased,targets!,local,'brief').failure);
+  assert(one&&!stopTeachingWrite(one));
+  const two=recordTeachingWriteFailure(structuredClone(one),2,false,'blueprint','actual-version',stillExtra,
+   resolveTeachingEdit(stillExtra,targets!,local,'brief').failure);
+  assert(two&&stopTeachingWrite(two));
+  assert.equal(two.first[0].stage,'analysis');
+  assert.equal(two.second?.stage,'blueprint');
+  assert(two.second?.failure.allowed_fields?.includes('record.line_id'));
+  const anotherLocation={...sameGroup,record:{...sameGroup.record,extra:true}};
+  const outsideOne=recordTeachingWriteFailure(undefined,2,false,'blueprint','actual-version',anotherLocation,
+   resolveTeachingEdit(anotherLocation,targets!,local,'brief').failure);
+  const multipleLocations=recordTeachingWriteFailure(outsideOne,2,false,'blueprint','actual-version',stillExtra,
+   resolveTeachingEdit(stillExtra,targets!,local,'brief').failure);
+  assert(multipleLocations&&!stopTeachingWrite(multipleLocations),'distinct explicit locations do not consume each other’s retries');
+  const nextRound=recordTeachingWriteFailure(two,3,false,'blueprint','actual-version',stillExtra,
+   resolveTeachingEdit(stillExtra,targets!,local,'brief').failure);
+  assert(nextRound&&!stopTeachingWrite(nextRound),'a separate repair round has its own failure count');
+  const mixedLocal={...localScope,editable:['U-01','U-02']};
+  assert.deepEqual(teachingEditTargets(mixedLocal,local),[],'an unlocated group cannot reopen a broad write for a located sentence');
  }
  const {copyTeachingPacketFromDoc,copyReviewSubject}=await import('../../src/clipmentor/production-gate');
  const {productionRepairTargets,productionAuthorSelfCheckSource,validateAuthorSelfCheck}=await import('./production-author-self-check');
