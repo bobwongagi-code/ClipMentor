@@ -256,8 +256,19 @@ export default function ClipMentorPage({ projectId, workspaceNew = false, embedd
       const complete = async (uploaded: IntakeReceipt) => {
         if (target && uploaded.projectId !== target) throw new UploadNotice(uploadFeedback.changed)
         if (workspaceNew) {
+          const production=projectResource(productionEndpoint,target)
+          const preflight=await requestApi(production,{signal:AbortSignal.timeout(15_000)})
+            .then(readPanelState).catch(()=>undefined)
+          if(preflight?.task||preflight?.outputs?.length){
+            window.location.assign(taskPage(target))
+            return
+          }
+          if(!preflight||preflight.openingMetrics||preflight.unavailable){
+            window.location.assign(taskPage(target,'materials'))
+            return
+          }
           // Still open the saved task if another task took the slot during upload.
-          const started = await requestApi(projectResource(productionEndpoint,target), {method:'POST',signal:AbortSignal.timeout(25_000),
+          const started = await requestApi(production, {method:'POST',signal:AbortSignal.timeout(25_000),
             headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'start'})}).catch(() => undefined)
           const result = await started?.json().catch(() => undefined)
           const url = taskPage(target)

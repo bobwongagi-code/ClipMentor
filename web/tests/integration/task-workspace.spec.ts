@@ -104,6 +104,9 @@ test.beforeAll(async ()=>{
           const previous=flowPosts.get(id)??[]
           flowPosts.set(id,[...previous,body])
           if(body.action==='start'&&uploaded.has(id)){
+            if(name==='流程验收 成绩图待核'||name==='流程验收 成绩图确认'&&body.confirmOpeningMetrics!=='fixture-metrics-identity'){
+              send(409,{reason:'opening_metrics_confirmation'});return
+            }
             if(name.includes('复核暂停')&&previous.length===0){send(409,{reason:'capacity'});return}
             flows.set(id,{phase:'blueprint',revision:1,feedback:false,pending:false})
           }
@@ -191,6 +194,13 @@ test.beforeAll(async ()=>{
               {status:'completed',previewReviewed:true,deliveryHeld:partnerHeld,renderId:'ready-partner',confirmedAt:1770000000000,downloadName:'saved.mp4',
                 attachments:[{assetId:'board-pdf',fileName:'board.pdf'}]})}});return
         }
+        const name=id&&created.get(id)
+        if(name==='流程验收 成绩图确认'){
+          const crop='data:image/png;base64,'+image.buffer.toString('base64')
+          send(200,{task:null,openingMetrics:{status:'ready',identity:'fixture-metrics-identity',
+            results:{views:'5.77m',units:'8.59k',revenue:'RM115.91k'},images:{views:crop,units:crop,revenue:crop}}});return
+        }
+        if(name==='流程验收 成绩图待核'){send(200,{task:null,openingMetrics:{status:'unreadable'}});return}
         send(200,{task:null})
       })
     },
@@ -210,6 +220,7 @@ test.beforeAll(async ()=>{
   standalone=await start(direct)
   standaloneOrigin=address(standalone)
 })
+
 test.afterAll(async()=>{
   for(const site of [server,standalone])if(site){
     site.httpServer.closeAllConnections()
@@ -898,3 +909,31 @@ if(rawScreens)test('captures matched workspace and direct preview viewports',asy
     }
   }finally{visualCase=false}
 })
+
+
+for(const state of ['确认','待核'] as const){
+  test(`workspace uploads wait for screenshot ${state} before submitting production`,async({page})=>{
+    running=3
+    await page.goto(origin)
+    await page.getByRole('link',{name:'新建任务'}).click()
+    const name='流程验收 成绩图'+state
+    await page.getByLabel('任务名称（选填）').fill(name)
+    await page.getByLabel('爆款原片',{exact:true}).setInputFiles(source)
+    for(const label of ['商品图','销量截图','合作海报'])
+      await page.getByLabel(label,{exact:true}).setInputFiles({...image,name:label+'.png'})
+    await page.getByRole('button',{name:'开始制作',exact:true}).click()
+    await expect(page.getByRole('heading',{level:1,name})).toBeVisible()
+    const id=new URL(page.url()).searchParams.get('task')!
+    const posts=()=>calls.filter(call=>call.projectId===id&&call.route==='POST /production panel')
+    expect(posts()).toHaveLength(0)
+    if(state==='待核'){
+      await expect(page.getByText('没有读清三项总数，请核对成绩图。')).toBeVisible()
+      await expect(page.getByRole('button',{name:'开始制作',exact:true})).toBeDisabled()
+      return
+    }
+    await expect(page.getByRole('group',{name:'核对成绩图'}).getByText('8.59k')).toBeVisible()
+    await page.getByRole('button',{name:'确认成绩并开始'}).click()
+    await expect.poll(()=>posts().length).toBe(1)
+    expect(flowPosts.get(id)).toEqual([{action:'start',confirmOpeningMetrics:'fixture-metrics-identity'}])
+  })
+}
