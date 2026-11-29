@@ -360,6 +360,8 @@ export async function execClipMentorAnalysisTool(name: string, args: Args, ctx: 
           error: 'Invalid source breakdown; nothing changed',
           ...(issues.length ? { issues, next_step: issues.some(issue=>issue.code==='revisit_purpose_missing')
             ? '每组 revisit_purpose 写一句回去看什么、为什么，明确无需回看时用 null。'
+            : issues.some(issue=>issue.code==='invalid_source_closing')
+            ? '只修列出的收尾字段。source_closing 填 status、实际片尾 segment_id 和不超过 300 字的 note。'
             : issues.some(issue=>issue.field.startsWith('revisits.'))
             ? '每条 revisits 写 {from_segment_id,to_segment_id,reason}，使用本组实际已登记的原声与讲解段 ID。单独的 segment_id 不表示回看关系。只修列出的组和字段。'
             : '只修列出的 point_id 和字段。buying_concern 只写在 point；exemplar 填单个 principle ID。' } : {}),

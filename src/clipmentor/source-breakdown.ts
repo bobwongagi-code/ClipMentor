@@ -1,7 +1,7 @@
 import {isCreatorFilmWorksheet, type CreatorFilmWorksheet} from './creator-teaching-quality';
 import {deliverySectionsFromDoc,deliveryTimeline,deliveryAudio} from './delivery-sections';
 import { isSourceReviewScope, type SourceReviewScope } from './source-alignment';
-import type { SourceClosingStatus } from '../../shared/clipmentor-handoff';
+import {isSourceClosingStatus, type SourceClosingStatus} from '../../shared/clipmentor-handoff';
 import type { ProjectDoc } from '../editor/types';
 import { sourceWindowForTimelineRange } from '../editor/sourceLimit';
 import {trackKind} from '../editor/timelineTypes';
@@ -112,10 +112,21 @@ function teachingBasis(value: unknown): value is NonNullable<SourceBreakdown['po
   return valid;
 }
 
+function invalidSourceClosingField(value: unknown) {
+  if (!row(value)) return 'source_closing';
+  if (!isSourceClosingStatus(value.status)) return 'source_closing.status';
+  if (!text(value.segment_id)) return 'source_closing.segment_id';
+  if (!text(value.note) || value.note.length > 300) return 'source_closing.note';
+}
+
 /** The point owns buying_concern. Only discard a verbatim copy at the write boundary. */
 export function prepareSourceBreakdownWrite(value: unknown, requireRevisitPurpose = false) {
   if (!row(value) || !Array.isArray(value.points)) return { record: value, issues: [] };
   const issues: Array<{ point_id: string; field: string; code: string }> = [];
+  if (value.source_closing !== undefined) {
+    const field = invalidSourceClosingField(value.source_closing);
+    if (field) issues.push({ point_id: 'source_closing', field, code: 'invalid_source_closing' });
+  }
   const points = value.points.map((point: unknown, index: number) => {
     if (!row(point) || point.teaching_basis === undefined) return point;
     const basis = point.teaching_basis;
@@ -154,12 +165,9 @@ export function prepareSourceBreakdownWrite(value: unknown, requireRevisitPurpos
 
 export function isSourceBreakdown(v: unknown): v is SourceBreakdown {
   if (!row(v)) return false;
-  const closing=v.source_closing;
   if (v.version !== 1 || (v.creator_quality !== undefined && !isCreatorFilmWorksheet(v.creator_quality)) || (v.review_scope !== undefined && !isSourceReviewScope(v.review_scope))
     || v.unselected_buyer_roles !== undefined && !isUnselectedBuyerRoles(v.unselected_buyer_roles)
-    || closing!==undefined&&(!row(closing)
-      || !['confirmed','weak_candidate','none'].some(status=>status===closing.status)
-      || !text(closing.segment_id)||!text(closing.note)||closing.note.length>300)
+    || v.source_closing!==undefined&&!!invalidSourceClosingField(v.source_closing)
     || !rows(v.segments, (s) => text(s.segment_id) && range(s.source_range_seconds)
       && strings(s.visible_evidence_ids) && strings(s.claim_evidence_ids) && strings(s.interpretation_evidence_ids) && strings(s.unknowns)
       && (s.inventory === undefined || isSourceInventory(s.inventory)))

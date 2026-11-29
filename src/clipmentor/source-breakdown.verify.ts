@@ -48,6 +48,14 @@ assert.deepEqual(prepareSourceBreakdownWrite(invalidRevisit).issues,[{
  point_id:'U1',field:'revisits.0',code:'expected_from_segment_id_to_segment_id_and_reason',
 }]);
 assert.deepEqual(prepareSourceBreakdownWrite(b).issues,[]);
+const wrongClosing={...b,source_closing:{decision:'weak_candidate',segment_id:b.segments.at(-1)!.segment_id,note:'原片仍有待核线索。'}};
+assert.deepEqual(prepareSourceBreakdownWrite(wrongClosing).issues,[{
+ point_id:'source_closing',field:'source_closing.status',code:'invalid_source_closing',
+}]);
+assert(!isSourceBreakdown(wrongClosing));
+assert(isSourceBreakdown({...b,source_closing:{
+ status:'weak_candidate',segment_id:wrongClosing.source_closing.segment_id,note:wrongClosing.source_closing.note,
+}}));
 
 for (const teaching_question of ['', ' ', null, ['question']]) {
   const invalid = structuredClone(b);

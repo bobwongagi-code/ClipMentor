@@ -18,7 +18,9 @@ export interface OpeningComparisonCriterion {
 }
 export type SourceWindow=[number,number];
 export type SourceAssetBinding={assetId:string;sha256:string};
-export type SourceClosingStatus='confirmed'|'weak_candidate'|'none';
+export const sourceClosingStatuses=['confirmed','weak_candidate','none'] as const;
+export type SourceClosingStatus=(typeof sourceClosingStatuses)[number];
+export const isSourceClosingStatus=(value:unknown):value is SourceClosingStatus=>sourceClosingStatuses.some(status=>status===value);
 export interface SourceTeachingGuidance {
  category:'teaching_decision'|'fact_boundary'|'material_suggestion'|'temporarily_unused';
  text:string;source:{who:string;reference:string};rationale:string;reconsiderWhen:string;
@@ -113,7 +115,7 @@ const sourceTeachingShape=(v:unknown):v is SourceTeachingCriterion=>handoffRecor
    &&[v.main,v.background].every(x=>boundedText(x,1000))
    &&sourceWindows(v.mainRanges)&&v.mainRanges.length>0&&sourceWindows(v.backgroundRanges))
  &&handoffRecord(v.closing)&&keys(v.closing,['status','note','evidenceRange'])
- &&typeof v.closing.status==='string'&&['confirmed','weak_candidate','none'].includes(v.closing.status)
+ &&isSourceClosingStatus(v.closing.status)
  &&boundedText(v.closing.note,300)&&sourceWindow(v.closing.evidenceRange);
 const sourcePerformanceShape=(v:unknown):v is SourcePerformanceCriterion=>handoffRecord(v)
  &&keys(v,['kind','source','evidence','quote','results'])&&v.kind==='source_performance'

@@ -144,6 +144,12 @@ try{
  assert.match(initialSelection.modelSchema(analysisSchema).description,/agent_observed_candidate/,'retain evidence status instructions');
  const legacyAppend=(typed.modelSchema(analysisSchema).input_schema.properties.records as {properties:Record<string,unknown>}).properties;
  assert(legacyAppend.points&&legacyAppend.blueprint,'legacy runs retain the original tools');
+ const modelSchema=initialSelection.modelSchema(analysisSchema);
+ const closingWrite={action:'set_source_breakdown',expectedRevision:9,reason:'replay',
+  actor:{operator:'fixture',executor:'fixture',instruction:'fixture',identity:'local_declared_not_authenticated'}};
+ const closing={segment_id:'closing',note:'Keep the result unconfirmed.'};
+ assert(!validateAgentToolInvocation(modelSchema,{...closingWrite,record:{source_closing:{...closing,decision:'weak_candidate'}}},[modelSchema]).ok);
+ assert(validateAgentToolInvocation(modelSchema,{...closingWrite,record:{source_closing:{...closing,status:'weak_candidate'}}},[modelSchema]).ok);
  const findOption=(kind:'evidence'|'frame'|'source',id:string)=>{
   for(let offset=0;;){
    const page=typed.list(kind,offset);
@@ -155,6 +161,24 @@ try{
  };
  const imported=native.evidence.at(-1)!;
  const importedId=findOption('evidence',imported.evidence_id);
+ const cited=typed.assetChoices().find(c=>c.id===full)!.selection;
+ const storyboardArgs=(ids:number[])=>({action:'update',assetId:cited,props:{clipmentorCreatorStoryboard:{
+  rows:[{source_range_seconds:[0,1],shot_ms:'Text on screen.',claim_evidence_ids:ids}],
+ }}});
+ const failedStoryboard=typed.resolveReferences('edit_asset',storyboardArgs([10001,10002]),'saved-document-write');
+ assert.equal(failedStoryboard.failure?.error,'reference_not_registered');
+ const shortenedStoryboard=typed.resolveReferences('edit_asset',{
+  ...storyboardArgs([importedId]),referenceRetry:failedStoryboard.failure!.referenceRetry,
+ },'retry-removed-a-slot');
+ assert.equal(shortenedStoryboard.failure?.error,'reference_retry_binding_changed');
+ const correctedStoryboard=typed.resolveReferences('edit_asset',{
+  ...storyboardArgs([importedId,importedId]),referenceRetry:failedStoryboard.failure!.referenceRetry,
+ },'retry-same-operation');
+ assert(!correctedStoryboard.failure);
+ assert.equal(correctedStoryboard.operation,'saved-document-write');
+ assert.deepEqual(correctedStoryboard.args.props,{clipmentorCreatorStoryboard:{
+  rows:[{source_range_seconds:[0,1],shot_ms:'Text on screen.',claim_evidence_ids:[imported.evidence_id]}],
+ }});
  const importedReceipt=findOption('source',observationId);
  const revisionArgs={action:'revise',collection:'evidence',id:importedId,
   record:{...imported,evidence_id:importedId,source_ids:[importedReceipt],meaning_zh:'保留原始出典'}};

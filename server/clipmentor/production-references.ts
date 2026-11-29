@@ -1,6 +1,7 @@
 import type {ProjectDoc} from '../../src/editor/types';
 import type {AgentToolSchema} from '../../src/agent/tool-schema';
 import {segmentEvidenceKinds} from '../../src/clipmentor/source-breakdown';
+import {sourceClosingStatuses} from '../../shared/clipmentor-handoff';
 import {digestValue} from '../agent-runs/store-values';
 
 export const productionReferenceTool='read_clipmentor_references';
@@ -26,6 +27,7 @@ export function resolveRegisteredId<T extends {id:string}>(value:unknown,rows:re
 }
 
 const assetFields=new Set(['assetId','asset_id','sourceAssetId','source_asset_id','assetIds','asset_ids']);
+const storyboardReferenceFields=new Set(['source_frames','visible_evidence_ids','claim_evidence_ids']);
 function hostOwnedId(action:unknown,path:string[]){
  if(action!=='append'||path.length!==3||path[0]!=='records')return;
  return path[1]==='evidence'?'evidence_id':path[1]==='transcripts'?'source_id':undefined;
@@ -176,6 +178,8 @@ export function productionReferenceSelection(getDoc:()=>ProjectDoc,sourceId:stri
    }}}};
    const {properties:recordsProperties,...records}=properties.records as {properties:Row}&Row;
    properties.record={...properties.record as Row,properties:{...references,segments:recordArray,points:{type:'array',items:point},units:{type:'array',items:unit},
+    source_closing:{type:'object',required:['status','segment_id','note'],properties:{
+     status:{type:'string',enum:sourceClosingStatuses},segment_id:{type:'string'},note:{type:'string',maxLength:300}}},
     plan:{type:'object',properties:{...references,phases:recordArray,delivery_sections:{type:'array',items:{
      type:'object',properties:{...references,picture:record}}}}}}};
    const evidenceRecord=allowOperatorEvidence?record:{...record,properties:{...references,
@@ -261,6 +265,10 @@ export function productionReferenceSelection(getDoc:()=>ProjectDoc,sourceId:stri
      return provided;
     };
     const converted=Array.isArray(value)?value.map((v,i)=>choose(v,i)):choose(value);
+    // Document rows cite sets of source evidence and decoded frames. Two
+    // offered choices can resolve to the same item during one correction.
+    if(name==='edit_asset'&&path.length===4&&path[0]==='props'&&path[1]==='clipmentorCreatorStoryboard'
+     &&path[2]==='rows'&&storyboardReferenceFields.has(field)&&Array.isArray(converted))return [field,[...new Set(converted)]];
     return [field,name==='read_project'&&field==='assetId'&&Array.isArray(converted)?converted.join(','):converted];
    }));
    if(newId)result[newId]='author-'+path[1]+'-'+digestValue([callId,path]).slice(0,24);
