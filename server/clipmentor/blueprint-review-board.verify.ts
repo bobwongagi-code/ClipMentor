@@ -337,6 +337,9 @@ try{
   assert.equal(panelReviewIssue('blueprint_opinion_scope_locked: 第 1 组第 2 句已确认保留。')?.message,'第 1 组第 2 句已确认保留。');
   assert.equal(panelReviewIssue('blueprint_opinion_scope_locked: 内部回执 /本地/工程')?.message,'请刷新后查看当前版本。');
   assert.equal(panelReviewIssue('provider error blueprint_opinion_scope_group: 第 2 组未收到修改意见。')?.message,'请刷新后查看当前版本。');
+  assert.deepEqual(panelReviewIssue("Error: I couldn't complete the requested operation because a tool failed (revise_clipmentor_analysis: reference_retry_binding_changed). No success was recorded for the failed operation."),
+   {kind:'binding',message:'同一处引用补调后仍未通过。已保留回执，待维护侧核对。'});
+  assert.equal(panelReviewIssue('copy_review_reference_binding_changed')?.message,'请刷新后查看当前版本。');
   const clarification='第 2 组，请写清要改的是第几句。';
   assert.equal(panelReviewIssue(new PanelReviewIssue('content',clarification))?.message,clarification);
   assert.equal(panelReviewIssue(new PanelReviewIssue('content',clarification+' 内部记录 /本地/目录'))?.message,'请查看当前蓝图，按需提交修改意见。');
