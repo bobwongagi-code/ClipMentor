@@ -3,6 +3,7 @@ import {creatorAuthorInstruction,creatorBlueprintFacts,creatorNarrationRelations
 import {productionWorkDeadline} from './production-shared-clock';
 import {recoveredAnalysisWrite,sourceBreakdownFailures} from './production-analysis-recovery';
 import {prepareAuthorPictures} from './production-author-pictures';
+import {reusePairedToolFrames} from './author-frame-reuse';
 import {prepareTeachingEdit,recordTeachingWriteFailure,resolveTeachingEdit,stopTeachingWrite,
  teachingEditMaterial,teachingEditSchema,teachingEditTargets,uneditedTeachingTargets} from './production-teaching-edits';
 import {productionReferenceSelection,productionReferenceTool,productionReferenceKinds} from './production-references';
@@ -1383,6 +1384,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
     :`${guidance}\n服务端制作任务；只使用可用工具。临时网关故障由系统在额度内处理；不要自行换服务或重提同一技术故障。不要等待逐阶段人工指令，不能调用本机Codex、文件脚本或自签审核。先读当前工程与现行稿，不读旧稿替代当前指针。阶段目标：${scopedAuthorData.goal}${recoveredSourceOperation?' 本轮已经完成连续观察，直接使用任务所附的只读回执。':''}${feedbackSource?' 完成本轮后，在最终回复末尾附 <feedback_summary>["位置：用户希望的效果", "另一位置：另一项要求"]</feedback_summary>。用中文归并本次意见的独立修改目标，通常2至5点，每点短句；保留范围、否定和条件，不逐句照抄口语，不添加要求或声称已解决。只用于页面显示，原始意见始终是修改与审核依据。不要为摘要追加模型调用或工具。':''}`,
    ...(task.input.humanBlueprintReview&&task.input.authorBackend==='codex'?{localProductionCodex:true as const}:{}),
    host:{signal:teachingAnalysis||referenceSelection||editTargets||authorPictures?AbortSignal.any([stage.signal,breakdownStop.signal]):stage.signal,
+    ...(picturePairing==='images'?{prepareModelMessages:reusePairedToolFrames}:{}),
     ...(teachingAnalysis?{afterFailure:sourceBreakdownFailures(breakdownStop)}:{}),
     ...(editTargets||authorPictures?{afterFailure:async(name,args,result)=>{
      if(name!=='revise_clipmentor_analysis')return;

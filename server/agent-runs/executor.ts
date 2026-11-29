@@ -162,14 +162,15 @@ async function runServerTurnOnce(
   );
   pushRunEvent(input.run, 'text-start', {});
   const options = serverProviderOptions(input.provider, input.apiMode, input.cacheMode);
+  const outgoingMessages = input.activation.host?.prepareModelMessages?.(prepared.messages) ?? prepared.messages;
   await input.activation.host?.beforeRequest();
-  const assertDispatch=await recordHandoffDispatch(input.run,'author',{backend:'api',model:input.run.model,instructions:input.instructions,messages:prepared.messages,schemas:modelSchemas},input.signal);
+  const assertDispatch=await recordHandoffDispatch(input.run,'author',{backend:'api',model:input.run.model,instructions:input.instructions,messages:outgoingMessages,schemas:modelSchemas},input.signal);
   input.signal.throwIfAborted();
   assertDispatch?.();
   const result = streamText({
     model: input.model,
     instructions: input.instructions,
-    messages: prepared.messages,
+    messages: outgoingMessages,
     tools,
     ...(options ? { providerOptions: options } : {}),
     maxOutputTokens: input.maxOutputTokens,

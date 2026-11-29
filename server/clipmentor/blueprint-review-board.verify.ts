@@ -449,6 +449,36 @@ try{
   assert(!unavailable.resolve({...write,record:{lines,plan:{phases:[later]}}},noWindow).failure);
   assert.equal(networks,0);
  });
+ await test('Author tool frames reuse only identical JPEGs still visible in the first paired prompt',async()=>{
+  const {reusePairedToolFrames}=await import('./author-frame-reuse');
+  const {toolResultModelOutput}=await import('../../src/agent/tool-result-output');
+  const one=Buffer.from('first JPEG fixture'),two=Buffer.from('second JPEG fixture');
+  const first={role:'user',content:[
+   {type:'text',text:JSON.stringify({picturePairing:{groups:[]}})},
+   {type:'text',text:JSON.stringify({source_frame:5})},
+   {type:'image',mediaType:'image/jpeg',image:new Uint8Array(one)},
+  ]} as const;
+  const output=toolResultModelOutput({__images:[
+   {frame:5,base64:one.toString('base64')},
+   {frame:5,base64:two.toString('base64')},
+   {frame:6,base64:one.toString('base64')},
+  ]});
+  const result={type:'tool-result',toolCallId:'check',toolName:'view_asset_frames',output} as const;
+  const tool={role:'tool',content:[result,{...result,toolName:'view_timeline_frames'}]} as const;
+  const original=[{...first,content:[...first.content]},{...tool,content:[...tool.content]}];
+  const [sentFirst,sentTool]=reusePairedToolFrames(original);
+  assert.equal(sentFirst,original[0]);
+  assert(sentTool.role==='tool'&&sentTool.content[0].type==='tool-result');
+  const projected=sentTool.content[0].output;
+  assert(output.type==='content'&&projected.type==='content');
+  assert.equal(projected.value[0].type,'text');
+  assert.match((projected.value[0] as {text:string}).text,new RegExp('source_frame=5.*'+hash(one)));
+  assert.deepEqual(projected.value.slice(1),output.value.slice(1));
+  assert.equal(output.value[0].type,'file');
+  assert.equal(sentTool.content[1],tool.content[1]);
+  const compacted=original.slice(1);
+  assert.equal(reusePairedToolFrames(compacted),compacted);
+ });
  await test('Panel Storyboard creates a reusable local image from the bound original',async()=>{
   const {createPanelStoryboard}=await import('./production-panel-delivery');
   const project=clone(bindings[0]),signal=new AbortController().signal;

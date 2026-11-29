@@ -1,5 +1,5 @@
 import { reserveHandoff } from '../clipmentor/handoff';
-import { jsonSchema, tool } from 'ai';
+import { jsonSchema, tool, type ModelMessage } from 'ai';
 import { policyForTool } from '../../src/agent/execution-policy';
 import { ToolActivation } from '../../src/agent/tool-activation';
 import type { AgentToolSchema } from '../../src/agent/tool-schema';
@@ -25,6 +25,7 @@ import {
 
 export interface ServerToolHost {
   modelSchema?(schema:AgentToolSchema):AgentToolSchema;
+  prepareModelMessages?(messages: ModelMessage[]): ModelMessage[];
   resolveReferences?(name:string,args:Record<string,unknown>,callId:string):{
     args:Record<string,unknown>; operation?:string; failure?:Record<string,unknown>; stop?:()=>void;
   };
