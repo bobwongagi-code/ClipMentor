@@ -1628,6 +1628,15 @@ try{
  assert.equal(deliveryReview([opening],[{...reviewRow,opening_comparison:{...reviewRow.opening_comparison,invitation_quote:undefined}}],fixed).verdict,'insufficient_evidence');
  for(const copy of [question.replace('135','1350'),question.replace('135','135.1'),question.replace('Revenue','GMV')])
   assert.equal(confirmedOpeningResultsMatch(hook(copy),fixed.results!),false);
+ const greenResults={views:'5.77m',units:'8.59k',revenue:'RM115.91k'};
+ const natural='Produk yang sama, tapi macam mana video ini boleh dapat 5.77 juta tontonan, 8.59 ribu unit terjual dan revenue RM115.91 ribu? Jom tengok cara dia rakam.';
+ assert(confirmedOpeningResultsMatch(hook(natural),greenResults));
+ for(const copy of [natural.replace('5.77 juta','5.77 ribu'),natural.replace('8.59 ribu','85.9 ribu'),
+  natural.replace('RM115.91 ribu','RM115.91 juta')])
+  assert.equal(confirmedOpeningResultsMatch(hook(copy),greenResults),false);
+ const captionMismatch=hook(natural);
+ captionMismatch.line.caption_lines=[natural.replace('8.59 ribu','8.59 juta')];
+ assert.equal(confirmedOpeningResultsMatch(captionMismatch,greenResults),false);
  const cta={...opening,section_id:'new_contact',kind:'creator_invitation',picture:{asset_id:'cta',
   layout:{kind:'recruitment_card',poster:{asset_id:'cta',src:'/media/uploads/cta.png',sha256:'a'.repeat(64)}}}} as DeliverySection;
  const ctaResult={...reviewRow,section_id:'new_contact',ending_picture:{asset_id:'cta',view:'planned_composition',both_visible:'yes',observation:'The original poster shows both the palette and commission.'}};

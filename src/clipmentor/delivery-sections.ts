@@ -10,14 +10,21 @@ type Row=Record<string,unknown>;
 const row=(v:unknown):v is Row=>!!v&&typeof v==='object'&&!Array.isArray(v);
 const text=(v:unknown):v is string=>typeof v==='string'&&!!v.trim();
 const strings=(v:unknown):v is string[]=>Array.isArray(v)&&v.length>0&&v.every(text)&&new Set(v).size===v.length;
+const spokenScale={k:'ribu',m:'juta',b:'bilion'} as const;
+function openingNumberForms(value:string){
+ const suffix=value.slice(-1).toLowerCase();
+ const word=Object.hasOwn(spokenScale,suffix)?spokenScale[suffix as keyof typeof spokenScale]:undefined;
+ return word?[value,value.slice(0,-1)+' '+word]:[value];
+}
 function openingMetricsMatch(line:string,results:NonNullable<OpeningComparisonCriterion['results']>){
  const includes=(line:string,value:string)=>{
   const literal=value.replace(/[.*+?^${}()|[\]\\]/g,'\\$&').replace(/\s+/g,'\\s+');
   return new RegExp('(?:^|[^\\p{L}\\p{N}.,])'+literal+'(?![\\p{L}\\p{N}]|[.,]\\p{N})','iu').test(line);
  };
- const views=[`${results.views} tontonan`,`tontonan ${results.views}`,`ditonton ${results.views} kali`];
- const units=[`${results.units} unit terjual`,`${results.units} unit dijual`,`terjual ${results.units} unit`,`jualan ${results.units} unit`];
- return views.some(metric=>includes(line,metric))&&units.some(metric=>includes(line,metric))&&includes(line,'Revenue '+results.revenue);
+ const views=openingNumberForms(results.views).flatMap(value=>[`${value} tontonan`,`tontonan ${value}`,`ditonton ${value} kali`]);
+ const units=openingNumberForms(results.units).flatMap(value=>[`${value} unit terjual`,`${value} unit dijual`,`terjual ${value} unit`,`jualan ${value} unit`]);
+ const revenue=openingNumberForms(results.revenue).map(value=>'Revenue '+value);
+ return [views,units,revenue].every(metric=>metric.some(form=>includes(line,form)));
 }
 export function confirmedOpeningResultsMatch(section:DeliverySection,results:NonNullable<OpeningComparisonCriterion['results']>){
  return [section.line.narration_ms,section.line.caption_lines.join(' ')].every(line=>openingMetricsMatch(line,results));
