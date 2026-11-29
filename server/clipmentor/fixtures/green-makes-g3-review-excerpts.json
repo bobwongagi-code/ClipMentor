@@ -1,0 +1,51 @@
+{
+  "scope": "Green Makes U03 isolated review receipt excerpts. The physical observations were recorded separately.",
+  "initial": {
+    "revision": "v3-95fef09f",
+    "providerCalls": 0,
+    "rawSha256": "bd6480a1f4a4cd6a827f58692de5f58589ca97972c3e107fccbd7322dd40b881",
+    "unit": "U03",
+    "narration": {
+      "status": "fix",
+      "check": "fix",
+      "line": "L03"
+    },
+    "picture": {
+      "status": "fix",
+      "frame": 16,
+      "seconds": 51.63333333333333,
+      "sha256": "d1c8412b0ebe7177e349d119a49a1d2d7202522d4fbe8fbd188b45f5ea24eb5e",
+      "originalReason": "帧15尚可找部分唇面和透明杯缘；回看尾样帧16已是三条手背试色，不能在该帧读杯缘或唇面。计划短标只在两者仍同框时有对象。"
+    },
+    "crossGroupFrameRejected": true,
+    "discrepancy": "第16帧绑定到U03并准确回读。人工看到杯缘和唇面，原判将其认作手背试色。归入画面识别错误，另保留L03实际口播退回。"
+  },
+  "localReview": {
+    "revision": "v3-ee1435c0",
+    "providerCalls": 0,
+    "rawSha256": "d9ee33e45a6b20bf44828e8de8b426582d73912c4d94c95b6cb7cca3e7034d99",
+    "unit": "U03",
+    "narration": {
+      "status": "ok",
+      "check": "ok",
+      "line": "L03"
+    },
+    "picture": {
+      "status": "fix",
+      "frame": 1,
+      "seconds": 48.8,
+      "sha256": "52dcc1a79c22660628c70cd76a24f9b58d750ea6947b9a4b34e1657a4d762646",
+      "originalReason": "回跳值得看的是偏杯后两处观察位置如何同时出现，但 L03 的现行回看入点只有亮唇和唇旁手指，杯和杯缘还没出现；后段才有两处同框，不能当作入点已对上口播。"
+    },
+    "crossGroupFrameRejected": true,
+    "targets": [
+      {
+        "unitId": "U03",
+        "action": "set_picture_plan",
+        "phaseIndex": 2,
+        "location": "第 3 组 U03 .phases[1]"
+      }
+    ],
+    "discrepancy": "现行代码保留L03口播通过，只留下U03画面入点的退回。"
+  }
+}

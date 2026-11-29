@@ -11,6 +11,7 @@ import narrationCounterexample from './fixtures/judydoll-final-narration-v3-d00d
 import selectionFixture from './fixtures/judydoll-teaching-selection.json';
 import exemplars from './fixtures/exemplar-teaching-comparison-20261121.json';
 import humanTeachingCalibration from './fixtures/human-teaching-calibration.json';
+import greenMakesReviewExcerpts from './fixtures/green-makes-g3-review-excerpts.json';
 import teachingPurpose from '../../src/agent/skills/clipmentor/references/teaching-purpose.json';
 import accepted from '../../src/clipmentor/fixtures/production-saved-projects-20261028.json';
 import { projectDoc } from '../external-agent/offline-runtime.verify-fixtures';
@@ -354,6 +355,47 @@ try{
   const {registerGroupedPlayback}=await import('../../src/clipmentor/source-breakdown');
   registerGroupedPlayback(local.clipMentorAnalysis!.source_breakdown!.units[0],currentPlan,{lines:currentLines});
   currentPlan.lines=currentLines.map((line:Record<string,unknown>)=>({...line,picture:'保留画面说明',source_range_seconds:[0,3]}));
+  // Map the saved receipt excerpts onto a portable project's existing group and picture phase.
+  // This exercises repair routing. The archived judgments about the pixels stay verbatim.
+  const unitId=local.clipMentorAnalysis!.blueprint[0].unit_id;
+  const phaseIndex=currentPlan.phases.findIndex((phase:{line_id?:string})=>phase.line_id===firstLine);
+  assert(phaseIndex>=0);
+  const replayWindow=currentPlan.phases[phaseIndex].source_range_seconds as [number,number];
+  for(const excerpt of [greenMakesReviewExcerpts.initial,greenMakesReviewExcerpts.localReview]){
+   const pictureFinding={unitId,reason:excerpt.picture.originalReason};
+   const narrationFinding={unitId,reason:'这句缺少同时查看两处的用途。'};
+   const narrationStatus=excerpt.narration.status==='fix'?'fix':'ok';
+   const replayReport:typeof report={...report,affected_unit_ids:[],narration_checks:[{
+    unit_id:unitId,point_id:currentLines[0].point_ids[0],status:narrationStatus,reason:narrationFinding.reason,line_id:firstLine,
+   }],creator_checks:{film:[],groups:[{
+    unit_id:unitId,analogy:{status:'unresolved',answer:'本次只回放画面归类。'},
+    checks:[{question:'picture_support',status:'fix',answer:pictureFinding.reason,frame_index:excerpt.picture.frame}],
+   }]}};
+   const frame={index:excerpt.picture.frame,unit:unitId,lineIds:[firstLine],row:unitId+'/'+phaseIndex,
+    window:replayWindow,seconds:replayWindow[0],sha256:excerpt.picture.sha256};
+   const priorSlots=Array.from({length:frame.index-1},()=>({unit:'U-02'}));
+   const reportGroups=[{unit_id:unitId}];
+   assert.deepEqual(creatorPictureReview(reportGroups,replayReport.creator_checks,[...priorSlots,frame]),{
+    pending:[],unlocatedFixes:[],
+   });
+   const foreignFrame={...frame,unit:'U-02'};
+   assert.deepEqual(creatorPictureReview(reportGroups,replayReport.creator_checks,[...priorSlots,foreignFrame]),{
+    pending:[unitId],unlocatedFixes:[],
+   });
+   const findings=narrationStatus==='fix'?[pictureFinding,narrationFinding]:[pictureFinding];
+   const replay=createTeachingRepairScope(local,'actual-version','policy','copy_review',replayReport,
+    excerpt.revision,[frame],findings);
+   const edits=teachingEditTargets(replay,local)!;
+   assert.deepEqual(edits.map(({action})=>action),narrationStatus==='fix'?
+    ['set_copy_candidate','set_picture_plan']:['set_picture_plan']);
+   assert.equal(edits.find(edit=>edit.action==='set_picture_plan')?.phaseIndex,phaseIndex+1);
+   const crossed={...replay,frames:[foreignFrame]};
+   assert.deepEqual(teachingEditTargets(crossed,local),[],'a frame from another group does not locate a repair');
+   const otherWindow={...frame,window:[replayWindow[0],replayWindow[1]+1] as [number,number]};
+   assert.deepEqual(teachingEditTargets({...replay,frames:[otherWindow]},local),[],
+    'a different window in the same group does not locate a repair');
+  }
+  console.log('PASS Green Makes review excerpts preserve copy status and route picture repair to the cited window');
   const localFinding={unitId:'U-01',reason:'Explain the purpose in the named line.'};
   const localReport={...report,affected_unit_ids:[],narration_checks:[
    {unit_id:'U-01',point_id:'fixture-first',status:'fix' as const,reason:localFinding.reason,line_id:firstLine},
