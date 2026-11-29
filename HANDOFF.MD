@@ -13,7 +13,8 @@
 - 两份 Green Makes 原判在现行代码上零调用复放，记录见 `green-makes-review-classification.bYuIVFa9`。首稿原判引用的第 16 帧确实属于 U03 且与送审文件一致，误差是看图时把杯缘和唇面认成手背试色。首稿 L03 的用途缺口同时成立。局部复审原判重放保留口播通过，只定位 U03 的回看窗口；故意让画面退回引用外组帧会被拒。维护判断与原判分开保留。
 - [配对帧前移与首稿验证冻结方案](/Users/wangbo5/Documents/VibeCoding/skills/ClipMentor/production/规则落实机制-20261119/ClipMentor-配对帧前移与首稿验证冻结方案.md) 已汇入关系句实验、局部返修实测和原判回放。实现验收要读回实际写稿请求及送审窗口。新原片 A/B 只比较写稿请求中是否附配对帧，零调用通过并完成代码复审后提交抽样和验收表，取得当次授权再运行。
 - 配对帧已接入蓝图作者的内部 API Chat 试验入口。A、B 文字和窗口选项相同，B 在同一请求附原片 JPEG；代码把选择写入本句第一个讲解阶段，后续只改口播或片尾时保留该窗口。无可用配对帧时继续使用已登记证据。三轮对抗复审覆盖首阶段与局部保存、逐帧与审核顺序、来源窗口在写稿期间被改和试验成本。Green Makes 两版零调用绑定和 TeaShell 单组抽样见 [验收资料](/Users/wangbo5/.openchatcut/clipmentor-delivery-audit.WBus5yEv/author-picture-pairing.mFgaEXZs)。实际送图字节按每个出站请求累计，缓存节省的是本地取帧。
-- TeaShell 单组运行器的正反例皆通过本地模拟。两格读取同一份来源声明，原片上下文 69.8–85.3 秒有未登记处，固定播放有连续登记的 76.8–84.2 秒。两格分别试读原片、走正式候选保存、冷读新稿再送真实入点帧，盲审包只带匿名样本、现行口播和实际画面。重复写入错误第二次即停。模拟审核回执无效也照实留档，只发一次。外部调用 0。按冻结方案等 TeaShell A/B 当次授权。[运行器零调用复验](/Users/wangbo5/.openchatcut/clipmentor-delivery-audit.WBus5yEv/author-picture-pairing.mFgaEXZs/TeaShell-运行器零调用复验.json)
+- TeaShell 单组运行器的正反例皆通过本地模拟。原片上下文 69.8–85.3 秒有未登记处，两格固定播放有连续登记的 76.8–84.2 秒。作者读原片并保存候选后，由宿主冷读现行口播及入点帧，匿名包只送一次独立审核。重复写入错误第二次即停，无效审核回执原样留档。[运行器零调用复验](/Users/wangbo5/.openchatcut/clipmentor-delivery-audit.WBus5yEv/author-picture-pairing.mFgaEXZs/TeaShell-运行器零调用复验.json)
+- TeaShell 第 3 组在 `7d29a7fd` 以 ABBA 顺序完成 16 份首稿和独立盲审，自动返修和技术失败均为 0。B 提前看到配对帧后，入点原判和全过数从 2/8 到 7/8，按原片复核为 1/8 到 7/8。分歧来自 82.067 秒托触遮挡，模型原判照存。其余四项均为 8/8，证据越界为 0。每份写稿仍两次模型请求，B 的配对帧随请求再次传输，图片编码字节中位数从 234,906 到 1,037,654，端到端中位数从 90.3 秒到 164.2 秒。满足继续试验门槛，保持现有试验入口，独立新原片复验后再决定常规启用。[实跑结论与证据](/Users/wangbo5/.openchatcut/clipmentor-delivery-audit.WBus5yEv/author-picture-pairing.mFgaEXZs/teashell-live.wU1Vi7v7/TeaShell-配对帧AB实跑结论.md)
 
 ### Blueprint delivery implementation and verification
 
