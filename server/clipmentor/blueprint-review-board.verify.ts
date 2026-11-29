@@ -340,6 +340,9 @@ try{
   assert.equal(panelReviewIssue('provider error blueprint_opinion_scope_group: 第 2 组未收到修改意见。')?.message,'请刷新后查看当前版本。');
   const referenceRetryIssue=panelReviewIssue("Error: I couldn't complete the requested operation because a tool failed (revise_clipmentor_analysis: reference_retry_binding_changed). No success was recorded for the failed operation.");
   assert.deepEqual(readReviewIssue(referenceRetryIssue),{kind:'binding',message:'同一处引用补调后仍未通过。已保留回执，待维护侧核对。'});
+  const limited=panelReviewIssue('Error: 已用完自动返修额度。未解决：本组现行口播没有交代观察用途。');
+  assert.deepEqual(readReviewIssue(limited),{kind:'content',message:blueprintNotices.repairLimitReached});
+  assert.equal(panelReviewIssue('Error: model budget exhausted')?.message,undefined,'technical limits stay separate from content repair exhaustion');
   assert.equal(panelReviewIssue('copy_review_reference_binding_changed')?.message,'请刷新后查看当前版本。');
   const clarification='第 2 组，请写清要改的是第几句。';
   assert.equal(panelReviewIssue(new PanelReviewIssue('content',clarification))?.message,clarification);
