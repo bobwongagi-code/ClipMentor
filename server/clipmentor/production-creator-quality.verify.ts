@@ -13,6 +13,7 @@ import type {ProjectDoc} from '../../src/editor/types';
 import {parseProductionSourceCriteria,sourcePerformanceCriterion,sourceTeachingCriterion} from '../../shared/clipmentor-handoff';
 import {planReviewBoards,requiredReviewViewIssues} from './blueprint-review-board';
 import {blueprintRepairStopped,repeatedPictureRepair} from './production-decisions';
+import {creatorExemplars} from './creator-exemplar-cards';
 import {captureCreatorReference,creatorBlueprintFacts,creatorNarrationRelationships,creatorOpeningMetricsValid,creatorRegressionGaps,creatorReviewIssues,creatorAuthorInstruction,creatorRubricFindings,
  creatorReviewWorksheet,creatorWorksheetGaps,readCreatorChecks,type CreatorConfirmedReference} from './production-creator-quality';
 import {teachingSourceEvidence} from './production-teaching-baseline';
@@ -30,6 +31,9 @@ const registeredEvidence=(doc:ProjectDoc)=>new Set(teachingSourceEvidence(doc.cl
 const shape=(doc:ProjectDoc)=>({value:doc,sha256:'0'.repeat(64),hashMode:'project' as const,assertUnchanged:async()=>{},
  embedded:true,qualityRules:'v1' as const});
 const strictDoc=structuredClone(grouped) as unknown as ProjectDoc;
+const contactExample=creatorExemplars.get('GM-P04')!;
+assert.match(contactExample.limit,/接触被挡住时只写可见位置/u);
+assert.match(creatorAuthorInstruction(strictDoc).judgment.join(' '),/决定句、教学方法和口播都须守住同一证据边界/u);
 const unit=strictDoc.clipMentorAnalysis!.source_breakdown!.units[0];
 const {plan,candidate}=current(strictDoc,unit.unit_id);
 assert(candidate.lines.length>1);
