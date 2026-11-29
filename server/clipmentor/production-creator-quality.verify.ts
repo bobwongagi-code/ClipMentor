@@ -16,6 +16,7 @@ import {blueprintRepairStopped,repeatedPictureRepair} from './production-decisio
 import {captureCreatorReference,creatorBlueprintFacts,creatorNarrationRelationships,creatorOpeningMetricsValid,creatorRegressionGaps,creatorReviewIssues,creatorAuthorInstruction,creatorRubricFindings,
  creatorReviewWorksheet,creatorWorksheetGaps,readCreatorChecks,type CreatorConfirmedReference} from './production-creator-quality';
 import {teachingSourceEvidence} from './production-teaching-baseline';
+import {frozenTeachingTopics,sourceTeachingAdvice} from './production-source-policy';
 
 let providerCalls=0;
 globalThis.fetch=async()=>{providerCalls++;throw Error('Creator replay forbids provider calls');};
@@ -40,6 +41,7 @@ plan.creator_conclusion_line_id=candidate.lines.find((line:Row)=>line.point_ids.
 assert.equal(creatorRegressionGaps(creatorBlueprintFacts(strictDoc)).length,0);
 
 const before=captureCreatorReference(strictDoc,'v3-00000000','a'.repeat(64),{[unit.unit_id]:'fixture-decision'});
+assert(before.groups[0].pictures?.some(picture=>picture.stage==='explanation'&&picture.picture.trim()));
 const hostedFacts=creatorBlueprintFacts(strictDoc).map(group=>({...group,decision:'fixture-decision'}));
 assert.equal(creatorRegressionGaps(hostedFacts,before).length,0);
 const relationship={category:'teaching_decision',text:'Show both objects',source:{who:'Editor',reference:'Confirmed selection'},
@@ -48,6 +50,19 @@ const relationship={category:'teaching_decision',text:'Show both objects',source
 const criterion={kind:'source_teaching',source:{assetId:'source',sha256:'0'.repeat(64)},quote:'Confirmed selection',
  closing:{status:'none',note:'No source closing',evidenceRange:[0,1]},guidance:[relationship]};
 assert.deepEqual(parseProductionSourceCriteria([criterion]),[criterion]);
+const original=strictDoc.clipMentorAnalysis!.source;
+const matchingCriterion={...criterion,source:{assetId:original.asset_id,sha256:original.sourceContentHash}};
+const panelInput={sourceAssetId:original.asset_id,doneCriteria:[matchingCriterion],panelDelivery:{creatorReference:before,salesAssetHash:before.salesSha256}};
+const topics=frozenTeachingTopics(strictDoc,{input:panelInput as never})!;
+const localAdvice=(doc:ProjectDoc,input=panelInput)=>sourceTeachingAdvice(topics,doc,{input:input as never});
+assert('approvedPictures' in localAdvice(strictDoc));
+assert(!('approvedPictures' in localAdvice(strictDoc,{...panelInput,panelDelivery:{...panelInput.panelDelivery,salesAssetHash:'b'.repeat(64)}})));
+const otherOriginal=structuredClone(strictDoc);
+otherOriginal.clipMentorAnalysis!.source.sourceContentHash='b'.repeat(64);
+assert(!('approvedPictures' in localAdvice(otherOriginal)));
+const legacy=structuredClone(before);
+delete legacy.groups[0].pictures;
+assert(!('approvedPictures' in localAdvice(strictDoc,{...panelInput,panelDelivery:{...panelInput.panelDelivery,creatorReference:legacy}})));
 for(const guidance of [{...relationship,narrationRelationship:' '},{...relationship,confirmedDecisionId:undefined},
  {...relationship,category:'fact_boundary'}])
  assert.throws(()=>parseProductionSourceCriteria([{...criterion,guidance:[guidance]}]),/source_criteria_invalid/);

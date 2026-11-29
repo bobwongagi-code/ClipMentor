@@ -158,6 +158,12 @@ interface GroupReference {
   originalSeconds: number;
   sentences: number;
   longestSentence: number;
+  pictures?: Array<{
+    stage: 'original'|'explanation';
+    source_range_seconds: [number,number];
+    selected?: Array<{source_range_seconds:[number,number];purpose:string}>;
+    picture: string;
+  }>;
 }
 
 export interface CreatorConfirmedReference {
@@ -167,6 +173,9 @@ export interface CreatorConfirmedReference {
   groups: GroupReference[];
 }
 
+const referenceRange=(value:unknown):value is [number,number]=>Array.isArray(value)&&value.length===2
+  &&value.every(n=>typeof n==='number'&&Number.isFinite(n)&&n>=0)&&value[0]<=value[1];
+
 export function isCreatorConfirmedReference(value: unknown): value is CreatorConfirmedReference {
   if (!row(value) || typeof value.revision !== 'string' || !/^v[0-9]+-[a-f0-9]{8,64}$/u.test(value.revision)
     || ![value.originalSha256,value.salesSha256].every(item => typeof item === 'string' && /^[a-f0-9]{64}$/u.test(item))
@@ -174,7 +183,12 @@ export function isCreatorConfirmedReference(value: unknown): value is CreatorCon
   return value.groups.every(item => row(item) && creatorAnswer(item.id)
     && typeof item.originalSeconds === 'number' && item.originalSeconds > 0 && Number.isFinite(item.originalSeconds)
     && [item.sentences,item.longestSentence].every(count => Number.isSafeInteger(count) && Number(count) >= 0)
-    && (item.sentences === 0) === (item.longestSentence === 0))
+    && (item.sentences === 0) === (item.longestSentence === 0)
+    && (item.pictures===undefined||Array.isArray(item.pictures)&&item.pictures.every(picture=>row(picture)
+      &&(picture.stage==='original'||picture.stage==='explanation')&&referenceRange(picture.source_range_seconds)
+      &&typeof picture.picture==='string'&&!!picture.picture.trim()
+      &&(picture.selected===undefined||Array.isArray(picture.selected)&&picture.selected.every(selection=>row(selection)
+        &&referenceRange(selection.source_range_seconds)&&typeof selection.purpose==='string'&&!!selection.purpose.trim())))))
     && new Set(value.groups.map(item => item.id)).size === value.groups.length;
 }
 
@@ -191,7 +205,18 @@ export function captureCreatorReference(doc: ProjectDoc, revision: string, sales
     throw Error('creator_reference_group_mapping_invalid');
   const reference = {
     revision, originalSha256: doc.clipMentorAnalysis?.source.sourceContentHash, salesSha256,
-    groups: facts.map(group => ({ id: units[group.unit_id], originalSeconds: group.originalSeconds, ...creatorCopyMeasures(group.lines) })),
+    groups: facts.map(group => {
+      const pictures=group.phases.flatMap((phase):NonNullable<GroupReference['pictures']>=>{
+        const {mode,picture}=phase,range=phase.source_range_seconds??phase.source_seconds;
+        if((mode!=='original'&&mode!=='explanation')||!referenceRange(range)||typeof picture!=='string'||!picture.trim())return [];
+        const selected=Array.isArray(phase.context_source_ranges)?phase.context_source_ranges.flatMap(entry=>
+          row(entry)&&referenceRange(entry.source_range_seconds)&&typeof entry.purpose==='string'&&entry.purpose.trim()
+            ?[{source_range_seconds:entry.source_range_seconds,purpose:entry.purpose}]:[]):[];
+        return [{stage:mode,source_range_seconds:range,picture,...(selected.length?{selected}:{})}];
+      });
+      return {id:units[group.unit_id],originalSeconds:group.originalSeconds,...creatorCopyMeasures(group.lines),
+        ...(pictures.length?{pictures}:{})};
+    }),
   };
   if (!isCreatorConfirmedReference(reference)) throw Error('creator_reference_projection_invalid');
   return reference;

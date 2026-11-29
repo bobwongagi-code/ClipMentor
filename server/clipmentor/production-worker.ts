@@ -1424,15 +1424,16 @@ export async function productionAuthorTaskData(task:ProductionTask,doc:ProjectDo
    instruction:task.input.panelDelivery?.blueprintQuality==='v1'
     ?task.stage==='analysis'
       ?'先按原片为每组选定拍法、效果和删去的损失。拆解原片钩子时登记 hook_curiosity:{point_id,question} 指向本组主讲。'
-      :'按已核定的 decision 和 first_glance 写本组口播。讲清镜头为什么这样取舍。部位和动作细节用实际画面与短标承担。选题变更走现有独立核验。'
+      :'先从本组原片选能兑现 decision 和 first_glance 的画面，再写本组口播。先确认在所选窗里观众该看哪里、具体能看懂什么；把示范、过渡与结果分开判断。用现有 picture、context_source_ranges 和短标交接。选题变更走现有独立核验。'
     :task.stage==='analysis'
     ?'在各有主讲口播的组选题 teaching_selection.first_glance 写一条白话，讲她怎么拍、达人一眼得到什么。确实拆解原片钩子时，另填 hook_curiosity:{point_id,question}，指到本组负责钩子的主讲点，写清观众具体想弄明白什么。'
     :'直接从已核 first_glance 写马来语。hook_curiosity 只负责留下这个具体问题，讲解兑现拍法和效果。返修用审核定位哪句话漏了这个意思，先替换弱句，避免把审核备注、部位或动作清单写进口播。改选题走现有分析和独立核验，写稿时不改卡迁就返修。'
   }}:{}),
   ...(task.input.panelDelivery?.selectionPolicy==='v1'&&['analysis','blueprint'].includes(task.stage)
    ?{teachingSelectionContract:'v1'}:{}),
-  ...(frozenTopics?{selectionAdvice:sourceTeachingAdvice(frozenTopics),
+  ...(frozenTopics?{selectionAdvice:sourceTeachingAdvice(frozenTopics,doc,task),
    selectionAdviceInstruction:'selectionAdvice 来自本任务已登记的声明，直接用作分析输入。已确认决定和事实边界保留，声明本身无需写入证据。每个教学点引用本点最能说明拍法的真实依据，分别交代各镜头能证明什么。新发现可作选题建议。收尾按 sourceClosing 处置。'
+    +'若给出 approvedPictures，使用当前 sourceAssetId 回看对应窗，先看旧稿让观众看哪里、为什么能看懂，再决定本版画面。可以换同源片段；在现有画面计划里交代替代窗怎样保住读图任务。档案说明是取舍参考，不能替代对当前画面的核对。'
     +('reviewViews' in frozenTopics&&frozenTopics.reviewViews?.length?
      '同一组正式画面须覆盖 requiredReviewViews。给每处选所登记证据内的实际窗，用 labels、labels_zh 保存同一对短标，在该句对应 phase.context_source_ranges 的 purpose 明确写该短标。不同部位分别登记。不能把动作照片写成连续播放。':'')}:{}),
   ...(task.sharedProduction?.prepared?{sharedBody:{end_frame:task.sharedProduction.endFrame,
@@ -1466,7 +1467,7 @@ export async function productionAuthorTaskData(task:ProductionTask,doc:ProjectDo
     instruction:'原片 Storyboard 是另一个交付文档，不是教学蓝图。用原片证据整理逐段的镜头动作说明与原片信息，按三列 PDF 组织，不交零散听写或空白动作栏。若 storyboardAssetId 缺失，先用现有 edit_asset 更新 sourceAssetId，props 仅写 clipmentorCreatorStoryboard:{source_sha256,rows:[{source_range_seconds:[起,止],source_frames:[已核原帧],shot_ms:马来语客观动作说明,information_ms:马来语原片信息整理,visible_evidence_ids:[可见证据],claim_evidence_ids:[原话证据]}]}。各行连续覆盖完整原片，每行用半开区间内的 1–2 个原帧，至少一帧须能回读为本行所用的每条本地可见证据的支撑帧。没有可回读的连续视听原话回执时，claim_evidence_ids 保持空数组，信息栏只写实际所见；本机听写候选仍可用于蓝图的原话证据。工具会返回本片文档封面资产ID，再将它绑定到已合作片尾；不新增配音或模型调用步骤。'}}),
    instructions:(task.input.panelDelivery.audience?`本次只制作 ${task.input.panelDelivery.audience}，保留一个 performance_opening 和该达人阶段的一个 creator_invitation。`:'在现行 picture_plan.delivery_sections 登记一个 performance_opening 和两个 creator_invitation，分别使用 section_id new_contact、existing_partner。')+'每段各有独立 line_id、马来语口播、同文字幕、中文、图片绑定和对应证据。'+
    '交付段与正文句字段不同。交付段用嵌套 line:{line_id,narration_ms,caption_lines,meaning_zh,labels:[]}。picture.description 必填，voice:{provider,voiceId,speed:1}。分两次保存：先逐组补正文 phases，再用现行计划增补交付段。'+
-   '片头参照 NIUMO V7 和 Green Makes 定稿。picture.layout={kind:original_underlay,source:{asset_id,src,sha256},range:[原片起止秒],shade:0.63,show_sales:布尔,headline:[成绩标题各行],transition:[同款提问和邀请看拍法各行]}。用本片原片压暗铺底、同款提问、接清晰原片。浮层每行不超过 '+openingMaxLineCharacters+' 字符；口播和字幕保持完整。只有冻结 salesEvidenceId 时，绑定 salesAssetId 作成绩前景并引用该证据；否则 picture 用 productAssetId 作商品身份证据，show_sales=false，headline=[]，不上商品静图或未确认数字。新建联 picture 用 ctaAssetId，evidence_ids 引用 newContactEvidenceId，默认 layout={kind:recruitment_card,poster:{asset_id:ctaAssetId,src,sha256:ctaAssetHash}}，原海报整图等比适配，不自制替代卡。只有本项目原话明确要求分裁时才用 product_commission，保留商品与佣金同屏及素材身份。参照只比较构图，不作为上屏素材或本项目业绩事实。口播不替海报中的未核条件追加承诺，保留联系合作动作。'+
+   '片头用本片已确认的成绩和同款提问引出拍法。picture.layout={kind:original_underlay,source:{asset_id,src,sha256},range:[原片起止秒],shade:0.63,show_sales:布尔,headline:[成绩标题各行],transition:[同款提问和邀请看拍法各行]}。用本片原片压暗铺底、同款提问、接清晰原片。浮层每行不超过 '+openingMaxLineCharacters+' 字符；口播和字幕保持完整。只有冻结 salesEvidenceId 时，绑定 salesAssetId 作成绩前景并引用该证据；否则 picture 用 productAssetId 作商品身份证据，show_sales=false，headline=[]，不上商品静图或未确认数字。新建联 picture 用 ctaAssetId，evidence_ids 引用 newContactEvidenceId，默认 layout={kind:recruitment_card,poster:{asset_id:ctaAssetId,src,sha256:ctaAssetHash}}，原海报整图等比适配，不自制替代卡。只有本项目原话明确要求分裁时才用 product_commission，保留商品与佣金同屏及素材身份。参照只比较构图，不作为上屏素材或本项目业绩事实。口播不替海报中的未核条件追加承诺，保留联系合作动作。'+
    (partnerStoryboardRequired(task.input.panelDelivery)
     ?'已合作版用 partnerEndingPicture 的 asset_id、src、sha256 和 layout 登记现成同屏图并保留独立 PDF 槽。首次未准备时，先保存本片的原片 Storyboard；根据工具返回的 partnerEndingPicture 和 partnerEndingEvidenceId 登记。证据要绑定这张合成图和实际来源，不补写未经确认的事实。'
     :task.input.panelDelivery.audience==='new_contact'?'':'制作已合作版本时，用 storyboardAssetId 展示并交本片原片拍摄参考。')+
