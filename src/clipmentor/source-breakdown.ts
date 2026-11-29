@@ -61,6 +61,8 @@ export interface SourceBreakdown {
       merged_into_point_id?: string;
     }>;
     revisits: Array<{ from_segment_id: string; to_segment_id: string; reason: string }>;
+    /** Present on phase-planned units. Null is an explicit choice to use no backward cut. */
+    revisit_purpose?: string | null;
     /** Output positions, not author-supplied clip IDs or actual source ranges. */
     placement?: { timeline_id: string; original_frames: [number, number]; explanation_frames: [number, number] };
   }>;
@@ -73,8 +75,8 @@ export function copyPreparationReady(doc: ProjectDoc): boolean {
   return checkSourceBreakdown(doc).issues.every((i) => [
     'copy_picture_outside_explanation', 'copy_point_not_registered', 'selected_point_missing_from_copy', 'picture_plan_copy_mismatch',
     'picture_plan_phase_mode_invalid', 'picture_plan_phase_range_invalid', 'picture_plan_phase_original_missing',
-    'picture_plan_phase_line_invalid', 'picture_plan_group_explanation_missing',
-    'picture_plan_original_order_mismatch', 'picture_plan_revisits_mismatch', 'picture_plan_replay_outside_evidence',
+    'picture_plan_phase_line_invalid', 'picture_plan_group_explanation_missing', 'picture_plan_phases_required',
+    'picture_plan_original_order_mismatch', 'picture_plan_revisits_mismatch', 'picture_plan_replay_outside_evidence', 'picture_plan_revisit_purpose_missing',
     'picture_plan_original_outside_evidence', 'picture_plan_original_selection_invalid', 'delivery_sections_invalid',
     'copy_candidate_pointer_invalid', 'picture_plan_pointer_invalid', 'picture_plan_candidate_mismatch', 'picture_plan_phase_invalid',
   ].includes(i.code));
@@ -111,7 +113,7 @@ function teachingBasis(value: unknown): value is NonNullable<SourceBreakdown['po
 }
 
 /** The point owns buying_concern. Only discard a verbatim copy at the write boundary. */
-export function prepareSourceBreakdownWrite(value: unknown) {
+export function prepareSourceBreakdownWrite(value: unknown, requireRevisitPurpose = false) {
   if (!row(value) || !Array.isArray(value.points)) return { record: value, issues: [] };
   const issues: Array<{ point_id: string; field: string; code: string }> = [];
   const points = value.points.map((point: unknown, index: number) => {
@@ -130,16 +132,24 @@ export function prepareSourceBreakdownWrite(value: unknown) {
     teachingBasisIssues(prepared, add);
     return redundant ? { ...point, teaching_basis: prepared } : point;
   });
-  if (Array.isArray(value.units)) for (const unit of value.units) {
-    if (!row(unit) || !text(unit.unit_id) || !Array.isArray(unit.revisits)) continue;
+  const units = Array.isArray(value.units) ? value.units.map((unit: unknown) => {
+    if (!row(unit) || !text(unit.unit_id)) return unit;
+    if (requireRevisitPurpose || unit.revisit_purpose !== undefined) {
+      if (unit.revisit_purpose !== null && !text(unit.revisit_purpose)) {
+        issues.push({ point_id: unit.unit_id, field: 'revisit_purpose', code: 'revisit_purpose_missing' });
+      }
+      return { ...unit, revisits: [] };
+    }
+    if (!Array.isArray(unit.revisits)) return unit;
     for (const [index, revisit] of unit.revisits.entries()) {
       if (!row(revisit) || !text(revisit.from_segment_id) || !text(revisit.to_segment_id) || !text(revisit.reason)) {
         issues.push({ point_id: unit.unit_id, field: 'revisits.' + index,
           code: 'expected_from_segment_id_to_segment_id_and_reason' });
       }
     }
-  }
-  return { record: { ...value, points }, issues };
+    return unit;
+  }) : value.units;
+  return { record: { ...value, points, units }, issues };
 }
 
 export function isSourceBreakdown(v: unknown): v is SourceBreakdown {
@@ -165,6 +175,7 @@ export function isSourceBreakdown(v: unknown): v is SourceBreakdown {
       && rows(u.coverage, (c) => text(c.point_id) && (typeof c.treatment === 'string' && ['explain', 'merged', 'visual_only', 'omit'].includes(c.treatment))
         && (c.reason === undefined || text(c.reason)) && (c.merged_into_point_id === undefined || text(c.merged_into_point_id)))
       && rows(u.revisits, (r) => text(r.from_segment_id) && text(r.to_segment_id) && text(r.reason))
+      && (u.revisit_purpose === undefined || u.revisit_purpose === null || text(u.revisit_purpose))
       && (u.placement === undefined || (row(u.placement) && text(u.placement.timeline_id)
         && range(u.placement.original_frames) && range(u.placement.explanation_frames)
         && [...u.placement.original_frames, ...u.placement.explanation_frames].every(Number.isSafeInteger))))) return false;
@@ -177,6 +188,9 @@ export function isSourceBreakdown(v: unknown): v is SourceBreakdown {
 /** Keep the baseline across revisions. Corrections are explicit and invalidate the existing digest. */
 export function breakdownRevisionError(previous: SourceBreakdown | undefined, next: SourceBreakdown, confirmed?: ReadonlySet<string>): string | null {
   if (!previous) return null;
+  if (next.units.some(unit => unit.revisit_purpose === undefined
+    && previous.units.some(old => old.unit_id === unit.unit_id && old.revisit_purpose !== undefined)))
+    return 'Keep the existing revisit purpose field; use null when no backward cut is intended';
   const locked = (id:string) => confirmed?.has(id) ?? true;
   if (previous.points.some((p) => locked(p.point_id) && !next.points.some((n) => n.point_id === p.point_id))) return 'Selected points cannot disappear; record a treatment and reason';
   if (previous.segments.some((s) => !next.segments.some((n) => n.segment_id === s.segment_id))) return 'Source segments cannot disappear; preserve their IDs';
@@ -288,8 +302,10 @@ export function groupedPlaybackRelations(phases: unknown, lineIds: string[], uni
   if (!Array.isArray(phases) || !phases.some(p => row(p) && (p.mode === 'original' || p.mode === 'explanation'))) return null;
   const originals: Array<[number, number]> = [];
   const revisits: Array<{ from_source_range: [number, number]; to_source_range: [number, number] }> = [];
+  const backwardCuts: Array<{ phase_index: number; line_id: string; from_source_range: [number, number]; to_source_range: [number, number] }> = [];
   const explanationLines: string[] = [];
   const groups: Array<{originals:Array<[number,number]>; explanations:Array<{lineId:string;source:[number,number]}>}> = [];
+  let previous: [number, number] | undefined;
   for (const [i, phase] of phases.entries()) {
     if (!row(phase) || (phase.mode !== 'original' && phase.mode !== 'explanation')) throw new PicturePlanIssue('picture_plan_phase_mode_invalid',unitId,[`phase[${i}]`]);
     const value = phase.source_range_seconds ?? phase.source_seconds;
@@ -307,12 +323,35 @@ export function groupedPlaybackRelations(phases: unknown, lineIds: string[], uni
       group.explanations.push({lineId:phase.line_id,source});
       const revisit = { from_source_range: group.originals.at(-1)!, to_source_range: source };
       if (!revisits.some(r => JSON.stringify(r) === JSON.stringify(revisit))) revisits.push(revisit);
+      if (previous && source[0] < previous[1] - 1e-6)
+        backwardCuts.push({phase_index:i,line_id:phase.line_id,from_source_range:previous,to_source_range:source});
     }
+    previous = source;
   }
   const missingLines = lineIds.filter(id => !explanationLines.includes(id)).sort();
   if (!explanationLines.length) missingLines.push('original_run_has_no_explanation');
   if (missingLines.length) throw new PicturePlanIssue('picture_plan_group_explanation_missing',unitId,missingLines);
-  return { originals, revisits, explanationLines, groups };
+  return { originals, revisits, backwardCuts, explanationLines, groups };
+}
+
+export type PlannedRevisits = {
+  purpose: string | null;
+  cuts: NonNullable<ReturnType<typeof groupedPlaybackRelations>>['backwardCuts'];
+};
+
+/** New plans describe actual adjacent cuts. Existing review packets retain their original projection. */
+export function plannedRevisits(purpose: string | null | undefined, grouped: ReturnType<typeof groupedPlaybackRelations>): PlannedRevisits | undefined {
+  return purpose === undefined || !grouped ? undefined : {purpose,cuts:grouped.backwardCuts};
+}
+
+export function currentRevisitPlan(unit: SourceBreakdown['units'][number], blueprint: unknown): PlannedRevisits | undefined {
+  if (unit.revisit_purpose === undefined || !row(blueprint)) return;
+  const review = blueprint.internal_review;
+  if (!row(review) || !text(review.current_picture_plan)) return;
+  const plan = review[review.current_picture_plan];
+  const candidate = text(review.current_script_candidate) ? review[review.current_script_candidate] : undefined;
+  const lines = row(candidate) && Array.isArray(candidate.lines) ? candidate.lines.filter(row).map(line => String(line.id)) : [];
+  return plannedRevisits(unit.revisit_purpose, groupedPlaybackRelations(row(plan) ? plan.phases : undefined, lines, unit.unit_id));
 }
 
 /** A revisit records evidence segment IDs. Grouped phases supply the actual
@@ -601,11 +640,12 @@ export function nativeExecutionMapping(doc:ProjectDoc){
   const unitLines=new Map<string,Array<{id:string;text:string;item:typeof t.items[number]}>>();
   const shortReplays=new Set<string>();
   for(const unit of a.blueprint){
-    if(b.units.find(u=>u.unit_id===unit.unit_id)?.placement)continue;
+    const registered=b.units.find(u=>u.unit_id===unit.unit_id);
+    if(registered?.placement)continue;
     const ir=(unit as unknown as Row).internal_review;if(!row(ir))continue;
     const plan=ir[String(ir.current_picture_plan)],candidate=ir[String(ir.current_script_candidate)];
     if(executableRows(plan)!==undefined||!row(plan)||!Array.isArray(plan.phases)||!plan.phases.some(p=>row(p)&&p.mode==='explanation'))continue;
-    if(selectedOriginalReplay(plan))shortReplays.add(unit.unit_id);
+    if(registered?.revisit_purpose!==undefined||selectedOriginalReplay(plan))shortReplays.add(unit.unit_id);
     const selected:Array<{id:string;text:string;item:typeof t.items[number]}>=[];
     for(const line of row(candidate)&&Array.isArray(candidate.lines)?candidate.lines.filter(row):[]){
       const assets=doc.assets.filter(v=>v.kind==='audio'&&row(v.props?.generation)&&v.props.generation.text===line.narration_ms);
@@ -798,10 +838,12 @@ export function checkSourceBreakdown(doc: ProjectDoc, checkTimeline = false, che
   }
   for (const u of b.units) {
     // Preserve older extra metadata on read, but never silently treat an unknown field as plan authority.
-    const fields = new Set(['unit_id', 'original_segment_ids', 'original_source_ranges', 'explanation_segment_ids', 'coverage', 'revisits', 'placement', 'teaching_selection']);
+    const fields = new Set(['unit_id', 'original_segment_ids', 'original_source_ranges', 'explanation_segment_ids', 'coverage', 'revisits', 'revisit_purpose', 'placement', 'teaching_selection']);
     for (const key of Object.keys(u)) if (!fields.has(key)) issue('unrecognized_unit_field', `${u.unit_id}:${key}`);
     const originalRanges = originalPlaybackRanges(b, u);
-    if (originalRanges.some((r) => r[1] > a.source.duration_seconds)) issue('original_playback_out_of_bounds', u.unit_id);
+    const outsideSource = originalRanges.filter(r => r[1] > a.source.duration_seconds);
+    if (outsideSource.length) issue('original_playback_out_of_bounds', u.unit_id,
+      u.revisit_purpose === undefined ? undefined : outsideSource.map(r => `${r[0]}–${r[1]}s`));
     const blueprint = a.blueprint.find((v) => v.unit_id === u.unit_id);
     if (!blueprint) issue('breakdown_unit_missing', u.unit_id);
     for (const id of [...u.original_segment_ids, ...u.explanation_segment_ids]) if (!segments.has(id)) issue('unit_segment_missing', id);
@@ -822,6 +864,8 @@ export function checkSourceBreakdown(doc: ProjectDoc, checkTimeline = false, che
     const order = [...u.original_segment_ids, ...u.explanation_segment_ids].filter((id) => segments.has(id));
     const phases = row(boundPlan) ? boundPlan.phases : undefined;
     const groupedPlan = Array.isArray(phases) && phases.some(p => row(p) && (p.mode === 'original' || p.mode === 'explanation'));
+    const phaseOwned = u.revisit_purpose !== undefined;
+    if (phaseOwned && row(boundPlan) && !groupedPlan) issue('picture_plan_phases_required',u.unit_id,['phases']);
     const playback = groupedPlan ? selectedOriginalReplay(boundPlan) : undefined;
     // A deliberate short replay can use a subset of the registered evidence.
     // Its ranges still have to match the current grouped phases and the actual edit.
@@ -829,14 +873,17 @@ export function checkSourceBreakdown(doc: ProjectDoc, checkTimeline = false, che
       const segment=segments.get(id);
       return segment?[segment.source_range_seconds]:[];
     });
-    if(playback){
-      if(!text(playback.purpose)||!Array.isArray(playback.ranges))
-        issue('picture_plan_original_selection_invalid',u.unit_id,['original_playback']);
-      else if(JSON.stringify(playback.ranges)!==JSON.stringify(originalRanges))
-        issue('picture_plan_original_order_mismatch',u.unit_id,['original_playback.ranges']);
+    if(playback||phaseOwned){
+      if(playback){
+        if(!text(playback.purpose)||!Array.isArray(playback.ranges))
+          issue('picture_plan_original_selection_invalid',u.unit_id,['original_playback']);
+        else if(JSON.stringify(playback.ranges)!==JSON.stringify(originalRanges))
+          issue('picture_plan_original_order_mismatch',u.unit_id,['original_playback.ranges']);
+      }
       for(const [index,r] of originalRanges.entries()){
-        if(!rangesCover(originalSegments,r,1 / a.source.fps + 1e-6))
-          issue('picture_plan_original_outside_evidence',u.unit_id,[`original[${index}]`]);
+        if(!rangesCover(originalSegments,r,phaseOwned ? 1e-6 : 1 / a.source.fps + 1e-6))
+          issue('picture_plan_original_outside_evidence',u.unit_id,phaseOwned
+            ?[`original[${index}]:${r[0]}–${r[1]}s`]:[`original[${index}]`]);
       }
     }else for(const id of u.original_segment_ids){
       const r=segments.get(id)?.source_range_seconds;
@@ -852,19 +899,21 @@ export function checkSourceBreakdown(doc: ProjectDoc, checkTimeline = false, che
           .filter(index=>JSON.stringify(originals[index])!==JSON.stringify(originalRanges[index])).map(index=>`original[${index}]`);
         if(playbackSlots.length)issue('picture_plan_original_order_mismatch',u.unit_id,playbackSlots);
         const revisitSlots:string[]=[];
-        if (!registeredRevisitRanges(u, id => segments.get(id)?.source_range_seconds, grouped,revisitSlots))
+        if (!phaseOwned && !registeredRevisitRanges(u, id => segments.get(id)?.source_range_seconds, grouped,revisitSlots))
           issue('picture_plan_revisits_mismatch',u.unit_id,revisitSlots);
+        if(phaseOwned && u.revisit_purpose===null && grouped.backwardCuts.length)
+          issue('picture_plan_revisit_purpose_missing',u.unit_id,grouped.backwardCuts.map(cut=>`phase[${cut.phase_index}]:${cut.line_id}`));
       }
     } catch (error) {
       if(error instanceof PicturePlanIssue)issue(error.code,error.unitId,error.targets);
       else issue('picture_plan_phase_invalid',u.unit_id);
     }
-    if (!groupedPlan) for (let i = 1; i < order.length; i++) {
+    if (!groupedPlan && !phaseOwned) for (let i = 1; i < order.length; i++) {
         const from = segments.get(order[i - 1])!, to = segments.get(order[i])!;
         if (to.source_range_seconds[0] < from.source_range_seconds[1] - 1 / a.source.fps
           && !u.revisits.some((r) => r.from_segment_id === from.segment_id && r.to_segment_id === to.segment_id)) issue('revisit_not_registered', u.unit_id);
     }
-    for (const r of u.revisits) if (!order.includes(r.from_segment_id) || !order.includes(r.to_segment_id)) issue('revisit_segment_missing', u.unit_id);
+    if (!phaseOwned) for (const r of u.revisits) if (!order.includes(r.from_segment_id) || !order.includes(r.to_segment_id)) issue('revisit_segment_missing', u.unit_id);
     if (row(internal) && internal.current_script_candidate !== undefined && (!text(internal.current_script_candidate)
       || !row(candidate) || !Array.isArray(candidate.lines))) issue('copy_candidate_pointer_invalid', u.unit_id);
     if (row(internal) && internal.current_picture_plan !== undefined) {
@@ -882,20 +931,22 @@ export function checkSourceBreakdown(doc: ProjectDoc, checkTimeline = false, che
         if (!ids.length || ids.some((id) => !u.coverage.some((c) => c.point_id === id))) issue('copy_point_not_registered', u.unit_id, [String(line.id)]);
         const plan = row(internal) && text(internal.current_picture_plan) ? internal[internal.current_picture_plan] : undefined;
         const binding=copyLineSourceBinding(b,u,line,plan);
-        if(!binding)issue('copy_picture_outside_explanation',u.unit_id,[String(line.id)]);
+        if(!binding)issue('copy_picture_outside_explanation',u.unit_id,phaseOwned
+          ?[String(line.id),JSON.stringify(line.source_seconds)]:[String(line.id)]);
         else if(grouped){
           const windows=[...binding.evidence_source_ranges,...binding.context_source_ranges].map(item=>item.source_range_seconds);
           const parts=grouped.groups.flatMap(group=>group.explanations).filter(part=>part.lineId===line.id);
-          const outside=parts.some(part=>{
+          const outside=parts.filter(part=>{
             // The phase is an envelope over the selected slices. It cannot
             // authorize the gaps as footage or extend past either bound edge.
             const [start,end]=part.source;
             const startBound=windows.some(([a,b])=>a<=start+1e-6&&(start<b||a===b&&start===a));
             const endBound=windows.some(([a,b])=>end<=b+1e-6&&(end>a||a===b&&end===a));
-            return !startBound||!endBound;
+            return !startBound||!endBound || phaseOwned&&!rangesCover(windows,part.source,1e-6);
           });
-          if(outside||parts.length&&missingLinePointEvidence(b,line,binding,parts.map(part=>part.source)).length)
-            issue('picture_plan_replay_outside_evidence',u.unit_id,[String(line.id)]);
+          if(outside.length||parts.length&&missingLinePointEvidence(b,line,binding,parts.map(part=>part.source)).length)
+            issue('picture_plan_replay_outside_evidence',u.unit_id,phaseOwned
+              ?[String(line.id),...(outside.length?outside:parts).map(part=>`${part.source[0]}–${part.source[1]}s`)]:[String(line.id)]);
         }
       }
       for (const c of u.coverage) if (['explain', 'merged'].includes(c.treatment) && !linePoints.has(c.point_id)) issue('selected_point_missing_from_copy', u.unit_id, [c.point_id]);

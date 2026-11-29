@@ -34,7 +34,7 @@ import {handoffDigest,openingComparisonCriterion} from '../../shared/clipmentor-
 import {confirmedOpeningResultsMatch,deliveryPictureBindings} from '../../src/clipmentor/delivery-sections';
 import {deliverySectionsFromDoc,openingMaxLineCharacters,openingPerformanceHeadlines} from '../../src/clipmentor/delivery-bindings';
 import {currentPicturePhases,picturePhaseIssueCode} from '../../src/clipmentor/blueprint-picture-notices';
-import {copyPreparationReady,checkSourceBreakdown,isSourceBreakdown} from '../../src/clipmentor/source-breakdown';
+import {copyPreparationReady,checkSourceBreakdown,isSourceBreakdown,prepareSourceBreakdownWrite} from '../../src/clipmentor/source-breakdown';
 import {completedSourceEvidenceOperations,importProductionSourceEvidence,productionEvidenceInspection,productionSourceObservationAllowed,productionReviewObservation,verifiedUnansweredSourceObservation} from './production-source-evidence';
 import {invalidateChangedReviews,isClipMentorAnalysis} from '../../src/clipmentor/analysis';
 import {isExternalReadTool,isExternalServerDirectTool} from '../../src/agent/external-tool-policy';
@@ -110,7 +110,7 @@ export function productionStageToolAllowed(stage:ProductionTask['stage'],name:st
  return (stage==='analysis'||stage==='blueprint')&&['observe_clipmentor_source','observe_clipmentor_source_video'].includes(name);
 }
 const goals={
- analysis:'完整观察原片，理解商品购买理由及结构，登记证据、重点与蓝图基线。登记完整分析基线供下阶段连续视听；抽帧只证明可见画面。读取当前项目中的商品图和销量截图。不能听清的留未知。用 source_breakdown 回读登记。若登记 revisits，每条写 {from_segment_id,to_segment_id,reason}，用本组实际原声段和讲解回看段 ID。不要只填 segment_id，不为消除提示补造关系。人审版由后续蓝图阶段处理。不得配音或剪辑。',
+ analysis:'完整观察原片，理解商品购买理由及结构，登记证据、重点与蓝图基线。登记完整分析基线供下阶段连续视听；抽帧只证明可见画面。读取当前项目中的商品图和销量截图。不能听清的留未知。用 source_breakdown 回读登记。人审版由后续蓝图阶段处理。不得配音或剪辑。',
  blueprint:'先回读已保存的 source_breakdown 和 current_copy。逐个保留组用 revise_clipmentor_analysis 的 set_copy_candidate 一次登记马来语口播、同文字幕、中文与画面计划；首稿在 record 内写 source_candidate_id:null，已有稿用现行 ID。两种情况都给新的 script_candidate_ 和 picture_plan_ ID，不用 revise 手写指针。全部保留组登记后再用 observe_clipmentor_source_video 补核关键原声和动作，需要时局部修订。成绩与学习过渡缺资料时明确记录原因，不静默删掉；按完整话意和动作决定看一组讲一组或其他组织，不固定四组。按 planning.md 的 Before drafting the narration 从本组事实与回看安排起稿。对有口播的主讲，只读实际马来语，达人就能听出原作者的拍摄选择，以及观众当场得到的具体信息或想弄清的问题。原消费者促单与达人阶段邀请分开。每组用既有unit表达原声与解释，必要条件、画面承担、回看进出和视觉继承明确。未配音仅填语义锚点，不编实测秒数；先检查最终审核投影。不得自签审核或剪辑。',
  audio:'只处理已审现行稿。先找同文、同音色现有音频；仅合成缺少的句子，保留实测声长及来源。按整组核承载，缺素材或需改稿时说明冲突，不赶读、慢放、循环或长定格凑时长。',
  edit:'按当前已审蓝图和真实音频执行。edit_item 的 adds 用于从真实素材创建尚不存在的实例；fixed_native_edits 只是已有实例的差异补丁，空数组不代表禁止创建。空时间线应按已审阶段顺序创建；输出帧位由实测音频长度及有效词级锚点落实，不能把无绝对摆放位置误判成没有音频锚点，不得把估算当实测。保留已定源窗，声画无法承载时返回具体句和冲突，不把整项交回用户。读取 current_copy 的 summary/candidate/picture_plan 必须带实际 unitId。按已审逐句 evidence_source_ranges 落回看，每个所讲重点都要用到自己的证据；context_source_ranges 只补充。短标跟随本组约定的原声、回看或讲解句。完成原生实例组装后回读；宿主根据真实音频实例、原声播放和已审逐句选材核对实际摆放，不要求执行者改写蓝图或补production_rows，不自行调用revise_clipmentor_analysis登记。原声实例保留正常声音，讲解回看视频静音；源片参照图用save_clipmentor_source_frame保留来源，不用无关素材。保留教学重点和必要拍法，让原片和讲解一眼可分，字幕清楚且不盖住正在讲的画面。源片对象、阶段与讲解意群对应。用实际合成帧自查，保存后停止，不自行导出。'
@@ -434,11 +434,13 @@ function productionAuthorToolExecutor({
    const frozenScope=previous?.kind==='full_source'?previous:{kind:'full_source',instruction:task.input.brief};
    const reference=task.stage==='analysis'?task.input.panelDelivery?.creatorReference:undefined;
    let registeredUnits;
-   if(reference&&isSourceBreakdown(record)){
+   const compatible=reference&&task.input.blueprintGeneration?.revisitPolicy==='picture-phases-v1'
+    ?prepareSourceBreakdownWrite(record,true).record:record;
+   if(reference&&isSourceBreakdown(compatible)){
     // Earlier author payloads placed a selected decision on the containing row.
     // Reuse its registered ID without inferring a selection from free text.
-    registeredUnits=[...record.units];
-    for(const [index,unit] of record.units.entries()){
+    registeredUnits=[...compatible.units];
+    for(const [index,unit] of compatible.units.entries()){
      const selection=unit.teaching_selection;
      if(!selection?.creator_quality||!('confirmed_decision_id' in selection))continue;
      const {confirmed_decision_id:decision,...rest}=selection;
@@ -557,6 +559,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
   assertLockedCopy?.(doc);
  };
  const teachingAnalysis=panelDraft&&task.stage==='analysis';
+ const phaseOwnedRevisits=task.input.blueprintGeneration?.revisitPolicy==='picture-phases-v1';
  const analysisAuthority=(policy:Awaited<ReturnType<typeof productionReviewRequirements>>)=>digestValue({brief:task.input.brief,
   feedback:task.blueprintFeedback,feedbackRevision:task.blueprintFeedbackRevision,policy:panelBlueprintRequirementsDigest(policy)});
  let analysisCopyDigest:string|undefined;
@@ -586,6 +589,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
    assertQualifiedWrite?.(next);
   }}:{}),
   stageEditWrites:task.stage==='edit'||teachingAnalysis,registerInitialBreakdown:teachingAnalysis&&task.input.blueprintGeneration?.analysisRegistration==='source-breakdown-v1',
+  requireRevisitPurpose:phaseOwnedRevisits,
   assertCurrent:stage.assertCurrent,effect:(kind,key,work,recover)=>stage.effect(kind,key,work,recover)});
  const openedRevision=editor.revision;
  if(panelDraft&&task.stage==='analysis')analysisCopyDigest=teachingDraftPointersDigest(editor.getDoc());
@@ -830,7 +834,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
     return repairBaseline('原片教学基线的范围、重点或来源引用不完整。');
    if(task.stage==='copy_review'){
     const invalidReplay=checkSourceBreakdown(doc).issues.filter(issue=>issue.code==='picture_plan_replay_outside_evidence'
-     ||issue.code==='copy_picture_outside_explanation');
+     ||issue.code==='copy_picture_outside_explanation'||phaseOwnedRevisits&&issue.code.startsWith('picture_plan_'));
     if(invalidReplay.length)return {artifact:{revision:editor.revision,
      blueprint_structure_issue:`blueprint_stage_incomplete:${JSON.stringify(invalidReplay)}`},repair:'blueprint'};
    }
@@ -1222,7 +1226,8 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
   const inheritsDeclaration=task.stage==='analysis'&&!!task.input.panelDelivery?.creatorReference;
   const hasNewFeedback=!!(task.feedback||task.blueprintFeedback||task.blueprintOpinions);
   const referenceSelection=task.input.panelDelivery?.blueprintQuality==='v1'
-   ?productionReferenceSelection(editor.getDoc,task.input.sourceAssetId,breakdownStop,!inheritsDeclaration||hasNewFeedback,!!taskData.analysisRegistration):undefined;
+   ?productionReferenceSelection(editor.getDoc,task.input.sourceAssetId,breakdownStop,!inheritsDeclaration||hasNewFeedback,
+    !!taskData.analysisRegistration,phaseOwnedRevisits):undefined;
   const run=createRun({projectId:task.projectId,sessionGeneration:await currentAgentSessionGeneration(task.projectId),backend:task.input.authorBackend??'api',provider:task.input.author.provider,model:task.input.author.model,context:{productionTaskId:task.taskId,stage:task.stage}});
   await flushRunPersistence(run);
   const sourceObservationAllowed=!approvedOutput&&!panelDraft&&productionSourceObservationAllowed(task,recoveredSourceOperation);
@@ -1420,13 +1425,21 @@ export async function productionAuthorTaskData(task:ProductionTask,doc:ProjectDo
  const doneCriteria=productionAuthorCriteria(task,policy,doc);
  const openingResults=productionOpeningComparison(task,policy,doc)?.results;
  const creatorRubric=usesCreatorRubric(task.input);
+ const phaseOwnedRevisits=task.input.blueprintGeneration?.revisitPolicy==='picture-phases-v1';
  return {evidenceInspection:productionEvidenceInspection(doc,task),task:task.input.brief,stage:task.stage,goal,feedback:task.stage==='blueprint'?task.blueprintFeedback??task.feedback??null:task.feedback??null,repairContext:task.repairContext?.repair?{repair:task.repairContext.repair,revision:task.repairContext.revision,final_feedback:task.repairContext.final_feedback??null}:task.repairContext??null,
+  ...(phaseOwnedRevisits&&['analysis','blueprint'].includes(task.stage)?{revisitPlanning:
+   '每组在 units[].revisit_purpose 用一句话写明观众回去看什么以及为什么值得看。无计划回跳时填 null。原片与讲解段落列表是候选证据，写稿时按实际播放顺序排 phases，宿主据此派生回跳切点。选定的原声窗须落在已登记的原片证据内，可以只播其中一部分。'}
+   :!phaseOwnedRevisits&&task.stage==='analysis'?{legacyRevisits:
+    '需要登记回看时，revisits 每条用 {from_segment_id,to_segment_id,reason}，选择本组实际原声和讲解证据段。'}:{}),
   ...(task.stage==='analysis'&&task.input.blueprintGeneration?.analysisRegistration==='source-breakdown-v1'
    &&!doc.clipMentorAnalysis?.source_breakdown&&!doc.clipMentorAnalysis?.points.length&&!doc.clipMentorAnalysis?.blueprint.length
    ?{analysisRegistration:'先登记原片证据。首次用 set_source_breakdown 一次提交 segments、points、units，代码会生成教学发现和蓝图的兼容索引。append 只登记商品、原片证据和听写。teaching_basis.evidence_ids 选本点原片证据编号。teaching_basis.exemplar 填原则 ID，creator_quality.analogy.entry 填范例卡 ID。'}:{}),
   ...(task.input.panelDelivery&&(task.stage==='blueprint'||task.stage==='edit'&&!task.sharedProduction?.prepared
    &&!task.repairContext?.final_feedback&&!isBoundCanvasReflow(task,doc))?{teachingPhasePalette:{original:stageCuePalette(undefined,'original'),explanation:stageCuePalette(undefined,'explanation')},teachingPresentation:task.stage==='blueprint'
-   ?'证据窗保留为事实记录。需要压缩示范时用 original_playback:{mode:"selected_cuts",ranges,purpose} 登记实际原声选段，和 original 阶段保持一致。选能讲清关系的展示顺序和大小：若细节看不清，先放大；若比较依赖同屏，先保留共同参照。读图停留交代看哪里、读出什么，按需要选择近景、标注或压缩口播。'
+   ?(phaseOwnedRevisits
+    ?'证据窗保留为事实记录。示范压缩时在 phases 的 original 阶段写实际原声窗，由宿主同步。'
+    :'证据窗保留为事实记录。需要压缩示范时用 original_playback:{mode:"selected_cuts",ranges,purpose} 登记实际原声选段，和 original 阶段保持一致。')
+    +'选能讲清关系的展示顺序和大小：若细节看不清，先放大；若比较依赖同屏，先保留共同参照。读图停留交代看哪里、读出什么，按需要选择近景、标注或压缩口播。'
     +(creatorRubric?'阶段条和静帧按 creatorEditRubric 登记。':'用 viewer_stage_cues.layout 交接本片已认可的样式；选用贯通顶栏时填 placement:"top_strip"、可选 height_fraction。没指定颜色时用 teachingPhasePalette。')
    :'按已审原声选段和回看顺序执行。用近景、随口播出现的提示或局部放大交代读图重点。若口播逐处点名，切到被点名的部位或突出对应的格；只总结共同拍法时，用清楚的各处画面和短标举例，给总览单独的读图任务。大图与总览复用同一短标，标题、字幕和提示留出位置，保证画面主体不被盖住。仅在 viewer_stage_cues.layout 选 top_strip 时宿主应用贴顶通栏；其他版式照本片的配色和位置。用 view_timeline_frames 抽查原声切讲解、一个关键局部及总览或对照的进出点，在手机大小看字幕、焦点和留白，随后连实际配音听一次，逐词对位和听感未验时标明。'}:{}),
   ...(creatorRubric&&task.stage==='blueprint'?{creatorEditRubric:

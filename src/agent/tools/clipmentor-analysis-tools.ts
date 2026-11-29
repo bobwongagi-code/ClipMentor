@@ -355,10 +355,12 @@ export async function execClipMentorAnalysisTool(name: string, args: Args, ctx: 
         internal.current_picture_plan = input.plan_id;
         unit.line_guidance = input.line_guidance;
       } else if (args.action === 'set_source_breakdown') {
-        const { record, issues } = prepareSourceBreakdownWrite(args.record);
+        const { record, issues } = prepareSourceBreakdownWrite(args.record, ctx.requireClipMentorRevisitPurpose);
         if (issues.length || !isSourceBreakdown(record)) return {
           error: 'Invalid source breakdown; nothing changed',
-          ...(issues.length ? { issues, next_step: issues.some(issue=>issue.field.startsWith('revisits.'))
+          ...(issues.length ? { issues, next_step: issues.some(issue=>issue.code==='revisit_purpose_missing')
+            ? '每组 revisit_purpose 写一句回去看什么、为什么，明确无需回看时用 null。'
+            : issues.some(issue=>issue.field.startsWith('revisits.'))
             ? '每条 revisits 写 {from_segment_id,to_segment_id,reason}，使用本组实际已登记的原声与讲解段 ID。单独的 segment_id 不表示回看关系。只修列出的组和字段。'
             : '只修列出的 point_id 和字段。buying_concern 只写在 point；exemplar 填单个 principle ID。' } : {}),
         };
@@ -384,7 +386,9 @@ export async function execClipMentorAnalysisTool(name: string, args: Args, ctx: 
         a.source_breakdown = structuredClone(record);
         const check = checkSourceBreakdown({ ...doc, clipMentorAnalysis: a });
         // Incomplete coverage is saved as pending so the Agent can read and repair it; invalid references are not evidence.
-        if (check.issues.some((i) => ['source_hash_missing_or_changed', 'segment_time_out_of_bounds', 'segment_evidence_kind_or_reference', 'segment_evidence_outside_range', 'point_segment_missing', 'unit_segment_missing', 'breakdown_unit_missing', 'coverage_point_missing', 'supporting_primary_missing', 'unrecognized_unit_field', 'original_playback_out_of_bounds', 'original_segment_outside_playback'].includes(i.code))) return { error: 'Resolve breakdown source/reference issues before saving', breakdown_check: check };
+        if (check.issues.some((i) => ['source_hash_missing_or_changed', 'segment_time_out_of_bounds', 'segment_evidence_kind_or_reference', 'segment_evidence_outside_range', 'point_segment_missing', 'unit_segment_missing', 'breakdown_unit_missing', 'coverage_point_missing', 'supporting_primary_missing', 'unrecognized_unit_field', 'original_playback_out_of_bounds', 'original_segment_outside_playback'].includes(i.code)
+          || i.code==='picture_plan_original_outside_evidence'&&record.units.some(unit=>unit.unit_id===i.id&&unit.revisit_purpose!==undefined)))
+          return { error: 'Resolve breakdown source/reference issues before saving', breakdown_check: check };
         for (const change of changes) a.audit.push({ revision: a.revision + 1, action: 'selected_point_changed',
           target_id: change.point_id, actor: args.actor, at: now, reason: JSON.stringify({ instruction_reason: args.reason, ...change }) });
         await invalidateChangedReviews(a);
@@ -425,7 +429,15 @@ export async function execClipMentorAnalysisTool(name: string, args: Args, ctx: 
         const registered = a.source_breakdown?.units.find(entry => entry.unit_id === unit.unit_id);
         if (registered && object(plan) && object(candidate)) {
           registerGroupedPlayback(registered, plan, candidate);
-          if(object(plan.original_playback)&&plan.original_playback.mode==='selected_cuts'){
+          if(registered.revisit_purpose!==undefined){
+            const findings=checkSourceBreakdown({...doc,clipMentorAnalysis:a}).issues.filter(issue=>issue.id===unit.unit_id
+              &&['picture_plan_phases_required','picture_plan_revisit_purpose_missing','copy_picture_outside_explanation','picture_plan_replay_outside_evidence',
+                'picture_plan_original_selection_invalid','picture_plan_original_order_mismatch',
+                'picture_plan_original_outside_evidence','original_playback_out_of_bounds'].includes(issue.code));
+            if(findings.length)return {error:findings[0].code,issues:findings,
+              ...(findings.some(issue=>issue.code==='picture_plan_revisit_purpose_missing')
+                ?{next_step:'为确实需要回跳的组填写 revisit_purpose，说明观众回去看什么、为什么值得看。切点由 phases 计算。'}:{})};
+          } else if(object(plan.original_playback)&&plan.original_playback.mode==='selected_cuts'){
             const findings=checkSourceBreakdown({...doc,clipMentorAnalysis:a}).issues.filter(issue=>issue.id===unit.unit_id
               &&['picture_plan_original_selection_invalid','picture_plan_original_outside_evidence',
                 'picture_plan_original_order_mismatch'].includes(issue.code));

@@ -46,6 +46,7 @@ export interface HeadlessOptions {
  creatorStoryboardDraft?:boolean;
  stageEditWrites?:boolean;
  registerInitialBreakdown?:boolean;
+ requireRevisitPurpose?:boolean;
  projectForTimelinePreview?:(doc:ProjectDoc)=>ProjectDoc;
  assertCanvas?:(doc:ProjectDoc)=>void;
  assertCurrent?:()=>Promise<void>;
@@ -156,6 +157,7 @@ export async function openHeadlessEditor(options:HeadlessOptions) {
  };
  const ctx:AgentContext={...engine,templates:[],audio:[],hostFetch,getCreativeMode:()=>engine.getDoc().clipMentorAnalysis?'clipmentor':null,
   registerInitialClipMentorBreakdown:options.registerInitialBreakdown,
+  requireClipMentorRevisitPurpose:options.requireRevisitPurpose,
   getProjectId:()=>options.projectId,getAgentRunId:()=>options.runId,...(options.signal?{getAgentRunSignal:()=>options.signal!}:{})};
  let operationTail:Promise<unknown>=Promise.resolve();
  function exclusive<T>(work:()=>Promise<T>):Promise<T>{const pending=operationTail.then(work,work);operationTail=pending.catch(()=>undefined);return pending;}

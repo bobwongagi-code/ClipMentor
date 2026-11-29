@@ -46,7 +46,7 @@ function referenceKind(field:string,value:Row,name:string,atRoot:boolean):Kind|u
 }
 
 /** Reference numbers are issued per author run and remain stable when earlier rows change. */
-export function productionReferenceSelection(getDoc:()=>ProjectDoc,sourceId:string,stop:AbortController,allowOperatorEvidence=true,registerInitialBreakdown=false){
+export function productionReferenceSelection(getDoc:()=>ProjectDoc,sourceId:string,stop:AbortController,allowOperatorEvidence=true,registerInitialBreakdown=false,requireRevisitPurpose=false){
  const numbers=new Map<string,number>();
  const published=new Set<number>();
  const pending=new Map<number,{operation:string;args:Row;shape:string;issue:{field:string;kind:Kind;choices:readonly Choice[]};boundChoices:Map<string,Set<string>>;selected:Map<string,string>;used:boolean;shapeRejected?:true}>();
@@ -171,7 +171,7 @@ export function productionReferenceSelection(getDoc:()=>ProjectDoc,sourceId:stri
    const record={type:'object',properties:references};
    const recordArray={type:'array',items:record};
    const point={type:'object',properties:{...references,teaching_basis:record}};
-   const unit={type:'object',properties:{teaching_selection:{type:'object',properties:{
+   const unit={type:'object',properties:{...(requireRevisitPurpose?{revisit_purpose:{type:['string','null']}}:{}),teaching_selection:{type:'object',properties:{
     creator_quality:{type:'object',properties:{analogy:{type:'object',properties:{evidence_ids:references.evidence_ids}}}},
    }}}};
    const {properties:recordsProperties,...records}=properties.records as {properties:Row}&Row;

@@ -3,7 +3,7 @@ import {creatorBlueprintFacts,creatorNarrationRelationships,creatorRelationshipG
 import {productionWorkDeadline} from './production-shared-clock';
 import type { ProjectDoc } from '../../src/editor/types';
 import type { SourceBreakdown } from '../../src/clipmentor/source-breakdown';
-import { breakdownPointEvidence,contiguousPlaybackRuns,originalPlaybackRanges } from '../../src/clipmentor/source-breakdown';
+import { breakdownPointEvidence,contiguousPlaybackRuns,currentRevisitPlan,originalPlaybackRanges } from '../../src/clipmentor/source-breakdown';
 import { deliverySectionsFromDoc } from '../../src/clipmentor/delivery-sections';
 import { readBlueprint, teachingReplayRisks } from '../../src/clipmentor/blueprint-lint';
 import { comparisonSelectionReview, firstGlanceWritingUnits, hasConciseFilmingChoice, teachingSelectionGaps } from '../../src/clipmentor/teaching-selection';
@@ -202,6 +202,11 @@ export function teachingBaselineSource(doc: ProjectDoc, task: ProductionTask, re
  const reviewNarration=task.stage==='copy_review'&&task.input.panelDelivery?.editorialPolicy==='exemplar-v1';
  const requireFirstGlance=task.input.panelDelivery?.firstGlanceWriting===true;
  const strictQuality=task.input.panelDelivery?.blueprintQuality==='v1';
+ const revisitPlans=reviewNarration?baseline.units.flatMap(unit=>{
+  if(unit.revisit_purpose===undefined)return [];
+  const plan=currentRevisitPlan(unit,analysis.blueprint.find(group=>group.unit_id===unit.unit_id));
+  return plan?[{unit_id:unit.unit_id,...plan}]:[];
+ }):[];
  const selectionRationale=reviewNarration?baseline.units.flatMap(unit=>unit.coverage.flatMap(coverage=>
   coverage.reason?.trim()&&baseline.points.some(point=>point.point_id===coverage.point_id&&point.role==='primary')
    ?[{unit_id:unit.unit_id,point_id:coverage.point_id,reason:coverage.reason}]:[])):[];
@@ -223,6 +228,7 @@ export function teachingBaselineSource(doc: ProjectDoc, task: ProductionTask, re
    task.input.openingComparison?.results,creatorNarrationRelationships(confirmedDecisions),usesCreatorRubric(task.input),
    task.input.panelDelivery.creatorReference?.originalSha256===analysis.source.sourceContentHash)}:{}),
   ...(reviewNarration?{narrationTargets:finalNarrationTargets(doc,baseline,requireFirstGlance,strictQuality),...(selectionRationale.length?{selectionRationale}:{})}:{}),
+  ...(revisitPlans.length?{revisitPlans}:{}),
   ...(task.input.panelDelivery?.selectionPolicy==='v1'?{selection:{
    inventory:baseline.segments.filter(segment=>segment.inventory),
    unselectedBuyerRoles:baseline.unselected_buyer_roles??{},
@@ -317,9 +323,9 @@ export function checkedNarration(value:unknown,targets:NonNullable<BaselineSourc
 
 function narrationReviewSubject(task:ProductionTask,targets:NonNullable<BaselineSource['narrationTargets']>,teaching:string|undefined,
  requirementsDigest:string|undefined,{purpose,task:brief,feedback}=teachingReviewContext(task),timingRisks?:ReturnType<typeof teachingReplayRisks>,
- creatorWorksheet?:ReturnType<typeof creatorReviewWorksheet>){
+ creatorWorksheet?:ReturnType<typeof creatorReviewWorksheet>,revisitPlans?:BaselineSource['revisitPlans']){
  return digestValue({targets,teaching,requirementsDigest,purpose,brief,feedback,sourceCriteria:task.input.doneCriteria,
-  ...(timingRisks?{timingRisks}:{}),...(creatorWorksheet?{creatorWorksheet}:{})});
+  ...(timingRisks?{timingRisks}:{}),...(creatorWorksheet?{creatorWorksheet}:{}),...(revisitPlans?{revisitPlans}:{})});
 }
 
 export function creatorPictureReview(units:readonly {unit_id:string}[],checks:CreatorChecks|undefined,
@@ -350,7 +356,7 @@ export function panelNarrationPublication(doc:ProjectDoc,task:ProductionTask,dig
  const relationships=creatorNarrationRelationships(source.confirmedDecisions);
  if(worksheet&&relationships.size&&creatorRelationshipGaps(creatorBlueprintFacts(doc),relationships).length)
   throw Error('human_blueprint_creator_teaching_not_passed');
- const narrationSubject=narrationReviewSubject(task,targets,confirmedTeachingDigest(doc),requirementsDigest,undefined,timingRisks,worksheet);
+ const narrationSubject=narrationReviewSubject(task,targets,confirmedTeachingDigest(doc),requirementsDigest,undefined,timingRisks,worksheet,source.revisitPlans);
  const receipt=Object.entries(task.effects).find(([key,effect])=>
   key.startsWith('copy_review:')&&key.endsWith(':teaching-baseline:'+digest)&&effect.kind==='model'&&effect.status==='completed'
   &&row(effect.result)&&effect.result.digest===digest&&effect.result.runId===effect.operationId
@@ -1012,6 +1018,7 @@ export function baselineInstructions(source:BaselineSource,legacyReceipt=false,r
 
  return reviewInstructions(opening,feedbackInstructions,feedbackOutput)+(source.pointReview?wholeFilmOutput+(source.sourceClosing.factOnly?'':'收尾处置与 sourceClosing 不一致判 fix，证据决定结论且无法核清则判 unresolved。')+pointOutput:'')
 
+ +(source.revisitPlans?.some(plan=>plan.cuts.length)?' 看 revisitPlans 中每个实际回跳。结合现行口播和画面核对观众回来找什么、为什么值得看。purpose 只交代作者意图。':'')
  +(source.frozenTopics?' 核对实际讲解对象、引用和原片能支持的结论。仅因换窗、增加原先未选的镜头或发现另一处可以讲，不得退回。新增方向留在 alternative；只有现行方案的证据错误或真正漏讲才返回 fix，并指明实际内容和依据。':'')
  +(source.sourceClosing.factOnly?' 任务声明已记录原片弱促单事实。缺少重复注记、回放或讲解无需退回。若实际选题把弱促单升格或补写确定推荐，按内容判 fix，引用出错内容和原片依据。'
  :source.frozenTopics?' whole_film.frozen_topic_checks 填 {closing_status:"pass"|"fail"}。按 sourceClosing 核对实际收尾、证据和处置。总评在 reason 中说明具体问题。'
@@ -1034,7 +1041,7 @@ export function teachingBaselineDigest(source:BaselineSource,legacyReceipt=false
 
 export async function checkTeachingBaseline(task:ProductionTask,stage:StageContext,source:BaselineSource,requirementsDigest?:string,qualifiedSelection?:string,
  visuals?:{revision:string;frames:Awaited<ReturnType<typeof blueprintReviewPictures>>}) {
- const narrationSubject=source.narrationTargets?narrationReviewSubject(task,source.narrationTargets,source.evidenceBinding,requirementsDigest,source,source.selection?.timingRisks,source.creatorWorksheet):undefined;
+ const narrationSubject=source.narrationTargets?narrationReviewSubject(task,source.narrationTargets,source.evidenceBinding,requirementsDigest,source,source.selection?.timingRisks,source.creatorWorksheet,source.revisitPlans):undefined;
  const priorReviews=Object.entries(task.effects).filter(([id,effect])=>effect.kind==='model'&&id.includes(':teaching-baseline:'));
  const epoch=`${task.stage}:${task.feedbackUsed?'feedback':'initial'}:${task.repairs}:teaching-baseline:`;
  const receiptRetry=task.stage==='copy_review'&&task.technicalRecoveryEpochs?.includes(task.repairs)

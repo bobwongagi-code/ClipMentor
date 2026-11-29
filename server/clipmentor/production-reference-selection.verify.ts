@@ -471,6 +471,7 @@ try{
  assert.equal(stages.length,2,'changing the citation format does not justify a new attempt on an unchanged subject');
 
  const generation=await loadedProductionGeneration;
+ assert.equal(generation.revisitPolicy,'picture-phases-v1');
  const start={qualityRules:'v1' as const,creatorRules:'creator-teaching-v2' as const,commit:'1'.repeat(40),trackedChanges:false};
  const now=Date.now();
  const task={version:1,projectId,taskId:'generation-fixture',input:{panelDelivery:{blueprintQuality:'v1',creatorQuality:'v1'},blueprintGeneration:start,
@@ -484,6 +485,7 @@ try{
  assert.equal(task.executionGenerations?.[0].kind,'start');
  assert.equal(task.executionGenerations?.[0].referenceRules,'registered-v1');
  assert.equal(task.executionGenerations?.[0].analysisRegistration,undefined,'loading new code keeps an older task on its frozen registration contract');
+ assert.equal(task.executionGenerations?.[0].revisitPolicy,undefined,'legacy tasks keep their frozen replay contract');
  assert.equal(checkpoints[0].executionGenerations?.[0].checkpoint,checkpoints[0].sequence);
  task.repairs=1;
  current=structuredClone(task);
@@ -493,6 +495,10 @@ try{
   [['start',generation.commit,'v1',0],['resume',generation.commit,'v1',1]]);
  assert.deepEqual(task.executionGenerations?.map(g=>[g.creatorRules,g.loadedCreatorRules]),
   [['creator-teaching-v2',generation.creatorRules],['creator-teaching-v2',generation.creatorRules]]);
+ const modern={...task,input:{...task.input,blueprintGeneration:generation},repairs:0,status:'queued' as const,executionGenerations:undefined};
+ current=structuredClone(modern);
+ await advanceProductionTask(modern,paused,tasks);
+ assert.equal(current.executionGenerations?.[0].revisitPolicy,'picture-phases-v1');
  assert.equal(providerRequests,0);
  console.log('ClipMentor reference replay: structured selection, unique prefix, ambiguous/unknown choices, one operation retry, fail closed, durable generation, zero provider calls'
   +(fixture?', actual JUDYDOLL saved analysis/cold read verified':''));

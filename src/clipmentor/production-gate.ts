@@ -13,7 +13,7 @@ import type { AgentContext } from '../agent/context';
 import type { ProjectDoc } from '../editor/types';
 import regression from './fixtures/copy-review-blind-20261019.json';
 import teachingRegression from './fixtures/copy-teaching-blind-v2-20261019.json';
-import { checkSourceBreakdown, copyLineSourceBinding, breakdownPointEvidence, originalPlaybackRanges, groupedPlaybackRelations, PicturePlanIssue, registeredRevisitRanges, type SourceBreakdown } from './source-breakdown';
+import { checkSourceBreakdown, copyLineSourceBinding, breakdownPointEvidence, originalPlaybackRanges, groupedPlaybackRelations, PicturePlanIssue, plannedRevisits, registeredRevisitRanges, type PlannedRevisits, type SourceBreakdown } from './source-breakdown';
 
 export const COPY_REVIEW_PROTOCOL = 'creator-copy-v2';
 // Included in the subject digest: old approvals cannot silently certify changed review criteria.
@@ -555,6 +555,7 @@ export interface TeachingPicturePlan {
     context_source_ranges?: Array<{ segment_id: string; source_range_seconds: [number, number]; purpose: string }>;
   }>;
   registered_revisits: Array<{ from_source_range: [number, number]; to_source_range: [number, number] }>;
+  revisit_plan?: PlannedRevisits;
   /** Current operational plan, not author self-review or a rendered-video claim. */
   execution_plan?: { plan_id: string; script_candidate_id: string; content: Record<string, unknown> };
 }
@@ -644,14 +645,18 @@ export function validatePicturePlanProjection(plan: unknown): void {
 /** Mechanical grouped handoff consistency only; this never grants semantic approval. */
 function checkGroupedReviewHandoff(unit: TeachingPacket['units'][number]) {
   const plan = unit.picture_plan;
-  if (!plan?.execution_plan) return;
-  const content = reviewablePlan(plan.execution_plan.content) as Row;
+  if (!plan) return;
+  const content = (plan.execution_plan ? reviewablePlan(plan.execution_plan.content) : {}) as Row;
   const phases = content.phases;
   const grouped = groupedPlaybackRelations(phases, unit.lines.map(l => l.line_id), unit.unit_id);
+  if (plan.revisit_plan && (canonical(plan.revisit_plan) !== canonical(plannedRevisits(plan.revisit_plan.purpose, grouped))
+    || (plan.revisit_plan.purpose === null && plan.revisit_plan.cuts.length))) {
+    throw new Error(`picture_plan_revisit_cut_mismatch:${unit.unit_id}`);
+  }
   if (!grouped) return;
   const { originals, revisits, explanationLines } = grouped;
   if (canonical(originals) !== canonical(plan.original_source_ranges)) throw new Error(`picture_plan_original_order_mismatch:${unit.unit_id}`);
-  if (canonical(revisits) !== canonical(plan.registered_revisits)) throw new Error(`picture_plan_revisits_mismatch:${unit.unit_id}`);
+  if (canonical(plan.revisit_plan ? [] : revisits) !== canonical(plan.registered_revisits)) throw new Error(`picture_plan_revisits_mismatch:${unit.unit_id}`);
   const cues = content.viewer_stage_cues;
   const completeCue = (v: unknown) => row(v) && text(v.text) && text(v.enter) && text(v.exit);
   const revisitCues=row(cues)&&Array.isArray(cues.revisit)?cues.revisit:[];
@@ -720,7 +725,8 @@ export async function copyTeachingPacketFromDoc(doc: ProjectDoc): Promise<Teachi
       const execution = text(planId) ? internal[planId] : undefined;
       if (planId !== undefined && (!text(planId) || !row(execution) || execution.script_candidate_id !== internal.current_script_candidate)) throw new Error('picture_plan_candidate_mismatch');
       const grouped = groupedPlaybackRelations(row(execution) ? execution.phases : undefined, u.lines.map(line => line.line_id), u.unit_id);
-      const revisits = registeredRevisitRanges(unit, sourceRange, grouped);
+      const revisitPlan = plannedRevisits(unit.revisit_purpose, grouped);
+      const revisits = unit.revisit_purpose === undefined ? registeredRevisitRanges(unit, sourceRange, grouped) : [];
       if (!revisits) throw new Error(`picture_plan_revisits_mismatch:${u.unit_id}`);
       const lineBindings = candidate.lines.map((l) => ({ line_id: l.id, source_range_seconds: l.source_seconds, ...copyLineSourceBinding(b, unit, l, execution)! }));
       // The server samples positive ranges. A selected context still needs its own one-frame window;
@@ -732,6 +738,7 @@ export async function copyTeachingPacketFromDoc(doc: ProjectDoc): Promise<Teachi
         picture_plan: { original_source_ranges: originalPlaybackRanges(b, unit), explanation_source_ranges: [...unit.explanation_segment_ids.map(sourceRange), ...contextSamples],
           line_source_ranges: lineBindings,
           registered_revisits: revisits,
+          ...(revisitPlan ? { revisit_plan: revisitPlan } : {}),
           ...(text(planId) && row(execution) ? { execution_plan: { plan_id: planId, script_candidate_id: String(internal.current_script_candidate), content: reviewablePlan(execution, 'root', true) as Row } } : {}) },
         points: unit.coverage.map((c) => {
         const p = b.points.find((v) => v.point_id === c.point_id)!;
@@ -785,6 +792,10 @@ function picturePlanShape(v: unknown) {
         && Array.isArray(r.source_range_seconds) && r.source_range_seconds.length === 2 && r.source_range_seconds.every((n) => typeof n === 'number' && Number.isFinite(n))
         && r.source_range_seconds[0] >= 0 && r.source_range_seconds[0] <= r.source_range_seconds[1]))))
     && Array.isArray(v.registered_revisits) && v.registered_revisits.every((r) => row(r) && sourceRangeShape(r.from_source_range) && sourceRangeShape(r.to_source_range))
+    && (v.revisit_plan === undefined || (row(v.revisit_plan) && (v.revisit_plan.purpose === null || text(v.revisit_plan.purpose))
+      && Array.isArray(v.revisit_plan.cuts) && v.revisit_plan.cuts.every((cut) => row(cut)
+        && Number.isSafeInteger(cut.phase_index) && Number(cut.phase_index) >= 0 && text(cut.line_id)
+        && sourceRangeShape(cut.from_source_range) && sourceRangeShape(cut.to_source_range))))
     && (v.execution_plan === undefined || (row(v.execution_plan) && text(v.execution_plan.plan_id) && text(v.execution_plan.script_candidate_id) && row(v.execution_plan.content)));
 }
 function teachingPacket(v: unknown): v is TeachingPacket {
@@ -987,7 +998,9 @@ export function buildCopyTeachingReviewRequest(cases: Array<{ case_id: string; p
   const groupCriteria=confirmedSelection?GROUP_REVIEW_CRITERIA
     .replace('先在任务范围还原，再分配各组，范围内无任何组承担的关键关系仍报缺口。局部范围外的钩子/收尾不强制加回。','全片背景用于验证已选关系和识别事实越界。审核是否兑现已确认的各组，不重选、不要求补讲其他位置。')
     .replace('material_gap可发现清单未选的关系，point_ids/line_ids可空；没有ID不等于没有问题。','material_gap 只记已确认重点的实质遗漏，必须填写该组的已选 point_ids 及其登记证据。新选题用 optional_depth，point_ids 和 line_ids 留空。'):GROUP_REVIEW_CRITERIA;
-  return { instructions: `${groupCriteria}\n\n${pointReview}\n\n${NARRATION_REVIEW_CRITERIA}\n\n${visualReview}\n\n${deliveryReviewCriteria(cases.flatMap(c=>c.packet.delivery_sections??[]))}${basisReview}`, input: { cases: cases.map(({ case_id, packet }) => ({ case_id, packet: {
+  const revisitCriteria = cases.some(({packet}) => packet.units.some(unit => unit.picture_plan?.revisit_plan))
+    ? '\n核对 revisit_plan.cuts 所列的相邻实际切点。结合口播与画面判断观众看得懂回来找什么、为什么值得看。purpose 只交代作者意图。' : '';
+  return { instructions: `${groupCriteria}\n\n${pointReview}\n\n${NARRATION_REVIEW_CRITERIA}\n\n${visualReview}\n\n${deliveryReviewCriteria(cases.flatMap(c=>c.packet.delivery_sections??[]))}${basisReview}${revisitCriteria}`, input: { cases: cases.map(({ case_id, packet }) => ({ case_id, packet: {
     ...(packet.delivery_sections?.length?{delivery_sections:reviewableDeliverySections(packet.delivery_sections)}:{}),
     audience: packet.audience,
     product: { name: packet.product.name, purchase_concerns: [...packet.product.purchase_concerns], unknowns: [...packet.product.unknowns] },
@@ -1015,6 +1028,7 @@ export function buildCopyTeachingReviewRequest(cases: Array<{ case_id: string; p
           ...(l.context_source_ranges ? { context_source_ranges: l.context_source_ranges.map((r) => ({ segment_id: r.segment_id, source_range_seconds: [...r.source_range_seconds] as [number, number], purpose: r.purpose })) } : {}),
         })),
         registered_revisits: u.picture_plan.registered_revisits.map((r) => ({ from_source_range: [...r.from_source_range] as [number, number], to_source_range: [...r.to_source_range] as [number, number] })),
+        ...(u.picture_plan.revisit_plan ? { revisit_plan: structuredClone(u.picture_plan.revisit_plan) } : {}),
         ...(u.picture_plan.execution_plan ? { execution_plan: { plan_id: u.picture_plan.execution_plan.plan_id,
           script_candidate_id: u.picture_plan.execution_plan.script_candidate_id,
           content: reviewablePlan(u.picture_plan.execution_plan.content) as Row } } : {}),

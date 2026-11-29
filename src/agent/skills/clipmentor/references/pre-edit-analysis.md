@@ -29,9 +29,11 @@ The request excludes historical observations and self-evaluation. Read its concr
 0. `review_scope`来自本次冻结任务而非已选播放段。完整拆解填`{kind:"full_source",instruction:"任务原要求"}`；明确局部任务填`{kind:"local_ranges",source_ranges:[[起,止]],instruction:"局部范围依据"}`。沿用原任务范围，改变范围须修订登记并使旧批准失效；不为避开遗漏自行缩窄。历史缺此字段仍可读/存草稿，独立审核在调用前返回`source_review_scope_missing`，不花一次调用猜范围。
 1. `segments` 是源片索引。先用现有观察和 append 工具登记真实证据，再记录源秒、可见动作证据ID、原片宣称证据ID、解释证据ID和未知，三类引用分开。不伪造帧或调用成功。空的原片宣称数组表示本窗口没有可引用原话，不表示没有讲话。
 2. `points` 是写稿前选定的教学任务。每条有购买关注、值得学什么的审核问题、必要拍法条件、重要性和源片单元ID。`analysis.points` 是分析发现库；这里是从中选择并保留下来的教学基线，不能把最新短稿反过来当基线。不把每个观察动作都选成必讲点。
-3. `units[].original_source_ranges` 在选题阶段记录计划播放的原声范围，可含必要上下文。`original_segment_ids` 是其中教学证据的索引。逐句画面方案保存后，宿主按实际原声阶段刷新播放范围。旧记录未填范围时仍按段落索引读取。历史候选留在蓝图的 `internal_review`。
+3. `units[].original_source_ranges` 可在选题阶段记录计划播放的原声范围。`original_segment_ids` 是原声证据的索引。任务附带 `revisitPlanning` 时，原声选窗可短于已登记证据，跨越多个证据窗时须有连续覆盖。逐句画面方案保存后，宿主按实际原声阶段刷新播放范围。旧记录未填范围时仍按段落索引读取。历史候选留在蓝图的 `internal_review`。
 
 4. `units` 分别登记原声展示和讲解使用的源片单元，以及每个重点的 `explain / merged / visual_only / omit` 处理。后3种须有理由，合并须指向同组真正解释的点；出现过不等于讲清。必讲点不能直接omit，作者不能自行降低primary/必讲级别绕过审核；证据不足保留待核，不编造解释。合法的基线内容纠正需要新的 `change_reason` 和重新审核。
+
+任务附带 `revisitPlanning` 时，每组用 `revisit_purpose` 写一句回看目的，交代观众回去看什么、为什么值得看。没有计划回跳时填 null。按最终播放顺序保存逐句 `phases`，宿主从相邻阶段的实际窗口算出切点，供审核和剪辑使用。原声与讲解的段落索引只提供候选证据。下方示例的 `revisits` 字段用于旧任务。
 
 先用 `segments` 盘点原片范围，再选实质影响买家判断的教学单元。首次有任务提供的 `analysisRegistration` 时，按该指令在正式选题里登记一次，宿主建立兼容索引。其他任务沿用 `analysis.points` 发现库。卖点可以讲解、合并、有据地省略或留待核实，去向记入既有重点和覆盖记录。由选中的单元归纳整片教学价值。可借用[人工拆解单元](reproduction-lessons.md#human-teaching-units)比较取舍，当前片的证据决定是否适用。选题获准后，先估每组完整解释需要的时间，再分别找原声回放与讲解重看的画面。时长不足记录缺少的动作、结果或上下文。
 

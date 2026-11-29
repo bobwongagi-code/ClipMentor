@@ -43,6 +43,8 @@ export interface AgentContext {
   hostFetch?: typeof fetch;
   /** First ClipMentor teaching registration for a new workbench task. Set only by its host. */
   registerInitialClipMentorBreakdown?: boolean;
+  /** Frozen workbench contract for author-written revisit purpose. */
+  requireClipMentorRevisitPurpose?: boolean;
   commands: EditorCommands;
   /** the ACTIVE timeline (per-clip tools read this) */
   getState: () => TimelineState;

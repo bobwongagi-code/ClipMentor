@@ -524,6 +524,7 @@ export function validateProductionInput(v:ProductionInput){
    ||generation.referenceRules!==undefined&&generation.referenceRules!=='registered-v1'
    ||generation.visualReview!==undefined&&generation.visualReview!=='candidate-frames-v1'
    ||generation.analysisRegistration!==undefined&&generation.analysisRegistration!=='source-breakdown-v1'
+   ||generation.revisitPolicy!==undefined&&generation.revisitPolicy!=='picture-phases-v1'
    ||generation.creatorRules!==undefined&&generation.creatorRules!=='creator-teaching-v1'&&generation.creatorRules!=='creator-teaching-v2'&&generation.creatorRules!=='creator-teaching-v3'
    ||generation.commit!==undefined&&(typeof generation.commit!=='string'||! /^[a-f0-9]{40}$/u.test(generation.commit))
    ||generation.trackedChanges!==undefined&&(!generation.commit||typeof generation.trackedChanges!=='boolean'))
@@ -746,12 +747,14 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
   if(task.stage==='export'||task.stage==='self_check'){check();await notifySavedExport();}
   check();
   if(task.input.panelDelivery?.blueprintQuality==='v1'){
-   const {creatorRules,analysisRegistration:_loadedAnalysisRegistration,...generation}=await loadedProductionGeneration;
+   const {creatorRules,analysisRegistration:_loadedAnalysisRegistration,revisitPolicy:_loadedRevisitPolicy,...generation}=await loadedProductionGeneration;
    check();await published();check();
    const history=task.executionGenerations??[];
    const started=history.length||task.attempts.model>0||task.repairs>0||task.status!=='queued';
    const analysisRegistration=task.input.blueprintGeneration?.analysisRegistration;
+   const revisitPolicy=task.input.blueprintGeneration?.revisitPolicy;
    task.executionGenerations=[...history,{...generation,...(analysisRegistration?{analysisRegistration}:{}),
+    ...(revisitPolicy?{revisitPolicy}:{}),
     ...(task.input.panelDelivery.creatorQuality==='v1'?{creatorRules:task.input.blueprintGeneration?.creatorRules??'creator-teaching-v2',loadedCreatorRules:creatorRules}:{}),checkpoint:task.sequence+1,repairEpoch:task.repairs,
     stage:task.stage,kind:started?'resume':'start'}];
   }

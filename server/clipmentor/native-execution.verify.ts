@@ -87,12 +87,19 @@ assert.equal(checkSourceBreakdown(project,true).status,'structurally_ready',JSON
  assert.equal(checkSourceBreakdown(compact).status,'structurally_ready',JSON.stringify(checkSourceBreakdown(compact).issues));
  assert(nativeExecutionMapping(compact).issues.some(i=>i.code==='native_mapping_original_outside_selected_replay'),
   'retaining the old full clip cannot pass as the short playback');
+ const phaseOwned=structuredClone(compact);
+ phaseOwned.clipMentorAnalysis!.source_breakdown!.units[0].revisit_purpose='让观众回到刚才的动作，看清动作的位置。';
+ delete (phaseOwned.clipMentorAnalysis!.blueprint[0] as any).internal_review.plan.original_playback;
+ assert(nativeExecutionMapping(phaseOwned).issues.some(i=>i.code==='native_mapping_original_outside_selected_replay'),
+  'modern phases are enough to authorize the trim and to reject the extra original audio');
  const timeline=compact.timelines[0];
  const source=timeline.items.shift()!;
  timeline.items.unshift(
   {...source,id:'short-original',startFrame:15,srcInFrame:15,durationInFrames:30},
   {...source,id:'other-original',startFrame:60,srcInFrame:60,durationInFrames:60});
  assert.deepEqual(nativeExecutionMapping(compact).issues,[]);
+ phaseOwned.timelines=structuredClone(compact.timelines);
+ assert.equal(checkSourceBreakdown(phaseOwned,true).status,'structurally_ready');
  const mixed=structuredClone(compact);
  mixed.timelines[0].items.push({...source,id:'unauthorized-overlapping-original',startFrame:15,srcInFrame:0,durationInFrames:12});
  assert(nativeExecutionMapping(mixed).issues.some(i=>i.code==='native_mapping_original_outside_selected_replay'),

@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import type { ProjectDoc, TimelineItem } from '../editor/types';
-import { checkSourceBreakdown } from './source-breakdown';
-import { checkCopyProduction } from './production-gate';
+import { checkSourceBreakdown, copyPreparationReady, prepareSourceBreakdownWrite } from './source-breakdown';
+import { buildCopyTeachingReviewRequest, checkCopyProduction } from './production-gate';
+import { teachingBaselineSource, baselineReviewInput } from '../../server/clipmentor/production-teaching-baseline';
 
 export async function verifyRegisteredGroupPlayback(base: ProjectDoc, legacyLineId: string) {
   // Actual saved four-group registration must cross both the project ledger and
   // reviewer projection, not just validate an already-projected review packet.
   const groupedRegistration = JSON.parse(readFileSync(new URL('./fixtures/grouped-registration-v1.json', import.meta.url), 'utf8')) as ProjectDoc;
-  const { prepareProductionBlueprint } = await import('../../server/clipmentor/production-readiness');
+  const { createProductionPreparation, prepareProductionBlueprint } = await import('../../server/clipmentor/production-readiness');
   const { lintBlueprint } = await import('./blueprint-lint');
   const registeredPhase = (doc: ProjectDoc) => {
     const internal = (doc.clipMentorAnalysis!.blueprint[0] as any).internal_review;
@@ -84,6 +85,104 @@ export async function verifyRegisteredGroupPlayback(base: ProjectDoc, legacyLine
   // copy and actual phases are sound. Exercise the same write the author uses.
   const { execClipMentorAnalysisTool } = await import('../agent/tools/clipmentor-analysis-tools');
   const actor = { operator: 'test', executor: 'test', instruction: 'Use the saved phases', identity: 'local_declared_not_authenticated' };
+  const candidateOnly = structuredClone(groupedRegistration);
+  const candidateAnalysis = candidateOnly.clipMentorAnalysis!;
+  const candidateLedger = candidateAnalysis.source_breakdown!;
+  candidateLedger.units[0].revisits = [];
+  delete (candidateAnalysis.blueprint[0] as any).internal_review;
+  assert(checkSourceBreakdown(candidateOnly).issues.some(issue => issue.code === 'revisit_not_registered'));
+  assert.equal(prepareSourceBreakdownWrite(candidateLedger, true).issues[0]?.code, 'revisit_purpose_missing');
+  candidateLedger.units[0].revisit_purpose = null;
+  assert(copyPreparationReady(candidateOnly), 'candidate indexes never imply actual cut order');
+
+  const newDraft = structuredClone(groupedRegistration);
+  const ledger = newDraft.clipMentorAnalysis!.source_breakdown!;
+  const unit = ledger.units[0];
+  const purpose = '展示完结果后回看比较对象，让达人看清两种画面的取景差别。';
+  unit.revisits = [];
+  unit.revisit_purpose = purpose;
+  const writePicture = async (doc: ProjectDoc, change: (plan: any) => void) => {
+    let saved = doc;
+    const analysis = doc.clipMentorAnalysis!;
+    const ir = (analysis.blueprint[0] as any).internal_review;
+    const plan = structuredClone(ir[ir.current_picture_plan]);
+    change(plan);
+    const result = await execClipMentorAnalysisTool('revise_clipmentor_analysis', {
+      action: 'set_picture_plan', id: unit.unit_id, expectedRevision: analysis.revision, actor, reason: 'Exercise the picture write boundary',
+      record: { plan_id: 'picture_plan_phase_owned', plan, line_guidance: analysis.blueprint[0].line_guidance, script_candidate_id: ir.current_script_candidate },
+    }, { getDoc: () => saved, getCreativeMode: () => 'clipmentor',
+      commands: { applyDoc: (next: ProjectDoc) => { saved = next; } } } as import('../agent/context').AgentContext) as { ok?: boolean; error?: string; issues?: unknown };
+    return {result, saved};
+  };
+  const narrowOriginal = (plan: any) => { plan.phases[0].source_range_seconds = [1, 9]; };
+  const success = await writePicture(newDraft, narrowOriginal);
+  assert(success.result.ok, JSON.stringify(success.result));
+  assert.deepEqual(success.saved.clipMentorAnalysis!.source_breakdown!.units[0].original_source_ranges?.[0], [1, 9]);
+  const {rawPacket, reviewed} = await createProductionPreparation(success.saved);
+  const expected = [
+    {phase_index: 1, line_id: 'BT-L01', from_source_range: [1, 9], to_source_range: [0, 10.2]},
+    {phase_index: 3, line_id: 'BT-L02', from_source_range: [10.733333333333333, 19], to_source_range: [10.5, 19]},
+    {phase_index: 5, line_id: 'BT-L03', from_source_range: [19, 27.833333333333332], to_source_range: [19, 27.833333333333332]},
+    {phase_index: 7, line_id: 'BT-L04', from_source_range: [27.833333333333332, 37.266666666666666], to_source_range: [27.8, 35.53333333333333]},
+    {phase_index: 8, line_id: 'BT-L06', from_source_range: [27.8, 35.53333333333333], to_source_range: [23, 37.266666666666666]},
+  ];
+  assert.deepEqual(reviewed.packet.units[0].picture_plan?.revisit_plan, {purpose, cuts: expected});
+  assert.deepEqual(rawPacket.units[0].picture_plan?.revisit_plan, {purpose, cuts: expected});
+  assert.deepEqual(rawPacket.units[0].picture_plan?.registered_revisits, []);
+  const baselineDoc = structuredClone(success.saved);
+  baselineDoc.clipMentorAnalysis!.source_breakdown!.review_scope = {kind: 'full_source', instruction: 'Saved source fixture'};
+  const reviewer = teachingBaselineSource(baselineDoc, {stage: 'copy_review', input: {
+    panelDelivery: {editorialPolicy: 'exemplar-v1'},
+  }} as import('../../server/clipmentor/production-task').ProductionTask, []);
+  assert.deepEqual(baselineReviewInput(reviewer).revisitPlans, [{unit_id: unit.unit_id, purpose, cuts: expected}]);
+  const forged = structuredClone(rawPacket);
+  forged.units[0].picture_plan!.revisit_plan!.cuts.at(-1)!.from_source_range = [27.833333333333332, 37.266666666666666];
+  assert.throws(() => buildCopyTeachingReviewRequest([{case_id: 'forged', packet: forged}]), /picture_plan_revisit_cut_mismatch/);
+
+  const noPurpose = structuredClone(newDraft);
+  noPurpose.clipMentorAnalysis!.source_breakdown!.units[0].revisit_purpose = null;
+  for (const [doc, change, code, location] of [
+    [noPurpose, narrowOriginal, 'picture_plan_revisit_purpose_missing', 'phase[1]:BT-L01'],
+    [newDraft, (plan: any) => { plan.phases[0].source_range_seconds = [0, 38]; }, 'original_playback_out_of_bounds', '0–38s'],
+    [newDraft, (plan: any) => { plan.phases[1].source_range_seconds = [0, 10.4]; }, 'picture_plan_replay_outside_evidence', '0–10.4s'],
+    [newDraft, (plan: any) => { delete plan.phases; }, 'picture_plan_phases_required', 'phases'],
+  ] as const) {
+    const denied = await writePicture(doc, change);
+    assert.equal(denied.result.error, code, JSON.stringify(denied.result));
+    assert(JSON.stringify(denied.result.issues).includes(location));
+    assert.equal(denied.saved, doc, 'invalid plans never replace the current plan');
+  }
+  const uncoveredOriginal = structuredClone(newDraft);
+  uncoveredOriginal.clipMentorAnalysis!.source_breakdown!.units[0].original_segment_ids.shift();
+  const outOfEvidence = await writePicture(uncoveredOriginal, narrowOriginal);
+  assert.equal(outOfEvidence.result.error, 'picture_plan_original_outside_evidence');
+  assert(JSON.stringify(outOfEvidence.result.issues).includes('original[0]:1–9s'));
+  assert.equal(outOfEvidence.saved, uncoveredOriginal);
+  const gap = structuredClone(newDraft);
+  const gapLedger = gap.clipMentorAnalysis!.source_breakdown!;
+  const evidence = gapLedger.segments.find(segment => segment.segment_id === 'BT-explanation-BT-L01')!;
+  for (const [id, seconds] of [['before-gap', 2], ['after-gap', 7]] as const) {
+    gap.clipMentorAnalysis!.evidence.push({evidence_id: id, kind: 'source_frame', text: 'Fixture for split evidence',
+      status: 'fixture', supporting_evidence_ids: [], source_ids: [], time_seconds: seconds, source_frame: seconds * 30,
+      observation_method: 'fixture', call_status: 'succeeded'});
+  }
+  evidence.source_range_seconds = [0, 4];
+  evidence.visible_evidence_ids = ['before-gap'];
+  gapLedger.segments.push({...evidence, segment_id: 'later-explanation-evidence', source_range_seconds: [6, 10.2],
+    visible_evidence_ids: ['after-gap'], claim_evidence_ids: [], interpretation_evidence_ids: []});
+  gapLedger.points.find(point => point.point_id === 'BT-P01')!.segment_ids.push('later-explanation-evidence');
+  gapLedger.units[0].explanation_segment_ids.push('later-explanation-evidence');
+  const deniedGap = await writePicture(gap, narrowOriginal);
+  assert.equal(deniedGap.result.error, 'picture_plan_replay_outside_evidence', JSON.stringify(deniedGap.result));
+  assert(JSON.stringify(deniedGap.result.issues).includes('0–10.2s'));
+  assert.equal(deniedGap.saved, gap);
+  const separateShots = await writePicture(gap, plan => {
+    narrowOriginal(plan);
+    const explanation = plan.phases[1];
+    plan.phases.splice(1, 1, {...explanation, source_range_seconds: [0, 4]}, {...explanation, source_range_seconds: [6, 10.2]});
+  });
+  assert(separateShots.result.ok, JSON.stringify(separateShots.result));
+
   for (const action of ['set_picture_plan', 'set_copy_candidate', 'select_copy_lines']) {
     let current = structuredClone(groupedRegistration);
     const analysis = current.clipMentorAnalysis!;
@@ -185,6 +284,9 @@ export async function verifyRegisteredGroupPlayback(base: ProjectDoc, legacyLine
     'the export checker must accept four original/explanation groups, including split explanation rows');
   assert.equal((await checkCopyProduction(groupedTimeline, 'clipmentor')).allowed, false,
     'valid timeline order never fabricates production approval');
+  const modernTimeline = structuredClone(groupedTimeline);
+  Object.assign(modernTimeline.clipMentorAnalysis!.source_breakdown!.units[0], {revisit_purpose: purpose, revisits: []});
+  assert.equal(checkSourceBreakdown(modernTimeline, true).status, 'structurally_ready', 'native execution uses the reviewed phases');
   function reorderedRows(order: any[]) {
     let start = 0;
     return order.map(r => { const length = r.output_frames_reference[1] - r.output_frames_reference[0];
