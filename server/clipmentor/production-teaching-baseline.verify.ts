@@ -844,16 +844,26 @@ try{
   const pixels=Buffer.from([0xff,0xd8,0xff,0xd9]);
   const frame={unit:ledger.units[0].unit_id,lineIds:[goodId],row:'fixture/2',window:[1,2] as [number,number],seconds:1.2,
    sha256:createHash('sha256').update(pixels).digest('hex'),base64:pixels.toString('base64'),shortLabel:undefined};
-  const visuals={revision:task.projectRevision!,frames:[frame]};
+  const secondPixels=Buffer.from([0xff,0xd8,1,0xff,0xd9]);
+  const secondFrame={...frame,row:'fixture/3',seconds:1.7,base64:secondPixels.toString('base64'),
+   sha256:createHash('sha256').update(secondPixels).digest('hex')};
+  const visuals={revision:task.projectRevision!,frames:[frame,secondFrame]};
   calls=[];attachedPictureVerdict='fix';
   const visual=await reviewed('creator-v3-inline-pictures',visuals);
   attachedPictureVerdict=undefined;
   assert.deepEqual(calls,['baseline'],'images use the existing single independent request');
   assert.match(independentPrompts.at(-1)!,/data:image\/jpeg;base64,/u);
-  assert.match(independentPrompts.at(-1)!,/fixture\/2/u);
+  const submitted=JSON.parse(independentPrompts.at(-1)!).find((message:{role:string})=>message.role==='user').content;
+  for(const [index,expected] of visuals.frames.entries()){
+   const label=JSON.parse(submitted[index*2+1].text);
+   assert.deepEqual([label.frame_index,label.unit_id,label.row,label.source_seconds],[index+1,expected.unit,expected.row,expected.seconds]);
+   assert.equal(submitted[index*2+2].image_url.url,'data:image/jpeg;base64,'+expected.base64,
+    'each image is immediately preceded by its own reference, even after transport serialization');
+  }
   assert.equal(visual.review.creator_checks?.groups[0].checks.find(check=>check.question==='picture_support')?.frame_index,1);
   const visualEffect=Object.values(task.effects).find(effect=>effect.operationId==='creator-v3-inline-pictures')!;
-  assert.deepEqual((visualEffect.result as {visualBinding:{revision:string;frames:Array<{sha256:string}>}}).visualBinding.frames.map(f=>f.sha256),[frame.sha256]);
+  assert.deepEqual((visualEffect.result as {visualBinding:{revision:string;frames:Array<{sha256:string}>}}).visualBinding.frames.map(f=>f.sha256),
+   visuals.frames.map(frame=>frame.sha256));
   assert.throws(()=>panelNarrationPublication(doc,task,visual.digest,requirements),/human_blueprint_creator_teaching_not_passed/);
   const withNoIndex=structuredClone(visualEffect.result) as {review:typeof visual.review};
   const pictureFinding=withNoIndex.review.creator_checks!.groups[0].checks.find(check=>check.question==='picture_support')!;

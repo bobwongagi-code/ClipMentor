@@ -1582,7 +1582,7 @@ export async function productionAuthorTaskData(task:ProductionTask,doc:ProjectDo
        :'先按原片为每组选定拍法、效果和删去的损失。')+'拆解原片钩子时登记 hook_curiosity:{point_id,question} 指向本组主讲。'
       :'先从本组原片选能兑现 decision 和 first_glance 的画面，再写本组口播。先确认在所选窗里观众该看哪里、具体能看懂什么；把示范、过渡与结果分开判断。'
        +(task.input.blueprintGeneration?.visualReview==='candidate-frames-v1'
-        ?'把本组 buying_concerns 带到实际马来语句子中，让观众知道为什么看这些对象、可以判断什么。原片只支持查看时保留这个边界。若一句讲两个镜头的不同作用，讲解回看要分别给这两个对象。用原片核对每个窗口进出点，已切到下一对象的帧留给对应的句或组。':'')
+        ?'把本组 buying_concerns 带到实际马来语句子中，让观众知道为什么看这些对象、可以判断什么。原片只支持查看时保留这个边界。若一句讲两个镜头各自让人看懂什么，讲解回看要分别给出这两个对象；只在原声段出现不算已经对上本句。用原片核对每个窗口进出点，已切到下一对象的帧留给对应的句或组。':'')
        +'用现有 picture、context_source_ranges 和短标交接。选题变更走现有独立核验。'
     :task.stage==='analysis'
     ?'在各有主讲口播的组选题 teaching_selection.first_glance 写一条白话，讲她怎么拍、达人一眼得到什么。确实拆解原片钩子时，另填 hook_curiosity:{point_id,question}，指到本组负责钩子的主讲点，写清观众具体想弄明白什么。'

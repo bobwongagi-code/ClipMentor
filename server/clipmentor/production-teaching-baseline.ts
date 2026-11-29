@@ -1249,8 +1249,12 @@ export async function checkTeachingBaseline(task:ProductionTask,stage:StageConte
  const pictureMessage:UserContent|undefined=visuals?[
   {type:'text',text:'先看本版实际画面和马来语口播。'+JSON.stringify(modelSource.narrationTargets?.map(({unit_id,lines})=>({
    unit_id,lines:lines.map(({line_id,narration})=>({line_id,narration})),
-  })))+'。帧号按下列清单，附图顺序相同。'+JSON.stringify(frameManifest)},
-  ...visuals.frames.map(frame=>({type:'image' as const,image:new Uint8Array(Buffer.from(frame.base64,'base64')),mediaType:'image/jpeg'})),
+  })))+'。每张图片紧跟本图的编号、所属组和原片位置。引用时对照该图的可见对象。'},
+  ...visuals.frames.flatMap((frame,index)=>[
+   {type:'text' as const,text:JSON.stringify({frame_index:index+1,unit_id:frame.unit,line_ids:frame.lineIds,row:frame.row,
+    source_seconds:frame.seconds,window:frame.window,short_label:frame.shortLabel})},
+   {type:'image' as const,image:new Uint8Array(Buffer.from(frame.base64,'base64')),mediaType:'image/jpeg'},
+  ]),
   {type:'text',text:JSON.stringify(reviewInput)},
  ]:undefined;
  const result = await stage.effect('model',key,async operationId => {
