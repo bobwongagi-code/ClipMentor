@@ -2,6 +2,7 @@ import type { CopyProductionReview, TeachingPacket } from '../src/clipmentor/pro
 
 /** Host-selected policy, not an author-controlled review mode. */
 export const COPY_REVIEW_INPUT_POLICY = 'independent_current_subject_v1' as const;
+export const COPY_REVIEW_IMAGE_LIMIT = 48;
 
 /** Closed diagnostic vocabulary: never send provider errors, source paths or raw output to the author. */
 export const COPY_REVIEW_FAILURES = {

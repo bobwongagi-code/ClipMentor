@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { CopyReviewRequest, CopyReviewResult, CopyReviewFailure } from '../../shared/clipmentor-copy-review';
-import { COPY_REVIEW_INPUT_POLICY, COPY_REVIEW_FAILURES, isCopyReviewFailure } from '../../shared/clipmentor-copy-review';
+import { COPY_REVIEW_INPUT_POLICY, COPY_REVIEW_IMAGE_LIMIT, COPY_REVIEW_FAILURES, isCopyReviewFailure } from '../../shared/clipmentor-copy-review';
 import { plannedGroupVisualReferences, assessTeachingReview, buildCopyTeachingReviewRequest, COPY_REVIEW_PROTOCOL, isCopyProductionReview,
   type CopyProductionReview, type TeachingEnvelope, assessNarrationChecks, assessGroupReview, normalizeGroupReview, GroupReviewContractError, checkCopyFindingQuotes } from '../../src/clipmentor/production-gate';
 import { atomicWriteFile } from '../plugins/project-store-durable';
@@ -149,7 +149,7 @@ export function fitReviewSourceSamples<T extends {unit_id:string;phase:'context'
     else grouped.set(p.source_seconds,{...p,source_uses:[{unit_id:p.unit_id,phase:p.phase}]});
   }
   const packed=[...grouped.values()];
-  if(packed.length+otherImages>48)throw Error('Review image limit exceeded; no evidence truncated');
+  if(packed.length+otherImages>COPY_REVIEW_IMAGE_LIMIT)throw Error('Review image limit exceeded; no evidence truncated');
   return packed;
 }
 

@@ -17,13 +17,15 @@ import {extractOneFrame} from '../plugins/extract-frames';
 import {sourceFrameSeekMs} from '../../shared/source-frame-seek';
 import {tileContactSheet,formatFrameLabel} from '../frame-grid';
 import {loadOfflineStoredProject} from '../external-agent/offline-project-store';
+import {revisionOf} from '../../src/agent/external-edit-session';
 import {blueprintReviewBoardPage} from './blueprint-review-board-page';
 import {humanReviewBoardPage} from './blueprint-review-board-human';
-import {contextReviewFrame,frameFloor,matchingContextLabel,reviewReplayViews,translatedLabels} from './blueprint-review-board-human-context';
+import {contextReviewFrame,frameFloor,matchingContextLabel,inspectReviewReplay,translatedLabels} from './blueprint-review-board-human-context';
 import {deliveryLayoutStages,renderDeliveryLayoutFrames} from './delivery-layout-frames';
 import type {VisualReferenceFrame} from './visual-done-criteria';
 import type {PublishedNarrationDecision} from './production-teaching-baseline';
 import type {SourceReviewView} from '../../shared/clipmentor-handoff';
+import {COPY_REVIEW_IMAGE_LIMIT} from '../../shared/clipmentor-copy-review';
 export type ReviewBoardView='human'|'planner';
 
 type Row=Record<string,unknown>;
@@ -32,28 +34,70 @@ const arr=(v:unknown):unknown[]=>Array.isArray(v)?v:[];
 const txt=(v:unknown)=>typeof v==='string'?v:'';
 const hash=(v:string|Buffer)=>createHash('sha256').update(v).digest('hex');
 function fail(message:string):never{throw Error('INPUT: '+message);}
+export class BlueprintReviewSourceError extends Error {
+ constructor(message:string){super(message);this.name='BlueprintReviewSourceError';}
+}
 const window=(v:unknown):[number,number]|null=>Array.isArray(v)&&v.length===2&&v.every(n=>typeof n==='number'&&Number.isFinite(n))&&v[0]>=0&&v[1]>=v[0]?[v[0],v[1]]:null;
 export const REVIEW_BOARD_FRAME_LIMIT=96;
+const recentSourceFrames=new Map<string,Buffer>();
+const SOURCE_FRAME_CACHE_BYTES=24*1024*1024;
+let recentSourceFrameBytes=0;
+
+type FrameBatch=Map<string,Buffer>;
+async function sourceFrameBytes(batch:FrameBatch,key:string,file:string,seconds:number,temp:string,crop?:ReviewBoardRow['crop'],signal?:AbortSignal){
+ signal?.throwIfAborted();
+ const cacheKey=JSON.stringify([key,seconds,crop]);
+ const pending=batch.get(cacheKey);
+ if(pending)return pending;
+ const cached=recentSourceFrames.get(cacheKey);
+ if(cached){
+  recentSourceFrames.delete(cacheKey);
+  recentSourceFrames.set(cacheKey,cached);
+  return cached;
+ }
+ const path=join(temp,key+'.jpg');
+ await extractOneFrame(file,sourceFrameSeekMs(seconds*1000),path,false,crop,signal);
+ const frame=await readFile(path);
+ batch.set(cacheKey,frame);
+ return frame;
+}
+
+/** Publish reusable pixels only after verifying every input in the batch. */
+function publishSourceFrames(batch:FrameBatch){
+ for(const [cacheKey,frame] of batch){
+  if(frame.length>SOURCE_FRAME_CACHE_BYTES||recentSourceFrames.has(cacheKey))continue;
+  while(recentSourceFrameBytes+frame.length>SOURCE_FRAME_CACHE_BYTES){
+   const oldest=recentSourceFrames.entries().next().value!;
+   recentSourceFrames.delete(oldest[0]);
+   recentSourceFrameBytes-=oldest[1].length;
+  }
+  recentSourceFrames.set(cacheKey,frame);
+  recentSourceFrameBytes+=frame.length;
+ }
+}
+
 export interface ReviewBoardRow {
  key:string;unit_id:string;stage:'opening'|'original'|'explanation'|'closing';line_ids:string[];
  lines:Array<{id:string;ms:string;zh:string;cards:string[][];labels:string[]}>;
  range:[number,number]|null;asset_id:string;asset_hash:string;picture:string;
  stage_text:string;colors:string[];notices:string[];lint:ReturnType<typeof lintBlueprint>['findings'];
  crop?:{left:number;top:number;right:number;bottom:number};tool_crop_px?:unknown;
- frames:Array<{key:string;frame:number;seconds:number;label:string;jpeg?:string;
+ frames:Array<{key:string;frame:number;seconds:number;seekSeconds?:number;label:string;jpeg?:string;
   selection?:{segmentId:string;start:number;end?:number;shortLabel?:{zh:string;ms:string}}}>;sheet?:string;reuse:string[];ending_variant?:string;
  replayFrames?:ReviewBoardRow['frames'];
+ replayIncomplete?:true;
  full_picture?:{key:string;jpeg?:string};
  deliveryLayout?:DeliverySection['picture'];
 }
 export interface ReviewBoardPlan {
- candidate_id:string;candidate_sha256:string;hash_mode:'file'|'project';variant:string;
+ candidate_id:string;candidate_revision?:string;candidate_sha256:string;hash_mode:'file'|'project';variant:string;
  source:{asset_id:string;sourceContentHash:string;fps:number;duration_seconds:number};rows:ReviewBoardRow[];
  reuse:Array<{id:string;range:[number,number];row_keys:string[]}>;generated_at:string;
  frame_count:number;unique_frame_count:number;elapsed_ms:number;binding_sha256:string|null;
 }
 export interface BoardInput {
  value:unknown;sha256:string;hashMode:'file'|'project';assertUnchanged:()=>Promise<void>;
+ projectRevision?:string;
  bindings?:ProjectDoc[];bindingSha256?:string;mediaDir?:string;
  visualReferences?:VisualReferenceFrame[];
  deliveryFindings?:ReturnType<typeof lintBlueprint>['findings'];
@@ -64,19 +108,20 @@ export interface BoardInput {
  generationCommit?:string;
  generationTrackedChanges?:boolean;
  executionGeneration?:ProductionGeneration;
+ independentReview?:{original?:string;notice?:string};
 }
 export async function loadReviewBoardInput(input:string,options:{bindings?:string[];mediaDir?:string}={}):Promise<BoardInput>{
- let value:unknown,sha256:string,hashMode:'file'|'project',assertUnchanged:()=>Promise<void>;
+ let value:unknown,sha256:string,hashMode:'file'|'project',assertUnchanged:()=>Promise<void>,projectRevision:string|undefined;
  if(input.toLowerCase().endsWith('.json')){
   const file=resolve(input);let raw:Buffer;try{raw=await readFile(file);value=JSON.parse(raw.toString('utf8'));}catch{fail('候选JSON无法读取');}
   sha256=hash(raw!);hashMode='file';assertUnchanged=async()=>{if(await sha256File(file)!==sha256)fail('生成中候选已变化');};
  }else{
-  const snapshot=await loadOfflineStoredProject(input);if(!snapshot)fail('工程不存在');value=snapshot.doc;sha256=hash(JSON.stringify(value));hashMode='project';
+  const snapshot=await loadOfflineStoredProject(input);if(!snapshot)fail('工程不存在');value=snapshot.doc;projectRevision=snapshot.revision;sha256=hash(JSON.stringify(value));hashMode='project';
   assertUnchanged=async()=>{const current=await loadOfflineStoredProject(input);if(!current||hash(JSON.stringify(current.doc))!==sha256)fail('生成中工程已变化');};
  }
  let bindings:ProjectDoc[]|undefined,bindingSha256:string|undefined;
  if(options.bindings?.length){bindings=[];const frozen:Array<{path:string;hash:string}>=[];for(const file of options.bindings){const path=resolve(file);try{const bytes=await readFile(path);bindings.push(JSON.parse(bytes.toString('utf8')) as ProjectDoc);frozen.push({path,hash:hash(bytes)});}catch{fail('正式素材绑定JSON无法读取');}}bindingSha256=hash(JSON.stringify(frozen.map(f=>f.hash)));const prior=assertUnchanged!;assertUnchanged=async()=>{await prior();for(const f of frozen)if(await sha256File(f.path)!==f.hash)fail('生成中素材绑定已变化');};}
- return{value,sha256:sha256!,hashMode:hashMode!,assertUnchanged:assertUnchanged!,bindings,bindingSha256,mediaDir:options.mediaDir};
+ return{value,sha256:sha256!,hashMode:hashMode!,assertUnchanged:assertUnchanged!,projectRevision,bindings,bindingSha256,mediaDir:options.mediaDir};
 }
 function lineView(line:ReturnType<typeof readBlueprint>['lines'][number]){
  if(!line.text.trim()||!line.zh.trim())fail('口播或中文意思缺失: '+line.id);
@@ -93,6 +138,8 @@ export function planReviewBoards(input:BoardInput,variant?:string):{plans:Review
  if(!txt(source.asset_id)||!/^[a-f0-9]{64}$/.test(sourceHash)||!Number.isFinite(fps)||fps<=0||!Number.isFinite(duration)||duration<=0)fail('原片身份或时钟无效');
  const rootDoc=input.value as ProjectDoc,docs=input.bindings??[rootDoc],doc=docs[0];
  if(!doc||!Array.isArray(doc.assets)||!Array.isArray(doc.timelines))fail('候选没有正式素材绑定，请提供 --bindings 工程JSON');
+ const candidateRevision=input.projectRevision??(Number.isInteger(rootDoc.version)&&Array.isArray(rootDoc.timelines)
+  &&Array.isArray(rootDoc.assets)&&rootDoc.clipMentorAnalysis?revisionOf(rootDoc):undefined);
  const bindingSource=doc.clipMentorAnalysis?.source;if(!bindingSource||bindingSource.sourceContentHash!==sourceHash)fail('候选和正式素材原片不一致');
  const sourceAsset=doc.assets.find(a=>a.id===bindingSource.asset_id);if(!sourceAsset||sourceAsset.kind!=='video'||sourceAsset.sourceContentHash!==sourceHash)fail('缺少原片素材');
  const assets=new Map(doc.assets.map(a=>[a.id,a]));assets.set(txt(source.asset_id),sourceAsset);
@@ -163,12 +210,25 @@ export function planReviewBoards(input:BoardInput,variant?:string):{plans:Review
    const last=Math.max(0,frameFloor(duration*fps-1)),frames=[...new Set((range[0]===range[1]?[range[0]]:[range[0],(range[0]+range[1])/2,Math.max(range[0],range[1]-1/fps)]).map(s=>Math.min(last,frameFloor(s*fps))))];
    const samples=(frames:number[])=>frames.map(frame=>({key:hash(sourceHash+':'+frame),frame,seconds:frame/fps,label:formatFrameLabel(frame,fps)}));
    const breakdown=rootDoc.clipMentorAnalysis?.source_breakdown;
-   const selectedRanges=arr(phase.context_source_ranges);
-   const unit=input.embedded&&stage==='explanation'&&ids.length===1&&selectedRanges.length
+   const explicitRanges=arr(phase.context_source_ranges);
+   const unit=stage==='explanation'&&ids.length===1
     ?breakdown?.units.find(unit=>unit.unit_id===selected.unit.unit_id):undefined;
    const binding=unit&&breakdown&&copyLineSourceBinding(breakdown,unit,lineById.get(ids[0])!.raw,operational);
    const labels=binding?translatedLabels(data,ids[0]).pairs:[];
-   const picks=binding?selectedRanges.flatMap(value=>{
+   const boundRanges=binding?.evidence_source_ranges.flatMap(({segment_id,source_range_seconds:[start,end]})=>{
+    const from=Math.max(start,range[0]),to=Math.min(end,range[1]);
+    return from<to?[{segment_id,source_range_seconds:[from,to]}]:[];
+   })??[];
+   const selectedRanges=[...explicitRanges,...boundRanges.filter(bound=>!explicitRanges.some(value=>{
+    const entry=obj(value),slice=window(entry.source_range_seconds);
+    return entry.segment_id===bound.segment_id&&slice?.[0]===bound.source_range_seconds[0]
+     &&slice[1]===bound.source_range_seconds[1];
+   }))];
+   const useScopedRanges=!!explicitRanges.length||selectedRanges.some(value=>{
+    const slice=window(obj(value).source_range_seconds);
+    return slice?.[0]!==range[0]||slice?.[1]!==range[1];
+   });
+   const picks=binding&&useScopedRanges?selectedRanges.flatMap(value=>{
     const entry=obj(value),slice=window(entry.source_range_seconds);
     if(!slice||slice[1]>duration)return [];
     // A short label is only a locator when the saved selection names it.
@@ -176,14 +236,27 @@ export function planReviewBoards(input:BoardInput,variant?:string):{plans:Review
     const shortLabel=matchingContextLabel(labels,entry.purpose);
     const frame=contextReviewFrame(slice,fps,duration,!!shortLabel);
     if(frame===undefined)return [];
-    return [{...samples([frame])[0],selection:{segmentId:txt(entry.segment_id),start:slice[0],end:slice[1],shortLabel}}];
+    const sample={...samples([frame])[0],...(slice[0]===slice[1]?{seekSeconds:slice[0]}:{})};
+    return [{...sample,selection:{segmentId:txt(entry.segment_id),start:slice[0],end:slice[1],shortLabel}}];
    }):[];
-   const replay=picks.filter((sample,index)=>picks.findIndex(pick=>pick.frame===sample.frame)===index);
-   for(const sample of replay){
-    if(picks.some(pick=>pick!==sample&&pick.frame===sample.frame))delete sample.selection.shortLabel;
-   }
    // Read separately registered excerpts from their own frames, never from the gap in the phase envelope.
-   body.push({key:`${txt(selected.unit.unit_id)}/${index}`,unit_id:txt(selected.unit.unit_id),stage,line_ids:ids,lines,range,asset_id:txt(source.asset_id),asset_hash:sourceHash,picture,stage_text:cueRows.map(r=>txt(r.text)).filter(Boolean).join(' / ')||'未登记阶段标识',colors,notices,lint:lint.findings.filter(f=>['B04','B05','B07'].includes(f.rule_id)&&(ids.some(id=>f.location.includes(id))||f.location.includes(selected.path)||f.location.includes(txt(selected.unit.unit_id)))),frames:samples(frames),...(replay.length>1||input.qualityRules&&replay.some(frame=>frame.selection.shortLabel)?{replayFrames:replay}:{}),reuse:[]});
+   let replayFrames:ReviewBoardRow['frames']|undefined;
+   let replayIncomplete:true|undefined;
+   if(binding&&useScopedRanges){
+    replayFrames=picks;
+    if(picks.length!==selectedRanges.length)replayIncomplete=true;
+   }else if(stage==='explanation'){
+    if(range[0]===range[1]){
+     const frame=contextReviewFrame(range,fps,duration,false);
+     replayFrames=frame===undefined?[]:[{...samples([frame])[0],seekSeconds:range[0]}];
+    }else{
+     const first=Math.ceil(range[0]*fps-1e-8);
+     const allowed=[...new Set(frames.map(frame=>Math.max(frame,first)))].filter(frame=>frame/fps<range[1]);
+     if(!isDeepStrictEqual(allowed,frames))replayFrames=samples(allowed);
+    }
+    if(replayFrames?.length===0)replayIncomplete=true;
+   }
+   body.push({key:`${txt(selected.unit.unit_id)}/${index}`,unit_id:txt(selected.unit.unit_id),stage,line_ids:ids,lines,range,asset_id:txt(source.asset_id),asset_hash:sourceHash,picture,stage_text:cueRows.map(r=>txt(r.text)).filter(Boolean).join(' / ')||'未登记阶段标识',colors,notices,lint:lint.findings.filter(f=>['B04','B05','B07'].includes(f.rule_id)&&(ids.some(id=>f.location.includes(id))||f.location.includes(selected.path)||f.location.includes(txt(selected.unit.unit_id)))),frames:samples(frames),...(replayFrames?{replayFrames,replayIncomplete}:{}),reuse:[]});
   }
  }
  if(!body.length)fail('没有可读的阶段');
@@ -197,7 +270,7 @@ export function planReviewBoards(input:BoardInput,variant?:string):{plans:Review
   for(const point of points){if(!rows.some(r=>r.range?.[0]===point&&r.range[1]===point))continue;const active=rows.filter(r=>r.range&&r.range[0]<=point&&(r.range[1]>point||r.range[0]===point&&r.range[1]===point));if(active.length>=2)reuse.push({id:'R'+(reuse.length+1),range:[point,point],row_keys:active.map(r=>r.key)});}
   for(const reused of reuse)for(const row of rows)if(reused.row_keys.includes(row.key))row.reuse.push(reused.id);
   const frame_count=rows.reduce((n,r)=>n+r.frames.length,0);if(frame_count>REVIEW_BOARD_FRAME_LIMIT)fail('帧数超限: '+frame_count+' > '+REVIEW_BOARD_FRAME_LIMIT);
-  return{candidate_id:txt(data.root.candidate_id)||txt(data.analysis.analysis_id)||'saved-blueprint',candidate_sha256:input.sha256,hash_mode:input.hashMode,variant:v,source:{asset_id:txt(source.asset_id),sourceContentHash:sourceHash,fps,duration_seconds:duration},rows,reuse,generated_at:new Date().toISOString(),frame_count,unique_frame_count:new Set(rows.flatMap(r=>r.frames.map(f=>f.key))).size,elapsed_ms:0,binding_sha256:input.bindingSha256??null};
+  return{candidate_id:txt(data.root.candidate_id)||txt(data.analysis.analysis_id)||'saved-blueprint',candidate_revision:candidateRevision,candidate_sha256:input.sha256,hash_mode:input.hashMode,variant:v,source:{asset_id:txt(source.asset_id),sourceContentHash:sourceHash,fps,duration_seconds:duration},rows,reuse,generated_at:new Date().toISOString(),frame_count,unique_frame_count:new Set(rows.flatMap(r=>r.frames.map(f=>f.key))).size,elapsed_ms:0,binding_sha256:input.bindingSha256??null};
  });return{plans,doc,assets,data,lint};
 }
 function humanBoardRows(plans:ReviewBoardPlan[]){
@@ -226,7 +299,7 @@ export function requiredReviewViewIssues(plans:ReviewBoardPlan[],views:SourceRev
   else runs.push([row]);
  }
  const candidates=runs.filter(run=>run[0].stage==='explanation')
-  .map(run=>({unitId:run[0].unit_id,frames:reviewReplayViews(run,false).map(view=>view.frame)}));
+  .map(run=>({unitId:run[0].unit_id,frames:inspectReviewReplay(run,false).views.map(view=>view.frame)}));
  const fps=plans[0].source.fps;
  function shows(frames:ReviewBoardRow['frames'],view:SourceReviewView){
   return frames.some(frame=>{
@@ -241,6 +314,71 @@ export function requiredReviewViewIssues(plans:ReviewBoardPlan[],views:SourceRev
  if(unitIds.length)return {unitIds,missing:[]};
  const missing=views.filter(view=>!candidates.some(({frames})=>shows(frames,view))).map(view=>view.labelZh);
  return {unitIds,missing:missing.length?missing:['同一组展示全部已确认部位']};
+}
+
+/** Review the same selected images, plus the edges of motion windows whose cut can change the lesson. */
+export async function blueprintReviewPictures(doc:ProjectDoc,signal?:AbortSignal){
+ const {plans,assets}=planReviewBoards({value:doc,sha256:hash(JSON.stringify(doc)),hashMode:'project',assertUnchanged:async()=>{}});
+ const rows=humanBoardRows(plans).filter(row=>row.stage==='explanation');
+ const temp=await mkdtemp(join(tmpdir(),'blueprint-review-pictures-'));
+ try{
+  const source=plans[0].source;
+  const asset=assets.get(source.asset_id);
+  const name=asset?.src.startsWith('/media/uploads/')?asset.src.slice('/media/uploads/'.length):'';
+  const file=isSafeUploadName(name)?resolveUploadFile(name):null;
+  if(!file||await sha256File(file).catch(()=>undefined)!==source.sourceContentHash)
+   throw new BlueprintReviewSourceError('审核画面的原片缺失或已变化');
+  const selected=new Map<string,{unit:string;lineIds:string[];row:string;window:[number,number];frame:ReviewBoardRow['frames'][number]}>();
+  const units=new Map<string,ReviewBoardRow[]>();
+  for(const row of rows){
+   const group=units.get(row.unit_id);
+   if(group)group.push(row);else units.set(row.unit_id,[row]);
+  }
+  const incomplete=new Set([...units].filter(([,group])=>group.some(row=>row.replayIncomplete
+    ||row.replayFrames&&row.replayFrames.length!==row.frames.length)
+   ||inspectReviewReplay(group,false).conflicts.length).map(([unit])=>unit));
+  for(const row of rows){
+   if(!row.range||incomplete.has(row.unit_id))continue;
+   // An explicit replay selection defines the visible windows. Do not sample
+   // the phase's envelope when it contains gaps between distinct windows.
+   for(const frame of row.frames){
+    const selection=frame.selection;
+    const window:[number,number]=selection?.end!==undefined?[selection.start,selection.end]:row.range;
+    const selectionKey=JSON.stringify([row.key,window,frame.key]);
+    selected.set(selectionKey,{unit:row.unit_id,lineIds:row.line_ids,row:row.key,window,frame});
+    if(!selection||window[0]===window[1])continue;
+    const first=Math.ceil(window[0]*source.fps-1e-8);
+    const last=Math.ceil(window[1]*source.fps-1e-8)-1;
+    for(const at of [first,last]){
+     if(at===frame.frame)continue;
+     const key=hash(source.sourceContentHash+':'+at);
+     const boundaryKey=JSON.stringify([row.key,window,key]);
+     if(!selected.has(boundaryKey))selected.set(boundaryKey,{unit:row.unit_id,lineIds:row.line_ids,row:row.key,window,
+      frame:{key,frame:at,seconds:at/source.fps,label:formatFrameLabel(at,source.fps)}});
+    }
+   }
+  }
+  const candidates=[...selected.values()];
+  // A review that exceeds the current wire cap is explicitly left for human picture review.
+  if(!candidates.length||candidates.length>COPY_REVIEW_IMAGE_LIMIT)return [];
+  const pictures=[];
+  let encodedBytes=0;
+  const batch:FrameBatch=new Map();
+  try{
+   for(const {frame,...selection} of candidates){
+    const bytes=await sourceFrameBytes(batch,frame.key,file,frame.seekSeconds??frame.seconds,temp,undefined,signal);
+    encodedBytes+=4*Math.ceil(bytes.length/3);
+    if(encodedBytes>8*1024*1024)break;
+    pictures.push({...selection,seconds:frame.seconds,shortLabel:frame.selection?.shortLabel,
+     sha256:hash(bytes),base64:bytes.toString('base64')});
+   }
+  }finally{
+   if(await sha256File(file).catch(()=>undefined)!==source.sourceContentHash)
+    throw new BlueprintReviewSourceError('审核取帧期间原片已变化');
+  }
+  publishSourceFrames(batch);
+  return pictures.length===candidates.length?pictures:[];
+ }finally{await rm(temp,{recursive:true,force:true});}
 }
 
 export async function renderReviewBoards(input:BoardInput,outDir:string,variant?:string,view:ReviewBoardView='planner'){
@@ -262,29 +400,45 @@ export async function renderReviewBoards(input:BoardInput,outDir:string,variant?
   if(!file)fail('本地原片/图片不存在: '+row.asset_id);try{if(await sha256File(file)!==row.asset_hash)fail('素材哈希不一致: '+row.asset_id);}catch{fail('本地原片/图片缺失或哈希不一致: '+row.asset_id);}files.set(row.asset_id,file);checked.set(file,row.asset_hash);
  }
  const temp=await mkdtemp(join(tmpdir(),'blueprint-board-')),cache=new Map<string,Buffer>(),sheets=new Map<string,string>();
+ const batch:FrameBatch=new Map();
  async function frameBytes(key:string,row:ReviewBoardRow,seconds:number,crop?:ReviewBoardRow['crop']){
   const cached=cache.get(key);if(cached)return cached;
-  const path=join(temp,key+'.jpg');
-  await extractOneFrame(files.get(row.asset_id)!,sourceFrameSeekMs(seconds*1000),path,false,crop);
-  const bytes=await readFile(path);
+  const bytes=await sourceFrameBytes(batch,key,files.get(row.asset_id)!,seconds,temp,crop);
   cache.set(key,bytes);
   return bytes;
  }
  try{
   for(const plan of plans){const begun=performance.now();for(const row of plan.rows){
-   if(row.deliveryLayout&&!cache.has(row.frames[0].key)){
+   if(row.deliveryLayout&&row.frames.length&&!cache.has(row.frames[0].key)){
     const frames=await renderDeliveryLayoutFrames(row.deliveryLayout,{
      resolve:name=>input.mediaDir?join(resolve(input.mediaDir),name):resolveUploadFile(name),hash:sha256File});
     row.frames.forEach((sample,index)=>cache.set(sample.key,frames[index]));
    }
-   for(const sample of row.frames)sample.jpeg=(await frameBytes(sample.key,row,sample.seconds,row.crop)).toString('base64');
+   try{
+    for(const sample of row.frames)sample.jpeg=(await frameBytes(sample.key,row,sample.seekSeconds??sample.seconds,row.crop)).toString('base64');
+   }catch(error){
+    if(view!=='human'||!row.replayFrames)throw error;
+    row.frames=[];
+    row.replayIncomplete=true;
+   }
    if(row.full_picture)row.full_picture.jpeg=(await frameBytes(row.full_picture.key,row,0)).toString('base64');
-   const signature=hash(row.frames.map(f=>f.key).join(','));if(!sheets.has(signature)){const asset=assets.get(row.asset_id)!;const ratio=(asset.height??1024)*(1-(row.crop?.top??0)-(row.crop?.bottom??0))/((asset.width??576)*(1-(row.crop?.left??0)-(row.crop?.right??0)));sheets.set(signature,(await tileContactSheet(row.frames.map(f=>({jpeg:cache.get(f.key)!,label:f.label})),{cellWidth:320,cols:3,cellHeight:Math.round(320*ratio)})).toString('base64'));}row.sheet=sheets.get(signature);
+   if(row.frames.length&&view==='planner'){
+    const signature=hash(row.frames.map(f=>f.key).join(','));
+    if(!sheets.has(signature)){
+     const asset=assets.get(row.asset_id)!;
+     const ratio=(asset.height??1024)*(1-(row.crop?.top??0)-(row.crop?.bottom??0))/((asset.width??576)*(1-(row.crop?.left??0)-(row.crop?.right??0)));
+     const sheet=await tileContactSheet(row.frames.map(f=>({jpeg:cache.get(f.key)!,label:f.label})),
+      {cellWidth:320,cols:3,cellHeight:Math.round(320*ratio)});
+     sheets.set(signature,sheet.toString('base64'));
+    }
+    row.sheet=sheets.get(signature);
+   }
   }plan.elapsed_ms=performance.now()-begun;}
   await input.assertUnchanged();for(const [file,expected]of checked)if(await sha256File(file)!==expected)fail('生成中素材已变化');
+  publishSourceFrames(batch);
   const artifacts=plans.map(plan=>{const began=performance.now(),html=view==='human'?humanReviewBoardPage(plan,data,lint,input.bindings??[prepared.doc],input.visualReferences,input.embedded,input.teachingExcerptUnit,input.narrationDecisions,input):blueprintReviewBoardPage(plan);plan.elapsed_ms+=performance.now()-began;if(Buffer.byteLength(html)>32_000_000)fail('单文件HTML超限');const safe=(s:string)=>s.replace(/[^\p{L}\p{N}_-]/gu,'_').slice(0,100);return{plan,html,path:join(resolve(outDir),`审片板-${safe(plan.candidate_id)}-${safe(plan.variant)}.html`)};});
   if(new Set(artifacts.map(a=>a.path)).size!==artifacts.length)fail('输出文件名冲突');
   await mkdir(outDir,{recursive:true});const staged:string[]=[];try{for(const a of artifacts){const began=performance.now();const path=a.path+'.'+hash(String(Math.random())).slice(0,12)+'.tmp';staged.push(path);await writeFile(path,a.html,{flag:'wx'});a.plan.elapsed_ms+=performance.now()-began;}await input.assertUnchanged();for(const [i,a]of artifacts.entries())await rename(staged[i],a.path);}finally{for(const path of staged)await rm(path,{force:true});}
-  return{artifacts:artifacts.map(({plan,path})=>({path,candidate_id:plan.candidate_id,variant:plan.variant,candidate_sha256:plan.candidate_sha256,frame_count:plan.frame_count,unique_frame_count:plan.unique_frame_count,elapsed_ms:Math.round(plan.elapsed_ms)})),total_elapsed_ms:Math.round(performance.now()-start),provider_calls:0,network_calls:0,internal_review_only:true};
+  return{artifacts:artifacts.map(({plan,path})=>({path,candidate_id:plan.candidate_id,candidate_revision:plan.candidate_revision,variant:plan.variant,candidate_sha256:plan.candidate_sha256,frame_count:plan.frame_count,unique_frame_count:plan.unique_frame_count,elapsed_ms:Math.round(plan.elapsed_ms)})),total_elapsed_ms:Math.round(performance.now()-start),provider_calls:0,network_calls:0,internal_review_only:true};
  }finally{await rm(temp,{recursive:true,force:true});}
 }

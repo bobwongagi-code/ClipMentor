@@ -3,6 +3,7 @@ import type {readBlueprint} from '../../src/clipmentor/blueprint-lint';
 import type {ReviewBoardRow} from './blueprint-review-board';
 import type {ProjectDoc} from '../../src/editor/types';
 import {labelTranslationsShape} from '../../src/clipmentor/author-translations';
+import {sourceFrameSeekMs} from '../../shared/source-frame-seek';
 type Data=ReturnType<typeof readBlueprint>;
 export const object=(v:unknown):Record<string,unknown>=>v!==null&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:{};
 export const array=(v:unknown):unknown[]=>Array.isArray(v)?v:[];
@@ -32,7 +33,10 @@ export function translatedLabels(data:Data,lineId:string){
 export const frameFloor=(value:number)=>
  Math.abs(value-Math.round(value))<=4*Number.EPSILON*Math.max(1,Math.abs(value))?Math.round(value):Math.floor(value);
 export function contextReviewFrame([from,to]:[number,number],fps:number,duration:number,hasLabel:boolean){
- if(from===to)return frameFloor(from*fps);
+ if(from===to){
+  const frame=Math.ceil(sourceFrameSeekMs(from*1000)*fps/1000-1e-8);
+  return frame/fps<duration?frame:undefined;
+ }
  const first=Math.ceil(from*fps-1e-8),middle=frameFloor((from+to)*fps/2);
  const frame=Math.min(Math.max(0,frameFloor(duration*fps-1)),hasLabel?Math.max(first,middle):first);
  return frame/fps<from-1e-8||frame/fps>=to?undefined:frame;
@@ -42,30 +46,43 @@ export function matchingContextLabel(labels:readonly {ms:string;zh:string}[],pur
  const matches=labels.filter(({zh,ms})=>(zh&&text.includes(zh))||text.includes(ms));
  return matches.length===1?matches[0]:undefined;
 }
-export function reviewReplayViews(rows:readonly ReviewBoardRow[],requireImages=true){
- const first=rows[0];
- if(!first||!rows.every(row=>row.stage_text===first.stage_text&&row.colors.join()===first.colors.join()
-  &&(!row.replayFrames||row.frames.length===row.replayFrames.length)))return [];
+export function inspectReviewReplay(rows:readonly ReviewBoardRow[],requireImages=true){
  type View={row:ReviewBoardRow;index:number;frame:ReviewBoardRow['frames'][number]};
- const views=new Map<string,View>(),conflicts=new Set<string>();
+ const conflicts=new Set<string>();
+ const byFrame=new Map<string,View['frame']>();
+ const bySelection=new Map<string,View['frame']>();
+ for(const row of rows)for(const frame of row.replayFrames??row.frames){
+  const selection=frame.selection, label=selection?.shortLabel;
+  if(!selection||!label)continue;
+  const key=JSON.stringify([selection.segmentId,selection.start]);
+  for(const prior of [byFrame.get(frame.key),bySelection.get(key)]){
+   const other=prior?.selection?.shortLabel;
+   if(other&&(label.ms!==other.ms||label.zh!==other.zh))
+    conflicts.add(`原片 ${prior.seconds.toFixed(2)} 秒（${prior.selection!.segmentId}）与 ${frame.seconds.toFixed(2)} 秒（${selection.segmentId}）的短标冲突：${other.zh||other.ms} / ${label.zh||label.ms}`);
+  }
+  byFrame.set(frame.key,frame);
+  bySelection.set(key,frame);
+ }
+ const first=rows[0];
+ if(conflicts.size||!first||!rows.every(row=>row.stage_text===first.stage_text&&row.colors.join()===first.colors.join()
+  &&!row.replayIncomplete&&(!row.replayFrames||row.frames.length===row.replayFrames.length)))return {views:[] as View[],conflicts:[...conflicts]};
+ const views=new Map<string,View>();
  for(const row of rows)for(const [index,frame] of row.frames.entries()){
   const selection=frame.selection;
   if(!selection||requireImages&&!frame.jpeg)continue;
   const key=JSON.stringify([selection.segmentId,selection.start]);
   const prior=views.get(key),before=prior?.frame.selection?.shortLabel,after=selection.shortLabel;
-  if(before&&after&&(before.ms!==after.ms||before.zh!==after.zh))conflicts.add(key);
   if(!prior||!before&&after)views.set(key,{row,index,frame});
  }
  const distinct=new Map<string,View>();
- for(const [selection,view] of views){
+ for(const view of views.values()){
   const prior=distinct.get(view.frame.key);
   const a=prior?.frame.selection?.shortLabel,b=view.frame.selection?.shortLabel;
-  if(conflicts.has(selection)||a&&b&&(a.ms!==b.ms||a.zh!==b.zh))return [];
   if(!prior||!a&&b)distinct.set(view.frame.key,view);
  }
  const result=[...distinct.values()];
  const labels=result.flatMap(({frame})=>frame.selection?.shortLabel?[frame.selection.shortLabel.ms]:[]);
- return new Set(labels).size>=2&&result.length<=8?result:[];
+ return {views:new Set(labels).size>=2&&result.length<=8?result:[],conflicts:[] as string[]};
 }
 export function stageTranslations(data:Data,row:ReviewBoardRow){
  const selected=data.selectedPlans.find(p=>p.unit.unit_id===row.unit_id),plan=object(selected?.resolved?.operational??selected?.plan);

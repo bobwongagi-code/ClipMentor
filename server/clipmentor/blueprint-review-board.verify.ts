@@ -19,7 +19,8 @@ try{
  assert.equal((await import('../runtime-profile')).runtimeProfile().rootDir,root,'all server imports must bind to temporary storage');
  await test('Human replay gallery uses named source selections, preserves the draft and falls back on conflicts',async()=>{
   const {humanReviewBoardPage}=await import('./blueprint-review-board-human');
-  const {reviewReplayViews}=await import('./blueprint-review-board-human-context');
+  const {inspectReviewReplay}=await import('./blueprint-review-board-human-context');
+  const reviewReplayViews=(...args:Parameters<typeof inspectReviewReplay>)=>inspectReviewReplay(...args).views;
   const {plans,data,lint}=planReviewBoards(input(clone(c.newBinding)));
   const board=plans[0];
   const unit=board.rows.find(row=>row.stage==='explanation')!;
@@ -55,6 +56,13 @@ try{
   assert.deepEqual(reviewReplayViews([...rows,{...rows[0],stage_text:'another cue'}]),[],'never flatten two different stage cues');
   const conflict={...samples[1],selection:{...samples[1].selection,shortLabel:{zh:'错位',ms:'wrong place'}}};
   assert.deepEqual(reviewReplayViews([...rows,{...unit,frames:[conflict]}]),[],'same frame with conflicting labels cannot receive a guessed name');
+  const conflictingBoard={...board,rows:[{...unit,frames:[...samples,conflict],replayFrames:[...samples,conflict]}]};
+  for(const embedded of [false,true]){
+   const html=humanReviewBoardPage(conflictingBoard,data,lint,[],[],embedded);
+   assert.match(html,/画面短标待核/u);
+   assert.match(html,/segment-0.*短标冲突：一 \/ 错位/u);
+   assert.doesNotMatch(html,/data-recap-frame=/);
+  }
   assert.deepEqual(reviewReplayViews(rows.map(row=>({...row,frames:row.frames.map(frame=>({...frame,selection:{...frame.selection,shortLabel:undefined}}))}))),[],'registration order does not supply names');
   board.rows=board.rows.map(row=>row===unit?rows[0]:row);
   const before=JSON.stringify(board);
@@ -92,6 +100,47 @@ try{
   assert.deepEqual(views.flatMap((view,index)=>view.current?[index]:[]),[5]);
   assert.equal((html.match(/data-blueprint-opinion="/g)??[]).length,new Set(board.rows.filter(row=>row.stage==='explanation').map(row=>row.unit_id)).size);
   assert.equal(JSON.stringify(board),before);
+ });
+ await test('Saved picture selections drive the same gallery in both human board formats',async()=>{
+  const {humanReviewBoardPage}=await import('./blueprint-review-board-human');
+  const doc=clone(c.newBinding);
+  const unit=doc.clipMentorAnalysis.blueprint.find(group=>group.unit_id==='GM-G2')!;
+  const review=unit.internal_review as Record<string,any>;
+  const line=review[review.current_script_candidate].lines[0];
+  const phase=review[review.current_picture_plan].phases.find((phase:{line_id:string})=>phase.line_id===line.id);
+  const labels=['Buka', 'Bahagian luar'];
+  line.labels=labels;
+  line.labels_zh=['翻开', '外观'];
+  phase.context_source_ranges=[
+   {segment_id:'GM-S02',source_range_seconds:[11.5,14],purpose:labels[0]},
+   {segment_id:'GM-S02',source_range_seconds:[20,23.5],purpose:labels[1]},
+  ];
+  const html=[false,true].map(embedded=>{
+   const {plans,data,lint}=planReviewBoards({...input(doc),embedded});
+   const board=plans[0],row=board.rows.find(r=>r.line_ids.includes(line.id))!;
+   assert.deepEqual(row.replayFrames?.map(f=>f.selection?.shortLabel?.ms),labels);
+   row.frames=row.replayFrames!.map(frame=>({...frame,jpeg:'eA=='}));
+   return humanReviewBoardPage(board,data,lint,[],[],embedded);
+  });
+  for(const board of html){
+   assert.match(board,/data-show="0" aria-pressed="true">翻开/u);
+   assert.match(board,/data-show="1" aria-pressed="false">外观/u);
+   assert.match(board,/data-show="recap" aria-pressed="false">总览/u);
+  }
+  const {inspectReviewReplay}=await import('./blueprint-review-board-human-context');
+  const second=346/30;
+  const breakdown=doc.clipMentorAnalysis.source_breakdown!;
+  const originalSegment=breakdown.segments.find(segment=>segment.segment_id==='GM-S02')!;
+  breakdown.segments.push({...originalSegment,segment_id:'GM-S02-context'});
+  breakdown.units.find(group=>group.unit_id==='GM-G2')!.explanation_segment_ids.push('GM-S02-context');
+  phase.context_source_ranges=[
+   {segment_id:'GM-S02-context',source_range_seconds:[11.51,11.51],purpose:labels[0]},
+   {segment_id:'GM-S02-context',source_range_seconds:[second,second],purpose:labels[1]},
+  ];
+  const row=planReviewBoards(input(doc)).plans[0].rows.find(r=>r.line_ids.includes(line.id))!;
+  assert.deepEqual(row.replayFrames?.filter(f=>f.seekSeconds!==undefined).map(f=>[f.frame,f.seekSeconds]),[[346,11.51],[346,second]]);
+  assert.equal(row.replayFrames?.[0].key,row.replayFrames?.[1].key,'equivalent decoded stills have the same conflict identity');
+  assert.equal(inspectReviewReplay([row],false).conflicts.length,1);
  });
  const {deliveryPictureBindings,deliverySectionsFromDoc}=await import('../../src/clipmentor/delivery-sections');
  const {extractOneFrame}=await import('../plugins/extract-frames'),{ffmpegBin}=await import('../media-binaries');
