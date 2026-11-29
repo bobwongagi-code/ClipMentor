@@ -1,6 +1,6 @@
 import {productionPreviewFacts,productionPreviewReviewInput} from './production-preview-facts';
 import assert from 'node:assert/strict';
-import {matchMeasuredNarration,prepareProductionBlueprint,productionBlueprintReadiness,productionExecutionReport} from './production-readiness';
+import {matchMeasuredNarration,prepareProductionBlueprint,retainedBlueprintAfterRejectedCopy,productionBlueprintReadiness,productionExecutionReport} from './production-readiness';
 import groupedProject from '../../src/clipmentor/fixtures/grouped-registration-v1.json';
 import {productionBoardPhaseIssues} from './production-readiness';
 import {pictureRepairFindings,repeatedPictureRepair} from './production-decisions';
@@ -32,12 +32,23 @@ assert.equal(repeatedPictureRepair(missingCues,remainingCue),undefined);
 assert(repeatedPictureRepair(remainingCue,remainingCue));
 cues.splice(1,0,removed[1]);
 await prepareProductionBlueprint(partial);
+const rejectedProposal={error:'copy_picture_outside_explanation',issues:[{id:'U4',targets:['U4-L1','[52.5,55]']}]};
+const beforeProposal=JSON.stringify(partial);
+const retained=await retainedBlueprintAfterRejectedCopy(partial,'saved-revision',rejectedProposal);
+assert.deepEqual(retained,{
+ issues:rejectedProposal.issues,status:'proposal_rejected',saved:false,reason:rejectedProposal.error,
+ retainedRevision:'saved-revision',next_step:'本次画面改动未保存。可保留已通过结构检查的现行稿；如需更换画面，请在本组登记的证据范围内选择。',
+});
+assert.equal(JSON.stringify(partial),beforeProposal);
+const failedWrite={error:'project_snapshot_changed'};
+assert.equal(await retainedBlueprintAfterRejectedCopy(partial,'saved-revision',failedWrite),failedWrite);
 const phase=plan.phases.find((value:any)=>value.mode==='explanation');
 const lineId=phase.line_id;delete phase.line_id;phase.source_range_seconds=[0,9999];
 const diagnosed=()=> 'blueprint_stage_incomplete:'+JSON.stringify(productionBoardPhaseIssues(partial));
 const both=diagnosed();
 assert.deepEqual(pictureRepairFindings(both).map(({code})=>code),
  ['picture_plan_phase_binding_invalid','picture_plan_phase_content_missing']);
+assert.equal(await retainedBlueprintAfterRejectedCopy(partial,'saved-revision',rejectedProposal),rejectedProposal);
 phase.line_id=lineId;
 assert.equal(repeatedPictureRepair(both,diagnosed()),undefined);
 

@@ -48,7 +48,7 @@ import {blockingAuthorBlueprintChecks,checkProductionAuthorBlueprint} from './pr
 import {preparePanelStoryboardForAuthor,panelDeliveryIssues,panelStoryboardAsset,panelSalesEvidence,panelEndingEvidence,preparePanelPartnerCard,panelPartnerPicture,partnerStoryboardRequired,panelPartnerCardIssue} from './production-panel-delivery';
 import {creatorStoryboard} from './creator-storyboard';
 import {assertCreatorDocumentEdit,currentCreatorDocument} from './creator-storyboard-document';
-import {createProductionPreparation,productionBoardPhaseIssues,verifyProductionNarrationFiles,prepareProductionBlueprint,productionBlueprintReadiness,productionExecutionReport} from './production-readiness';
+import {createProductionPreparation,productionBoardPhaseIssues,verifyProductionNarrationFiles,prepareProductionBlueprint,retainedBlueprintAfterRejectedCopy,productionBlueprintReadiness,productionExecutionReport} from './production-readiness';
 import {openHeadlessEditor,type RenderSnapshotBinding} from './headless-editor';
 import {loadOfflineStoredProject} from '../external-agent/offline-project-store';
 import type {ProjectDoc} from '../../src/editor/types';
@@ -518,6 +518,12 @@ function productionAuthorToolExecutor({
    if(!result||typeof result!=='object'||'error' in result)return result;
    const risks=teachingReplayRisks(editor.getDoc()).filter(risk=>!args.unitId||risk.unit_id===args.unitId);
    return risks.length?{...result,teaching_replay_risks:risks}:result;
+  }
+  if(panelDraft&&task.stage==='blueprint'&&task.input.blueprintGeneration?.revisitPolicy==='picture-phases-v1'
+   &&name==='revise_clipmentor_analysis'&&args.action==='set_copy_candidate'){
+   const previous=editor.revision;
+   const result=await executeWithRecovery(name,args,id);
+   return editor.revision===previous?retainedBlueprintAfterRejectedCopy(editor.getDoc(),previous,result):result;
   }
   return name==='load_skill'?editor.loadSkillTool(args):name==='observe_clipmentor_source_video'?requestObservation(args,id):executeWithRecovery(name,args,id);
  };

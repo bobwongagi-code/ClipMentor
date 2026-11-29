@@ -114,6 +114,16 @@ export async function prepareProductionBlueprint(doc:ProjectDoc){
  return (await createProductionPreparation(doc)).reviewed;
 }
 
+/** A rejected proposal is never part of the active draft. Reuse the normal draft
+ * gate before treating the receipt as editorial feedback instead of a failed run. */
+export async function retainedBlueprintAfterRejectedCopy(doc:ProjectDoc,revision:string,result:unknown){
+ if(!result||typeof result!=='object'||!('error' in result)||result.error!=='copy_picture_outside_explanation')return result;
+ try{await prepareProductionBlueprint(doc);}catch{return result;}
+ const {error,...details}=result;
+ return {...details,status:'proposal_rejected',saved:false,reason:error,retainedRevision:revision,
+  next_step:'本次画面改动未保存。可保留已通过结构检查的现行稿；如需更换画面，请在本组登记的证据范围内选择。'};
+}
+
 /** Structural maturity is not teaching approval, audio capacity or final viewing. */
 export async function productionBlueprintReadiness(doc:ProjectDoc|null|undefined,voice?:{provider:string;voiceId:string}){
  const base={complete_film_accepted:false,actual_audio_visual_capacity_verified:false};
