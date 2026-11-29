@@ -52,6 +52,7 @@ try {
     commitOfflineStoredProject,
     deleteOfflineEditCheckpoint,
     loadOfflineEditCheckpoint,
+    loadOfflineProjectVersion,
     loadOfflineStoredProject,
     saveOfflineEditCheckpoint,
   } = await import('./offline-project-store.ts');
@@ -171,6 +172,8 @@ try {
   assert.equal(versions[0].automatic, true);
   assert(versions[0] && typeof versions[0] === 'object' && 'doc' in versions[0]);
   assert.deepEqual(versions[0].doc, base);
+  assert.deepEqual(await loadOfflineProjectVersion(projectId, snapshot.revision), base);
+  assert.equal(await loadOfflineProjectVersion(projectId, 'unknown-project-revision'), null);
   assert(versions.some((entry) => entry !== null && typeof entry === 'object' && 'id' in entry && entry.id === 'manual-version'));
   const projects = entryArray((await getStoredEntry('projects')).value);
   const meta = projects.find((entry) => entry !== null && typeof entry === 'object' && 'id' in entry && entry.id === projectId);

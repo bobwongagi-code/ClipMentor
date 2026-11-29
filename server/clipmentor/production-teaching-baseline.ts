@@ -19,7 +19,7 @@ import {failedFirstGlanceReceipt} from './production-decisions';
 import type { ProductionTask, StageContext } from './production-task';
 import type { UserContent } from 'ai';
 import type { blueprintReviewPictures } from './blueprint-review-board';
-import {scopedReviewFrames,unlocatedTeachingRepair,type TeachingRepairScope} from './production-teaching-repair-scope';
+import {assertTeachingDependencies,scopedReviewFrames,unlocatedTeachingRepair,type TeachingRepairScope} from './production-teaching-repair-scope';
 
 import {frozenTeachingTopics,sourceClosingPolicy} from './production-source-policy';
 export {frozenTeachingTopics} from './production-source-policy';
@@ -755,7 +755,7 @@ function corroborateCreatorConclusion(checks:CreatorChecks,answers:NarrationDeci
 }
 
 export function validateTeachingBaselineReview(input: unknown, source: BaselineSource, requireNarrationCriterion=true,visualReview=false): BaselineReview {
- if(row(input)&&!Array.isArray(input.units)&&input.status==='fix')throw Error('teaching_baseline_review_invalid: '+unlocatedTeachingRepair);
+ if(row(input)&&!Array.isArray(input.units)&&['fix','unresolved'].includes(String(input.status)))throw Error('teaching_baseline_review_invalid: '+unlocatedTeachingRepair);
  if(row(input)&&row(input.whole_film)&&['fix','unresolved'].includes(String(input.whole_film.status))
   &&(!Array.isArray(input.whole_film.affected_unit_ids)||!input.whole_film.affected_unit_ids.length))
   throw Error('teaching_whole_film_review_invalid: '+unlocatedTeachingRepair);
@@ -960,21 +960,24 @@ function affectedTeachingUnit(unit:BaselineSource['units'][number],entry:Teachin
  return unit.unit_id===entry.unitId||unit.points.some(point=>entry.pointIds.includes(point.point_id));
 }
 
-export function unchangedRejectedTeaching(source:BaselineSource, rebuild:TeachingRebuild) {
+export function unchangedRejectedTeaching(source:BaselineSource, rebuild:TeachingRebuild, scope?:TeachingRepairScope) {
  return rebuild.rejected.filter(rejected => {
-  const units=source.units.filter(unit=>affectedTeachingUnit(unit,rejected));
+  const units=source.units.filter(unit=>scope?unit.unit_id===rejected.unitId:affectedTeachingUnit(unit,rejected));
   return !units.length||units.some(unit=>teachingMeaning(unit,rebuild.meaning)===rejected.definition
    &&(rejected.status==='fix'||evidenceDigest(source,unit)===rejected.evidence));
  });
 }
 
-export function staleRebuiltTeaching(source:BaselineSource, doc:ProjectDoc, rebuild:TeachingRebuild) {
- const current=new Map(source.units.map(unit=>[unit.unit_id,currentTeachingMaterial(doc,unit.unit_id)]));
+export function staleRebuiltTeaching(source:BaselineSource, doc:ProjectDoc, rebuild:TeachingRebuild, scope?:TeachingRepairScope) {
+ const units=scope?source.units.filter(unit=>scope.editable.includes(unit.unit_id)||scope.pendingDrafts?.includes(unit.unit_id)):source.units;
+ const affectedUnit=(unit:BaselineSource['units'][number],entry:TeachingRebuild['affected'][number])=>
+  scope?unit.unit_id===entry.unitId:affectedTeachingUnit(unit,entry);
+ const current=new Map(units.map(unit=>[unit.unit_id,currentTeachingMaterial(doc,unit.unit_id)]));
  const byPredecessor=new Map(rebuild.affected.map(entry=>[entry.unitId,
-  source.units.filter(unit=>affectedTeachingUnit(unit,entry)).map(unit=>current.get(unit.unit_id)!.spoken).filter(Boolean).join(' ')]));
+  units.filter(unit=>affectedUnit(unit,entry)).map(unit=>current.get(unit.unit_id)!.spoken).filter(Boolean).join(' ')]));
  const containsCopy=(spoken:string,prior:string)=>prior ? (' '+spoken+' ').includes(' '+prior+' ') : !spoken;
- return source.units.filter(unit => {
-  const affected=rebuild.affected.filter(entry=>affectedTeachingUnit(unit,entry));
+ return units.filter(unit => {
+  const affected=rebuild.affected.filter(entry=>affectedUnit(unit,entry));
   if(!affected.length&&rebuild.definitions[unit.unit_id]===teachingMeaning(unit,rebuild.meaning))return false;
   const now=current.get(unit.unit_id)!;
   if (!now.hasCopy) return true;
@@ -1049,6 +1052,24 @@ export function teachingBaselineDigest(source:BaselineSource,legacyReceipt=false
  return digestValue({source,instructions:baselineInstructions(source,legacyReceipt,requireNarrationCriterion)});
 }
 
+function teachingSelectionQualification(source:BaselineSource,requirementsDigest:string|undefined,selection:string){
+ return digestValue({selection,...(source.creatorWorksheet?{creatorWorksheet:source.creatorWorksheet}:{}),
+  requirementsDigest,requirements:source.requirements,reference:source.referenceBinding,
+  task:source.task,objective:source.objective,purpose:source.purpose,feedback:source.feedback,closing:source.sourceClosing});
+}
+
+export function approvedTeachingSelection(task:ProductionTask,source:BaselineSource,requirementsDigest:string|undefined,selection:string){
+ const qualification=teachingSelectionQualification(source,requirementsDigest,selection);
+ const saved=Object.entries(task.effects).findLast(([key,effect])=>key.startsWith('blueprint:')&&effect.kind==='model'&&effect.status==='completed'
+  &&row(effect.result)&&effect.result.qualification===qualification&&effect.result.runId===effect.operationId
+  &&typeof effect.result.digest==='string'&&key.endsWith(':teaching-baseline:'+effect.result.digest))?.[1].result;
+ if(row(saved)&&typeof saved.digest==='string'&&typeof saved.runId==='string'){
+  const review=validateTeachingBaselineReview(saved.review,source);
+  if(!wholeFilmIssue(review.whole_film)&&!confirmedTeachingIssue(review)&&!creatorReviewIssues(review.creator_checks).length
+   &&review.units.every(unit=>unit.status==='ok'))return {digest:saved.digest,review,operationId:saved.runId};
+ }
+}
+
 export function reviewTargetSource(source:BaselineSource,scope:TeachingRepairScope){
  const belongs=(unit:{unit_id:string})=>scope.reviewUnits.includes(unit.unit_id);
  const retainedDecisions=scope.review.confirmed_teaching_checks?.filter(check=>check.status==='covered'
@@ -1063,10 +1084,21 @@ export function reviewTargetSource(source:BaselineSource,scope:TeachingRepairSco
    picture_evidence:source.creatorWorksheet.picture_evidence?.filter(belongs)}};
 }
 
+function retainedWholeFilm(source:BaselineSource,scope:TeachingRepairScope){
+ const previous=scope.review.whole_film;
+ if(previous?.status!=='ok')return;
+ try{
+  if(readWholeFilmDecision(previous,source).status==='ok')return previous;
+ }catch{/* A changed main point or its source requires a fresh bound verdict. */}
+}
+
 export function mergeTargetReview(raw:unknown,source:BaselineSource,target:BaselineSource,scope:TeachingRepairScope,freshFrames:number){
  if(!row(raw))throw Error(unlocatedTeachingRepair);
- if(scope.review.whole_film?.status!=='ok'&&source.pointReview&&!row(raw.whole_film))throw Error(unlocatedTeachingRepair);
- if(row(raw.whole_film)&&raw.whole_film.status!=='ok'&&(!Array.isArray(raw.whole_film.affected_unit_ids)||!raw.whole_film.affected_unit_ids.length))
+ if(Array.isArray(raw.affected_unit_ids))assertTeachingDependencies(scope.groups.map(group=>group.id),scope.reviewUnits,raw.affected_unit_ids);
+ const retainedWhole=retainedWholeFilm(source,scope);
+ if(!retainedWhole&&source.pointReview&&!row(raw.whole_film))throw Error(unlocatedTeachingRepair);
+ if(row(raw.whole_film)&&raw.whole_film.status!=='ok'&&(!Array.isArray(raw.whole_film.affected_unit_ids)||!raw.whole_film.affected_unit_ids.length
+  ||raw.whole_film.affected_unit_ids.some(id=>!scope.reviewUnits.includes(id))))
   throw Error(unlocatedTeachingRepair);
  const fresh=selectedTeachingReferences(raw,target) as Row;
  const active=(entry:{unit_id:string})=>scope.reviewUnits.includes(entry.unit_id);
@@ -1103,8 +1135,7 @@ export function mergeTargetReview(raw:unknown,source:BaselineSource,target:Basel
    ...(scope.review.confirmed_teaching_checks??[]).filter(check=>check.status==='covered'&&check.unit_id&&!scope.reviewUnits.includes(check.unit_id))]
   :scope.review.confirmed_teaching_checks;
  const {reference_protocol:_protocol,...material}=fresh;
- const whole=scope.review.whole_film?.status==='ok'&&(!row(fresh.whole_film)||fresh.whole_film.status==='ok')
-  ?scope.review.whole_film:fresh.whole_film;
+ const whole=retainedWhole&&(!row(fresh.whole_film)||fresh.whole_film.status==='ok')?retainedWhole:fresh.whole_film;
  return {...material,whole_film:whole,
   units:[...exactGroups(fresh.units),...scope.review.units.filter(unit=>!active(unit))],
   ...(source.narrationTargets?{narration_checks:[...exactGroups(fresh.narration_checks??[]),
@@ -1113,7 +1144,9 @@ export function mergeTargetReview(raw:unknown,source:BaselineSource,target:Basel
 }
 
 export async function checkTeachingBaseline(task:ProductionTask,stage:StageContext,source:BaselineSource,requirementsDigest?:string,qualifiedSelection?:string,
- visuals?:{revision:string;frames:Awaited<ReturnType<typeof blueprintReviewPictures>>},scope?:TeachingRepairScope) {
+ visuals?:{revision:string;frames:Awaited<ReturnType<typeof blueprintReviewPictures>>},repairScope?:TeachingRepairScope) {
+ const copyOnlyRepair=task.stage==='blueprint'&&repairScope?.stage==='copy_review';
+ const scope=copyOnlyRepair?undefined:repairScope;
  const modelSource=scope?reviewTargetSource(source,scope):source;
  const narrationSubject=source.narrationTargets?narrationReviewSubject(task,source.narrationTargets,source.evidenceBinding,requirementsDigest,source,source.selection?.timingRisks,source.creatorWorksheet,source.revisitPlans):undefined;
  const priorReviews=Object.entries(task.effects).filter(([id,effect])=>effect.kind==='model'&&id.includes(':teaching-baseline:'));
@@ -1155,19 +1188,13 @@ export async function checkTeachingBaseline(task:ProductionTask,stage:StageConte
   throw Error('teaching_baseline_recovery_subject_changed');
  const {digest,requireCriterion,effects}=versions.find(version=>version.effects.some(([,effect])=>effect.status==='completed'))
   ??versions.find(version=>version.effects.length)??current;
- const qualification=task.stage==='blueprint'&&qualifiedSelection&&!narrationSubject?digestValue({
-  selection:qualifiedSelection,...(source.creatorWorksheet?{creatorWorksheet:source.creatorWorksheet}:{}),requirementsDigest,requirements:source.requirements,reference:source.referenceBinding,
-  task:source.task,objective:source.objective,purpose:source.purpose,feedback:source.feedback,closing:source.sourceClosing,
- }):undefined;
- if(qualification&&!effects.length&&!scope){
-  const prior=priorReviews.findLast(([key,effect])=>key.startsWith('blueprint:')&&effect.status==='completed'
-    &&row(effect.result)&&effect.result.qualification===qualification&&effect.result.runId===effect.operationId
-    &&typeof effect.result.digest==='string'&&key.endsWith(':teaching-baseline:'+effect.result.digest))?.[1].result;
-  if(row(prior)&&typeof prior.digest==='string'){
-   const review=validateTeachingBaselineReview(prior.review,source);
-   if(!wholeFilmIssue(review.whole_film)&&!confirmedTeachingIssue(review)&&!creatorReviewIssues(review.creator_checks).length&&review.units.every(unit=>unit.status==='ok'))return {digest:prior.digest,review,operationId:prior.runId as string};
-  }
+ const qualification=task.stage==='blueprint'&&qualifiedSelection&&!narrationSubject
+  ?teachingSelectionQualification(source,requirementsDigest,qualifiedSelection):undefined;
+ if(qualification&&qualifiedSelection&&!scope&&(!effects.length||copyOnlyRepair)){
+  const previous=approvedTeachingSelection(task,source,requirementsDigest,qualifiedSelection);
+  if(previous)return {...previous,reviewFrames:undefined};
  }
+ if(copyOnlyRepair)throw Error('teaching_selection_review_contract_changed');
  // A saved review of the same stage and repair epoch may have used the
  // retired window gate. Keep its receipt and require a new editorial subject.
  if((source.frozenTopics||visuals)&&!effects.length&&priorReviews.some(([id])=>id.startsWith(epoch)))
@@ -1214,9 +1241,11 @@ export async function checkTeachingBaseline(task:ProductionTask,stage:StageConte
  if (effects.length && !stage.hasEffect?.('model',key)) throw Error('teaching_baseline_prior_attempt_unresolved');
  let runId:string|undefined;
  const modelInput=baselineReviewInput(modelSource);
+ const retainedWhole=scope?retainedWholeFilm(source,scope):undefined;
  const reviewInput=scope?{...modelInput,retainedGroupIds:scope.groups.map(group=>group.id).filter(id=>!scope.reviewUnits.includes(id)),
   ...(scope.review.whole_film&&scope.review.whole_film.status!=='ok'?{wholeFilmFinding:scope.review.whole_film}:{}),
-  ...(scope.review.whole_film?.status==='ok'?{retainedMainPoint:scope.review.whole_film.main_point_id}:{})}:modelInput;
+  ...(retainedWhole?{retainedMainPoint:retainedWhole.main_point_id}
+   :source.pointReview?{wholeFilmBindingRequired:true}:{})}:modelInput;
  const pictureMessage:UserContent|undefined=visuals?[
   {type:'text',text:'先看本版实际画面和马来语口播。'+JSON.stringify(modelSource.narrationTargets?.map(({unit_id,lines})=>({
    unit_id,lines:lines.map(({line_id,narration})=>({line_id,narration})),
@@ -1243,7 +1272,7 @@ export async function checkTeachingBaseline(task:ProductionTask,stage:StageConte
     +(source.confirmedDecisions?' confirmedDecisions 是本次编辑确认的教学决定。顶层 confirmed_teaching_checks 每项返回 {id:confirmedDecisionId,status:covered/missing,reason,unit_id?,point_id?,evidence_id?}。covered 要选择实际讲到该决定的现行点和本点的原片证据。只出现相关画面、属于同一商品，或者藏在备注中时标 missing。missing 说明切实漏掉的教学决定，不要求特定用词或旧窗口。':'')
     +' 引用协议 selection-v1：输出 reference_protocol:"selection-v1"。选已有 point_id、source_evidence_id、evidence_id、line_id 和 baseline_criterion.field。不要输出 question_quote、source_quote、quote 或 baseline_criterion.quote，宿主从本版材料按编号还原。判断和理由仍按以上要求。没有可引落点的实质遗漏仍可只说明缺失和相应判据。'
     +(visuals?' 先看对应附图与本版马来语，自己说明这组教哪一个拍摄决定、下条会改什么，再用作者说明核对证据。picture_support 的 ok 或 fix 都要同时填 JSON 字段 frame_index，选一张本组直接支持或反证的附图编号，使用整数。该条的结构为 {question:"picture_support",status:"ok"|"fix",answer:具体可见对象,frame_index:整数}。frame_index 与 answer 同级。注意入点是否已出现口播所讲的对象，示范镜头不能充当结果画面。缺图、静帧不足以确认切点时判 unresolved，依据只到实际能看到的画面。句数和措辞属于随稿表达意见，只在 copy_form 说明，不据此更改教学和画面判决。':'')
-    +(scope?' 本轮只裁决输入 units 中的组，禁止重复评判 retainedGroupIds。creator_checks 只填 groups 和可选 suggestions，片级问卷沿用原判。整片原判已通过且无新问题时省略 whole_film；确有承接影响时给出 affected_unit_ids，使用当前组号或 retainedGroupIds 中的实际组号。':' 只在某个局部修正会影响相邻组时，另填 affected_unit_ids 并使用受影响的实际组号。'),
+    +(scope?' 本轮只裁决输入 units 中的组，禁止重复评判 retainedGroupIds。creator_checks 只填 groups 和可选 suggestions，片级问卷沿用原判。有 retainedMainPoint 且无新问题时省略 whole_film；有 wholeFilmBindingRequired 时必须提交本次绑定的 whole_film。whole_film.affected_unit_ids 只能列本轮 units 中的组。若修改会影响尚未复审的相邻组，只在顶层 affected_unit_ids 提出这些组号，等该组送审后再给结论。':' 只在某个局部修正会影响相邻组时，另填 affected_unit_ids 并使用受影响的实际组号。'),
    messages:[{role:'user',content:pictureMessage??JSON.stringify(reviewInput)}],
    host:{signal:stage.signal,maxTurns:1,deadlineAt:productionWorkDeadline(task),
     async beforeRequest(){if(attempts++!==0)throw Error('teaching_baseline_single_request');},

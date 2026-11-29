@@ -383,15 +383,22 @@ function recordedFormatFailure(effect:ProductionTask['effects'][string]|undefine
 }
 
 export function productionAuthorSelfCheckSource(doc:ProjectDoc,prepared:{rawPacket:TeachingPacket;reviewed:Pick<Awaited<ReturnType<typeof createProductionPreparation>>['reviewed'],'subject'>},
- originalRequirements:HandoffBrief['doneCriteria'],panelDraft=false){
+ originalRequirements:HandoffBrief['doneCriteria'],panelDraft=false,reviewUnits?:readonly string[]){
  const { rawPacket, reviewed }=prepared;
  const evidence=doc.clipMentorAnalysis?.evidence;
  const failed=new Set(panelDraft?evidence?.filter(item=>item.call_status==='failed').map(item=>item.evidence_id):[]);
  const blueprint=failed.size?{...rawPacket,source_evidence:rawPacket.source_evidence.filter(item=>!failed.has(item.evidence_id)),
   units:rawPacket.units.map(unit=>unit.source_context?{...unit,source_context:{...unit.source_context,
    evidence_ids:unit.source_context.evidence_ids.filter(id=>!failed.has(id))}}:unit)}:rawPacket;
- const lint=lintBlueprint(doc).findings.slice(0,80);
- const {lines}=readBlueprint(doc);
+ const {lines,groups,deliveryIds}=readBlueprint(doc);
+ const omitted=reviewUnits?groups.filter(group=>!reviewUnits.includes(group.id)):[];
+ const omittedLines=new Set(omitted.flatMap(group=>group.line_ids));
+ const omittedPaths=[...omitted.map(group=>group.path),...(doc.clipMentorAnalysis?.source_breakdown?.units.flatMap((unit,index)=>
+  reviewUnits&&!reviewUnits.includes(unit.unit_id)?['$.clipMentorAnalysis.source_breakdown.units['+index+']']:[])??[])];
+ const retainedLocation=(location:string)=>deliveryIds.has(location)||location.includes('.delivery_sections')
+  ||!omittedLines.has(location)&&!omittedPaths.some(path=>location===path||location.startsWith(path+'.')||location.startsWith(path+'['));
+ const lint=lintBlueprint(doc).findings.filter(finding=>retainedLocation(finding.location)
+  &&(finding.locations??[]).every(retainedLocation)).slice(0,80);
  return {
   originalRequirements:structuredClone(originalRequirements),
   blueprint,lint,
@@ -400,7 +407,8 @@ export function productionAuthorSelfCheckSource(doc:ProjectDoc,prepared:{rawPack
   sourceEvidence:evidence?.filter(item=>item.call_status!=='failed').map(({evidence_id,kind,status,text,meaning_zh,source_range_seconds,time_seconds})=>({
    evidence_id,kind,status,text,meaning_zh,source_range_seconds,time_seconds,
   })),
-  labelTranslations:lines.filter(line=>line.raw.labels_zh!==undefined).map(line=>({id:line.id,labels:line.raw.labels,labels_zh:line.raw.labels_zh})),
+  labelTranslations:lines.filter(line=>line.raw.labels_zh!==undefined&&retainedLocation(line.id)&&retainedLocation(line.path))
+   .map(line=>({id:line.id,labels:line.raw.labels,labels_zh:line.raw.labels_zh})),
  };
 }
 
@@ -432,12 +440,12 @@ export function unchangedReviewedDelivery(task:Pick<ProductionTask,'repairContex
 /** Fresh context, read-only and bound to the exact candidate. Its record stays outside reviewer input. */
 export async function checkProductionAuthorBlueprint(
  task:ProductionTask,stage:StageContext,doc:ProjectDoc,prepared:Awaited<ReturnType<typeof createProductionPreparation>>,guide:string,
- originalRequirements:HandoffBrief['doneCriteria'],hostDeliveryEvidence?:Record<string,unknown>,panelDraft=false,
+ originalRequirements:HandoffBrief['doneCriteria'],hostDeliveryEvidence?:Record<string,unknown>,panelDraft=false,reviewUnits?:readonly string[],
 ){
  const {reviewed}=prepared;
  const requirements=[task.input.brief,...originalRequirements,...(task.blueprintFeedback?[task.blueprintFeedback]:[])];
  const exemplarPolicy=task.input.panelDelivery?.editorialPolicy==='exemplar-v1';
- const source={...productionAuthorSelfCheckSource(doc,prepared,requirements,panelDraft),
+ const source={...productionAuthorSelfCheckSource(doc,prepared,requirements,panelDraft,reviewUnits),
   ...(hostDeliveryEvidence?{hostDeliveryEvidence}:{}),
   ...(panelDraft?{panelTeachingReview:true as const}:{}),
   ...(exemplarPolicy?{editorialPolicy:'exemplar-v1' as const,...(panelDraft?{teachingPurpose}:{})}:{}),

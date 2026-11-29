@@ -78,9 +78,8 @@ function boardPresentation(doc:import('../../src/editor/types').ProjectDoc){
 function candidateTeachingReview(task:ProductionTask,revision:string){
   if(task.projectRevision!==revision||task.completed.blueprint?.artifact.revision!==revision)return;
   const published=task.completed.blueprint.artifact;
-  const digest=task.repairContext?.revision===revision&&typeof task.repairContext.teaching_baseline_digest==='string'
-    ?task.repairContext.teaching_baseline_digest
-    :published.authorSelfCheck?published.teaching_baseline_digest:undefined;
+  const publishedDigest=published.authorSelfCheck?published.teaching_baseline_digest:undefined;
+  const pendingDigest=task.repairContext?.revision===revision?task.repairContext.teaching_baseline_digest:undefined;
   const epoch=`copy_review:${task.feedbackUsed?'feedback':'initial'}:${task.repairs}:teaching-baseline:`;
   const matches=Object.entries(task.effects).flatMap(([key,effect])=>{
     if(!key.startsWith('copy_review:')||effect.kind!=='model')return [];
@@ -89,18 +88,24 @@ function candidateTeachingReview(task:ProductionTask,revision:string){
       const result=effect.result as {digest?:string;runId?:string;visualBinding?:{revision?:string}}|undefined;
       return result?.digest&&result.runId===effect.operationId&&key.endsWith(':teaching-baseline:'+result.digest)
         &&(!result.visualBinding||result.visualBinding.revision===revision)
-        &&(typeof digest==='string'?result.digest===digest:key.startsWith(epoch)
-          &&(result.visualBinding?.revision===revision||task.repairContext?.revision===revision))
-        ?[{...locator,digest:result.digest}]:[];
+        ?[{...locator,digest:result.digest,current:key.startsWith(epoch)
+          &&(result.visualBinding?.revision===revision||task.repairContext?.revision===revision),completed:true}]:[];
     }
-    if(typeof digest==='string'||!key.startsWith(epoch))return [];
+    if(!key.startsWith(epoch))return [];
     const submission=effect.submission as {narrationSubject?:string;visualBinding?:{revision?:string;baselineDigest?:string;frames?:unknown[]}}|undefined;
     const binding=submission?.visualBinding;
     if(binding?.revision!==revision||typeof binding.baselineDigest!=='string'||!Array.isArray(binding.frames))return [];
     const submissionDigest=digestValue({baselineDigest:binding.baselineDigest,narrationSubject:submission?.narrationSubject,visualBinding:binding});
-    return key===epoch+submissionDigest?[{...locator,digest:submissionDigest}]:[];
+    return key===epoch+submissionDigest?[{...locator,digest:submissionDigest,current:true,completed:false}]:[];
   });
-  return matches.length===1?matches[0]:undefined;
+  const current=matches.filter(match=>match.current);
+  const digest=task.status==='blocked'?pendingDigest??publishedDigest:publishedDigest??pendingDigest;
+  const preferred=task.status==='blocked'&&current.length?current
+    :typeof digest==='string'?matches.filter(match=>match.completed&&match.digest===digest):current;
+  if(preferred.length===1){
+    const [{operationId,digest}]=preferred;
+    return {operationId,digest};
+  }
 }
 
 function stoppedCandidateReadable(task:ProductionTask,revision:string){

@@ -266,6 +266,17 @@ export async function loadOfflineStoredProject(projectId: string): Promise<Offli
   const doc = entry.found ? normalizedProject(entry.value) : null;
   return doc ? { projectId, doc, revision: revisionOf(doc) } : null;
 }
+
+export async function loadOfflineProjectVersion(projectId: string, revision: string): Promise<ProjectDoc | null> {
+  if (!VALID_PROJECT_ID.test(projectId)) throw new Error('invalid project id');
+  const entry = await getStoredEntry(`versions:${projectId}`);
+  if (!Array.isArray(entry.value)) return null;
+  for (const version of entry.value) {
+    const doc = isRecord(version) ? normalizedProject(version.doc) : null;
+    if (doc && revisionOf(doc) === revision) return doc;
+  }
+  return null;
+}
 export type OfflineCheckpointSaveStatus = 'saved' | 'stale' | 'browser-takeover';
 export interface OfflineCheckpointSaveInput {
   projectId: string;

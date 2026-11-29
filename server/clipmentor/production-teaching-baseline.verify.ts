@@ -257,6 +257,7 @@ try{
  const {revisionOf}=await import('../../src/agent/external-edit-session');
  const {digestValue}=await import('../agent-runs/store-values');
  const {checkTeachingBaseline,creatorPictureReview,panelNarrationPublication,teachingBaselineSource,validateTeachingBaselineReview,teachingRebuild,staleRebuiltTeaching,
+  mergeTargetReview,reviewTargetSource,
   unchangedRejectedTeaching,unchangedWholeFilmTeaching,teachingDraftPointersDigest,teachingBaselineDigest,retireTeachingDrafts,newlyChangedTeaching,teachingPointGaps,
   confirmedTeachingDigest,teachingDefinitionDigest,qualifiedTeachingDigest,rejectsTeachingDirection}=await import('./production-teaching-baseline');
  const {copyPreparationReady,checkSourceBreakdown,breakdownPointEvidence}=await import('../../src/clipmentor/source-breakdown');
@@ -264,14 +265,25 @@ try{
  old.assets=[{id:'source',kind:'video',src:'/media/uploads/judy-fixture.mp4',name:'fixture',durationInFrames:2020,width:1080,height:1920,sourceContentHash:'a'.repeat(64)}];
  old.clipMentorAnalysis={schema_version:1,analysis_id:'revision-9-fixture',revision:9,import_origin:'isolated_fixture',
   audit:[],reviews:[],...structuredClone(fixture)} as unknown as ClipMentorAnalysis;
+ const {assertTeachingRepairProgress,assertTeachingRepairScope,copyTeachingRepairScope,createTeachingRepairScope,mergeTeachingRepairBreakdown,
+  repairReflectionInput,selectionTeachingRepairScope,teachingSelectionReviewScope,unreviewedTeachingDependencies,upgradeTeachingRepairScope,writableTeachingUnits}=await import('./production-teaching-repair-scope');
  {
-  const {assertTeachingRepairProgress,assertTeachingRepairScope,createTeachingRepairScope,mergeTeachingRepairBreakdown,writableTeachingUnits}=await import('./production-teaching-repair-scope');
   const baseline=old.clipMentorAnalysis.source_breakdown!;
   const report:import('./production-teaching-baseline').BaselineReview={feedback_scope:'none',
    units:baseline.units.map(unit=>({unit_id:unit.unit_id,status:unit.unit_id==='U-03'?'fix':'ok',
     evidence_ids:[],source_role:'fixture',takeaway:'fixture',reason:'fixture reason'})),affected_unit_ids:['U-02']};
   const findings=[{unitId:'U-03',reason:'fixture reason'}];
   const scope=createTeachingRepairScope(old,'original','policy','copy_review',report,'prior-review',[],findings);
+  const analysisScope=selectionTeachingRepairScope(scope,{review:report,operationId:'prior-selection'});
+  assert.equal(analysisScope.stage,'blueprint');
+  assert.equal(teachingSelectionReviewScope(analysisScope)?.operationId,'prior-selection');
+  assert.equal(copyTeachingRepairScope(analysisScope)?.operationId,'prior-review');
+  const selectionHop=createTeachingRepairScope(old,'selection-edited','policy','blueprint',report,'review-selection',[],[],
+   {...analysisScope,reviewUnits:['U-03']},true);
+  assert.deepEqual(selectionHop.reviewUnits,['U-02']);
+  assert.deepEqual(writableTeachingUnits(selectionHop),[]);
+  assert.deepEqual(writableTeachingUnits(selectionHop,true),['U-03'],
+   'reviewing the neighbor cannot discard the original selected group’s pending draft');
   assert.deepEqual(scope.reviewUnits,['U-02','U-03']);
   assert.deepEqual(writableTeachingUnits(scope),['U-03'],'adjacent review does not open a write');
   assert.throws(()=>assertTeachingRepairProgress(scope,old,'copy_review'),/返修内容未改变/u);
@@ -295,6 +307,41 @@ try{
    (old.clipMentorAnalysis.blueprint[0] as {internal_review?:unknown}).internal_review;
   assert.doesNotThrow(()=>assertTeachingRepairScope(selectionScope,firstCopy),'a pre-copy approval freezes teaching without forbidding its first draft');
   assert.throws(()=>createTeachingRepairScope(old,'original','policy','copy_review',{...report,affected_unit_ids:[]},'unlocated',[],[]),/无法定位返修范围/u);
+  const task={stage:'copy_review',input:{brief:'fixture'}} as import('./production-task').ProductionTask;
+  const source=teachingBaselineSource(old,task,[]);
+  const target=reviewTargetSource(source,scope);
+  assert.throws(()=>mergeTargetReview({units:[],whole_film:{status:'fix',affected_unit_ids:['U-01']}},
+   source,target,scope,0),/无法定位返修范围/u,'a scoped whole-film rejection cannot unlock an unreviewed group');
+  const firstHop=createTeachingRepairScope(old,'edited','policy','copy_review',
+    {...report,affected_unit_ids:['U-02']},'review-third',[],[],
+    {...scope,reviewUnits:['U-03']},true);
+  assert.deepEqual(unreviewedTeachingDependencies(firstHop,'edited',['U-03']),[],
+   'a reciprocal dependency must not re-review the same unchanged group');
+  assert.deepEqual(unreviewedTeachingDependencies(firstHop,'edited-again',['U-03']),['U-03']);
+  const mixed=structuredClone(report);
+  mixed.narration_checks=[{unit_id:'U-01',status:'fix'}] as NonNullable<typeof mixed.narration_checks>;
+  const mixedScope=createTeachingRepairScope(old,'original','policy','copy_review',mixed,'mixed-review',[],findings);
+  assert.equal(repairReflectionInput(mixedScope,old).passedExample,undefined,
+   'a rejected narration cannot represent the passed example even when its selection passed');
+  const reviewedDoc=structuredClone(old);
+  const reviewedAnalysis=reviewedDoc.clipMentorAnalysis!;
+  reviewedAnalysis.evidence.push({...reviewedAnalysis.evidence[0],evidence_id:'receipt-only'});
+  const citingReview=structuredClone(report);
+  citingReview.units[0].evidence_ids=['receipt-only'];
+  const citationScope=createTeachingRepairScope(reviewedDoc,'original','policy','copy_review',citingReview,'citing-review',[],findings);
+  const modified=structuredClone(reviewedDoc);
+  modified.clipMentorAnalysis!.evidence.at(-1)!.text+='改变独立审核看过的事实。';
+  assert.throws(()=>assertTeachingRepairScope(citationScope,modified),/第 1 组 U-01 已冻结/u,
+   'evidence cited only by a retained verdict stays frozen');
+  const legacy=structuredClone(citationScope);
+  delete legacy.blueprintUnits;
+  for(const group of legacy.groups)delete (group as {reviewEvidence?:string}).reviewEvidence;
+  assert.throws(()=>upgradeTeachingRepairScope(legacy,reviewedDoc,'new-or-unverified-revision'),/无法定位返修范围/u);
+  assert.throws(()=>assertTeachingRepairScope(upgradeTeachingRepairScope(legacy,reviewedDoc,'original'),modified),/第 1 组 U-01 已冻结/u);
+  const extraGroup=structuredClone(old);
+  extraGroup.clipMentorAnalysis!.blueprint.push({...extraGroup.clipMentorAnalysis!.blueprint[0],unit_id:'U-unregistered'});
+  assert.throws(()=>assertTeachingRepairScope(scope,extraGroup),/不可改变组数或顺序/u,
+   'a new legacy blueprint row cannot bypass the frozen actual list');
  }
  const {copyTeachingPacketFromDoc,copyReviewSubject}=await import('../../src/clipmentor/production-gate');
  const {productionRepairTargets,productionAuthorSelfCheckSource,validateAuthorSelfCheck}=await import('./production-author-self-check');
@@ -417,6 +464,18 @@ try{
     async effect(){throw Error('a replay-only edit must reuse the existing selection review');}},
    teachingBaselineSource(after.doc,next,[]),panelBlueprintRequirementsDigest(null),qualifiedTeachingDigest(after.doc));
    assert.equal(sameApproval.review.whole_film?.status,'ok');
+   const scope=createTeachingRepairScope(after.doc,after.revision,panelBlueprintRequirementsDigest(null),'copy_review',
+    sameApproval.review,'copy-review-fixture',[],[{unitId:'fixture-group',reason:'口播未讲清作用。'}]);
+   const noReview={signal:new AbortController().signal,async effect(){throw Error('copy-only repair dispatched a new selection review');}};
+   const reuse=await checkTeachingBaseline(next,noReview,teachingBaselineSource(after.doc,next,[]),
+    panelBlueprintRequirementsDigest(null),qualifiedTeachingDigest(after.doc),undefined,scope);
+   assert.equal(reuse.operationId,sameApproval.operationId);
+   await assert.rejects(()=>checkTeachingBaseline({...next,effects:{}},noReview,teachingBaselineSource(after.doc,next,[]),
+    panelBlueprintRequirementsDigest(null),qualifiedTeachingDigest(after.doc),undefined,scope),/teaching_selection_review_contract_changed/u);
+   const authorData=await productionAuthorTaskData({...next,repairContext:{teaching_repair_scope:scope,teaching_baseline_issue:'口播未讲清作用。'}},
+    after.doc,{policy:null,references:[]});
+   assert.equal(Object.hasOwn(authorData.repairContext!,'teaching_repair_scope'),false);
+   assert.equal(authorData.repairContext?.teaching_baseline_issue,'口播未讲清作用。');
   }
  }
  {
@@ -933,6 +992,23 @@ try{
   assert(html.includes(actionable));
   assert(!html.includes('Ignored worker claim'));
   const published=task.completed.blueprint!.artifact;
+  const previousDigest='e'.repeat(64);
+  const olderReview='00a8bc9c-bb54-4474-a803-4539d203f60f';
+  const savedForBoard=structuredClone(task);
+  savedForBoard.input.blueprintGeneration={qualityRules:'v1',visualReview:'candidate-frames-v1'};
+  savedForBoard.repairContext={revision,teaching_baseline_digest:previousDigest};
+  savedForBoard.effects['copy_review:initial:0:teaching-baseline:'+previousDigest]={
+   kind:'model',status:'completed',operationId:olderReview,result:{digest:previousDigest,runId:olderReview,visualBinding:{revision}},
+  };
+  await productionTaskStore.save(savedForBoard);
+  const activePanel=await (await realFetch(url+'?'+new URLSearchParams({view:'panel',projectId}),{headers})).json();
+  const activeBoard=await realFetch(url+'?'+new URLSearchParams({
+   view:'panel_board',projectId,revision,boardIdentity:activePanel.task.boardIdentity,
+  }),{headers});
+  assert.equal(activeBoard.status,200);
+  assert.match(await activeBoard.text(),/本版审核原判[\s\S]*narration_checks/u,
+   'same-revision publication displays the actual settled verdict even if an older repair context is still retained');
+  await productionTaskStore.save(task);
   const {openHeadlessEditor}=await import('./headless-editor');
   const editor=await openHeadlessEditor({projectId,runId:task.taskId,origin});
   try{
