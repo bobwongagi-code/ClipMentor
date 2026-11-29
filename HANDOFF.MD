@@ -36,6 +36,10 @@ New workbench tasks freeze `analysisRegistration: source-breakdown-v1`. The firs
 
 Five targeted checks for initial registration: (1) the old model schema still exposes its original rows, and the new schema preserves evidence status instructions; (2) unknown or out-of-point evidence leaves the project byte-for-byte unchanged in the headless test; (3) the original Green Makes evidence write 55 and teaching write 101 save all four groups in the isolated store, while the control without projection reports four missing units; (4) saved read 108 matches the replayed breakdown including the frozen full-source scope; (5) the replay leaves review, script and timeline authority unchanged and records zero external calls. Preserve the real task and its original failure. See `Green-Makes-单次分析登记零调用复验.json` in the acceptance folder. Live fresh authoring still needs a separate start authorization.
 
+Re-review found two compatibility edges. Modern coverage may cite one point in more than one unit. The old index uses one owner and the breakdown retains all its original coverage. A resume checkpoint records the task's frozen registration choice even when the loaded service has a newer default.
+
+The paused first-pass workbench now shows its hard automatic repair limit of zero beside the existing status or stop reason. This comes from the frozen first-pass rule. Routine tasks have stage-specific allowances and remain on their existing display. This projection neither grants further action nor changes the repair budget. Verified via the actual paused Green Makes workbench GET and the browser regression.
+
 ## 2026-11-09 · reference comparison and teaching-screen composition
 
 Goal: make actual exported screens comparable with their frozen approved references, and make each teaching screen direct attention to the object that explains the point. This is not animated blueprint thumbnails or generated replacement footage.

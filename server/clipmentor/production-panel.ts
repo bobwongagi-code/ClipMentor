@@ -774,6 +774,7 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
         status: outputUnavailable||!running&&!queued&&uncheckedDraft?'blocked':queued?'queued':waiting?'waiting':running && task.status === 'blocked' ? 'running' : stopped ? 'blocked' : task.status,
         stage: task.stage, revision: task.projectRevision, sequence: task.sequence,
         active: running,stopReason:outputUnavailable?'service':stopReason,feedbackUsed: task.feedbackUsed,
+        ...(task.input.budget.firstPassOnly?{automaticRepairLimit:0}:{}),
         ...(!running&&task.status==='blocked'&&(canResumeUndispatchedAnalysis(task)||canResumeSavedAnalysis(task)||failedInitialBreakdownWrite(task))
           ?{canContinueAnalysis:true}:{}),
         ...(!running&&canResumeFirstGlanceReview(task)?{canContinueBlueprintReview:true}:{}),

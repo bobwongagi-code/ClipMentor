@@ -720,7 +720,7 @@ test('materials and a paused blueprint have no maintenance upload controls', asy
     if(route.request().method()==='GET')return route.fulfill({json:{task}})
     posts.push(route.request().postDataJSON())
     task={taskId:'fixture-task',status:'blocked',stage:'blueprint',revision:'saved-candidate',sequence:9,active:false,
-      stopReason:'maintenance',stopDetail:'INTERNAL_REPAIR_SENTINEL',feedbackUsed:false,
+      stopReason:'maintenance',stopDetail:'INTERNAL_REPAIR_SENTINEL',feedbackUsed:false,automaticRepairLimit:0,
       canBindSourceRequirements:true,canResumeBoundRequirements:true}
     return route.fulfill({json:{accepted:true}})
   })
@@ -729,7 +729,8 @@ test('materials and a paused blueprint have no maintenance upload controls', asy
   await expect(start).toBeEnabled()
   await expect(page.locator('input[type=file]')).toHaveCount(0)
   await start.click()
-  await expect(page.getByText('已暂停，进度已保存，无需重新上传。')).toBeVisible()
+  await expect(page.getByRole('status').filter({hasText:'自动返修上限 0 次。'})).toBeVisible()
+  await expect(page.getByText('已暂停，进度已保存，无需重新上传。', {exact:false})).toBeVisible()
   await expect(page.getByText('INTERNAL_REPAIR_SENTINEL')).toHaveCount(0)
   await expect(page.getByText('项目要求')).toHaveCount(0)
   await expect(page.locator('input[type=file]')).toHaveCount(0)
