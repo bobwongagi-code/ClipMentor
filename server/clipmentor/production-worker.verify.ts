@@ -156,8 +156,12 @@ const singleRegistration=await productionAuthorTaskData({...firstGlanceTask,inpu
 assert.match(singleRegistration.analysisRegistration??'',/set_source_breakdown 一次提交/);
 assert.match(firstGlanceInput.narrationBrief!.instruction,/用本组主讲点的 teaching_basis\.connection 写 first_glance/u);
 assert.match(firstGlanceInput.narrationBrief!.instruction,/分别说清看哪里、用来判断什么/u);
+assert.match(firstGlanceInput.narrationBrief!.instruction,/引出问题、揭晓商品和建立选项参照/u);
 assert.match(firstGlanceInput.narrationBrief!.instruction,/区分被比较的对象与共同参照/u);
 assert.match(firstGlanceInput.narrationBrief!.instruction,/原片只能让人尝试观察时，保留这个限度/u);
+const firstGlanceCopy=await productionAuthorTaskData({...firstGlanceTask,stage:'blueprint',input:{...firstGlanceTask.input,
+ panelDelivery:{...firstGlanceTask.input.panelDelivery!,audience:'new_contact'}}},firstGlanceDoc,{policy:null,references:[]});
+assert.match(firstGlanceCopy.narrationBrief!.instruction,/讲解回看要分别给出这两个对象/u);
 assert.match(firstGlanceInput.narrationBrief!.instruction,/hook_curiosity:\{point_id,question\}/u);
 assert.deepEqual(firstGlanceInput.narrationBrief!.groups,[],'fresh analysis must not import another source\'s teaching choices');
 const legacyFirstGlanceInput=await productionAuthorTaskData({...firstGlanceTask,input:{
