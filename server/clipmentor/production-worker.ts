@@ -671,11 +671,10 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
     ]:[],points:[],blueprint:[],transcripts:[],reviews:[],audit:[]}});
    if(!teachingAnalysis)await editor.commit();
   }
-  const importSourceObservation=async(receipt:SourceVideoReceipt)=>{
-   const before=editor.getDoc(),next=importProductionSourceEvidence(before.clipMentorAnalysis!,receipt,task.projectId);
+  const saveSourceEvidence=async(next:ProjectDoc['clipMentorAnalysis']|null)=>{
    if(!next)return false;
    await invalidateChangedReviews(next);
-   const withEvidence={...before,clipMentorAnalysis:next};
+   const withEvidence={...editor.getDoc(),clipMentorAnalysis:next};
    if(!isClipMentorAnalysis(next)||!copyPreparationReady(withEvidence))
     throw new Error('source_evidence_import_did_not_validate');
    editor.context.commands.applyDoc(withEvidence);
@@ -689,6 +688,25 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
    if(!panelDraft||!task.input.budget.firstPassOnly||task.input.budget.maxRepairs!==0||task.repairs!==0
     ||!task.projectRevision||analysis.revision!==continuation.analysisRevision)
     throw Error('source_observation_continuation_draft_mismatch');
+   if(continuation.localEvidence){
+    const next=structuredClone(analysis);
+    for(const {segmentId,evidence} of continuation.localEvidence){
+     const segment=next.source_breakdown?.segments.find(item=>item.segment_id===segmentId);
+     if(!segment||next.evidence.some(item=>item.evidence_id===evidence.evidence_id))throw Error('source_observation_continuation_local_evidence_invalid');
+     next.evidence.push(evidence);
+     segment.visible_evidence_ids.push(evidence.evidence_id);
+    }
+    next.revision++;
+    next.audit.push({revision:next.revision,action:'attach_local_visual_evidence',target_id:continuation.priorOperationId,
+     actor:{operator:'task_operator',executor:'production_host',instruction:'attach authorized local original-frame observations',identity:'local_declared_not_authenticated'},
+     at:Date.now(),reason:continuation.reason});
+    await prepareProductionBlueprint({...doc,clipMentorAnalysis:next});
+    // The ordinary project commit also saves the untouched pre-evidence draft as a version.
+    await saveSourceEvidence(next);
+    return {artifact:{revision:editor.revision,analysisRevision:next.revision,
+     priorSourceObservationOperation:continuation.priorOperationId,
+     localSourceEvidenceIds:continuation.localEvidence.map(({evidence})=>evidence.evidence_id),semantic_quality:'not_certified_by_structure'}};
+   }
    const {subject}=await prepareProductionBlueprint(doc);
    const result=await executeWithRecovery('observe_clipmentor_source_video',{
     operationId:continuation.operationId,maxRequests:1,expectedRevision:analysis.revision,
@@ -701,7 +719,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
     throw Error('source_observation_continuation_result_unverified');
    // Import neutral evidence before the normal copy-review stage, so it can
    // review the saved draft without returning it to the author.
-   await importSourceObservation(receipt);
+   await saveSourceEvidence(importProductionSourceEvidence(analysis,receipt,task.projectId));
    return {artifact:{revision:editor.revision,analysisRevision:editor.getDoc().clipMentorAnalysis!.revision,
     blueprintReadiness:await productionBlueprintReadiness(editor.getDoc(),task.input.voice),sourceObservationOperation:receipt.operationId,
     semantic_quality:'not_certified_by_structure'}};
@@ -715,7 +733,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
    let changed=false;
    for(const id of operations){
     const receipt=await readSourceVideoReceipt(id,task.projectId,sourceVideoDependencies());
-    if(await importSourceObservation(receipt))changed=true;
+    if(await saveSourceEvidence(importProductionSourceEvidence(editor.getDoc().clipMentorAnalysis!,receipt,task.projectId)))changed=true;
    }
    if(changed&&task.stage==='copy_review')return {artifact:{revision:editor.revision,source_evidence_import:'saved_receipts'},repair:'blueprint'};
   }

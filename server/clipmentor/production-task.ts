@@ -4,6 +4,7 @@ import {compactProductionTaskHistory,newestProductionCheckpoints,orderedProducti
 import {blueprintFindingKeys,blueprintFindings,pictureRepairCoverage,pictureRepairFindings,blueprintRepairStopped,repeatedPictureRepair,productionDecisionEvent,productionEffectDecision,productionRecoveryProgress,type ProductionDecisionDetails} from './production-decisions';
 import {loadedProductionGeneration,type ProductionGeneration} from './production-generation';
 import type {ProjectDoc} from '../../src/editor/types';
+import type {AnalysisEvidence} from '../../src/clipmentor/analysis';
 import type {ProjectStoreRequest} from '../../shared/project-store-transport';
 import {getStoredEntry,isStoredProjectDeleted} from '../plugins/project-store';
 import {runProjectMigrations} from '../../src/persist/migrations';
@@ -108,7 +109,8 @@ export interface ProductionTask {
  productionChildren?:Array<{projectId:string;taskId:string;audience:'new_contact'|'existing_partner'}>;
  sharedProduction?:{projectId:string;taskId:string;prepared?:true;endFrame?:number;digest?:string;workStartedAt?:number};
  previewReviewRetry?:{operationId:string;priorOperationId:string;renderId:string;videoSha256:string;reason:string;authorizedAt:number;readOnly?:true};
- sourceObservationContinuation?:{operationId:string;priorOperationId:string;analysisRevision:number;reason:string};
+ sourceObservationContinuation?:{priorOperationId:string;analysisRevision:number;reason:string}&(
+  {operationId:string;localEvidence?:never}|{operationId?:never;localEvidence:Array<{segmentId:string;evidence:AnalysisEvidence}>});
  blueprintApproval?:{sourceProjectId:string;sourceTaskId:string;sourceRevision:string;digest:string;requirementsDigest:string;requirements?:HandoffPolicy;teachingBrief?:FrozenTeachingBrief;confirmedTeachingDigest?:string;openingPictureAdjustment?:{before:string;after:string};confirmedAt:number};
  blueprintReview?:BlueprintReviewRecord;
  finalAcceptance?:{renderId:string;watched:true;malayReviewed:true;confirmedAt:number};

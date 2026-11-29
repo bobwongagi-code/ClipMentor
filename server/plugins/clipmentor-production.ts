@@ -302,8 +302,9 @@ export function clipMentorProductionPlugin(worker:StageWorker=productionStageWor
     if(body.action==='cancel'){send(202,await cancelProductionTask(task));return;}
     if(isActive(task.taskId,task.projectId))throw new Error('Production task already running');
     if(['resume','feedback','accept'].includes(String(body.action)))await publishedProductionParent(task);
-    if(['resume','feedback','retry_preview_review','continue_source_observation'].includes(body.action))releaseSlot=capacity.reserve(slotFor(task));
-    if(body.action==='continue_source_observation'){
+    const sourceContinuation=body.action==='continue_source_observation'||body.action==='continue_blueprint_with_local_evidence';
+    if(sourceContinuation||['resume','feedback','retry_preview_review'].includes(body.action))releaseSlot=capacity.reserve(slotFor(task));
+    if(sourceContinuation){
      const [snapshot,current]=await Promise.all([loadOfflineStoredProject(task.projectId),currentPanelTask(task.projectId)]);
      if(!snapshot||current?.taskId!==task.taskId||isProjectConnected(task.projectId))
       throw Error('source_observation_continuation_draft_unavailable');
