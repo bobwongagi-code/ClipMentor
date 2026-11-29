@@ -180,21 +180,27 @@ export function agentArtifactRefOf(value: unknown): AgentArtifactRef | undefined
     ?? fallbackRefs.get(value);
 }
 export function artifactPlaceholder(ref: AgentArtifactRef, result?: unknown): Record<string, unknown> {
-  const receipt = result as { ok?: unknown; success?: unknown; error?: unknown; evidence_issues?: unknown } | null | undefined;
+  const receipt = result as { ok?: unknown; success?: unknown; error?: unknown; evidence_issues?: unknown;
+    original_args?: unknown; referenceRetry?: unknown } | null | undefined;
   // Keep the no-write outcome visible even when per-row details need an artifact read.
   const evidenceError = receipt?.ok !== true && receipt?.success !== true
     && Array.isArray(receipt?.evidence_issues) && typeof receipt?.error === 'string'
     && receipt.error.length <= 512 && receipt.error.endsWith('; nothing changed')
     ? redactTextSecrets(receipt.error, { redacted: false, binaryOmitted: false }) : undefined;
+  const referenceMismatch = receipt?.error === 'reference_retry_binding_changed' && !!receipt.original_args;
   return {
     archived: true,
     ...(evidenceError ? { error: evidenceError } : {}),
+    ...(referenceMismatch ? { error: 'reference_retry_binding_changed', message: '补调不能改变参数结构',
+      ...(Number.isSafeInteger(receipt.referenceRetry) ? { referenceRetry: receipt.referenceRetry } : {}) } : {}),
     artifactId: ref.artifactId,
     bodySha256: ref.bodySha256,
     originalChars: ref.originalChars,
     redacted: ref.redacted,
     binaryOmitted: ref.binaryOmitted,
-    readHint: `Call read_agent_artifact with artifactId=${ref.artifactId}; use pointer/offset/limit for a narrow reread.`,
+    readHint: referenceMismatch
+      ? `Call read_agent_artifact with artifactId=${ref.artifactId}; read /original_args and /candidates before retrying the same operation.`
+      : `Call read_agent_artifact with artifactId=${ref.artifactId}; use pointer/offset/limit for a narrow reread.`,
   };
 }
 

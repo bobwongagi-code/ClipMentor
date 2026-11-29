@@ -34,7 +34,7 @@ import {handoffDigest,openingComparisonCriterion} from '../../shared/clipmentor-
 import {confirmedOpeningResultsMatch,deliveryPictureBindings} from '../../src/clipmentor/delivery-sections';
 import {deliverySectionsFromDoc,openingMaxLineCharacters,openingPerformanceHeadlines} from '../../src/clipmentor/delivery-bindings';
 import {currentPicturePhases,picturePhaseIssueCode} from '../../src/clipmentor/blueprint-picture-notices';
-import {copyPreparationReady,checkSourceBreakdown} from '../../src/clipmentor/source-breakdown';
+import {copyPreparationReady,checkSourceBreakdown,isSourceBreakdown} from '../../src/clipmentor/source-breakdown';
 import {completedSourceEvidenceOperations,importProductionSourceEvidence,productionEvidenceInspection,productionSourceObservationAllowed,productionReviewObservation,verifiedUnansweredSourceObservation} from './production-source-evidence';
 import {invalidateChangedReviews,isClipMentorAnalysis} from '../../src/clipmentor/analysis';
 import {isExternalReadTool,isExternalServerDirectTool} from '../../src/agent/external-tool-policy';
@@ -429,7 +429,25 @@ function productionAuthorToolExecutor({
     return {error:'source_review_scope_must_cover_complete_panel_source'};
    const previous=editor.getDoc().clipMentorAnalysis?.source_breakdown?.review_scope;
    const frozenScope=previous?.kind==='full_source'?previous:{kind:'full_source',instruction:task.input.brief};
-   args={...args,record:{...record,review_scope:frozenScope}};
+   const reference=task.stage==='analysis'?task.input.panelDelivery?.creatorReference:undefined;
+   let registeredUnits;
+   if(reference&&isSourceBreakdown(record)){
+    // Earlier author payloads placed a selected decision on the containing row.
+    // Reuse its registered ID without inferring a selection from free text.
+    registeredUnits=[...record.units];
+    for(const [index,unit] of record.units.entries()){
+     const selection=unit.teaching_selection;
+     if(!selection?.creator_quality||!('confirmed_decision_id' in selection))continue;
+     const {confirmed_decision_id:decision,...rest}=selection;
+     const quality=selection.creator_quality;
+     const registered=reference.groups.find(group=>group.id===decision);
+     if(!registered||quality.confirmed_decision_id!==undefined&&quality.confirmed_decision_id!==registered.id)
+      return {error:'creator_confirmed_decision_binding_invalid',unit_id:unit.unit_id,
+       next_step:'在 teaching_selection.creator_quality.confirmed_decision_id 选择本组已登记的决定。'};
+     registeredUnits[index]={...unit,teaching_selection:{...rest,creator_quality:{...quality,confirmed_decision_id:registered.id}}};
+    }
+   }
+   args={...args,record:{...record,...(registeredUnits?{units:registeredUnits}:{}),review_scope:frozenScope}};
   }
   if(task.input.panelDelivery&&task.stage==='blueprint'&&name==='revise_clipmentor_analysis'
    &&['set_copy_candidate','select_copy_lines','set_picture_plan'].includes(String(args.action))){
@@ -575,7 +593,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
   return recoverProductionGateway(name,args,task.projectId,next=>!stage.signal.aborted&&((stage.remaining?.(kind)??0)>0||stage.hasEffect?.(kind,next)===true),
    execute,ms=>sleep(ms,undefined,{signal:stage.signal}),task.input.budget.routine?(task.input.budget[kind]??0):2,{
     // Old explicitly bounded/no-retry batches are not migrated into automatic recovery.
-    allowRetry:kind!=='observation'&&task.input.gatewayRecovery==='bounded',
+    allowRetry:kind!=='observation'&&task.input.gatewayRecovery==='bounded'&&!task.input.budget.firstPassOnly,
     ...(name==='request_clipmentor_copy_review'?{}:{readOriginal:(operationId:string)=>
      name==='observe_clipmentor_source_video'
       ?editor.execute('read_clipmentor_source_video',{operationId},'gateway-read:'+operationId)
@@ -1135,8 +1153,10 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
   },task.input.panelDelivery?.creatorQuality==='v1');
   const feedbackSource=task.stage==='blueprint'?task.blueprintFeedback:undefined;
   const breakdownStop=new AbortController();
+  const inheritsDeclaration=task.stage==='analysis'&&!!task.input.panelDelivery?.creatorReference;
+  const hasNewFeedback=!!(task.feedback||task.blueprintFeedback||task.blueprintOpinions);
   const referenceSelection=task.input.panelDelivery?.blueprintQuality==='v1'
-   ?productionReferenceSelection(editor.getDoc,task.input.sourceAssetId,breakdownStop):undefined;
+   ?productionReferenceSelection(editor.getDoc,task.input.sourceAssetId,breakdownStop,!inheritsDeclaration||hasNewFeedback):undefined;
   const run=createRun({projectId:task.projectId,sessionGeneration:await currentAgentSessionGeneration(task.projectId),backend:task.input.authorBackend??'api',provider:task.input.author.provider,model:task.input.author.model,context:{productionTaskId:task.taskId,stage:task.stage}});
   await flushRunPersistence(run);
   const sourceObservationAllowed=!approvedOutput&&!panelDraft&&productionSourceObservationAllowed(task,recoveredSourceOperation);
@@ -1150,7 +1170,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
    autonomousAcceptance:false,maxAcceptanceIterations:1,origin:task.input.author.origin,tools,
    messages:[{role:'user',content:JSON.stringify(referenceSelection?{...taskData,
     assetChoices:referenceSelection.assetChoices(),
-    referenceInstructions:'引用素材、证据、帧、观察和来源时，只选当前登记清单的数字 selection。用 read_clipmentor_references 按 kind 查询或翻页。此规则覆盖技能示例中的字符串 ID。布局、拆解、逐句画面等嵌套字段也传编号，代码会写回完整 ID。visible_action 的 supporting_evidence_ids 和 Storyboard 的 source_frames 选择 frame，其他支持证据选 evidence。新证据省略 evidence_id，由工具登记；登记后再选择引用。收到 referenceRetry 时保留同一操作的其余参数，按候选补调一次。'}:taskData)}],
+    referenceInstructions:'引用素材、证据、帧、观察和来源时，只选当前登记清单的数字 selection。用 read_clipmentor_references 按 kind 查询或翻页。填证据的 source_ids 时，查询 kind:"source" 并用 evidenceKind 选本条证据的类型。此规则覆盖技能示例中的字符串 ID。布局、拆解、逐句画面等嵌套字段也传编号，代码会写回完整 ID。visible_action 的 supporting_evidence_ids 和 Storyboard 的 source_frames 选择 frame，其他支持证据选 evidence。新证据省略 evidence_id，由工具登记；登记后再选择引用。收到 referenceRetry 时保留同一操作的其余参数，按候选补调一次。'}:taskData)}],
    instructions:`${guidance}\n服务端制作任务；只使用可用工具。临时网关故障由系统在额度内处理；不要自行换服务或重提同一技术故障。不要等待逐阶段人工指令，不能调用本机Codex、文件脚本或自签审核。先读当前工程与现行稿，不读旧稿替代当前指针。阶段目标：${goal}${recoveredSourceOperation?' 本轮已经完成连续观察，直接使用任务所附的只读回执。':''}${feedbackSource?' 完成本轮后，在最终回复末尾附 <feedback_summary>["位置：用户希望的效果", "另一位置：另一项要求"]</feedback_summary>。用中文归并本次意见的独立修改目标，通常2至5点，每点短句；保留范围、否定和条件，不逐句照抄口语，不添加要求或声称已解决。只用于页面显示，原始意见始终是修改与审核依据。不要为摘要追加模型调用或工具。':''}`,
    ...(task.input.humanBlueprintReview&&task.input.authorBackend==='codex'?{localProductionCodex:true as const}:{}),
    host:{signal:teachingAnalysis||referenceSelection?AbortSignal.any([stage.signal,breakdownStop.signal]):stage.signal,
@@ -1165,7 +1185,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
     },
     execute:async(name,args,id)=>name===productionReferenceTool&&referenceSelection
      ?referenceSelection.list(args.kind as typeof productionReferenceKinds[number],Number(args.offset??0),args.timelineId as string|undefined,
-      args.referenceRetry as number|undefined):executeTool(name,args,id)}});
+      args.referenceRetry as number|undefined,args.evidenceKind as Parameters<typeof referenceSelection.list>[4]):executeTool(name,args,id)}});
   breakdownStop.signal.throwIfAborted();
   if(opinionStop)throw opinionStop;
   if(panelDraft&&task.stage==='blueprint'&&writingSelectionDigest(editor.getDoc(),!!creatorDecisions)!==teachingDefinition){
@@ -1367,7 +1387,7 @@ export async function productionAuthorTaskData(task:ProductionTask,doc:ProjectDo
   ...(task.input.panelDelivery?.selectionPolicy==='v1'&&['analysis','blueprint'].includes(task.stage)
    ?{teachingSelectionContract:'v1'}:{}),
   ...(frozenTopics?{selectionAdvice:sourceTeachingAdvice(frozenTopics),
-   selectionAdviceInstruction:'参考已记录的用户意图。取材可以重选，旧背景可重新评估。每个教学点引用本点最能说明拍法的真实依据，分别交代各镜头能证明什么。意见登记不改变现有编辑确认。收尾按 sourceClosing 处置。'
+   selectionAdviceInstruction:'selectionAdvice 来自本任务已登记的声明，直接用作分析输入。已确认决定和事实边界保留，声明本身无需写入证据。每个教学点引用本点最能说明拍法的真实依据，分别交代各镜头能证明什么。新发现可作选题建议。收尾按 sourceClosing 处置。'
     +('reviewViews' in frozenTopics&&frozenTopics.reviewViews?.length?
      '同一组正式画面须覆盖 requiredReviewViews。给每处选所登记证据内的实际窗，用 labels、labels_zh 保存同一对短标，在该句对应 phase.context_source_ranges 的 purpose 明确写该短标。不同部位分别登记。不能把动作照片写成连续播放。':'')}:{}),
   ...(task.sharedProduction?.prepared?{sharedBody:{end_frame:task.sharedProduction.endFrame,

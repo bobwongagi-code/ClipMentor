@@ -101,7 +101,7 @@ export interface ProductionInput {
   bookends?:'layered-v1';partnerEnding?:'product_storyboard_pdf';editorialPolicy?:'exemplar-v1';selectionPolicy?:'v1';firstGlanceWriting?:true;blueprintQuality?:'v1';creatorQuality?:'v1';creatorReference?:CreatorConfirmedReference;salesAssetHash?:string;salesEvidenceId?:string;salesEvidenceSha256?:string;audience?:'new_contact'|'existing_partner'};
  authorBackend?:'codex';
  reviewerBackend?:'codex';
- budget:EffectCounts&{maxElapsedMs:number;maxRepairs:number;routine?:EffectCounts};
+ budget:EffectCounts&{maxElapsedMs:number;maxRepairs:number;routine?:EffectCounts;firstPassOnly?:true};
 }
 export interface ProductionTask {
  productionChild?:{projectId:string;taskId:string;audience:'new_contact'|'existing_partner'};
@@ -402,6 +402,7 @@ export function isSettledSiblingReview(stale:ProductionTask,settled:ProductionTa
 }
 const maxTechnicalRecoveries=3;
 export function remainingContentRepairs(task:ProductionTask){
+ if(task.input.budget.firstPassOnly)return 0;
  const technical=new Set(task.technicalRecoveryEpochs?.filter(epoch=>Number.isSafeInteger(epoch)&&epoch>0&&epoch<=task.repairs));
  // Panel batches spend from the saved hard cap; old explicit one-off budgets keep their contract.
  const limit=task.input.budget.routine?task.input.budget.model:task.input.budget.maxRepairs;
@@ -546,6 +547,8 @@ export function validateProductionInput(v:ProductionInput){
    ||![productAssetHash,ctaAssetHash].every(hash=>typeof hash==='string'&&/^[a-f0-9]{64}$/.test(hash)))throw new Error('Invalid panel delivery bindings');
  }
  if(!v.budget||!Number.isSafeInteger(v.budget.maxElapsedMs)||v.budget.maxElapsedMs<1||v.budget.maxElapsedMs>86400000||!Number.isSafeInteger(v.budget.maxRepairs)||v.budget.maxRepairs<0||v.budget.maxRepairs>3)throw new Error('Explicit production budget required');
+ if(v.budget.firstPassOnly!==undefined&&(v.budget.firstPassOnly!==true||v.budget.maxRepairs!==0
+   ||!v.panelDelivery?.creatorQuality||v.panelDelivery.audience))throw new Error('Invalid first-pass production budget');
  if(v.budget.routine){
   for(const kind of ['model','review','observation','tts','render','preview_review'] as const){
    const normal=v.budget.routine[kind]??0;
@@ -775,7 +778,7 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
      if(task.stage==='copy_review'&&result.artifact.repair&&remaining('review')<=0)throw new Error('review budget exhausted');
      if(result.repair==='edit'&&remaining('render')<=0)throw new Error('render budget exhausted');
     }
-    if(remainingContentRepairs(task)===0
+    if(task.input.budget.firstPassOnly||remainingContentRepairs(task)===0
      &&(result.repair!=='blueprint'||(!grantFocusedBlueprintRepair(task,result.artifact.blueprint_structure_issue)
       &&!grantFocusedAuthorRepair(task,result.artifact.author_self_check)
       &&!grantFocusedIndependentRepair(task,result.artifact.repair)))){
@@ -912,7 +915,7 @@ export async function runProductionWithRecovery(task:ProductionTask,worker:Stage
    }
   }
   await advance();
-  while(task.status==='blocked'&&!blueprintRepairStopped(task)){
+  while(task.status==='blocked'&&!task.input.budget.firstPassOnly&&!blueprintRepairStopped(task)){
    const from={stage:task.stage,repairs:task.repairs};
    const stop=(reason:'cancelled_or_expired'|'checkpoint_unpersisted'|'no_verified_progress')=>recordProductionDecision(task,{scope:'recovery',action:'stop',reason,fromStage:from.stage,fromEpoch:from.repairs});
    if(controller.signal.aborted||Date.now()>=productionDeadline(task)){await stop('cancelled_or_expired');return advance();}

@@ -103,6 +103,79 @@ try{
  const append=typed.resolveReferences('revise_clipmentor_analysis',{action:'append',records:{evidence:[
   {kind:'original_claim',source_ids:[importedReceipt]}]}},'try-borrowed-provenance');
  assert.equal(append.failure?.error,'reference_not_registered','a new claim cannot borrow the original host receipt');
+ const image={...source,id:'operator-image',kind:'image' as const,name:'Operator image'};
+ referenceDoc.assets.push(image);
+ const typedEvidence=productionReferenceSelection(()=>referenceDoc,full,new AbortController());
+ const unscoped=typedEvidence.list('source');
+ const offeredVideo=unscoped.choices.find(choice=>choice.id===full)!;
+ const scoped=typedEvidence.list('source',0,undefined,undefined,'operator_supplied');
+ assert.deepEqual(scoped.choices.map(choice=>choice.id),[image.id,...native.transcripts.map(transcript=>transcript.source_id)]);
+ const initial={action:'append',records:{evidence:[{kind:'operator_supplied',source_ids:[offeredVideo.selection]}]}};
+ const refused=typedEvidence.resolveReferences('revise_clipmentor_analysis',initial,'evidence-original');
+ assert.equal(refused.failure?.error,'reference_not_registered');
+ const changed={action:'append',records:{evidence:[{kind:'operator_supplied',source_ids:[]}]},
+  referenceRetry:refused.failure!.referenceRetry};
+ const rejected=typedEvidence.resolveReferences('revise_clipmentor_analysis',changed,'evidence-changed');
+ assert(rejected.failure);
+ assert.equal(rejected.operation,'evidence-original');
+ assert('original_args' in rejected.failure);
+ assert.deepEqual(rejected.failure.original_args,initial);
+ assert.equal(rejected.failure.candidates[0].id,image.id);
+ assert('message' in rejected.failure);
+ assert.equal(rejected.failure.message,'补调不能改变参数结构');
+ const recovered=typedEvidence.resolveReferences('revise_clipmentor_analysis',{...initial,
+  records:{evidence:[{kind:'operator_supplied',source_ids:[scoped.choices[0].selection]}]},referenceRetry:refused.failure!.referenceRetry},
+  'evidence-corrected');
+ assert(!recovered.failure);
+ assert.equal(recovered.operation,'evidence-original');
+ assert.deepEqual((recovered.args.records as typeof initial.records).evidence[0].source_ids,[image.id]);
+ const noProgress=new AbortController();
+ const repeated=productionReferenceSelection(()=>referenceDoc,full,noProgress);
+ const primary=repeated.list('source').choices.find(choice=>choice.id===full)!;
+ const original=structuredClone(initial);
+ original.records.evidence[0].source_ids=[primary.selection];
+ const failed=repeated.resolveReferences('revise_clipmentor_analysis',original,'repeat-evidence-original');
+ const malformed={...changed,referenceRetry:failed.failure!.referenceRetry};
+ const firstMalformed=repeated.resolveReferences('revise_clipmentor_analysis',malformed,'repeat-evidence-1');
+ assert.equal(firstMalformed.operation,'repeat-evidence-original');
+ assert.equal(firstMalformed.stop,undefined);
+ const secondMalformed=repeated.resolveReferences('revise_clipmentor_analysis',malformed,'repeat-evidence-2');
+ assert.equal(secondMalformed.operation,'repeat-evidence-original');
+ assert(secondMalformed.stop);
+ secondMalformed.stop();
+ assert.equal(noProgress.signal.reason.message,productionReferenceStop);
+ const readOnly=productionReferenceSelection(()=>referenceDoc,full,new AbortController(),false);
+ assert.deepEqual(readOnly.list('source',0,undefined,undefined,'operator_supplied').choices,[]);
+ const imageChoice=readOnly.list('source').choices.find(choice=>choice.id===image.id)!;
+ const duplicate=readOnly.resolveReferences('revise_clipmentor_analysis',{action:'append',records:{evidence:[
+  {kind:'operator_supplied',source_ids:[imageChoice.selection]}]}},'duplicate-declaration');
+ assert.equal(duplicate.failure?.error,'operator_evidence_requires_new_feedback');
+ assert.equal(duplicate.failure?.referenceRetry,undefined);
+ const duplicateAgain=readOnly.resolveReferences('revise_clipmentor_analysis',duplicate.args,'duplicate-again');
+ assert.equal(duplicateAgain.operation,'duplicate-declaration');
+ assert(duplicateAgain.stop);
+ const unregistered=typedEvidence.resolveReferences('revise_clipmentor_analysis',{action:'append',records:{evidence:[
+  {kind:'operator_supplied',source_ids:[99999]}]}},'options-before-image');
+ const newerImage={...image,id:'later-operator-image'};
+ referenceDoc.assets.push(newerImage);
+ const laterChoice=typedEvidence.list('source',0,undefined,undefined,'operator_supplied').choices.find(choice=>choice.id===newerImage.id)!;
+ const badReplacement=typedEvidence.resolveReferences('revise_clipmentor_analysis',{action:'append',records:{evidence:[
+  {kind:'operator_supplied',source_ids:[laterChoice.selection]}]},referenceRetry:unregistered.failure!.referenceRetry},'options-after-image');
+ assert.equal(badReplacement.failure?.error,'reference_retry_binding_changed','a valid but newly registered choice was not in the saved options');
+ assert.equal(badReplacement.operation,'options-before-image');
+ const withoutTranscripts=structuredClone(referenceDoc);
+ withoutTranscripts.clipMentorAnalysis!.transcripts=[];
+ const emptyOptions=productionReferenceSelection(()=>withoutTranscripts,full,new AbortController());
+ const claim={action:'append',records:{evidence:[{kind:'original_claim',source_ids:[99999]}]}};
+ const rejectedClaim=emptyOptions.resolveReferences('revise_clipmentor_analysis',claim,'empty-options');
+ assert.deepEqual(rejectedClaim.failure?.candidates,[]);
+ withoutTranscripts.clipMentorAnalysis!.transcripts=native.transcripts;
+ const lateTranscript=emptyOptions.list('source',0,undefined,undefined,'original_claim').choices[0];
+ const newOption=emptyOptions.resolveReferences('revise_clipmentor_analysis',{...claim,
+  records:{evidence:[{kind:'original_claim',source_ids:[lateTranscript.selection]}]},
+  referenceRetry:rejectedClaim.failure!.referenceRetry},'later-transcript');
+ assert.equal(newOption.failure?.error,'reference_retry_binding_changed');
+ assert.equal(newOption.operation,'empty-options');
  const frame=native.evidence.find(e=>e.kind==='source_frame'&&e.source_frame!==undefined&&e.call_status!=='failed')!;
  const frameSelection=findOption('frame',frame.evidence_id);
  const evidenceSelection=findOption('evidence',frame.evidence_id);
@@ -163,7 +236,8 @@ try{
     followupText:null,toolFailures:new ToolFailureTracker(),acceptance:createAcceptanceLoop(false,1),
     host:{...refs,signal:controller.signal,maxTurns:1,deadlineAt:Infinity,async beforeRequest(){throw Error('No model allowed');},
      execute:async(name:string,args:Record<string,unknown>,id:string)=>name==='read_clipmentor_references'
-      ?refs.list(args.kind as 'evidence',Number(args.offset??0),undefined,args.referenceRetry as number|undefined):hostEditor.execute(name,args,id)}};
+      ?refs.list(args.kind as 'evidence',Number(args.offset??0),undefined,args.referenceRetry as number|undefined,
+       args.evidenceKind as Parameters<typeof refs.list>[4]):hostEditor.execute(name,args,id)}};
    const invoke=async(name:string,args:Record<string,unknown>,id:string)=>
     await executeBrowserTool(run,slots.find(s=>s.name===name)!,args,id,activation) as Record<string,any>;
    return {refs,controller,activation,invoke,run};

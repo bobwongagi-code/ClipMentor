@@ -1,10 +1,10 @@
 import type {ProductionInput} from './production-task';
 
 /** Estimates and hard caps are frozen once at batch creation, never expanded by retry. */
-export function panelProductionBudget():ProductionInput['budget'] {
+export function panelProductionBudget(firstPassOnly=false):ProductionInput['budget'] {
  const routine={model:100,review:3,observation:3,tts:25,render:2,preview_review:3};
  return {...routine,model:200,review:6,observation:6,tts:50,render:4,preview_review:6,
-  routine,maxElapsedMs:4*60*60*1000,maxRepairs:3};
+  routine,maxElapsedMs:4*60*60*1000,maxRepairs:firstPassOnly?0:3,...(firstPassOnly?{firstPassOnly:true}:{})};
 }
 export function outputProductionBudget(parent:ProductionInput['budget'],models:number):ProductionInput['budget'] {
  // One confirmed output: review + local repair; both variants share the remaining author/TTS pool.

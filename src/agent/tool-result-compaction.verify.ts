@@ -4,10 +4,25 @@ import {
   compactToolResultForTransport,
 } from './tool-result-compaction';
 import { codexToolHistoryEntry } from './codex/tool-history';
+import { attachAgentArtifactRef } from './runtime-artifact';
 
 
 const small = { ok: true, items: [{ id: 'a' }] };
 assert.equal(compactToolResultForModel(small), small);
+const bindingFailure = attachAgentArtifactRef({
+  error: 'reference_retry_binding_changed',
+  original_args: { records: '字'.repeat(20_000) },
+  referenceRetry: 3,
+}, {
+  artifactId: 'reference-fixture', bodySha256: 'a'.repeat(64), originalChars: 20_100,
+  storedBytes: 60_100, redacted: false, binaryOmitted: false,
+});
+const bindingNotice = compactToolResultForModel(bindingFailure) as Record<string, unknown>;
+assert.equal(bindingNotice.error, 'reference_retry_binding_changed');
+assert.equal(bindingNotice.message, '补调不能改变参数结构');
+assert.equal(bindingNotice.referenceRetry, 3);
+assert.match(String(bindingNotice.readHint), /\/original_args and \/candidates/);
+assert(!('original_args' in bindingNotice));
 const large = {
   items: Array.from({ length: 200 }, (_, index) => ({
     id: `item-${index}`,

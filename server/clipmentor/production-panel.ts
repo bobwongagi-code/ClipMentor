@@ -786,6 +786,10 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
          throw new PanelReviewIssue('content',reviewMessages.openingPerformanceDeclaration);
         const salesFact=panelSalesEvidence(source.id,sales.id,openingComparison.results);
         const generation=await loadedProductionGeneration;
+        const firstPassOnly=body.firstPassOnly!==undefined;
+        if(firstPassOnly&&(typeof body.firstPassOnly!=='string'||!generation.commit
+          ||body.firstPassOnly!==generation.commit||generation.creatorRules!=='creator-teaching-v3'))
+          throw new Error('单轮执行要求的代码版本与当前服务不一致');
         releaseSlot=reserveSlot(projectId);
         const next = await createProductionTask({
           projectId, sourceAssetId:source.id, product:{name:typeof name === 'string' && name.trim() ? name.trim() : '当前商品',category:'待核实'},
@@ -795,7 +799,7 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
             salesEvidenceId:salesFact.evidence_id,salesEvidenceSha256:createHash('sha256').update(salesFact.text).digest('hex')},
           author:api, reviewer:api, ...(config.backend==='codex'?{authorBackend:'codex' as const,reviewerBackend:'codex' as const}:{}),
           voice:{provider:'minimax',voiceId:'Malay_female_1_v1'},
-          budget:panelProductionBudget(),humanBlueprintReview:true,sourceClosingRegistration:true,
+          budget:panelProductionBudget(firstPassOnly),humanBlueprintReview:true,sourceClosingRegistration:true,
         });
         launch(next);
       } else {

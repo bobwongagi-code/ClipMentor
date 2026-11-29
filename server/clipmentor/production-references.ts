@@ -9,6 +9,8 @@ export const productionReferenceKinds=['asset','evidence','frame','observation',
 type Kind=(typeof productionReferenceKinds)[number];
 type Row=Record<string,unknown>;
 type Choice={id:string;label:string;kind:Kind;selection:number};
+type EvidenceSourceKind='operator_supplied'|'original_claim'|'visible_action'|'expression_analysis_not_verified_causal_effect';
+const authorEvidenceKinds:EvidenceSourceKind[]=['operator_supplied','original_claim','visible_action','expression_analysis_not_verified_causal_effect'];
 
 const row=(value:unknown):value is Row=>!!value&&typeof value==='object'&&!Array.isArray(value);
 const selectionSchema={type:'integer',minimum:1,description:'Select the number from the current task reference list.'};
@@ -44,10 +46,10 @@ function referenceKind(field:string,value:Row,name:string,atRoot:boolean):Kind|u
 }
 
 /** Reference numbers are issued per author run and remain stable when earlier rows change. */
-export function productionReferenceSelection(getDoc:()=>ProjectDoc,sourceId:string,stop:AbortController){
+export function productionReferenceSelection(getDoc:()=>ProjectDoc,sourceId:string,stop:AbortController,allowOperatorEvidence=true){
  const numbers=new Map<string,number>();
  const published=new Set<number>();
- const pending=new Map<number,{operation:string;shape:string;field:string;choices:readonly Choice[];boundChoices:Map<string,Set<string>>;selected:Map<string,string>;used:boolean}>();
+ const pending=new Map<number,{operation:string;args:Row;shape:string;issue:{field:string;kind:Kind;choices:readonly Choice[]};boundChoices:Map<string,Set<string>>;selected:Map<string,string>;used:boolean;shapeRejected?:true}>();
  const failures=new Map<string,number>();
  const badTickets=new Map<string,string>();
  let nextRetry=1;
@@ -128,8 +130,12 @@ export function productionReferenceSelection(getDoc:()=>ProjectDoc,sourceId:stri
   }
   return choices;
  }
- function list(kind:Kind,offset=0,timelineId?:string,retry?:number) {
-  const choices=retry===undefined?catalogue(kind,getDoc(),timelineId):pending.get(retry)?.choices.filter(c=>c.kind===kind)??[];
+ function list(kind:Kind,offset=0,timelineId?:string,retry?:number,evidenceKind?:EvidenceSourceKind) {
+  const blocked=kind==='source'&&evidenceKind==='operator_supplied'&&!allowOperatorEvidence;
+  const choices=retry!==undefined?pending.get(retry)?.issue.choices.filter(c=>c.kind===kind)??[]
+   :blocked?[]
+   :kind==='source'&&evidenceKind?eligible(kind,'revise_clipmentor_analysis','source_ids',{action:'append'},getDoc(),{kind:evidenceKind,source_ids:[]})
+   :catalogue(kind,getDoc(),timelineId);
   const page=choices.slice(offset,offset+pageSize);
   page.forEach(choice=>published.add(choice.selection));
   return {kind,choices:page,nextOffset:offset+pageSize<choices.length?offset+pageSize:null};
@@ -172,8 +178,10 @@ export function productionReferenceSelection(getDoc:()=>ProjectDoc,sourceId:stri
    properties.record={...properties.record as Row,properties:{...references,segments:recordArray,points:{type:'array',items:point},units:{type:'array',items:unit},
     plan:{type:'object',properties:{...references,phases:recordArray,delivery_sections:{type:'array',items:{
      type:'object',properties:{...references,picture:record}}}}}}};
+   const evidenceRecord=allowOperatorEvidence?record:{...record,properties:{...references,
+    kind:{type:'string',enum:authorEvidenceKinds.filter(kind=>kind!=='operator_supplied')}}};
    properties.records={...records,properties:{...recordsProperties,
-    evidence:{type:'array',items:{...record,not:{required:['evidence_id']}}},points:{type:'array',items:record},
+    evidence:{type:'array',items:{...evidenceRecord,not:{required:['evidence_id']}}},points:{type:'array',items:record},
     transcripts:{type:'array',items:{...record,not:{required:['source_id']}}}}};
    properties.id={anyOf:[properties.id,selectionSchema],
     description:'For an evidence or transcript revision choose the registered numeric reference. For a teaching unit use its existing record ID.'};
@@ -196,7 +204,7 @@ export function productionReferenceSelection(getDoc:()=>ProjectDoc,sourceId:stri
   if(name===productionReferenceTool)return {args:input};
   const {referenceRetry,...args}=input;
   const doc=getDoc();
-  type Issue={field:string;code:string;value:unknown;choices:readonly Choice[];kind:Kind;boundChoices?:true};
+  type Issue={field:string;code:string;value?:unknown;choices:readonly Choice[];kind:Kind};
   const issues:Issue[]=[];
   const selected=new Map<string,string>();
   const lookups=new Map<string,Choice[]>();
@@ -240,8 +248,7 @@ export function productionReferenceSelection(getDoc:()=>ProjectDoc,sourceId:stri
      const legacy=name==='view_asset_frames'&&typeof provided==='string'
       ?resolveRegisteredId(provided,choices):undefined;
      issues.push({field:target,code:legacy?.code??(typeof provided==='number'?'reference_not_registered':'reference_selection_required'),value:provided,
-      choices:legacy?.entry?[legacy.entry]:legacy?.candidates??choices,kind,
-      ...(legacy?.entry||legacy?.code==='reference_ambiguous'?{boundChoices:true as const}:{})});
+      choices:legacy?.entry?[legacy.entry]:legacy?.candidates??choices,kind});
      return provided;
     };
     const converted=Array.isArray(value)?value.map((v,i)=>choose(v,i)):choose(value);
@@ -251,6 +258,13 @@ export function productionReferenceSelection(getDoc:()=>ProjectDoc,sourceId:stri
    return result;
   };
   const normalized=convert(args) as Row;
+  const writesOperatorEvidence=name==='revise_clipmentor_analysis'&&!allowOperatorEvidence&&(
+   args.action==='append'&&row(args.records)&&Array.isArray(args.records.evidence)
+    &&args.records.evidence.some(entry=>row(entry)&&entry.kind==='operator_supplied')
+   ||args.action==='revise'&&args.collection==='evidence'&&(row(args.record)&&args.record.kind==='operator_supplied'
+    ||doc.clipMentorAnalysis?.evidence.some(entry=>entry.evidence_id===normalized.id&&entry.kind==='operator_supplied')));
+  if(writesOperatorEvidence&&!issues.length)
+   issues.push({code:'operator_evidence_requires_new_feedback',field:'evidence',kind:'source',choices:[]});
   const missingAsset=name==='view_asset_frames'&&args.assetId===undefined&&args.itemId===undefined;
   if(missingAsset){
    issues.push({field:'assetId',code:'reference_selection_required',value:undefined,
@@ -260,37 +274,46 @@ export function productionReferenceSelection(getDoc:()=>ProjectDoc,sourceId:stri
   const operationShape=digestValue([name,shape(missingAsset?{...args,assetId:null}:args)]);
   const issued=typeof referenceRetry==='number'?pending.get(referenceRetry):undefined;
   const stopRetry=()=>stop.abort(new Error(productionReferenceStop));
-  const diagnostic=(issue:Issue,operation:string,number:number|undefined,halt=false)=>{
+  const diagnostic=(issue:Issue,operation:string,number:number|undefined,halt=false,originalArgs?:Row)=>{
    const candidates=issue.choices.slice(0,pageSize);
    candidates.forEach(choice=>published.add(choice.selection));
    return ({
    args,operation,
    failure:{error:issue.code,field:issue.field,referenceKind:issue.kind,
     ...(issue.value!==undefined?{provided:issue.value}:{}),
+    ...(originalArgs?{message:'补调不能改变参数结构',original_args:originalArgs}:{}),
     candidates,candidateCount:issue.choices.length,
     ...(issues.length>1?{otherFields:issues.filter(other=>other!==issue).slice(0,pageSize).map(({field,kind,code})=>({field,kind,code}))}:{}),
     ...(number!==undefined&&issue.choices.length>pageSize?{next_read:{tool:productionReferenceTool,kind:issue.kind,offset:pageSize,referenceRetry:number}}:{}),
     ...(number!==undefined&&!halt?{referenceRetry:number}:{}),
-    next_step:halt?'同一引用补调仍未通过，保留回执并停在当前检查点。':issue.code==='reference_host_owned'
+    next_step:halt?'同一引用补调仍未通过，保留回执并停在当前检查点。':issue.code==='operator_evidence_requires_new_feedback'
+     ?'沿用任务已登记的声明和素材。当前没有新的用户反馈，请直接登记原片分析。':issue.code==='reference_host_owned'
      ?'新登记条目省略标识字段，由代码登记。用 referenceRetry 补调同一操作一次。'
      :'选择清单中的编号，保留同一操作的其余参数，并用 referenceRetry 补调一次。'},
    ...(halt?{stop:stopRetry}:{}),
    });
   };
   if(referenceRetry!==undefined){
-   const mismatch={field:issued?.field??'referenceRetry',code:'reference_retry_binding_changed',value:referenceRetry,choices:[],kind:'asset' as const};
-   if(!issued||issued.shape!==operationShape){
+   const mismatch={field:'referenceRetry',code:'reference_retry_binding_changed',value:referenceRetry,choices:[],kind:'asset' as const};
+   if(!issued){
     const key=digestValue([name,input]);
     const prior=badTickets.get(key);
     badTickets.set(key,prior??callId);
     return diagnostic(mismatch,prior??callId,undefined,!!prior);
    }
-   if(issued.used)return diagnostic(issues[0]??mismatch,issued.operation,undefined,true);
+   const {field,kind,choices}=issued.issue;
+   const bindingFailure={...mismatch,field,kind,choices};
+   if(issued.used)return diagnostic(issues[0]??bindingFailure,issued.operation,undefined,true);
+   if(issued.shape!==operationShape){
+    const halt=issued.shapeRejected===true;
+    issued.shapeRejected=true;
+    return diagnostic(bindingFailure,issued.operation,referenceRetry as number,halt,issued.args);
+   }
    issued.used=true;
    if(issues.length)return diagnostic(issues[0],issued.operation,undefined,true);
    if([...issued.selected].some(([field,id])=>selected.get(field)!==id)
     ||[...issued.boundChoices].some(([field,candidates])=>!candidates.has(selected.get(field)??'')))
-    return diagnostic(mismatch,issued.operation,undefined,true);
+    return diagnostic(bindingFailure,issued.operation,undefined,true);
    return {args:normalized,operation:issued.operation};
   }
   const issue=issues[0];
@@ -299,11 +322,12 @@ export function productionReferenceSelection(getDoc:()=>ProjectDoc,sourceId:stri
   if(previous!==undefined)return diagnostic(issue,pending.get(previous)!.operation,undefined,true);
   const retry=nextRetry++;
   const operation=callId;
-  const boundChoices=new Map(issues.filter(item=>item.boundChoices)
+  const boundChoices=new Map(issues.filter(item=>!['reference_host_owned','operator_evidence_requires_new_feedback'].includes(item.code))
    .map(item=>[item.field,new Set(item.choices.map(c=>c.id))]));
-  pending.set(retry,{operation,shape:operationShape,field:issue.field,choices:issue.choices,boundChoices,selected,used:false});
+  pending.set(retry,{operation,args:structuredClone(args),shape:operationShape,
+   issue:{field:issue.field,kind:issue.kind,choices:issue.choices},boundChoices,selected,used:false});
   failures.set(raw,retry);
-  return diagnostic(issue,operation,retry);
+  return diagnostic(issue,operation,issue.code==='operator_evidence_requires_new_feedback'?undefined:retry);
  }
  return {assetChoices,list,modelSchema,resolveReferences};
 }

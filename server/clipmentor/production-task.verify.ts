@@ -16,6 +16,25 @@ let saved:ProductionTask;
 const store:TaskStore={async save(t){saved=structuredClone(t);},async load(){return structuredClone(saved);}};
 const negativePreviewReceipt={result:{finish_reasons:['STOP'],issues:['group:teaching:not_supported']},
  effective_review:{manifest_binding:'frozen_at_request',blockers:['group:teaching:not_supported','saved_review_not_passed']}};
+for(const failure of ['repairable_picture','recoverable_transport'] as const){
+ const task=fresh();
+ task.input.budget={...task.input.budget,maxRepairs:0,firstPassOnly:true,routine:{...task.attempts,model:2}};
+ saved=structuredClone(task);
+ let authorVisits=0,reconciles=0;
+ const issue='blueprint_stage_incomplete:'+JSON.stringify([{id:'U1',code:'picture_plan_revisits_mismatch'}]);
+ await runProductionWithRecovery(task,async()=>{
+  authorVisits++;
+  if(failure==='recoverable_transport')throw Error('fixture transport failed');
+  return {artifact:{blueprint_structure_issue:issue},repair:'blueprint'};
+ },async()=>{reconciles++;},store);
+ assert.equal(authorVisits,1);
+ assert.equal(reconciles,0);
+ assert.equal(saved.status,'blocked');
+ assert.equal(saved.repairs,0);
+ assert.equal(saved.stage,'analysis');
+ if(failure==='repairable_picture')assert.equal(saved.repairContext?.blueprint_structure_issue,issue);
+}
+console.log('production first-pass-only: a focused picture repair and a recoverable transport error both stop with no redispatch');
 for(const mode of ['new-export','saved-export','running-review'] as const){
  const task=fresh();task.stage=mode==='running-review'?'self_check':'export';
  if(mode!=='new-export')task.completed.export={at:1,artifact:{renderId:'saved-before-review'}};

@@ -215,6 +215,7 @@ export function clipMentorProductionPlugin(worker:StageWorker=productionStageWor
        continue;
       }
       if(!task||active.has(task.taskId)||productionExecutionActive(task.projectId,task.taskId))continue;
+      if(task.input.budget.firstPassOnly&&task.status==='running')continue;
       if(!['queued','running'].includes(task.status)&&!await requeuePanelAuthorCheck(task))continue;
       // Rebind only the local service address. The saved provider, budget,
       // stage and effect IDs remain authoritative after a port change.
