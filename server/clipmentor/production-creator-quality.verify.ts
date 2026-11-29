@@ -83,8 +83,10 @@ assert(creatorRegressionGaps([...hostedFacts,{...hostedFacts[0],unit_id:'extra',
 assert(creatorRegressionGaps(hostedFacts.map(group=>({...group,originalSeconds:group.originalSeconds*2})),before)
  .some(issue=>issue.code==='creator_original_expanded'));
 candidate.lines.push({...candidate.lines[0],id:'overlong-copy',narration_ms:'ucapan '.repeat(110).trim()});
-assert(creatorRegressionGaps(creatorBlueprintFacts(strictDoc).map(group=>({...group,decision:'fixture-decision'})),before)
+const expandedCopy=creatorBlueprintFacts(strictDoc).map(group=>({...group,decision:'fixture-decision'}));
+assert(creatorRegressionGaps(expandedCopy,before)
  .some(issue=>issue.code==='creator_copy_expanded'));
+assert(!creatorRegressionGaps(expandedCopy,before,undefined,true).some(issue=>issue.code==='creator_copy_expanded'));
 const initialLength=candidate.lines.length;
 assert(initialLength>5);
 unit.coverage[0].treatment='visual_only';
@@ -131,6 +133,7 @@ assert(blueprintRepairStopped({status:'blocked',error:'Error: creator_opening_me
  assert(!creatorRubricFindings(termDoc).some(gap=>gap.code==='creator_copy_buyer_term'));
  termLine.narration_ms='Kaedah ini buat pelanggan nampak perbezaannya.';
  assert(creatorRubricFindings(termDoc).some(gap=>gap.code==='creator_copy_buyer_term'));
+ assert(!creatorRubricFindings(termDoc,undefined,true).some(gap=>gap.code==='creator_copy_buyer_term'));
 
  const suspect=structuredClone(known);
  const suspectUnit=current(suspect,unit.unit_id);

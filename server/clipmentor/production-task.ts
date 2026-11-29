@@ -130,7 +130,7 @@ export interface ProductionTask {
  visualAcceptance?:{criteriaDigest:string;renderId:string;confirmedIds:string[];scope?:'whole_preview'};
  createdAt:number;updatedAt:number;sequence:number;feedback?:string;feedbackUsed:boolean;repairs:number;technicalRecoveryEpochs?:number[];focusedBlueprintIssues?:string[];deliveryDraftRecoveryUsed?:true;sourceEvidenceRecoveryOperation?:string;sourceObservationUnavailableOperation?:string;focusedAuthorChecks?:string[];authorCheckContractRevision?:number;focusedIndependentUnits?:string[];
  completed:Partial<Record<ProductionStage,{at:number;artifact:Record<string,unknown>}>>;
- effects:Record<string,{kind:EffectKind;operationId:string;status:'reserved'|'completed'|'failed';result?:unknown;error?:string;transportUnsubmitted?:true}>;
+ effects:Record<string,{kind:EffectKind;operationId:string;status:'reserved'|'completed'|'failed';submission?:unknown;result?:unknown;error?:string;transportUnsubmitted?:true}>;
  attempts:EffectCounts;error?:string;projectRevision?:string;repairContext?:Record<string,unknown>;
  approvedSourceReadRecovered?:true;
  editPublication?:EditPublication;
@@ -522,6 +522,7 @@ export function validateProductionInput(v:ProductionInput){
   const generation=v.blueprintGeneration;
   if(!generation||v.panelDelivery?.blueprintQuality!=='v1'||generation.qualityRules!=='v1'
    ||generation.referenceRules!==undefined&&generation.referenceRules!=='registered-v1'
+   ||generation.visualReview!==undefined&&generation.visualReview!=='candidate-frames-v1'
    ||generation.creatorRules!==undefined&&generation.creatorRules!=='creator-teaching-v1'&&generation.creatorRules!=='creator-teaching-v2'&&generation.creatorRules!=='creator-teaching-v3'
    ||generation.commit!==undefined&&(typeof generation.commit!=='string'||! /^[a-f0-9]{40}$/u.test(generation.commit))
    ||generation.trackedChanges!==undefined&&(!generation.commit||typeof generation.trackedChanges!=='boolean'))
@@ -581,7 +582,7 @@ export async function createProductionTask(input:ProductionInput,store?:TaskStor
  return task;
 }
 export interface StageContext {
- effect<T>(kind:EffectKind,key:string,work:(operationId:string)=>Promise<T>,recover?:(operationId:string)=>Promise<T>):Promise<T>;
+ effect<T>(kind:EffectKind,key:string,work:(operationId:string)=>Promise<T>,recover?:(operationId:string)=>Promise<T>,submission?:unknown):Promise<T>;
  signal:AbortSignal;
  assertCurrent?():Promise<void>;
  remaining?(kind:EffectKind):number;
@@ -681,7 +682,7 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
    throw Error('production_teaching_analysis_publication_binding_mismatch');
   task.teachingAnalysisPublication=structuredClone(publication);await publishStage();
  },
- hasEffect:(kind,name)=>task.effects[effectKey(name)]?.kind===budgetKind(kind),async effect<T>(kind:EffectKind,name:string,work:(operationId:string)=>Promise<T>,recover?:(operationId:string)=>Promise<T>){
+ hasEffect:(kind,name)=>task.effects[effectKey(name)]?.kind===budgetKind(kind),async effect<T>(kind:EffectKind,name:string,work:(operationId:string)=>Promise<T>,recover?:(operationId:string)=>Promise<T>,submission?:unknown){
   check();await published();check();const id=effectKey(name);
   const old=task.effects[id];
   if(old&&old.kind!==budgetKind(kind))throw Error('production_effect_kind_mismatch');
@@ -699,7 +700,8 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
   if(decision.action==='reuse'){await published();check();return structuredClone(old!.result) as T;}
   const settle=async(effect:ProductionTask['effects'][string],result:T)=>{
    const unsubmitted=confirmedUnsubmittedGateway(kind,result,effect.operationId,task.projectId);
-   task.effects[id]={...effect,status:'completed',result:structuredClone(result),...(unsubmitted?{transportUnsubmitted:true as const}:{})};
+   const {submission:_,...reserved}=effect;
+   task.effects[id]={...reserved,status:'completed',result:structuredClone(result),...(unsubmitted?{transportUnsubmitted:true as const}:{})};
    if(unsubmitted&&!effect.transportUnsubmitted)task.attempts[effect.kind]=(task.attempts[effect.kind]??0)-1;
    await save();
    return result;
@@ -712,7 +714,9 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
    throw new Error(`${kind} budget exhausted`);
   }
   const counter=budgetKind(kind);
-  const effect={kind:counter,operationId:/^[a-f0-9-]{36}$/.test(name)?name:randomUUID(),status:'reserved' as const};task.effects[id]=effect;task.attempts[counter]=(task.attempts[counter]??0)+1;await save();
+  const effect={kind:counter,operationId:/^[a-f0-9-]{36}$/.test(name)?name:randomUUID(),status:'reserved' as const,
+   ...(submission!==undefined?{submission:structuredClone(submission)}:{})};
+  task.effects[id]=effect;task.attempts[counter]=(task.attempts[counter]??0)+1;await save();
   await recordProductionDecision(task,{scope:'effect',...decision,effectKey:id,operationId:effect.operationId});
   let result:T;
   try{check();await published();check();result=await work(effect.operationId);check();}
@@ -788,7 +792,8 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
      const check=(result.artifact.author_self_check as {reason?:string;teaching_units?:Array<{status:string;unit_id:string;reason:string}>}[]|undefined)?.[0];
      const teachingIssue=check?.teaching_units?.find(unit=>unit.status!=='ok');
      const selfCheck=teachingIssue?teachingIssue.unit_id+' '+teachingIssue.reason:check?.reason;
-     const detail=selfCheck??result.artifact.teaching_baseline_issue??result.artifact.blueprint_structure_issue;
+     const creatorIssues=result.artifact.creator_quality_findings as Array<{reason?:string}>|undefined;
+     const detail=selfCheck??result.artifact.teaching_baseline_issue??result.artifact.blueprint_structure_issue??creatorIssues?.[0]?.reason;
      throw new Error(`已用完自动返修额度${typeof detail==='string'?`。未解决：${detail.slice(0,360)}`:''}`);
     }
     task.repairs++;task.stage=result.repair;index=PRODUCTION_STAGES.indexOf(result.repair);
@@ -817,7 +822,9 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
        ||(policyEntry.found&&digestValue(policyEntry.value)!==digestValue(policy)))
        throw Error('human_blueprint_narration_requirements_changed');
       const {panelNarrationPublication}=await import('./production-teaching-baseline');
-      const publication=panelNarrationPublication(doc,task,result.artifact.teaching_baseline_digest,requirementsDigest);
+      const pending=result.artifact.blueprint_picture_review_pending;
+      const publication=panelNarrationPublication(doc,task,result.artifact.teaching_baseline_digest,requirementsDigest,
+       Array.isArray(pending)&&pending.every(unit=>typeof unit==='string')?pending:[]);
       const previous=task.previousBlueprintTeaching;
       let change=!previous?'首份送审蓝图。':!previous.selection||!previous.narration?'上一版缺少可比对的教学审核记录。'
        :[previous.selection===publication.teachingSelectionDigest?'选题保持原样':'选题或教学判断有调整',

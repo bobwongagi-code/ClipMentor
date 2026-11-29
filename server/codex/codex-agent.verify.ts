@@ -163,6 +163,9 @@ lines.on('line', (line) => {
   }
   if (message.method === 'turn/start') {
     if (message.params.effort !== 'high') process.exit(78);
+    if (message.params.input[0]?.text === 'Read the current project.'
+      && (message.params.input[1]?.url !== 'data:image/jpeg;base64,/9j/2Q=='
+        || message.params.input[2]?.text !== 'Then use the context.')) process.exit(79);
     activeTurn = 'turn-1';
     send({ id: message.id, result: { turn: { id: activeTurn } } });
     send({
@@ -313,6 +316,8 @@ try {
     requestId: 'request-1',
     system: 'Use OpenChatCut tools.',
     prompt: 'Read the current project.',
+    promptParts:[{type:'text',text:'Read the current project.'},{type:'image',jpeg:'/9j/2Q=='},
+      {type:'text',text:'Then use the context.'}],
     projectId: 'project-1',
     model: 'gpt-5.4',
     reasoningEffort: 'high',

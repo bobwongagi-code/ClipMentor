@@ -231,7 +231,7 @@ export function creatorRelationshipGaps(facts: ReturnType<typeof creatorBlueprin
 }
 
 export function creatorRegressionGaps(facts: ReturnType<typeof creatorBlueprintFacts>, reference?: CreatorConfirmedReference,
-  relationships: ReadonlyMap<string,string> = new Map()) {
+  relationships: ReadonlyMap<string,string> = new Map(), copyFormAdvisory=false) {
   const missing = facts.flatMap(group => group.narrated && !group.conclusion && !(group.decision && relationships.has(group.decision))
     ? [{ code: 'creator_conclusion_missing', id: group.unit_id }] : []);
   const gaps = [...missing,...creatorRelationshipGaps(facts,relationships)];
@@ -244,18 +244,20 @@ export function creatorRegressionGaps(facts: ReturnType<typeof creatorBlueprintF
   for (const group of facts) {
     const before = group.decision && previous.get(group.decision);
     if (!before) continue;
-    const { sentences, longestSentence } = creatorCopyMeasures(group.lines);
     // Compare like-for-like to the confirmed group, allowing concise rephrasing and small cut changes.
-    if (group.narrated && before.sentences > 0 && (sentences > before.sentences + 1 || longestSentence > Math.max(before.longestSentence + 5, before.longestSentence * 1.25)))
-      gaps.push({ code: 'creator_copy_expanded', id: group.unit_id });
+    if (!copyFormAdvisory && group.narrated && before.sentences > 0) {
+      const { sentences, longestSentence } = creatorCopyMeasures(group.lines);
+      if (sentences > before.sentences + 1 || longestSentence > Math.max(before.longestSentence + 5, before.longestSentence * 1.25))
+        gaps.push({ code: 'creator_copy_expanded', id: group.unit_id });
+    }
     if (group.originalSeconds > Math.max(before.originalSeconds + 1, before.originalSeconds * 1.25))
       gaps.push({ code: 'creator_original_expanded', id: group.unit_id });
   }
   return gaps;
 }
 
-export function creatorRubricFindings(doc:ProjectDoc, facts=creatorBlueprintFacts(doc)) {
-  return [...creatorEditingFacts(doc).findings,...creatorCopyTerminologyGaps(facts),
+export function creatorRubricFindings(doc:ProjectDoc, facts=creatorBlueprintFacts(doc),copyFormAdvisory=false) {
+  return [...creatorEditingFacts(doc).findings,...(copyFormAdvisory?[]:creatorCopyTerminologyGaps(facts)),
     ...facts.filter(group=>group.narrated&&group.conclusion&&!group.unambiguousConclusion)
       .map(group=>({code:'creator_conclusion_ambiguous',id:group.unit_id,targets:[group.conclusion!]}))];
 }
@@ -294,7 +296,7 @@ export function creatorReviewWorksheet(doc: ProjectDoc, copy: boolean, evidence:
   };
 }
 
-type Criterion<Q> = { question: Q; status: 'ok' | 'fix' | 'unresolved'; answer: string };
+type Criterion<Q> = { question: Q; status: 'ok' | 'fix' | 'unresolved'; answer: string; frame_index?:number };
 export type CreatorChecks = {
   film: Criterion<FilmQuestion>[];
   groups: { unit_id: string; checks: Criterion<GroupQuestion>[]; analogy: Omit<Criterion<'analogy'>,'question'> & { evidence_id?: string; reference_only?: true }; conclusion_line_id?: string }[];
@@ -308,7 +310,9 @@ function readCriteria<Q extends string>(value: unknown, questions: readonly Q[])
     const item = matches[0];
     if (matches.length !== 1 || !row(item) || !creatorAnswer(item.answer) || normalize(item.answer).length < 2
       || (item.status !== 'ok' && item.status !== 'fix' && item.status !== 'unresolved')) throw Error('creator_review_criteria_invalid');
-    return { question, status: item.status, answer: item.answer };
+    return { question, status: item.status, answer: item.answer,
+      ...(question==='picture_support'&&Number.isSafeInteger(item.frame_index)&&Number(item.frame_index)>0
+        ?{frame_index:Number(item.frame_index)}:{}) };
   });
 }
 
@@ -361,12 +365,12 @@ export function hasBoundCreatorRejection(value: unknown, input: ReturnType<typeo
       && !input.groups.some(group=>group.unit_id===item.unit_id && (group.analogy?.strength==='weak'||group.analogy?.strength==='writing_control'))))));
 }
 
-export function creatorReviewIssues(receipt: CreatorChecks | undefined) {
+export function creatorReviewIssues(receipt: CreatorChecks | undefined,copyFormAdvisory=false) {
   if (!receipt) return [];
   const groups = receipt.groups.map(group => ({
     unit_id: group.unit_id, checks: [...group.checks,...(group.analogy.reference_only?[]:[{question:'analogy',...group.analogy}])],
   }));
   return [{ unit_id: 'film', checks: receipt.film }, ...groups].flatMap(group =>
-    group.checks.filter(check => check.status !== 'ok').map(check =>
+    group.checks.filter(check => check.status !== 'ok'&&(!copyFormAdvisory||check.question!=='copy_form')).map(check =>
       ({ key: group.unit_id + ':' + check.question, reason: check.answer })));
 }

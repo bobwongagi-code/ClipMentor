@@ -48,6 +48,8 @@ import {frozenTeachingTopics} from './production-source-policy';
 import {readPanelSourceCriteria,readPanelSourceRegistration} from './production-panel-source-requirements';
 import {canResumeFirstGlanceReview,resumeFirstGlanceReview} from './production-blueprint-recovery';
 import type {PublishedNarrationDecision} from './production-teaching-baseline';
+import {loadAgentRuntimeSidecar} from '../../src/persist/agentRuntimeStore';
+import {authorSelfCheckReceiptText,selectAuthorSelfCheckReceipt} from './production-author-self-check';
 import {assertWholeBlueprintConfirmation,bindBlueprintReview,blueprintReviewEndings,blueprintReviewGroups,panelFeedbackTarget,panelReviewIssue,PanelReviewIssue} from './production-panel-review';
 import {prepareBlueprintOpinions,type BlueprintOpinionRecord} from './production-blueprint-opinions';
 import {
@@ -66,10 +68,43 @@ function needsSourceRequirementsMaintenance(task:ProductionTask){
 type PanelSettings = { unavailable: string } | { provider:'openai'; model:string; apiMode:'chat'|'responses'; backend:'api'|'codex' };
 
 export const panelServiceUnavailable = '制作服务暂时不可用。';
-const boardPresentationVersion='panel-opinions-v11';
+const boardPresentationVersion='panel-opinions-v13';
 function boardPresentation(doc:import('../../src/editor/types').ProjectDoc){
   return doc.clipMentorAnalysis?.source_breakdown?.units?.some(unit=>unit.teaching_selection?.first_glance?.trim())
     ?boardPresentationVersion:undefined;
+}
+function candidateTeachingReview(task:ProductionTask,revision:string){
+  if(task.projectRevision!==revision||task.completed.blueprint?.artifact.revision!==revision)return;
+  const published=task.completed.blueprint.artifact;
+  const digest=task.repairContext?.revision===revision&&typeof task.repairContext.teaching_baseline_digest==='string'
+    ?task.repairContext.teaching_baseline_digest
+    :published.authorSelfCheck?published.teaching_baseline_digest:undefined;
+  const epoch=`copy_review:${task.feedbackUsed?'feedback':'initial'}:${task.repairs}:teaching-baseline:`;
+  const matches=Object.entries(task.effects).flatMap(([key,effect])=>{
+    if(!key.startsWith('copy_review:')||effect.kind!=='model')return [];
+    const locator={operationId:effect.operationId};
+    if(effect.status==='completed'){
+      const result=effect.result as {digest?:string;runId?:string;visualBinding?:{revision?:string}}|undefined;
+      return result?.digest&&result.runId===effect.operationId&&key.endsWith(':teaching-baseline:'+result.digest)
+        &&(!result.visualBinding||result.visualBinding.revision===revision)
+        &&(typeof digest==='string'?result.digest===digest:key.startsWith(epoch)
+          &&(result.visualBinding?.revision===revision||task.repairContext?.revision===revision))
+        ?[{...locator,digest:result.digest}]:[];
+    }
+    if(typeof digest==='string'||!key.startsWith(epoch))return [];
+    const submission=effect.submission as {narrationSubject?:string;visualBinding?:{revision?:string;baselineDigest?:string;frames?:unknown[]}}|undefined;
+    const binding=submission?.visualBinding;
+    if(binding?.revision!==revision||typeof binding.baselineDigest!=='string'||!Array.isArray(binding.frames))return [];
+    const submissionDigest=digestValue({baselineDigest:binding.baselineDigest,narrationSubject:submission?.narrationSubject,visualBinding:binding});
+    return key===epoch+submissionDigest?[{...locator,digest:submissionDigest}]:[];
+  });
+  return matches.length===1?matches[0]:undefined;
+}
+
+function stoppedCandidateReadable(task:ProductionTask,revision:string){
+  return isPanelBlueprintDraft(task)&&task.status==='blocked'&&task.stage==='copy_review'
+    &&task.projectRevision===revision&&task.completed.blueprint?.artifact.revision===revision
+    &&(task.input.blueprintGeneration?.visualReview==='candidate-frames-v1'||!!candidateTeachingReview(task,revision));
 }
 export const panelMaterialsUnavailable = '所需素材不齐全或无法读取，请重新核对上传素材。';
 
@@ -319,6 +354,8 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
       !isPanelBlueprintDraft(current)||panelAuthorCheckMatches(current,revision,panelBlueprintRequirementsDigest(currentPolicy))
         ||panelAuthorNeedsHumanReview(current,revision,panelBlueprintRequirementsDigest(currentPolicy))
         ||current.status==='awaiting_blueprint'&&panelAuthorCheckPending(current,revision,panelBlueprintRequirementsDigest(currentPolicy));
+    const draftReadable=(current:ProductionTask,revision:string,currentPolicy:HandoffPolicy|null)=>
+      draftChecked(current,revision,currentPolicy)||stoppedCandidateReadable(current,revision);
     // This identity belongs to the HTTP review surface, never to the authored blueprint.
     const boardSubject=async(revision:string,currentTask=task,currentPolicy=policy)=>{
       const parent=currentTask?.blueprintApproval?await productionTaskStore.load(currentTask.blueprintApproval.sourceProjectId,currentTask.blueprintApproval.sourceTaskId):undefined;
@@ -328,6 +365,13 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
       const artifact=currentTask?.completed.blueprint?.artifact;
       const narrationDecisions=artifact?.revision===revision&&Array.isArray(artifact.independentNarrationAnswers)
         ?artifact.independentNarrationAnswers as PublishedNarrationDecision[]:undefined;
+      const independentReview=currentTask&&(currentTask.status==='blocked'
+        ||currentTask.input.blueprintGeneration?.visualReview==='candidate-frames-v1')
+        ?candidateTeachingReview(currentTask,revision):undefined;
+      const notice=currentTask?.status==='blocked'
+        ?panelReviewIssue(currentTask.error)?.message??blueprintNotices.checkStopped
+        :Array.isArray(artifact?.blueprint_picture_review_pending)&&artifact.blueprint_picture_review_pending.length
+          ?blueprintNotices.picturesPending:undefined;
       const artifactIdentity=digestValue({version:2,projectId,taskId:currentTask?.taskId,revision,
         criteriaDigest:boundVisualCriteria(currentPolicy)?.digest,
         requirementsDigest:currentPolicy?panelBlueprintRequirementsDigest(currentPolicy):undefined,
@@ -335,12 +379,13 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
         ...(narrationDecisions?.length?{narrationReview:digestValue(narrationDecisions)}:{}),
         ...(artifact?.revision===revision&&artifact.executionGeneration?{executionGeneration:artifact.executionGeneration}:{}),
         ...(artifact?.revision===revision&&artifact.creatorTeachingReviewDigest?{creatorReview:artifact.creatorTeachingReviewDigest}:{}),
+        ...(independentReview?{independentReview:independentReview.operationId}:{}),notice,
         siblingProjectId:siblingEntry?.projectId,siblingRevision:sibling?.revision,siblingMissing:!!siblingEntry&&!sibling});
       // Saving review notes does not change what the reviewer saw.
       const identity=digestValue({artifactIdentity,feedback:currentTask?.blueprintFeedback,feedbackRepair:currentTask?.blueprintFeedbackRepair,
         feedbackUnits:currentTask?.blueprintFeedbackUnitIds,pending:currentTask?.repairContext?.pending_blueprint_feedback,
         feedbackEpoch:currentTask?.blueprintFeedbackEpoch});
-      return {identity,artifactIdentity,siblingEntry,sibling,siblingRevision:sibling?.revision,narrationDecisions};
+      return {identity,artifactIdentity,siblingEntry,sibling,siblingRevision:sibling?.revision,narrationDecisions,independentReview,notice};
     };
     if (req.method === 'GET') {
       const preview=task&&previewFile(task);
@@ -434,11 +479,11 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
         const revision = query.get('revision');
         const saved=await snapshot();
         if (!revision || saved.revision !== revision) throw new Error('蓝图版本已变化，请刷新');
-        if(!draftChecked(task,revision,policy))throw Error('蓝图尚未完成教学自检');
+        if(!draftReadable(task,revision,policy))throw Error('蓝图尚未完成教学自检');
         // A shared-body task owns the current teaching plan; its sibling owns only
         // the other ending. Join read-only presentation, never execution documents.
         const subject=await boardSubject(revision);
-        const {identity,artifactIdentity,siblingEntry,sibling,siblingRevision,narrationDecisions}=subject;
+        const {identity,artifactIdentity,siblingEntry,sibling,siblingRevision,narrationDecisions,independentReview,notice}=subject;
         if(siblingEntry&&!sibling)throw Error('新建联片尾工程缺失');
         if(query.has('boardIdentity')&&query.get('boardIdentity')!==identity)throw Error('审片板已变化，请刷新');
         if(query.has('boardPresentation')&&query.get('boardPresentation')!==boardPresentation(saved.doc))
@@ -448,7 +493,7 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
           const currentPolicy=await readRequirements();
           if((await snapshot()).revision!==revision||!currentTask||currentTask.taskId!==task.taskId||active(currentTask.taskId,projectId)
             ||!['awaiting_blueprint','blocked'].includes(currentTask.status)||!['blueprint','copy_review'].includes(currentTask.stage)
-            ||!draftChecked(currentTask,revision,currentPolicy)
+            ||!draftReadable(currentTask,revision,currentPolicy)
             ||(await boardSubject(revision,currentTask,currentPolicy)).identity!==identity)throw Error('审片板已变化，请刷新');
         };
         if(query.has('excerpt')){
@@ -515,6 +560,18 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
             if ((await snapshot()).revision !== revision) throw new Error('蓝图版本已变化，请刷新');
             input.embedded=true;
             input.narrationDecisions=narrationDecisions;
+            if(independentReview||notice){
+              let original:string|undefined;
+              if(independentReview)try{
+                const {runs}=await loadAgentRuntimeSidecar(projectId);
+                const run=selectAuthorSelfCheckReceipt(runs,task,independentReview.operationId,independentReview.digest,task.createdAt,false)?.run;
+                if(run){
+                  const receipt=authorSelfCheckReceiptText(run);
+                  if(receipt.verified&&receipt.text.trim())original=receipt.text;
+                }
+              }catch{/* A damaged original does not hide the saved board. */}
+              input.independentReview={original,notice:notice??(!original?'独立审核原文待核。':undefined)};
+            }
             input.qualityRules=task.input.panelDelivery?.blueprintQuality;
             input.generationCommit=task.input.blueprintGeneration?.commit;
             input.generationTrackedChanges=task.input.blueprintGeneration?.trackedChanges;
@@ -602,7 +659,7 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
       const draft=task&&!running&&['blocked','awaiting_blueprint'].includes(task.status)&&['blueprint','copy_review'].includes(task.stage)
         ?await loadOfflineStoredProject(projectId):null;
       const draftRevision=draft?.doc.clipMentorAnalysis?.blueprint.length?draft.revision:undefined;
-      const uncheckedDraft=!!task&&!!draftRevision&&!draftChecked(task,draftRevision,policy);
+      const uncheckedDraft=!!task&&!!draftRevision&&!draftReadable(task,draftRevision,policy);
       const blueprintRevision=uncheckedDraft?undefined:draftRevision;
       const checked=task?.completed.copy_review?.artifact;
       const teachingBrief=blueprintRevision?productionTeachingBrief(task,policy,draft?.doc):undefined;
@@ -642,13 +699,13 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
         ? /^(?:Error: )?(?:Original video asset missing|Original upload unavailable|Original source changed)$/.test(task?.error??'')?'materials'
           :atLimit?'limit':'maintenance'
         :undefined;
-      const blueprintMessage=!blueprintRevision||canConfirmBlueprint||!dualBlueprint&&canApproveBlueprint?undefined
+      const blueprintMessage=subject?.notice??(!blueprintRevision||canConfirmBlueprint||!dualBlueprint&&canApproveBlueprint?undefined
         :task?.repairContext?.pending_blueprint_feedback?(running||queued?blueprintNotices.saved:blueprintNotices.paused)
         :atLimit||dualBlueprint&&!canConfirmBlueprint&&!!task&&task.attempts.model>=task.input.budget.model?blueprintNotices.checkStopped
         :!previewReviewAvailable?blueprintNotices.service
         :needsHuman?undefined
         :stopReason||task&&needsSourceRequirementsMaintenance(task)?blueprintNotices.checkStopped
-        :blueprintNotices.checking;
+        :blueprintNotices.checking);
       let attachments:Array<{assetId:string;fileName:string}>=[],deliveryUnavailable=false;
       let playablePreview=preview;
       let verifiedProject:Awaited<ReturnType<typeof verifyPreview>>;
@@ -727,7 +784,8 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
           ?{productionDifferences:task.completed.copy_review.artifact.productionDifferences}:{}),
         ...(task.blueprintApproval?{blueprintConfirmed:true}:{}),
         ...(blueprintRevision?{blueprintRevision,boardIdentity:subject?.identity,boardPresentation:draft&&boardPresentation(draft.doc),canApproveBlueprint,reviewGroups:groups,
-          canConfirmBlueprint,...(blueprintMessage?{blueprintMessage}:{})}:{}),
+          canConfirmBlueprint,canSubmitBlueprintOpinions:draftChecked(task,blueprintRevision,policy),
+          ...(blueprintMessage?{blueprintMessage}:{})}:{}),
         ...(task.input.panelDelivery?{dualBlueprint,
           ...(task.input.panelDelivery.audience?{audience:task.input.panelDelivery.audience}:{})}:{}),
         ...(reviewIssue?{reviewIssue}:{}),

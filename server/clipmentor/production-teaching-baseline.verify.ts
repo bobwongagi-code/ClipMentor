@@ -32,6 +32,7 @@ let narrationAction:'missing'|'wrong-quote'|'missing-basis'|'same-finding'|'miss
 let relationshipMiss:{reason:string;paired:boolean}|undefined;
 let wholeFilmAction:'missing'|'omission'|'selection-omission'|undefined;
 let unexpectedInitialFeedbackScope=false;
+let attachedPictureVerdict: 'fix'|'ok'|undefined;
 let panelRequest:RequestListener|undefined;
 const authorPrompts=new Map<string,string>();
 const independentPrompts:string[]=[];
@@ -61,7 +62,9 @@ const host=createServer(async(req,res)=>{
  const chunks:Buffer[]=[];
  for await(const chunk of req)chunks.push(Buffer.from(chunk));
  const body=JSON.parse(Buffer.concat(chunks).toString()) as {messages:Array<{role:string;content:string}>};
- const data=JSON.parse(body.messages.find(message=>message.role==='user')!.content);
+ const user=body.messages.find(message=>message.role==='user')!;
+ const data=JSON.parse(typeof user.content==='string'?user.content:
+  (user.content as Array<{type:string;text:string}>).filter(part=>part.type==='text').at(-1)!.text);
  const stream=()=>{
   res.writeHead(200,{'content-type':'text/event-stream'});
   return (delta:unknown,finish_reason:string|null)=>res.write('data: '+JSON.stringify({id:'teaching-check-fixture',
@@ -165,7 +168,8 @@ const host=createServer(async(req,res)=>{
   ...(data.creatorWorksheet?{creator_checks:{
    film:allowed([...creatorFilmQuestions,'stage_visual']).map(criterion),
    groups:data.creatorWorksheet.groups.map((group:any)=>({unit_id:group.unit_id,checks:allowed([...creatorGroupQuestions,'evidence_boundary','copy_form','picture_support']).map(question=>
-    question==='narration_why'&&relationshipMiss?{question,status:'fix',answer:relationshipMiss.reason}:criterion(question)),
+    question==='narration_why'&&relationshipMiss?{question,status:'fix',answer:relationshipMiss.reason}:
+    question==='picture_support'&&attachedPictureVerdict?{...criterion(question),status:attachedPictureVerdict,frame_index:1}:criterion(question)),
     analogy:{status:'ok',answer:'同框给出当前落点的参照。',evidence_id:group.analogy.evidence_ids[0]},
     ...(data.creatorWorksheet.copy?.length?{conclusion_line_id:data.creatorWorksheet.copy.find((copy:any)=>copy.unit_id===group.unit_id)?.conclusion}:{})})),
   }}:{}),
@@ -252,7 +256,7 @@ try{
  const {advanceProductionTask,createProductionTask,queueDraftBlueprintFeedback,productionTaskStore,panelBlueprintRequirementsDigest}=await import('./production-task');
  const {revisionOf}=await import('../../src/agent/external-edit-session');
  const {digestValue}=await import('../agent-runs/store-values');
- const {checkTeachingBaseline,panelNarrationPublication,teachingBaselineSource,validateTeachingBaselineReview,teachingRebuild,staleRebuiltTeaching,
+ const {checkTeachingBaseline,creatorPictureReview,panelNarrationPublication,teachingBaselineSource,validateTeachingBaselineReview,teachingRebuild,staleRebuiltTeaching,
   unchangedRejectedTeaching,unchangedWholeFilmTeaching,teachingDraftPointersDigest,teachingBaselineDigest,retireTeachingDrafts,newlyChangedTeaching,teachingPointGaps,
   confirmedTeachingDigest,teachingDefinitionDigest,qualifiedTeachingDigest,rejectsTeachingDirection}=await import('./production-teaching-baseline');
  const {copyPreparationReady,checkSourceBreakdown,breakdownPointEvidence}=await import('../../src/clipmentor/source-breakdown');
@@ -700,14 +704,17 @@ try{
   plan.phases.push({...picture,line_id:wrongId});
   plan.viewer_stage_cues.revisit[0].line_ids.push(wrongId);
   const requirements=panelBlueprintRequirementsDigest(null);
-  const reviewed=async(operationId:string)=>checkTeachingBaseline(task,{
+  const reviewed=async(operationId:string,frames?:Parameters<typeof checkTeachingBaseline>[5])=>checkTeachingBaseline(task,{
    signal:new AbortController().signal,
-   async effect<T>(kind:import('./production-task').EffectKind,key:string,work:(id:string)=>Promise<T>){
-    const result=await work(operationId);
-    task.effects[`copy_review:initial:${task.repairs}:${key}`]={kind,status:'completed',operationId,result};
+   hasEffect(kind,key){return task.effects[`copy_review:initial:${task.repairs}:${key}`]?.kind===kind;},
+   async effect<T>(kind:import('./production-task').EffectKind,key:string,work:(id:string)=>Promise<T>,recover?:(id:string)=>Promise<T>){
+    const id=`copy_review:initial:${task.repairs}:${key}`,old=task.effects[id];
+    const originalId=old?.operationId??operationId;
+    const result=old?await recover!(originalId):await work(originalId);
+    task.effects[id]={kind,status:'completed',operationId:originalId,result};
     return result;
    },
-  },teachingBaselineSource(doc,task,[]),requirements);
+  },teachingBaselineSource(doc,task,[]),requirements,undefined,frames);
   plan.creator_conclusion_line_id=goodId;
   const positive=await reviewed('creator-relationship-bound-pass');
   assert.match(independentPrompts.at(-1)!,/required_relationship/);
@@ -741,6 +748,51 @@ try{
    [...creatorFilmQuestions,...creatorGroupQuestions,'stage_visual','evidence_boundary','copy_form','picture_support'].sort());
   assert.equal(sent.picture_evidence[0].stages.original.backgroundColor,'#0D5EA6');
   assert.equal(sent.picture_evidence[0].stages.explanation.color,'#2F261A');
+  task.repairs++;
+  task.input.blueprintGeneration.visualReview='candidate-frames-v1';
+  const pixels=Buffer.from([0xff,0xd8,0xff,0xd9]);
+  const frame={unit:ledger.units[0].unit_id,lineIds:[goodId],row:'fixture/2',window:[1,2] as [number,number],seconds:1.2,
+   sha256:createHash('sha256').update(pixels).digest('hex'),base64:pixels.toString('base64'),shortLabel:undefined};
+  const visuals={revision:task.projectRevision!,frames:[frame]};
+  calls=[];attachedPictureVerdict='fix';
+  const visual=await reviewed('creator-v3-inline-pictures',visuals);
+  attachedPictureVerdict=undefined;
+  assert.deepEqual(calls,['baseline'],'images use the existing single independent request');
+  assert.match(independentPrompts.at(-1)!,/data:image\/jpeg;base64,/u);
+  assert.match(independentPrompts.at(-1)!,/fixture\/2/u);
+  assert.equal(visual.review.creator_checks?.groups[0].checks.find(check=>check.question==='picture_support')?.frame_index,1);
+  const visualEffect=Object.values(task.effects).find(effect=>effect.operationId==='creator-v3-inline-pictures')!;
+  assert.deepEqual((visualEffect.result as {visualBinding:{revision:string;frames:Array<{sha256:string}>}}).visualBinding.frames.map(f=>f.sha256),[frame.sha256]);
+  assert.throws(()=>panelNarrationPublication(doc,task,visual.digest,requirements),/human_blueprint_creator_teaching_not_passed/);
+  const withNoIndex=structuredClone(visualEffect.result) as {review:typeof visual.review};
+  const pictureFinding=withNoIndex.review.creator_checks!.groups[0].checks.find(check=>check.question==='picture_support')!;
+  delete pictureFinding.frame_index;
+  const completeResult=visualEffect.result;
+  visualEffect.result=withNoIndex;
+  assert.throws(()=>panelNarrationPublication(doc,task,visual.digest,requirements,[frame.unit]),/human_blueprint_picture_receipt_missing/,
+   'a reader who saw images and rejected the picture cannot become a pass because a frame number was only in prose');
+  assert.deepEqual(creatorPictureReview(ledger.units,withNoIndex.review.creator_checks,visual.reviewFrames),{
+   pending:[],unlocatedFixes:[{unitId:frame.unit,reason:pictureFinding.answer}],
+  });
+  assert.deepEqual(creatorPictureReview(ledger.units,withNoIndex.review.creator_checks,[]),{pending:[frame.unit],unlocatedFixes:[]},
+   'a judgment without actual images for the group stays pending');
+  visualEffect.result=completeResult;
+  calls=[];
+  const replayed=await reviewed('must-not-dispatch-during-frame-recovery',{revision:visuals.revision,frames:[]});
+  assert.deepEqual(calls,[],'same-candidate recovery does not send another request when current frames are unavailable');
+  assert.equal(replayed.digest,visual.digest);
+  assert.deepEqual(replayed.reviewFrames,visual.reviewFrames,'recovery retains the original frame manifest');
+  assert.deepEqual(replayed.review,visual.review,'recovery retains the negative picture finding');
+  const {result:visualResult,...visualReservation}=visualEffect;
+  const {visualBinding,narrationSubject}=visualResult as {visualBinding:unknown;narrationSubject:string};
+  const visualKey=Object.keys(task.effects).find(key=>task.effects[key]===visualEffect)!;
+  task.effects[visualKey]={...visualReservation,status:'reserved',submission:{visualBinding,narrationSubject}};
+  const recovered=await reviewed('must-not-dispatch-during-effect-recovery',{revision:visuals.revision,frames:[]});
+  assert.deepEqual(calls,[],'a saved response is recovered from the original reserved operation without dispatch');
+  assert.equal(recovered.digest,visual.digest);
+  assert.deepEqual(recovered.review,visual.review);
+  task.repairs--;
+  delete task.input.blueprintGeneration.visualReview;
   assert.equal(sent.groups[0].analogy.strength,'medium');
   assert(panelNarrationPublication(doc,task,updated.digest,requirements).creatorTeachingReviewDigest);
   assert.throws(()=>panelNarrationPublication(doc,task,positive.digest,requirements),/human_blueprint_narration_receipt_missing/);

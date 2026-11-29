@@ -1,5 +1,6 @@
 import { recordHandoffDispatch } from '../clipmentor/handoff';
-import type { ModelMessage } from 'ai';
+import {createHash} from 'node:crypto';
+import type { ModelMessage,UserContent } from 'ai';
 import { codexTurnManager } from '../codex/turn-manager';
 import { runServerCodexTurn } from '../plugins/codex-agent';
 import type { CodexTurnRequest, CodexTurnStreamEvent } from '../../shared/codex-agent';
@@ -46,6 +47,28 @@ function codexToolSpecs(schemas: readonly AgentToolSchema[]): CodexTurnRequest['
     description: schema.description,
     inputSchema: schema.input_schema,
   }));
+}
+
+function codexMultipartPrompt(messages:readonly ModelMessage[]):CodexTurnRequest['promptParts']{
+  const parts:NonNullable<CodexTurnRequest['promptParts']>[number][]=[];
+  for(const message of messages){
+    if(message.role!=='user'||!Array.isArray(message.content)){
+      parts.push({type:'text',text:serializeMessagesForPrompt([message])});continue;
+    }
+    let text:Exclude<UserContent,string>=[];
+    const flush=()=>{
+      if(text.length)parts.push({type:'text',text:serializeMessagesForPrompt([{...message,content:text}])});
+      text=[];
+    };
+    for(const part of message.content){
+      if(part.type==='image'&&part.mediaType==='image/jpeg'&&part.image instanceof Uint8Array){
+        flush();
+        parts.push({type:'image',jpeg:Buffer.from(part.image).toString('base64')});
+      }else text.push(part);
+    }
+    flush();
+  }
+  return parts.some(part=>part.type==='image')?parts:undefined;
 }
 
 function usageFromCodexEvent(
@@ -285,7 +308,11 @@ export async function executeServerCodexTurn(
   try {
     input.signal.throwIfAborted();
     await input.activation.host?.beforeRequest();
-    const assertDispatch=await recordHandoffDispatch(input.run,'author',{backend:'codex',model:input.model,system:input.instructions,prompt:serializeMessagesForPrompt([...prepared.messages]),tools:codexToolSpecs(modelSchemas)},input.signal);
+    const promptParts=codexMultipartPrompt(prepared.messages);
+    const prompt=serializeMessagesForPrompt(prepared.messages);
+    const assertDispatch=await recordHandoffDispatch(input.run,'author',{backend:'codex',model:input.model,system:input.instructions,prompt,tools:codexToolSpecs(modelSchemas),
+      ...(promptParts?{promptParts:promptParts.map(part=>part.type==='text'?part:
+        {type:'image',sha256:createHash('sha256').update(part.jpeg,'base64').digest('hex')})}:{})},input.signal);
     input.signal.throwIfAborted();
     assertDispatch?.();
     arm();
@@ -294,7 +321,8 @@ export async function executeServerCodexTurn(
       {
         requestId,
         system: input.instructions,
-        prompt: serializeMessagesForPrompt([...prepared.messages]),
+        prompt,
+        ...(promptParts?{promptParts}:{}),
         projectId: input.projectId,
         askOnly: input.askOnly,
         model: input.model,

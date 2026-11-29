@@ -18,6 +18,7 @@ export type Task = {
   attachments?: {assetId:string;fileName:string}[]; deliveryUnavailable?:boolean
   inheritedBlueprintRevision?:string
   boardIdentity?:string; boardPresentation?:string; blueprintRevision?: string; canApproveBlueprint?: boolean; blueprintMessage?: string
+  canSubmitBlueprintOpinions?: boolean
   blueprintOpinionDifferences?:{overall?:BlueprintOpinionDifference;groups:BlueprintOpinionDifference[]}
   productionDifferences?:Task['blueprintOpinionDifferences']
   reviewGroups?:Array<{id:string;label:string}>
@@ -830,11 +831,12 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
         </details>}
         <div className="cm-footer cm-action-bar">
           <p>{slotsFull&&canConfirm?'同时制作已满 5 个，有空位后可以继续。'
-            :!canConfirm?displayReviewCopy(task.blueprintMessage??stopMessage??'蓝图还在核对，核对完才能开始制作。')
+            :task.blueprintMessage?displayReviewCopy(task.blueprintMessage)
+            :!canConfirm?displayReviewCopy(stopMessage??'蓝图还在核对，核对完才能开始制作。')
             :hasOpinionDraft?`已填 ${filledGroups.length+Number(overallFilled)} 处意见`:'意见可不填'}</p>
           <div className="cm-task-actions">
           <button type="submit" form={blueprintFormId} className="cm-button secondary"
-            disabled={pending||!!pendingOpinion||!hasOpinionDraft||!currentBoard}>提交意见</button>
+            disabled={pending||!!pendingOpinion||!hasOpinionDraft||!currentBoard||task.canSubmitBlueprintOpinions===false}>提交意见</button>
             {!canConfirm&&task.canContinueBlueprintReview
               ?<button className="cm-button" disabled={pending||slotsFull} onClick={()=>void action('continue_blueprint_review')}>继续核对蓝图</button>
               :<button className="cm-button" disabled={pending || !!pendingOpinion || hasOpinionDraft || currentBoard?.revision !== boardRevision || !canConfirm || slotsFull} onClick={() => void action(task.canConfirmBlueprint?'produce_versions':'approve_blueprint')}>确认蓝图，开始制作</button>}

@@ -10,7 +10,7 @@ import {openingUnderlayShortfall,pictureRepairWriteError} from './production-cap
 import {teachingReplayRisks} from '../../src/clipmentor/blueprint-lint';
 import {stageCuePalette} from '../../src/clipmentor/blueprint-picture-notices';
 import {comparisonSelectionReview,firstGlanceWritingUnits,teachingSelectionGaps} from '../../src/clipmentor/teaching-selection';
-import {planReviewBoards,requiredReviewViewIssues} from './blueprint-review-board';
+import {BlueprintReviewSourceError,blueprintReviewPictures,planReviewBoards,requiredReviewViewIssues} from './blueprint-review-board';
 import {frozenParameterEdits} from '../../src/clipmentor/execution-parameters';
 import {productionTeachingPresentation} from './production-teaching-presentation';
 import {assertLocalFeedbackPreservation,feedbackProjectDigest,captureBlueprintFeedbackSummary} from './production-feedback';
@@ -19,7 +19,7 @@ import {confirmedCopyReviewScopeConflict,currentExecutionPreparation,currentRevi
 import {createHash} from 'node:crypto';
 import {digestValue} from '../agent-runs/store-values';
 import teachingPurpose from '../../src/agent/skills/clipmentor/references/teaching-purpose.json';
-import {boundNarrationCriterion,checkTeachingBaseline,confirmedTeachingDigest,interruptedClosingPlanUnit,newlyChangedTeaching,qualifiedTeachingDigest,retireTeachingDrafts,staleRebuiltTeaching,teachingBaselineSource,teachingDraftPointersDigest,
+import {boundNarrationCriterion,checkTeachingBaseline,confirmedTeachingDigest,creatorPictureReview,interruptedClosingPlanUnit,newlyChangedTeaching,qualifiedTeachingDigest,retireTeachingDrafts,staleRebuiltTeaching,teachingBaselineSource,teachingDraftPointersDigest,
  confirmedTeachingIssue,teachingPointGaps,teachingRebuild,unchangedRejectedTeaching,unchangedWholeFilmTeaching,wholeFilmIssue,type TeachingRebuild,teachingSourceEvidence} from './production-teaching-baseline';
 import {migrateProjectDoc} from '../../src/persist/projectStore';
 import {revisionOf} from '../../src/agent/external-edit-session';
@@ -206,9 +206,10 @@ export async function prepareProductionCopyReview(
     throw Error('creator_confirmed_reference_source_changed');
    const relationships=creatorNarrationRelationships(topics&&'guidance' in topics?topics.guidance:undefined);
    const facts=creatorBlueprintFacts(doc);
-   for(const gap of creatorRegressionGaps(facts,reference,relationships))add(gap.code,gap.id);
+   const copyFormAdvisory=task.input.blueprintGeneration?.visualReview==='candidate-frames-v1';
+   for(const gap of creatorRegressionGaps(facts,reference,relationships,copyFormAdvisory))add(gap.code,gap.id);
    if(usesCreatorRubric(task.input)){
-    for(const gap of creatorRubricFindings(doc,facts))add(gap.code,gap.id,gap.targets);
+    for(const gap of creatorRubricFindings(doc,facts,copyFormAdvisory))add(gap.code,gap.id,gap.targets);
    }
   }
   if(prepared&&topics&&'reviewViews' in topics&&topics.reviewViews?.length){
@@ -253,7 +254,7 @@ export async function prepareProductionCopyReview(
 
 async function runProductionCopyReview({
  task,stage,editor,doc,policy,criteria,prepared,teachingBriefDigest,baselinePolicyDigest,confirmedSelection,approvedDraft,
- teachingDigest,panelScope,panelDraft,strictEditorial,executeWithRecovery,operation,
+ teachingDigest,pictureReviewPending,panelScope,panelDraft,strictEditorial,executeWithRecovery,operation,
 }:{
  task:ProductionTask;
  stage:StageContext;
@@ -267,6 +268,7 @@ async function runProductionCopyReview({
  confirmedSelection:boolean;
  approvedDraft?:ProjectDoc;
  teachingDigest:string|undefined;
+ pictureReviewPending:string[]|undefined;
  panelScope:ProductionTask['input']['panelDelivery'];
  panelDraft:boolean;
  strictEditorial:boolean;
@@ -316,6 +318,7 @@ async function runProductionCopyReview({
     ...(pendingBusinessClaim?{authorSelfCheckFinding:pendingBusinessClaim}:{}),
     ...(incompleteAttachment?{authorSelfCheckReferenceIssues:check.referenceIssues}:{}),
     teaching_baseline_digest:teachingDigest,
+    ...(pictureReviewPending?.length?{blueprint_picture_review_pending:pictureReviewPending}:{}),
     ...(strictEditorial?{authorNarrationAnswers:check.checks.find(entry=>entry.id==='S1')?.teaching_units??[]}:{}),
     author_self_check_source_digest:check.sourceDigest,requirementsDigest:panelBlueprintRequirementsDigest(currentPolicy),
     ...(task.input.doneCriteria?.length?{sourceCriteriaDigest:digestValue(task.input.doneCriteria)}:{})},awaitBlueprintFeedback:true};
@@ -816,6 +819,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
    references.length?digestValue(references):undefined);
   let teachingDigest:string|undefined;
   let teachingDefinition:string|undefined;
+  let pictureReviewPending:string[]|undefined;
   let copyInput:Awaited<ReturnType<typeof prepareProductionCopyReview>>|undefined;
   const creatorDecisions=task.input.panelDelivery?.creatorQuality==='v1'?creatorConfirmedDecisions(doc,task):undefined;
   if(panelDraft&&['blueprint','copy_review'].includes(task.stage)){
@@ -908,7 +912,14 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
     }
    }
    let checked:Awaited<ReturnType<typeof checkTeachingBaseline>>;
-   try{checked=await checkTeachingBaseline(task,stage,source,baselinePolicyDigest,teachingDefinition);}
+   const visualReview=panelDraft&&task.stage==='copy_review'&&task.input.blueprintGeneration?.visualReview==='candidate-frames-v1';
+   const visuals=visualReview?{revision:editor.revision,frames:await blueprintReviewPictures(doc,
+    AbortSignal.any([stage.signal,AbortSignal.timeout(30_000)])).catch(error=>{
+    if(stage.signal.aborted||error instanceof BlueprintReviewSourceError)throw error;
+    task.repairContext={...task.repairContext,blueprint_picture_review_error:error instanceof Error?error.message:String(error)};
+    return [];
+   })}:undefined;
+   try{checked=await checkTeachingBaseline(task,stage,source,baselinePolicyDigest,teachingDefinition,visuals);}
    catch(error){
     if(!creatorDecisions||!(error instanceof Error)||error.message!=='creator_review_criteria_invalid')throw error;
     const prefix=`${task.stage}:${task.feedbackUsed?'feedback':'initial'}:${task.repairs}:teaching-baseline:`;
@@ -937,17 +948,26 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
      const decision=a.source_breakdown?.units.find(unit=>unit.unit_id===unitId)?.teaching_selection?.creator_quality?.confirmed_decision_id;
      return decision?[[unitId+':narration_why','narration-relationship:'+decision] as const]:[];
     }));
-    const creatorIssues=creatorReviewIssues(checked.review.creator_checks).map(issue=>({...issue,repeatKey:relationshipKeys.get(issue.key)}));
+    const creatorIssues=creatorReviewIssues(checked.review.creator_checks,visualReview).map(issue=>({...issue,repeatKey:relationshipKeys.get(issue.key)}));
+    const picture=visuals?creatorPictureReview(source.units,checked.review.creator_checks,checked.reviewFrames):undefined;
+    if(picture?.unlocatedFixes.length)
+     return {artifact:{revision:editor.revision,teaching_baseline_digest:checked.digest,
+      creator_quality_findings:picture.unlocatedFixes.map(({unitId,reason})=>({key:unitId+':picture_support',reason}))},
+      pause:'blueprint_picture_finding_unlocated'};
+    const unresolvedPictures=picture?.pending??[];
+    const fixesWithoutPicture=new Set(unresolvedPictures.map(unit=>unit+':picture_support'));
+    const blockingIssues=creatorIssues.filter(issue=>!fixesWithoutPicture.has(issue.key));
     const incorrectBindings=checked.review.confirmed_teaching_checks?.filter(check=>check.status==='covered'
      &&a.source_breakdown?.units.find(unit=>unit.unit_id===check.unit_id)?.teaching_selection?.creator_quality?.confirmed_decision_id!==check.id)??[];
-    for(const check of incorrectBindings)creatorIssues.push({key:'film:confirmed_decision:'+check.id,reason:'已确认的教学决定与独立审核定位到的实际组不一致',repeatKey:undefined});
-    if(creatorIssues.length){
+    for(const check of incorrectBindings)blockingIssues.push({key:'film:confirmed_decision:'+check.id,reason:'已确认的教学决定与独立审核定位到的实际组不一致',repeatKey:undefined});
+    if(blockingIssues.length){
      const result=creatorQualityRepair(task,doc,editor.revision,task.stage,
-      incorrectBindings.length||task.stage==='blueprint'||creatorIssues.some(issue=>issue.key.endsWith(':analogy'))?'analysis':'blueprint',creatorIssues);
-     if((usesCreatorRubric(task.input)||creatorIssues.some(issue=>issue.repeatKey))&&narrationIssues.length&&narrationIssues.every(answer=>answer.baseline_criterion))
+      incorrectBindings.length||task.stage==='blueprint'||blockingIssues.some(issue=>issue.key.endsWith(':analogy'))?'analysis':'blueprint',blockingIssues);
+     if((usesCreatorRubric(task.input)||blockingIssues.some(issue=>issue.repeatKey))&&narrationIssues.length&&narrationIssues.every(answer=>answer.baseline_criterion))
       Object.assign(result.artifact,narrationRepairArtifact(narrationIssues));
      return result;
     }
+    if(unresolvedPictures.length)pictureReviewPending=unresolvedPictures;
    }
    if(copyInput&&'prepared' in copyInput&&copyInput.requiredGallery){
     const gallery=copyInput.requiredGallery;
@@ -993,7 +1013,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
    if(!('prepared' in copyInput))return copyInput;
    return await runProductionCopyReview({task,stage,editor,doc,policy,criteria,prepared:copyInput.prepared,teachingBriefDigest,
     baselinePolicyDigest,confirmedSelection:!!teachingBrief?.confirmedGroups,approvedDraft,
-    teachingDigest,panelScope,panelDraft,strictEditorial,executeWithRecovery,operation});
+    teachingDigest,pictureReviewPending,panelScope,panelDraft,strictEditorial,executeWithRecovery,operation});
   }
   if(['audio','edit','export','self_check'].includes(task.stage)){
    assertSharedProduction(task,doc);
@@ -1406,7 +1426,10 @@ export async function productionAuthorTaskData(task:ProductionTask,doc:ProjectDo
     +(creatorRubric?'阶段条和静帧按 creatorEditRubric 登记。':'用 viewer_stage_cues.layout 交接本片已认可的样式；选用贯通顶栏时填 placement:"top_strip"、可选 height_fraction。没指定颜色时用 teachingPhasePalette。')
    :'按已审原声选段和回看顺序执行。用近景、随口播出现的提示或局部放大交代读图重点。若口播逐处点名，切到被点名的部位或突出对应的格；只总结共同拍法时，用清楚的各处画面和短标举例，给总览单独的读图任务。大图与总览复用同一短标，标题、字幕和提示留出位置，保证画面主体不被盖住。仅在 viewer_stage_cues.layout 选 top_strip 时宿主应用贴顶通栏；其他版式照本片的配色和位置。用 view_timeline_frames 抽查原声切讲解、一个关键局部及总览或对照的进出点，在手机大小看字幕、焦点和留白，随后连实际配音听一次，逐词对位和听感未验时标明。'}:{}),
   ...(creatorRubric&&task.stage==='blueprint'?{creatorEditRubric:
-   '每组在 viewer_stage_cues.layout 用 placement:"top_strip"。原片用标准蓝底白字，讲解用标准暖金底深棕字，省略色值即可用默认色。为定格在本句 context_source_ranges 登记源时点，purpose 对应本句的 labels 短标或对应中文标；标出实际要看的对象。阶段标题和同文字幕不作标注。用 pembeli 指买家。口播以简明第三人称解释取舍，每组不超过两句。实配时长、画面覆盖及可读性沿用成片复核。'
+   '每组在 viewer_stage_cues.layout 用 placement:"top_strip"。原片用标准蓝底白字，讲解用标准暖金底深棕字，省略色值即可用默认色。为定格在本句 context_source_ranges 登记源时点，purpose 对应本句的 labels 短标或对应中文标；标出实际要看的对象。阶段标题和同文字幕不作标注。用 pembeli 指买家。口播以简明第三人称解释取舍。'
+   +(task.input.blueprintGeneration?.visualReview==='candidate-frames-v1'
+     ?'每组优先用一两句讲清拍法与效果，必要的说明可以保留。'
+     :'每组不超过两句。')+'实配时长、画面覆盖及可读性沿用成片复核。'
   }:{}),
   ...(task.input.panelDelivery?.creatorQuality==='v1'&&['analysis','blueprint'].includes(task.stage)?{
    creatorQuality:creatorAuthorInstruction(doc,creatorConfirmedDecisions(doc,task),task.stage==='blueprint'

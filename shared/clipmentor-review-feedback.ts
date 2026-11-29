@@ -10,6 +10,7 @@ export const reviewMessages={
   updated:'请刷新后查看当前版本。',
   sameIssue:'本次修改已暂停，当前版本仍可查看。',
   checkBoard:'请查看当前蓝图，按需提交修改意见。',
+  blueprintPictureRejected:'独立审核指出画面与讲解有偏差。请查看审片板上的审核原文。',
   refreshBoard:'请刷新蓝图后重新确认。',
   emptyBoard:'当前蓝图暂无讲解可供审核。',
   feedbackTarget:'请选择意见针对的片段、讲解组或整部成片。',
@@ -45,5 +46,6 @@ export const blueprintNotices={
   paused:'意见已保存，本次修改已暂停。',
   service:'制作服务暂时不可用，蓝图仍可查看。',
   checkStopped:'蓝图检查已暂停，仍可查看当前版本。',
+  picturesPending:'部分画面待核。请看片确认这版画面能支撑讲解，再决定是否继续制作。',
   checking:'蓝图检查尚未完成，暂不能开始制作。',
 } as const

@@ -56,6 +56,8 @@ export interface CodexTurnRequest {
   readonly reasoningEffort?: string | null;
   readonly askOnly?: boolean;
   readonly tools: readonly CodexAgentToolSpec[];
+  /** Host-generated multipart input. The HTTP parser does not accept this field. */
+  readonly promptParts?: readonly ({type:'text';text:string}|{type:'image';jpeg:string})[];
 }
 
 export interface CodexToolResultRequest {

@@ -221,7 +221,10 @@ function threadStartParams(request: CodexTurnRequest): Record<string, unknown> {
 function turnStartParams(threadId: string, request: CodexTurnRequest): Record<string, unknown> {
   return {
     threadId,
-    input: [{ type: 'text', text: request.prompt, text_elements: [] }],
+    input: request.promptParts?.map(part=>part.type==='text'
+      ?{type:'text',text:part.text,text_elements:[]}
+      :{type:'image',url:'data:image/jpeg;base64,'+part.jpeg})
+      ??[{ type: 'text', text: request.prompt, text_elements: [] }],
     approvalPolicy: 'never',
     ...(request.reasoningEffort?.trim() ? { effort: request.reasoningEffort.trim() } : {}),
   };
