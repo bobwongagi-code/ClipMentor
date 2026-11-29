@@ -1511,6 +1511,18 @@ try{
  const authorData=await productionAuthorTaskData(missingBrief,withBrief,{policy:null,references:[]});
  assert(authorData.narrationBrief?.groups.every(group=>group.first_glance));
  assert.match(authorData.narrationBrief!.instruction,/先替换弱句/);
+ const writingTask={...missingBrief,input:{...missingBrief.input,
+  blueprintGeneration:{qualityRules:'v1',visualReview:'candidate-frames-v1'} as const,
+  panelDelivery:{...missingBrief.input.panelDelivery!,blueprintQuality:'v1' as const}}};
+ const visualDraftData=await productionAuthorTaskData(writingTask,withBrief,{policy:null,references:[]});
+ const teaching=withBrief.clipMentorAnalysis!.source_breakdown!;
+ const firstWritingGroup=visualDraftData.narrationBrief!.groups[0];
+ const sourceGroup=teaching.units.find(unit=>unit.unit_id===firstWritingGroup.unit_id)!;
+ const concerns=teaching.points.filter(point=>point.role==='primary'
+  &&sourceGroup.coverage.some(coverage=>coverage.point_id===point.point_id&&coverage.treatment==='explain')).map(point=>point.buying_concern);
+ assert(concerns.length);
+ assert.deepEqual('buying_concerns' in firstWritingGroup?firstWritingGroup.buying_concerns:undefined,concerns);
+ assert.match(visualDraftData.narrationBrief!.instruction,/核对每个窗口进出点/u);
  const selectionAuthor=await productionAuthorTaskData({...missingBrief,stage:'analysis'},withBrief,{policy:null,references:[]});
  assert.match(selectionAuthor.teachingSelection??'',/比较对象如何建立.*可比参照.*首次应用.*后续结果/u);
  assert.doesNotMatch(authorData.teachingSelection??'',/比较对象如何建立/u);
