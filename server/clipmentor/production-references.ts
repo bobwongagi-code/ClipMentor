@@ -1,6 +1,6 @@
 import type {ProjectDoc} from '../../src/editor/types';
 import type {AgentToolSchema} from '../../src/agent/tool-schema';
-import {segmentEvidenceKinds} from '../../src/clipmentor/source-breakdown';
+import {segmentEvidenceKinds,sourceBreakdownUnitFields} from '../../src/clipmentor/source-breakdown';
 import {sourceClosingStatuses} from '../../shared/clipmentor-handoff';
 import {digestValue} from '../agent-runs/store-values';
 
@@ -172,8 +172,14 @@ export function productionReferenceSelection(getDoc:()=>ProjectDoc,sourceId:stri
    const references=Object.fromEntries([...keys.map(key=>[key,selectionSchema]),...arrayKeys.map(key=>[key,{type:'array',items:selectionSchema}])]);
    const record={type:'object',properties:references};
    const recordArray={type:'array',items:record};
-   const point={type:'object',properties:{...references,teaching_basis:record}};
-   const unit={type:'object',properties:{...(requireRevisitPurpose?{revisit_purpose:{type:['string','null']}}:{}),teaching_selection:{type:'object',properties:{
+   const point={type:'object',properties:{...references,teaching_basis:{...record,properties:{...references,
+    evidence_ids:{...references.evidence_ids,description:registerInitialBreakdown
+     ?'Choose evidence already listed on the segments named in this point\'s segment_ids.'
+     :'Choose registered evidence for this point.'},
+   }}}};
+   const unitFields=sourceBreakdownUnitFields.filter(field=>!requireRevisitPurpose||field!=='revisits');
+   const unit={type:'object',description:'Fields for a registered unit: '+unitFields.join(', ')
+    +(requireRevisitPurpose?'. The host derives playback cuts from the saved picture plan.':''),properties:{...(requireRevisitPurpose?{revisit_purpose:{type:['string','null']}}:{}),teaching_selection:{type:'object',properties:{
     creator_quality:{type:'object',properties:{analogy:{type:'object',properties:{evidence_ids:references.evidence_ids}}}},
    }}}};
    const {properties:recordsProperties,...records}=properties.records as {properties:Row}&Row;

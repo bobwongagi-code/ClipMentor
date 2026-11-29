@@ -1,7 +1,7 @@
 import {creatorOpeningMetricsValid} from './production-creator-quality';
 import {productionWorkDeadline} from './production-shared-clock';
 import {loadedProductionGeneration} from './production-generation';
-import {failedInitialBreakdownWrite} from './production-analysis-recovery';
+import {canContinueTeachingAnalysis,failedInitialBreakdownWrite} from './production-analysis-recovery';
 import {panelProductionBudget} from './production-budget';
 import { open, readFile, stat } from 'node:fs/promises';
 import type { BigIntStats } from 'node:fs';
@@ -241,6 +241,16 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
       if(!await verified||!await unchanged())throw Error('随片资料暂不可用');
       return {file,handle,unchanged};
     }catch(error){await handle.close();throw error;}
+  }
+  async function readableAnalysisSource(task:ProductionTask,doc:import('../../src/editor/types').ProjectDoc){
+    const source=doc.assets.find(asset=>asset.id===task.input.sourceAssetId);
+    const sourceContentHash=task.teachingAnalysisPublication?.analysis.source.sourceContentHash;
+    if(!source||!sourceContentHash)return false;
+    try{
+      const {handle}=await openPanelMaterial({...source,sourceContentHash});
+      await handle.close();
+      return true;
+    }catch{return false;}
   }
   const metricsCache=new Map<string,Promise<OpeningMetricsRead>>();
   async function readPanelOpeningMetrics(projectId:string,revision:string,materials:NonNullable<ReturnType<typeof registeredAssets>>){
@@ -700,6 +710,12 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
       const queued=!!task&&!running&&deferred(task.taskId);
       const waiting=!!task?.sharedProduction&&!task.sharedProduction.prepared&&task.status==='queued';
       const stopped = task && !running && !waiting && !queued && ['blocked','running','queued'].includes(task.status);
+      const analysisSnapshot=task?.status==='blocked'&&!running&&task.teachingAnalysisPublication
+        ?await loadOfflineStoredProject(projectId):undefined;
+      const canContinueAnalysis=!!task&&!running&&task.status==='blocked'&&(task.teachingAnalysisPublication
+        ?!!analysisSnapshot&&canContinueTeachingAnalysis(task,analysisSnapshot,policy)
+          &&await readableAnalysisSource(task,analysisSnapshot.doc)
+        :canResumeUndispatchedAnalysis(task)||canResumeSavedAnalysis(task)||failedInitialBreakdownWrite(task));
       const draft=task&&!running&&['blocked','awaiting_blueprint'].includes(task.status)&&['blueprint','copy_review'].includes(task.stage)
         ?await loadOfflineStoredProject(projectId):null;
       const draftRevision=draft?.doc.clipMentorAnalysis?.blueprint.length?draft.revision:undefined;
@@ -820,8 +836,7 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
         stage: task.stage, revision: task.projectRevision, sequence: task.sequence,
         active: running,stopReason:outputUnavailable?'service':stopReason,feedbackUsed: task.feedbackUsed,
         ...(task.input.budget.firstPassOnly?{automaticRepairLimit:0}:{}),
-        ...(!running&&task.status==='blocked'&&(canResumeUndispatchedAnalysis(task)||canResumeSavedAnalysis(task)||failedInitialBreakdownWrite(task))
-          ?{canContinueAnalysis:true}:{}),
+        ...(canContinueAnalysis?{canContinueAnalysis:true}:{}),
         ...(!running&&canResumeFirstGlanceReview(task)?{canContinueBlueprintReview:true}:{}),
         hasBlueprintFeedback:!!task.blueprintFeedback,
         ...(dualBlueprint&&delivery?.creatorReference?{inheritedBlueprintRevision:delivery.creatorReference.revision}:{}),
@@ -938,6 +953,21 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
           next.status='queued';
           delete next.error;
           await saveProductionControl(existing,next,productionTaskStore,undefined,saved.doc,existing.sequence);
+          launch(next);
+        } else if (body.action === 'continue_analysis' && existing.teachingAnalysisPublication) {
+          const policyKey=handoffKey(projectId),policyEntry=await getStoredEntry(policyKey);
+          if(body.taskId!==existing.taskId||body.sequence!==existing.sequence
+            ||!canContinueTeachingAnalysis(existing,saved,await readRequirements())
+            ||!await readableAnalysisSource(existing,saved.doc))
+            throw Error('这次暂停不能从已保存的分析继续，请刷新后核对');
+          releaseSlot=reserveSlot(projectId);
+          if(isProjectConnected(projectId))throw Error('请先关闭该工程的 OpenChatCut 编辑器');
+          const next=structuredClone(existing);
+          next.input.author.origin=origin;next.input.reviewer.origin=origin;
+          next.status='queued';
+          delete next.error;
+          const guards=[{key:policyKey,digest:policyEntry.found?digestValue(policyEntry.value):null}];
+          await saveProductionControl(existing,next,productionTaskStore,guards,saved.doc,existing.sequence);
           launch(next);
         } else if (body.action === 'continue_analysis') {
           const reuseAnalysis=canResumeSavedAnalysis(existing);

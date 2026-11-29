@@ -478,6 +478,16 @@ try{
   assert.equal(sentTool.content[1],tool.content[1]);
   const compacted=original.slice(1);
   assert.equal(reusePairedToolFrames(compacted),compacted);
+  const {chatSourceFrameContext}=await import('../agent-runs/chat-source-frames');
+  const transport=chatSourceFrameContext(original);
+  const native=transport.outgoing(transport.history,reusePairedToolFrames).at(-1);
+  assert(native?.role==='user'&&Array.isArray(native.content));
+  assert.equal(native.content.filter(part=>part.type==='file').length,2,'paired duplicate omitted, distinct frames kept');
+  assert(transport.mediaTokens(transport.history,reusePairedToolFrames)<transport.mediaTokens(transport.history),
+   'reserve only the media left in the outbound request');
+  const withoutInitial=transport.history.slice(1);
+  assert.equal(transport.mediaTokens(withoutInitial,reusePairedToolFrames),transport.mediaTokens(withoutInitial),
+   'after compaction removes the initial frame, account for its replacement');
  });
  await test('Panel Storyboard creates a reusable local image from the bound original',async()=>{
   const {createPanelStoryboard}=await import('./production-panel-delivery');

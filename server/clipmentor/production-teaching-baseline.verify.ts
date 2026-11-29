@@ -1,6 +1,6 @@
 import {creatorFilmQuestions,creatorGroupQuestions} from '../../src/clipmentor/creator-teaching-quality';
 import assert from 'node:assert/strict';
-import { mkdir,mkdtemp,rm,writeFile } from 'node:fs/promises';
+import { mkdir,mkdtemp,readFile,rm,writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -26,6 +26,8 @@ const prior=process.env.OPENCHATCUT_DATA_DIR,realFetch=globalThis.fetch;
 process.env.OPENCHATCUT_DATA_DIR=path;
 let calls:string[]=[];
 let analysisCorrection:SourceBreakdown|undefined;
+let failedAfterAnalysisReadback: { revision?:number }|undefined;
+let resumeAnalysisTaskId:string|undefined;
 let rejectSupplement:false|'small'|'archived'=false;
 let supplementArchiveId:string|undefined;
 let reviewAction:'repeat'|'reject-paraphrase'|undefined;
@@ -117,9 +119,22 @@ const host=createServer(async(req,res)=>{
   }
   if(data.stage==='analysis'&&analysisCorrection){
    calls.push('analysis');
-   const send=stream();
    const toolReplies=body.messages.filter(message=>message.role==='tool');
-   if(rejectSupplement&&toolReplies.length===1){
+   if(failedAfterAnalysisReadback&&toolReplies.length===2){
+    const readback=JSON.parse(toolReplies.at(-1)!.content);
+    failedAfterAnalysisReadback.revision=readback.revision;
+    res.writeHead(502,{'content-type':'application/json'});
+    res.end(JSON.stringify({error:{message:'Fixture transport failed after the author read back the analysis'}}));
+    return;
+   }
+   const send=stream();
+   if(failedAfterAnalysisReadback&&toolReplies.length===1){
+    assert.equal(JSON.parse(toolReplies[0].content).ok,true);
+    send({role:'assistant',tool_calls:[{index:0,id:'call_readback',type:'function',function:{
+     name:'read_clipmentor_analysis',arguments:JSON.stringify({view:'source_breakdown',unitId:'fixture-group'}),
+    }}]},null);
+    send({},'tool_calls');
+   }else if(rejectSupplement&&toolReplies.length===1){
     const status='operator_provided_not_independently_verified';
     const evidence=rejectSupplement==='small'?[
      {kind:'operator_supplied',status,source_ids:[]},
@@ -344,7 +359,7 @@ try{
   extraGroup.clipMentorAnalysis!.blueprint.push({...extraGroup.clipMentorAnalysis!.blueprint[0],unit_id:'U-unregistered'});
   assert.throws(()=>assertTeachingRepairScope(scope,extraGroup),/不可改变组数或顺序/u,
    'a new legacy blueprint row cannot bypass the frozen actual list');
-  const {teachingEditTargets,resolveTeachingEdit,prepareTeachingEdit,recordTeachingWriteFailure,stopTeachingWrite}
+  const {teachingEditTargets,teachingEditSchema,resolveTeachingEdit,prepareTeachingEdit,recordTeachingWriteFailure,stopTeachingWrite}
    =await import('./production-teaching-edits');
   const local=structuredClone(old);
   const current=local.clipMentorAnalysis!.blueprint[0] as unknown as {internal_review:Record<string,any>};
@@ -389,6 +404,26 @@ try{
    assert.deepEqual(edits.map(({action})=>action),narrationStatus==='fix'?
     ['set_copy_candidate','set_picture_plan']:['set_picture_plan']);
    assert.equal(edits.find(edit=>edit.action==='set_picture_plan')?.phaseIndex,phaseIndex+1);
+   if(narrationStatus==='ok'){
+    const choices=()=>[2];
+    const tool=teachingEditSchema({name:'revise_clipmentor_analysis',description:'fixture',input_schema:{type:'object'}},edits,choices);
+    const perTarget=tool.input_schema.oneOf as Array<{properties:{record:{properties:Record<string,unknown>}}}>;
+    const fields=Object.keys(perTarget[0].properties.record.properties).map(key=>'record.'+key);
+    const canonical={action:'set_picture_plan',id:unitId,record:{phase_index:phaseIndex+1,source_range_seconds:replayWindow}};
+    const malformed={...canonical,record:{...canonical.record,extra_field:true}};
+    const rejected=resolveTeachingEdit(malformed,edits,local,'brief',choices).failure;
+    assert.deepEqual(rejected?.fields,['record.extra_field']);
+    assert.deepEqual(rejected?.allowed_fields?.filter(key=>key.startsWith('record.')),fields);
+    assert(fields.includes('record.window_choice')&&!fields.includes('record.source_range_seconds'));
+    assert(!resolveTeachingEdit(canonical,edits,local,'brief',choices).failure);
+    const alias={...canonical,record:{phaseIndex:phaseIndex+1,window_choice:2,window_reason:'新入点有证据'}};
+    const aliasFailure=resolveTeachingEdit(alias,edits,local,'brief',choices).failure;
+    assert.deepEqual(aliasFailure?.fields,['record.phaseIndex']);
+    assert.deepEqual(aliasFailure?.allowed_fields?.filter(key=>key.startsWith('record.')),fields);
+    const manual=resolveTeachingEdit(malformed,edits,local,'brief').failure;
+    assert(manual?.allowed_fields?.includes('record.source_range_seconds'));
+    assert(!manual?.allowed_fields?.includes('record.window_choice'));
+   }
    const crossed={...replay,frames:[foreignFrame]};
    assert.deepEqual(teachingEditTargets(crossed,local),[],'a frame from another group does not locate a repair');
    const otherWindow={...frame,window:[replayWindow[0],replayWindow[1]+1] as [number,number]};
@@ -633,7 +668,9 @@ try{
  const {sha256File}=await import('../../shared/node-content-hash');
  const withCopy=(await loadOfflineStoredProject('teaching-first-copy-unchanged'))!.doc;
  const sourceHash=await sha256File(sourcePath);
- const boardDoc=JSON.parse(JSON.stringify(withCopy).replaceAll('a'.repeat(64),sourceHash).replaceAll('judy-fixture.mp4',sourceName)) as ProjectDoc;
+ const bindFixtureMedia=(doc:ProjectDoc)=>JSON.parse(JSON.stringify(doc)
+  .replaceAll('a'.repeat(64),sourceHash).replaceAll('judy-fixture.mp4',sourceName)) as ProjectDoc;
+ const boardDoc=bindFixtureMedia(withCopy);
  // The positive is a controlled rewrite of the same teaching point and source evidence.
  const descriptive=narrationCounterexample.items[1].narration_ms;
  const actionable='Jangan tamatkan syot masa berus masih menutup sisi hidung. Tahan syot sampai berus beralih supaya pembeli boleh nilai sendiri betapa ketaranya kesan coklat itu.';
@@ -1088,7 +1125,7 @@ try{
   const stages=boardStages.get(t.taskId);
   if(!stages)throw Error('unexpected fixture task dispatch');
   stages.push(t.stage);
-  if(t.stage==='analysis')throw Error('fixture stops after routing back to analysis');
+  if(t.stage==='analysis'&&t.taskId!==resumeAnalysisTaskId)throw Error('fixture stops after routing back to analysis');
   return productionStageWorker(t,ctx);
  }).configureServer as any)({httpServer:host,config:{server:{}},middlewares:{use:(route:string,fn:any)=>app.use(route,fn)}});
  assert(reviewBoardTask);
@@ -1385,7 +1422,7 @@ try{
  assert.ok(Object.keys(past).some(k=>k.startsWith('script_candidate_')));
  console.log('PASS provenance, literal verdict, evidence dead end, adjacent stale copy, pagination, and merge history');
 
- const pending=await taskFor('teaching-checkpoint',old);
+ const pending=await taskFor('teaching-checkpoint',bindFixtureMedia(old));
  pending.stage='analysis';pending.repairs=1;
  const before=(await loadOfflineStoredProject(pending.projectId))!;
  const restored=structuredClone(before.doc);
@@ -1407,6 +1444,71 @@ try{
  await setStoredEntry('project:'+pending.projectId,changedProject);
  await assert.rejects(productionStageWorker(await restart(),noRequests),/production_teaching_analysis_publication_unconfirmed/);
  console.log('PASS both sides of the analysis commit boundary recover exactly, and unrelated writes cannot be adopted');
+
+ {
+  const durableDoc=bindFixtureMedia(firstCopyDoc);
+  const item=await taskFor('teaching-durable-analysis',durableDoc,0,'exemplar-v1');
+  item.stage='analysis';delete item.completed.analysis;
+  const original=(await loadOfflineStoredProject(item.projectId))!;
+  failedAfterAnalysisReadback={};
+  analysisCorrection=structuredClone(durableDoc.clipMentorAnalysis!.source_breakdown!);
+  const point=analysisCorrection.points[0];
+  point.teaching_question='怎样让观众看清刷头接触鼻侧的位置？';
+  point.change_reason='补明原片可回读的教学问题';
+  calls=[];
+  await advanceProductionTask(item,productionStageWorker);
+  assert.equal(item.status,'blocked',item.error);
+  assert.equal(item.stage,'analysis');
+  assert.equal(item.repairs,0);
+  const paused=await productionTaskStore.load(item.projectId,item.taskId);
+  const publication=paused.teachingAnalysisPublication!;
+  assert(publication,'persisted checkpoint contains the validated readback');
+  assert.equal(publication.analysis.revision,failedAfterAnalysisReadback.revision);
+  assert.equal(publication.baseRevision,original.revision);
+  assert.equal((await loadOfflineStoredProject(item.projectId))?.revision,original.revision);
+  assert.deepEqual(calls,['analysis','analysis','analysis']);
+  failedAfterAnalysisReadback=undefined;
+  const {canContinueTeachingAnalysis}=await import('./production-analysis-recovery');
+  assert(!canContinueTeachingAnalysis({...paused,createdAt:0},original,null),'expired execution window stays closed');
+  assert(!canContinueTeachingAnalysis({...paused,error:'Error: production_source_breakdown_no_progress'},original,null),'repeated write rejection still stops for maintenance');
+  assert(!canContinueTeachingAnalysis(paused,{...original,revision:'stale-revision'},null),'changed editor revision stays closed');
+  const endpoint=origin+'/api/clipmentor/production-task?view=panel&projectId='+item.projectId;
+  const headers={Origin:origin,'Sec-Fetch-Site':'same-origin','Content-Type':'application/json'};
+  const panel=await (await realFetch(endpoint,{headers})).json();
+  assert.equal(panel.task.canContinueAnalysis,true);
+  const post=(sequence:number)=>realFetch(endpoint,{method:'POST',headers,
+   body:JSON.stringify({action:'continue_analysis',taskId:item.taskId,sequence})});
+  assert.equal((await post(panel.task.sequence-1)).status,409);
+  const sourceBytes=await readFile(sourcePath);
+  try{
+   await writeFile(sourcePath,'Changed fixture bytes');
+   assert.equal((await (await realFetch(endpoint,{headers})).json()).task.canContinueAnalysis,undefined);
+   assert.equal((await post(panel.task.sequence)).status,409);
+   await assert.rejects(productionStageWorker(structuredClone(paused),noRequests),/Original source changed/);
+  }finally{await writeFile(sourcePath,sourceBytes);}
+  const changedAuthority=structuredClone(paused);
+  changedAuthority.teachingAnalysisPublication!.inputDigest='changed policy';
+  await assert.rejects(productionStageWorker(changedAuthority,noRequests),/production_teaching_analysis_requirements_changed/);
+  assert.equal((await loadOfflineStoredProject(item.projectId))?.revision,original.revision);
+  resumeAnalysisTaskId=item.taskId;boardStages.set(item.taskId,[]);
+  calls=[];
+  const started=await post(panel.task.sequence);
+  assert.equal(started.status,200,started.ok?'':await started.text());
+  let settled:ProductionTask;
+  const settleBy=Date.now()+10000;
+  do{
+   assert(Date.now()<settleBy,'analysis continuation did not settle');
+   await new Promise(resolve=>setTimeout(resolve,25));
+   settled=await productionTaskStore.load(item.projectId,item.taskId);
+  }while(settled.status==='queued'||settled.status==='running');
+  assert.deepEqual(boardStages.get(item.taskId),['analysis','blueprint']);
+  assert.equal(settled.completed.analysis?.artifact.revision,publication.revision);
+  assert.equal(settled.teachingAnalysisPublication,undefined);
+  assert.equal(settled.repairs,0);
+  assert(calls.includes('baseline')&&!calls.includes('analysis'),'resume runs the existing independent selection review without reauthoring analysis');
+  assert.equal((await loadOfflineStoredProject(item.projectId))?.revision,publication.revision);
+  console.log('PASS accepted analysis survives transport failure after readback and resumes through the real panel using the existing independent review');
+ }
 
  analysisCorrection=structuredClone(b);
  for(const [i,question] of [[2,'怎样让观众判断颜色刚上脸时有多深？'],[3,'如何用两盘同框与转脸展示让买家分清盘色和上脸亮度？']] as const){

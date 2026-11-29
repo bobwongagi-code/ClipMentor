@@ -6,7 +6,7 @@ import {isSourceBreakdown} from '../../src/clipmentor/source-breakdown';
 import {COPY_REVIEW_IMAGE_LIMIT} from '../../shared/clipmentor-copy-review';
 import {blueprintSourceSample} from './blueprint-review-board';
 import {movingWindowFrameBounds} from './blueprint-review-board-human-context';
-import {prepareTeachingEdit,teachingEditMaterial} from './production-teaching-edits';
+import {prepareTeachingEdit,teachingEditAllowedFields,teachingEditMaterial} from './production-teaching-edits';
 
 type Fields=Record<string,unknown>;
 type Window=[number,number];
@@ -83,7 +83,7 @@ function evidenceOffers(doc:ProjectDoc,unitIds?:readonly string[],targets?:Write
 const instruction='按组和教学点选择。对应句有配对清单时，为它的首个讲解阶段选窗口。'
  +'在 phases 的该讲解阶段填 window_choice；选择备选时同阶段填非空 window_reason，说清它对观众有什么帮助。'
  +'省略该阶段 source_range_seconds/source_seconds 和对应新口播句的 source_seconds，由宿主填回。'
- +'同一句其他阶段和同组其他证据沿用现有工具格式。局部修改在有备选时提交 record.phase_index、record.window_choice 和备选原因。'
+ +'同一句其他阶段和同组其他证据沿用现有工具格式。'
  +'只看相应组窗。配对帧是原片样本，连续动作需看原片。没有清单的组继续从已登记证据取材。';
 
 /** Sample the bounds of a registered window and give the author a later entry to inspect. */
@@ -131,7 +131,9 @@ export async function prepareAuthorPictures(doc:ProjectDoc,mode:AuthorPicturePai
  }):undefined;
  const ready=sampled?cards:[];
  // Shared context is byte-identical across experiment arms. Images follow matching labels.
- const context={instruction,groups:groups.map(({unitId})=>({unit_id:unitId,
+ const context={instruction:targets
+  ?'只改点名位置。有备选的画面阶段提交 phase_index、window_choice 和 window_reason；其他位置按当前工具显示的字段提交。配对帧只支持判断取样画面。'
+  :instruction,groups:groups.map(({unitId})=>({unit_id:unitId,
   windows:ready.filter(card=>card.unit_id===unitId).map(card=>({...card,frames:card.frames.map(frame=>({
    ...frame,sha256:sampled!.pictures.get(frame.frame)!.sha256}))})),
   ...(!ready.some(card=>card.unit_id===unitId)?{status:'没有可提供的配对帧，使用本组已登记的证据。'}:{})}))};
@@ -166,12 +168,15 @@ export async function prepareAuthorPictures(doc:ProjectDoc,mode:AuthorPicturePai
   },
   resolve(args:Fields,current:ProjectDoc,committed:SelectedWindow[]=[]):{args:Fields;failure?:Fields;selections?:SelectedWindow[]} {
    const group=ready.filter(card=>card.unit_id===args.id);
-   const reject=(code:string,description:string,location='组 '+String(args.id))=>({args,failure:{
+   const reject=(code:string,description:string,location='组 '+String(args.id),
+    phase?:typeof group)=>({args,failure:{
     code:'picture_pairing_'+code,error:description,location,
-    allowed_fields:targets?['action','id','record','record.phase_index','record.window_choice','record.window_reason']
+    allowed_fields:targets?teachingEditAllowedFields(args.action,phase?.flatMap(card=>card.alternative?[card.alternative.selection]:[]))
      :['record.plan.phases[].mode','record.plan.phases[].line_id','record.plan.phases[].picture',
        'record.plan.phases[].window_choice','record.plan.phases[].window_reason'],
-    allowed_choices:group.flatMap(card=>[card.current.selection,...(card.alternative?[card.alternative.selection]:[])])}});
+    allowed_choices:phase
+     ?phase.flatMap(card=>card.alternative?[card.alternative.selection]:[])
+     :group.flatMap(card=>[card.current.selection,...(card.alternative?[card.alternative.selection]:[])])}});
    if(args.action==='import'&&ready.length||args.action==='revise'&&args.collection==='blueprint'&&group.length)
     return reject('whole_blueprint','请用本组现行口播与画面保存入口写入，保留配对窗口。');
    if(!['set_copy_candidate','set_picture_plan','select_copy_lines'].includes(String(args.action)))return {args};
@@ -191,12 +196,12 @@ export async function prepareAuthorPictures(doc:ProjectDoc,mode:AuthorPicturePai
    };
    if(targets&&args.action==='set_picture_plan'){
     const phase=group.filter(card=>card.phase_index===record.phase_index&&card.alternative);
-    if(!phase.length&&record.window_choice===undefined)return {args};
+    if(!phase.length)return {args};
     const location='组 '+String(args.id)+' 阶段 '+String(record.phase_index);
-    if(record.source_range_seconds!==undefined)return reject('manual_range','请从该窗口的选项中选择，参数里省略手填秒数。',location);
+    if(record.source_range_seconds!==undefined)return reject('manual_range','本入口用 window_choice 选择窗口，请移除 source_range_seconds。',location,phase);
     const range=choose(record.window_choice,record.window_reason,card=>card.phase_index===record.phase_index
      &&card.alternative?.selection===record.window_choice);
-    if(!range)return reject('selection','请选仍有效的本组本阶段窗口，备选需说明理由。',location);
+    if(!range)return reject('selection','请用 window_choice 选择本组本阶段的有效窗口，并用 window_reason 说明理由。',location,phase);
     const {window_choice:choice,window_reason:reason,...rest}=record;
     return {args:{...args,record:{...rest,source_range_seconds:range}},selections:[{unit_id:args.id,phase_index:record.phase_index,choice,reason,range}]};
    }

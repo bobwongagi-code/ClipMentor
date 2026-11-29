@@ -65,6 +65,15 @@ if(!fixture){
   invalid.record.segments[0].visible_evidence_ids=['unregistered-source-evidence'];
   assert((await session.execute('revise_clipmentor_analysis',invalid,'invalid-breakdown') as {error?:string}).error);
   assert.deepEqual(session.getDoc().clipMentorAnalysis,analysis);
+  const unknownField=structuredClone(call);
+  Object.assign(unknownField.record.units[0],{line_guidance:'belongs to the copy tool'});
+  const unknownResult=await session.execute('revise_clipmentor_analysis',unknownField,'unknown-unit-field') as {
+   error?:string;blocking_issues?:Array<{code:string;id:string}>;
+  };
+  assert.equal(unknownResult.error,'Resolve breakdown source/reference issues before saving');
+  assert(unknownResult.blocking_issues?.some(issue=>issue.code==='unrecognized_unit_field'
+   &&issue.id===baseline.units[0].unit_id+':line_guidance'));
+  assert.deepEqual(session.getDoc().clipMentorAnalysis,analysis);
   const unrelated=structuredClone(call);
   const point=unrelated.record.points[0];
   const pointEvidence=unrelated.record.segments.filter(segment=>point.segment_ids.includes(segment.segment_id))

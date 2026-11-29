@@ -7,7 +7,7 @@ import { compactToolResultForModel } from '../../src/agent/tool-result-compactio
 import { projectToolResultForPersistence, attachAgentArtifactRef, artifactPlaceholder } from '../../src/agent/runtime-artifact';
 import { archiveAgentToolResult } from '../../src/agent/runtime-ledger-serialization';
 import type { AgentArtifactRef } from '../../src/agent/runtime-artifact';
-import { toolResultModelOutput } from '../../src/agent/tool-result-output';
+import { toolFrameMetadata, toolResultModelOutput } from '../../src/agent/tool-result-output';
 import {
   isFailedToolResult,
   toolFailureReason,structuredToolFailure,
@@ -24,13 +24,14 @@ import {
 } from './store';
 
 export interface ServerToolHost {
+  chatSourceFrames?: true;
   modelSchema?(schema:AgentToolSchema):AgentToolSchema;
   prepareModelMessages?(messages: ModelMessage[]): ModelMessage[];
   resolveReferences?(name:string,args:Record<string,unknown>,callId:string):{
     args:Record<string,unknown>; operation?:string; failure?:Record<string,unknown>; stop?:()=>void;
   };
   normalizeArgs?(name:string,args:Record<string,unknown>):Record<string,unknown>;
-  afterFailure?(name:string,args:Record<string,unknown>,result:unknown):void|Promise<void>;
+  afterFailure?(name:string,args:Record<string,unknown>,result:unknown,submittedArgs:Record<string,unknown>):void|Promise<void>;
   execute(name:string,args:Record<string,unknown>,callId:string):Promise<unknown>;
   beforeRequest():Promise<void>;
   signal?:AbortSignal;
@@ -81,6 +82,7 @@ export async function executeBrowserTool(
     activation.host?.signal?.throwIfAborted();
     activation.current = activation.current.admit(schema.name);
     args=activation.host?.normalizeArgs?.(schema.name,args)??args;
+    const submittedArgs=args;
     const references=activation.host?.resolveReferences?.(schema.name,args,toolCallId);
     operation=references?.operation;
     args=references?.args??args;
@@ -110,8 +112,7 @@ export async function executeBrowserTool(
       : await waitForToolResult(run, toolCallId, schema.name, argsDigest);
     let artifactRef:AgentArtifactRef|null=null;
     if(activation.host){
-      const receipt=delivered&&typeof delivered==='object'&&!Array.isArray(delivered)
-        ?Object.fromEntries(Object.entries(delivered).filter(([key])=>key!=='__images')):delivered;
+      const receipt=toolFrameMetadata(delivered);
       artifactRef=await archiveAgentToolResult(run.projectId,run.id,{toolCallId,toolName:schema.name,result:receipt});
       pushRunEvent(run,'server-tool-result',{toolCallId,name:schema.name,argsDigest,success:!isFailedToolResult(delivered),
         ...(operation?{referenceOperation:operation}:{}),
@@ -131,7 +132,7 @@ export async function executeBrowserTool(
       activation.toolFailures.record(schema.name,{success:false,result:shaped.result},operation);
       const r=shaped.result as Record<string,unknown>;
       pushRunEvent(run,'server-tool-diagnostic',{toolCallId,name:schema.name,...(structuredToolFailure(r)??{error:toolFailureReason(r),production_gate:r.production_gate,issues:r.issues,breakdown_check:r.breakdown_check})});
-      await activation.host.afterFailure?.(schema.name, args, delivered);
+      await activation.host.afterFailure?.(schema.name, args, delivered, submittedArgs);
       references?.stop?.();
       return shaped.result;
     }

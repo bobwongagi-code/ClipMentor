@@ -88,7 +88,7 @@ export interface ContextPreparationOptions {
   readonly contextWindowEstimated: boolean;
   readonly maxInputTokens: number;
   readonly maxOutputTokens: number;
-  readonly requestOverheadTokens?: number;
+  readonly requestOverheadTokens?: number | ((messages: readonly ModelMessage[]) => number);
   readonly previousUsage?: AgentContextUsage;
   /** Skip the pressure fast-path and compact even when estimates are under the trigger. */
   readonly forceCompact?: boolean;
@@ -137,7 +137,7 @@ function contentTokens(content: unknown): number {
   return content.reduce((tokens, rawPart) => {
     const part = rawPart as ContentPart;
     if (typeof part.text === 'string') return tokens + estimateTextTokens(part.text);
-    if (part.type === 'file') return tokens + MODEL_MEDIA_TOKEN_ESTIMATE;
+    if (part.type === 'file' || part.type === 'image') return tokens + MODEL_MEDIA_TOKEN_ESTIMATE;
     if (part.type === 'tool-call') return tokens + estimateTextTokens(safeJson(part.input));
     if (part.type === 'tool-result') return tokens + estimateTextTokens(safeJson(part.output));
     return tokens;
@@ -199,7 +199,7 @@ export function effectiveOutputTokenBudget(
 
 function summaryPartText(part: ContentPart): string | null {
   if (typeof part.text === 'string') return part.text;
-  if (part.type === 'file') return '[media attachment]';
+  if (part.type === 'file' || part.type === 'image') return '[media attachment]';
   if (part.type === 'tool-call') {
     return `[tool call: ${String(part.toolName ?? 'unknown')}] ${summaryJson(part.input)}`;
   }
@@ -307,7 +307,7 @@ async function createCheckpoint(
 
 function promptPartText(part: ContentPart): string | null {
   if (typeof part.text === 'string') return part.text;
-  if (part.type === 'file') return '[media attachment]';
+  if (part.type === 'file' || part.type === 'image') return '[media attachment]';
   if (part.type === 'tool-call') {
     return `[tool call: ${String(part.toolName ?? 'unknown')}] ${safeJson(part.input)}`;
   }
@@ -351,6 +351,12 @@ function recentMessageStart(
   return candidate > 0 ? candidate : newestTurn;
 }
 
+function requestOverhead(options: ContextPreparationOptions, messages = options.messages): number {
+  return typeof options.requestOverheadTokens === 'function'
+    ? options.requestOverheadTokens(messages)
+    : options.requestOverheadTokens ?? 0;
+}
+
 function previousInputFloor(options: ContextPreparationOptions): number {
   const previous = options.previousUsage;
   if (!previous
@@ -365,7 +371,7 @@ function previousInputFloor(options: ContextPreparationOptions): number {
     - previous.toolSchemaTokens;
   if (providerHistoryTokens < 0) return 0;
   const currentOverhead = estimateTextTokens(options.system)
-    + (options.requestOverheadTokens ?? 0);
+    + requestOverhead(options);
   const addedMessages = options.messages.slice(previous.messageCount);
   return providerHistoryTokens + currentOverhead + estimateContextTokens(addedMessages);
 }
@@ -411,11 +417,8 @@ function compactionBudget(options: ContextPreparationOptions): {
   readonly availableMessageTokens: number;
   readonly recentTarget: number;
 } {
-  const localTokens = estimateContextTokens(
-    options.messages,
-    options.system,
-    options.requestOverheadTokens,
-  );
+  const overheadTokens = requestOverhead(options);
+  const localTokens = estimateContextTokens(options.messages, options.system, overheadTokens);
   const currentTokens = Math.max(localTokens, previousInputFloor(options));
   const policyReserve = Math.min(
     COMPACTION_RESERVE_TOKENS,
@@ -435,7 +438,7 @@ function compactionBudget(options: ContextPreparationOptions): {
     triggerTokens,
     availableMessageTokens: Math.max(
       1,
-      triggerTokens - estimateTextTokens(options.system) - (options.requestOverheadTokens ?? 0),
+      triggerTokens - estimateTextTokens(options.system) - overheadTokens,
     ),
     recentTarget: Math.min(
       RECENT_CONTEXT_TARGET_TOKENS,
@@ -483,7 +486,7 @@ export async function prepareContext(
   const compactedTokens = estimateContextTokens(
     messages,
     options.system,
-    options.requestOverheadTokens,
+    requestOverhead(options, messages),
   );
   if (compactedTokens > triggerTokens) {
     throw new Error('The recent conversation is still too large after context compaction. Remove large attachments or start a new chat.');

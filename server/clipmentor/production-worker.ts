@@ -1,7 +1,8 @@
+import {intactAsset} from './material-intake';
 import {usesCreatorRubric} from './production-generation';
 import {creatorAuthorInstruction,creatorBlueprintFacts,creatorNarrationRelationships,creatorOpeningMetricsValid,creatorRegressionGaps,creatorRubricFindings,creatorReviewIssues,creatorSharedTeaching,creatorWorksheetGaps} from './production-creator-quality';
 import {productionWorkDeadline} from './production-shared-clock';
-import {recoveredAnalysisWrite,sourceBreakdownFailures} from './production-analysis-recovery';
+import {recoveredAnalysisWrite,restoreTeachingAnalysis,sourceBreakdownFailures,teachingAnalysisAuthority} from './production-analysis-recovery';
 import {prepareAuthorPictures} from './production-author-pictures';
 import {reusePairedToolFrames} from './author-frame-reuse';
 import {prepareTeachingEdit,recordTeachingWriteFailure,resolveTeachingEdit,stopTeachingWrite,
@@ -583,8 +584,6 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
  };
  const teachingAnalysis=panelDraft&&task.stage==='analysis';
  const phaseOwnedRevisits=task.input.blueprintGeneration?.revisitPolicy==='picture-phases-v1';
- const analysisAuthority=(policy:Awaited<ReturnType<typeof productionReviewRequirements>>)=>digestValue({brief:task.input.brief,
-  feedback:task.blueprintFeedback,feedbackRevision:task.blueprintFeedbackRevision,policy:panelBlueprintRequirementsDigest(policy)});
  let analysisCopyDigest:string|undefined;
  let retainedReferenceTeaching:ReturnType<typeof retainedReferenceRepairTeaching>;
  let assertQualifiedWrite:((doc:ProjectDoc)=>void)|undefined;
@@ -653,17 +652,13 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
   assertConfirmedTeaching(editor.getDoc());
   const teachingPublication=teachingAnalysis?task.teachingAnalysisPublication:undefined;
   if(teachingPublication){
-   if(teachingPublication.repairEpoch!==task.repairs
-    ||task.projectRevision!==undefined&&teachingPublication.baseRevision!==task.projectRevision
-    ||teachingPublication.artifact.revision!==teachingPublication.revision
-    ||!isClipMentorAnalysis(teachingPublication.analysis)||teachingPublication.analysis.source.asset_id!==task.input.sourceAssetId)
-    throw Error('production_teaching_analysis_publication_unconfirmed');
    const stored=editor.getDoc();
-   const restored=editor.revision===teachingPublication.baseRevision?{...stored,clipMentorAnalysis:teachingPublication.analysis}:stored;
-   if(revisionOf(restored)!==teachingPublication.revision||digestValue(restored)!==teachingPublication.outputDigest)
-    throw Error('production_teaching_analysis_publication_unconfirmed');
-   if(teachingPublication.inputDigest!==analysisAuthority(await productionReviewRequirements(task.projectId)))
-    return {artifact:{revision:editor.revision,reason:'review_requirements_changed'},repair:'analysis'};
+   const restored=restoreTeachingAnalysis(task,stored,editor.revision);
+   if(!restored)throw Error('production_teaching_analysis_publication_unconfirmed');
+   const source=restored.assets.find(asset=>asset.id===task.input.sourceAssetId);
+   if(!source||!await intactAsset(source))throw Error('Original source changed');
+   if(teachingPublication.inputDigest!==teachingAnalysisAuthority(task,await productionReviewRequirements(task.projectId)))
+    throw Error('production_teaching_analysis_requirements_changed');
    await stage.assertCurrent?.();
    if(editor.revision===teachingPublication.baseRevision&&editor.revision!==teachingPublication.revision){
     analysisCopyDigest=teachingDraftPointersDigest(restored);
@@ -1319,6 +1314,20 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
     !!taskData.analysisRegistration,phaseOwnedRevisits):undefined;
   const run=createRun({projectId:task.projectId,sessionGeneration:await currentAgentSessionGeneration(task.projectId),backend:task.input.authorBackend??'api',provider:task.input.author.provider,model:task.input.author.model,context:{productionTaskId:task.taskId,stage:task.stage}});
   await flushRunPersistence(run);
+  const analysisPolicyCurrent=async()=>panelBlueprintRequirementsDigest(await productionReviewRequirements(task.projectId))===baselinePolicyDigest;
+  const checkpointAnalysis=async(next:ProjectDoc,recoveredWrite?:ReturnType<typeof recoveredAnalysisWrite>)=>{
+   if(teachingDraftPointersDigest(next)!==analysisCopyDigest)throw Error('teaching_baseline_analysis_cannot_write_copy');
+   assertReferenceRepairTeaching(retainedReferenceTeaching,next);
+   const publicationDoc=retireTeachingDrafts(next);
+   const analysis=publicationDoc.clipMentorAnalysis!;
+   const revision=revisionOf(publicationDoc);
+   const artifact={revision,analysisRevision:analysis.revision,runId:run.id,exemplarRead,
+    ...(recoveredWrite?{recoveredAnalysisWrite:recoveredWrite}:{}),semantic_quality:'not_certified_by_structure'};
+   const publication={baseRevision:editor.revision,revision,repairEpoch:task.repairs,
+    inputDigest:teachingAnalysisAuthority(task,policy),outputDigest:digestValue(publicationDoc),artifact,analysis};
+   if(!task.teachingAnalysisPublication||digestValue(task.teachingAnalysisPublication)!==digestValue(publication))await stage.checkpointTeachingAnalysis?.(publication);
+   return {publicationDoc,revision,artifact};
+  };
   const edits:Record<string,unknown>[]=[];
   const editBase=editor.revision;
   const previousWriteFailures=task.teachingWriteFailures;
@@ -1373,6 +1382,10 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
     ||args.action!=='set_copy_candidate'&&!next.some(change=>change.line_id===selection.line_id));
    savedPictureSelections.push(...next);
   };
+  const chatSourceFrames=panelDraft&&(task.stage==='analysis'||task.stage==='blueprint')
+   &&task.input.authorBackend!=='codex'&&task.input.author.provider==='openai'&&task.input.author.apiMode==='chat';
+  const sourceVisualGuidance=chatSourceFrames
+   ?' 本轮刚抽的原片图随工具回执显示。后续请求保留帧号和时点，需再次辨认画面时按原片位置回查。':'';
   const authorStarted=performance.now(),authorAttempts=task.attempts.model;
   let authorElapsedMs=0,authorModelRequests=0;
   const pictureArtifact=()=>authorPictures?{authorPicturePairing:{...authorPictures.audit,selections:savedPictureSelections,
@@ -1380,17 +1393,18 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
   await executeRun(run,{backend:task.input.authorBackend??'api',provider:task.input.author.provider,model:task.input.author.model,openAiApiMode:task.input.author.apiMode,cacheMode:'short',maxOutputTokens:8192,
    autonomousAcceptance:false,maxAcceptanceIterations:1,origin:task.input.author.origin,tools,
    messages:[{role:'user',content:authorPictures?.content(authorData)??JSON.stringify(authorData)}],
-   instructions:editTargets?'读整组的拍摄决定、马来语、实际播放顺序与证据。让达人明白下一条怎么拍和为什么。只用工具清单里的局部写入格式。给出点名位置和实际改动，现行画面、字幕和证据由宿主继承或派生。可用备注说明取舍，不自行送审或宣布通过。'
-    :`${guidance}\n服务端制作任务；只使用可用工具。临时网关故障由系统在额度内处理；不要自行换服务或重提同一技术故障。不要等待逐阶段人工指令，不能调用本机Codex、文件脚本或自签审核。先读当前工程与现行稿，不读旧稿替代当前指针。阶段目标：${scopedAuthorData.goal}${recoveredSourceOperation?' 本轮已经完成连续观察，直接使用任务所附的只读回执。':''}${feedbackSource?' 完成本轮后，在最终回复末尾附 <feedback_summary>["位置：用户希望的效果", "另一位置：另一项要求"]</feedback_summary>。用中文归并本次意见的独立修改目标，通常2至5点，每点短句；保留范围、否定和条件，不逐句照抄口语，不添加要求或声称已解决。只用于页面显示，原始意见始终是修改与审核依据。不要为摘要追加模型调用或工具。':''}`,
+   instructions:editTargets?'读整组的拍摄决定、马来语、实际播放顺序与证据。让达人明白下一条怎么拍和为什么。只用工具清单里的局部写入格式。给出点名位置和实际改动，现行画面、字幕和证据由宿主继承或派生。可用备注说明取舍，不自行送审或宣布通过。'+sourceVisualGuidance
+    :`${guidance}\n服务端制作任务；只使用可用工具。临时网关故障由系统在额度内处理；不要自行换服务或重提同一技术故障。不要等待逐阶段人工指令，不能调用本机Codex、文件脚本或自签审核。先读当前工程与现行稿，不读旧稿替代当前指针。阶段目标：${scopedAuthorData.goal}${sourceVisualGuidance}${recoveredSourceOperation?' 本轮已经完成连续观察，直接使用任务所附的只读回执。':''}${feedbackSource?' 完成本轮后，在最终回复末尾附 <feedback_summary>["位置：用户希望的效果", "另一位置：另一项要求"]</feedback_summary>。用中文归并本次意见的独立修改目标，通常2至5点，每点短句；保留范围、否定和条件，不逐句照抄口语，不添加要求或声称已解决。只用于页面显示，原始意见始终是修改与审核依据。不要为摘要追加模型调用或工具。':''}`,
    ...(task.input.humanBlueprintReview&&task.input.authorBackend==='codex'?{localProductionCodex:true as const}:{}),
    host:{signal:teachingAnalysis||referenceSelection||editTargets||authorPictures?AbortSignal.any([stage.signal,breakdownStop.signal]):stage.signal,
+    ...(chatSourceFrames?{chatSourceFrames:true as const}:{}),
     ...(picturePairing==='images'?{prepareModelMessages:reusePairedToolFrames}:{}),
     ...(teachingAnalysis?{afterFailure:sourceBreakdownFailures(breakdownStop)}:{}),
-    ...(editTargets||authorPictures?{afterFailure:async(name,args,result)=>{
+    ...(editTargets||authorPictures?{afterFailure:async(name,_args,result,submittedArgs)=>{
      if(name!=='revise_clipmentor_analysis')return;
      pendingPictureSelections.clear();
      if(!editTargets&&!String((result as {code?:string}|undefined)?.code??'').startsWith('picture_pairing_'))return;
-     const failures=recordTeachingWriteFailure(task.teachingWriteFailures,task.repairs,task.feedbackUsed,task.stage,editor.revision,args,result);
+     const failures=recordTeachingWriteFailure(task.teachingWriteFailures,task.repairs,task.feedbackUsed,task.stage,editor.revision,submittedArgs,result);
      if(!failures)return;
      const stop=stopTeachingWrite(failures);
      if(stop)breakdownStop.abort(stop);
@@ -1415,7 +1429,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
       if(pairing.selections?.length)pendingPictureSelections.set(id,pairing.selections);
      }
      return editTargets&&name==='revise_clipmentor_analysis'
-      ?resolveTeachingEdit(args,editTargets,editor.getDoc(),task.input.brief)
+      ?resolveTeachingEdit(args,editTargets,editor.getDoc(),task.input.brief,authorPictures?.localChoices)
       :referenceSelection?.resolveReferences(name,args,id)??{args};
     }}:{}),
     maxTurns:Math.max(1,task.input.budget.model-task.attempts.model),deadlineAt:productionWorkDeadline(task),
@@ -1431,7 +1445,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
      if(name==='revise_clipmentor_analysis'&&authorPictures?.evidenceWriteChangesChoices(args,editor.getDoc()))
       return {error:'本次写稿已按登记证据窗口配对，保留这些组的原片窗口。',code:'picture_pairing_evidence_changed',location:'原片拆解'};
      if(editTargets&&name==='revise_clipmentor_analysis'){
-      const prepared=prepareTeachingEdit(editor.getDoc(),args,editTargets);
+      const prepared=prepareTeachingEdit(editor.getDoc(),args,editTargets,authorPictures?.localChoices);
       if('failure' in prepared)return prepared.failure;
       assertLocalTeachingWrite=prepared.assertWrite;
       try{
@@ -1457,6 +1471,18 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
      }
      const result=await executeTool(name,args,id);
      recordSavedPictureSelections(id,args,result);
+     if(teachingAnalysis&&stage.checkpointTeachingAnalysis&&name==='revise_clipmentor_analysis'
+       &&args.action==='set_source_breakdown'&&(result as {ok?:boolean}|undefined)?.ok===true){
+      const draft=editor.getDoc();
+      const analysis=draft.clipMentorAnalysis;
+      if(isClipMentorAnalysis(analysis)&&analysis.source.asset_id===task.input.sourceAssetId
+        &&analysis.points.length&&analysis.blueprint.length&&analysis.evidence.length
+        &&analysis.source_breakdown?.review_scope?.kind==='full_source'&&copyPreparationReady(draft)
+        &&!teachingPointGaps(baselineSource(draft),draft).length&&await analysisPolicyCurrent()){
+       try{await checkpointAnalysis(draft);}
+       catch(error){breakdownStop.abort(error);throw error;}
+      }
+     }
      return result;
     }}});
   authorElapsedMs=Math.round(performance.now()-authorStarted);
@@ -1528,18 +1554,13 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
   }
   if(task.stage==='audio')await verifyProductionNarrationFiles(next,task.input.voice);
   if(teachingAnalysis){
-   if(teachingDraftPointersDigest(next)!==analysisCopyDigest)throw Error('teaching_baseline_analysis_cannot_write_copy');
-   assertReferenceRepairTeaching(retainedReferenceTeaching,next);
-   next=retireTeachingDrafts(next);
-   editor.context.commands.applyDoc(next);
-   analysisCopyDigest=teachingDraftPointersDigest(next);
-   const revision=revisionOf(next);
-   const artifact={revision,analysisRevision:analysis.revision,runId:run.id,exemplarRead,...(recoveredWrite?{recoveredAnalysisWrite:recoveredWrite}:{}),semantic_quality:'not_certified_by_structure'};
-   if(panelBlueprintRequirementsDigest(await productionReviewRequirements(task.projectId))!==baselinePolicyDigest)
+   if(!await analysisPolicyCurrent())
     return {artifact:{revision:editor.revision,reason:'review_requirements_changed'},repair:'analysis'};
-   await stage.checkpointTeachingAnalysis?.({baseRevision:editor.revision,revision,repairEpoch:task.repairs,inputDigest:analysisAuthority(policy),outputDigest:digestValue(next),artifact,analysis:next.clipMentorAnalysis!});
-   if(panelBlueprintRequirementsDigest(await productionReviewRequirements(task.projectId))!==baselinePolicyDigest)
+   const {publicationDoc,revision,artifact}=await checkpointAnalysis(next,recoveredWrite);
+   if(!await analysisPolicyCurrent())
     return {artifact:{revision:editor.revision,reason:'review_requirements_changed'},repair:'analysis'};
+   editor.context.commands.applyDoc(publicationDoc);
+   analysisCopyDigest=teachingDraftPointersDigest(publicationDoc);
    await editor.commit();
    if((await loadOfflineStoredProject(task.projectId))?.revision!==revision)throw Error('production_saved_readback_mismatch');
    return {artifact};

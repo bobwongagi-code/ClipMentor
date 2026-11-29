@@ -8,6 +8,10 @@ import {trackKind} from '../editor/timelineTypes';
 import {isSourceInventory, isTeachingSelection, isUnselectedBuyerRoles, type BuyerRole, type SourceInventory, type TeachingSelection} from './teaching-selection';
 
 export const teachingPrinciples=['buyer-first','complete-demo','same-frame','purchase-invitation'] as const;
+export const sourceBreakdownUnitFields = ['unit_id', 'original_segment_ids', 'original_source_ranges',
+  'explanation_segment_ids', 'coverage', 'revisits', 'revisit_purpose', 'placement', 'teaching_selection'] as const;
+const sourceBreakdownUnitFieldSet = new Set<string>(sourceBreakdownUnitFields);
+
 export const segmentEvidenceKinds={
  visible_evidence_ids:['visible_action','source_frame'],
  claim_evidence_ids:['original_claim'],
@@ -846,8 +850,7 @@ export function checkSourceBreakdown(doc: ProjectDoc, checkTimeline = false, che
   }
   for (const u of b.units) {
     // Preserve older extra metadata on read, but never silently treat an unknown field as plan authority.
-    const fields = new Set(['unit_id', 'original_segment_ids', 'original_source_ranges', 'explanation_segment_ids', 'coverage', 'revisits', 'revisit_purpose', 'placement', 'teaching_selection']);
-    for (const key of Object.keys(u)) if (!fields.has(key)) issue('unrecognized_unit_field', `${u.unit_id}:${key}`);
+    for (const key of Object.keys(u)) if (!sourceBreakdownUnitFieldSet.has(key)) issue('unrecognized_unit_field', `${u.unit_id}:${key}`);
     const originalRanges = originalPlaybackRanges(b, u);
     const outsideSource = originalRanges.filter(r => r[1] > a.source.duration_seconds);
     if (outsideSource.length) issue('original_playback_out_of_bounds', u.unit_id,

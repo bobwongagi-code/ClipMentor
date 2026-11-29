@@ -18,9 +18,32 @@ const range = (value:unknown):value is [number,number] => Array.isArray(value) &
  && value.every(seconds=>typeof seconds==='number' && Number.isFinite(seconds)) && value[0]>=0 && value[1]>=value[0];
 const same = (before:unknown,after:unknown) => digestValue(before)===digestValue(after);
 const rootFields = ['action','id','record'];
-const copyFields = ['line_id','narration_ms','zh'];
-const pictureFields = ['phase_index','source_range_seconds'];
-const allowedFields = (action:unknown)=>[...rootFields,...(action===copy?copyFields:pictureFields).map(key=>'record.'+key)];
+function teachingEditRecord(action: unknown, position?: string | number, choices?: number[]) {
+ const lineId = {type:'string', ...(typeof position==='string'?{enum:[position]}:{})};
+ const phaseIndex = {type:'integer', ...(typeof position==='number'?{enum:[position]}:{})};
+ if(action===copy) {
+  return {
+   properties:{line_id:lineId,narration_ms:{type:'string',minLength:1},zh:{type:'string',minLength:1}},
+   required:['line_id','narration_ms','zh'],
+  };
+ }
+ if(choices?.length) {
+  return {
+   properties:{phase_index:phaseIndex,window_choice:{type:'integer',enum:choices},window_reason:{type:'string',minLength:1}},
+   required:['phase_index','window_choice','window_reason'],
+  };
+ }
+ return {
+  properties:{phase_index:phaseIndex,source_range_seconds:{type:'array',items:{type:'number'},minItems:2,maxItems:2}},
+  required:['phase_index','source_range_seconds'],
+ };
+}
+
+export function teachingEditAllowedFields(action: unknown, choices?: number[]) {
+ return [...rootFields, ...Object.keys(teachingEditRecord(action, undefined, choices).properties).map(key=>'record.'+key)];
+}
+
+type PictureChoices = (unitId:string, phaseIndex:number)=>number[]|undefined;
 const repairStop = 'production_teaching_write_no_progress';
 export const teachingWriteStopped = (error:string|undefined) => error?.startsWith('Error: '+repairStop+' ')===true;
 
@@ -113,11 +136,8 @@ export function teachingEditMaterial(doc:ProjectDoc,targets:Target[]){
  });
 }
 
-export function teachingEditSchema(schema:AgentToolSchema,targets:Target[],pictureChoices?:(unitId:string,phaseIndex:number)=>number[]|undefined):AgentToolSchema {
+export function teachingEditSchema(schema:AgentToolSchema,targets:Target[],pictureChoices?:PictureChoices):AgentToolSchema {
  if(schema.name!==tool)return schema;
- const identifiers=(action:Target['action'],ids:Array<string|number>)=>action===copy
-  ? {line_id:{type:'string',enum:ids},narration_ms:{type:'string',minLength:1},zh:{type:'string',minLength:1}}
-  : {phase_index:{type:'integer',enum:ids},source_range_seconds:{type:'array',items:{type:'number'},minItems:2,maxItems:2}};
  return {...schema,description:'只改本轮点名的一句口播或一个现有画面窗口。宿主继承原画面、证据和未修改内容。',
   input_schema:{type:'object',additionalProperties:false,required:rootFields,properties:{
    action:{type:'string',enum:[...new Set(targets.map(target=>target.action))]},
@@ -126,32 +146,32 @@ export function teachingEditSchema(schema:AgentToolSchema,targets:Target[],pictu
     const choices=target.action===picture?pictureChoices?.(target.unitId,target.phaseIndex):undefined;
     const id=target.action===copy?target.lineId:target.phaseIndex;
     return {properties:{action:{const:target.action},id:{const:target.unitId},
-     record:{type:'object',additionalProperties:false,required:choices?['phase_index','window_choice']:target.action===copy?copyFields:pictureFields,
-      properties:choices?{phase_index:{const:id},window_choice:{type:'integer',enum:choices},window_reason:{type:'string',minLength:1}}
-       :identifiers(target.action,[id])}}};
+     record:{type:'object',additionalProperties:false,...teachingEditRecord(target.action,id,choices)}}};
    })}};
 }
 
 /** Validate before the canonical tool validator so rejected writes still get normal tool receipts. */
-export function resolveTeachingEdit(submission:unknown,targets:Target[],doc:ProjectDoc,brief:string){
+export function resolveTeachingEdit(submission:unknown,targets:Target[],doc:ProjectDoc,brief:string,pictureChoices?:PictureChoices){
  const input=row(submission)?submission:{};
  const action=input.action, record=row(input.record)?input.record:{};
  const isCopy=action===copy;
  const field=isCopy?'line_id':'phase_index';
  const positionLabel=record[field];
  const location='组 '+(text(input.id)?input.id:'未选择')+' '+(text(positionLabel)||typeof positionLabel==='number'?positionLabel:'未选择');
- const allowed=isCopy?copyFields:pictureFields;
  const unitTargets=targets.filter(target=>target.unitId===input.id);
  const operationTargets=unitTargets.filter(target=>target.action===action);
  const matches=(value:unknown)=>operationTargets.find(target=>(target.action===copy?target.lineId:target.phaseIndex)===value);
  const position=matches(record[field]);
  const alias=record[isCopy?'lineId':'phaseIndex'];
  const explicit=(value:unknown)=>isCopy?text(value):Number.isInteger(value);
- const scopeLocation=position?.location??(!explicit(positionLabel)?matches(alias)?.location:undefined)
-  ??(!explicit(positionLabel)&&!explicit(alias)&&operationTargets.length===1?operationTargets[0].location:undefined);
+ const located=position??(!explicit(positionLabel)?matches(alias):undefined)
+  ??(!explicit(positionLabel)&&!explicit(alias)&&operationTargets.length===1?operationTargets[0]:undefined);
+ const scopeLocation=located?.location;
+ const choices=located?.action===picture?pictureChoices?.(located.unitId,located.phaseIndex):undefined;
+ const allowed=Object.keys(teachingEditRecord(action,undefined,position?undefined:choices).properties);
  const failure=(code:string,error:string,fields?:string[])=>({args:input,failure:{
   code,error,location:position?.location??location,...(fields?{fields}:{}),
-  ...(scopeLocation?{scope_location:scopeLocation}:{}),allowed_fields:allowedFields(action),
+  ...(scopeLocation?{scope_location:scopeLocation}:{}),allowed_fields:teachingEditAllowedFields(action,choices),
  } satisfies WriteFailure});
  if(action!==copy&&action!==picture)return failure('operation','只可使用本轮清单所列的口播或画面局部操作。');
  const extras=[...Object.keys(input).filter(key=>!rootFields.includes(key)),
@@ -161,7 +181,9 @@ export function resolveTeachingEdit(submission:unknown,targets:Target[],doc:Proj
  if(isCopy&&(!text(record.narration_ms)||!text(record.zh)))
   return failure('copy_text','请提交非空马来语口播与中文大意。',['record.narration_ms','record.zh']);
  if(!isCopy&&!range(record.source_range_seconds))
-  return failure('window_shape','请提交有效的开始和结束秒数。',['record.source_range_seconds']);
+  return choices?.length
+   ?failure('window_shape','请用 window_choice 选择已登记的窗口。',['record.window_choice'])
+   :failure('window_shape','请提交有效的开始和结束秒数。',['record.source_range_seconds']);
  return {args:{...input,expectedRevision:doc.clipMentorAnalysis!.revision,
   actor:{operator:'task_operator',executor:'production_host',instruction:brief,identity:'local_declared_not_authenticated'},
   reason:'按独立审核点名修改 '+position.location}};
@@ -184,12 +206,15 @@ function captionLines(narration:string){
  return starts.map((start,index)=>words.slice(start,starts[index+1]).join(' '));
 }
 
-export function prepareTeachingEdit(before:ProjectDoc,args:RecordFields,targets:Target[]){
+export function prepareTeachingEdit(before:ProjectDoc,args:RecordFields,targets:Target[],pictureChoices?:PictureChoices){
  const record=args.record as RecordFields;
  const target=targets.find(entry=>entry.unitId===args.id&&entry.action===args.action
   && (entry.action===copy?entry.lineId===record.line_id:entry.phaseIndex===record.phase_index))!;
  const current=group(before,target.unitId)!;
- const fail=(code:string,error:string)=>({failure:{code,error,location:target.location,allowed_fields:allowedFields(target.action)} satisfies WriteFailure});
+ const choices=target.action===picture?pictureChoices?.(target.unitId,target.phaseIndex):undefined;
+ const fail=(code:string,error:string)=>({failure:{
+  code,error,location:target.location,allowed_fields:teachingEditAllowedFields(target.action,choices),
+ } satisfies WriteFailure});
  const lines=structuredClone(current.lines);
  const plan=structuredClone(current.plan);
  let change:RecordFields;
@@ -293,7 +318,7 @@ export function recordTeachingWriteFailure(history:TeachingWriteFailures|undefin
  const first=history?.epoch===epoch&&history.feedbackUsed===feedbackUsed?history.first:[];
  const key=JSON.stringify([request.action??null,(code==='extra_fields'&&text(result.scope_location))?result.scope_location:location,
   code,code==='extra_fields'?[]:offendingFields.sort()]);
- const permitted=Array.isArray(result.allowed_fields)?result.allowed_fields.filter(text):allowedFields(request.action);
+ const permitted=Array.isArray(result.allowed_fields)?result.allowed_fields.filter(text):teachingEditAllowedFields(request.action);
  const entry={key,stage,revision,request:submitted,failure:{error:result.error,code,location,
   ...(offendingFields.length?{fields:offendingFields}:{}),allowed_fields:permitted}};
  const repeat=first.find(saved=>saved.key===key);

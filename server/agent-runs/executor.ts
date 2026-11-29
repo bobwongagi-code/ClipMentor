@@ -1,3 +1,4 @@
+import { chatSourceFrameContext } from './chat-source-frames';
 import { handoffToolVisible } from '../../shared/clipmentor-handoff';
 import { assertRunHandoff, assertHandoffInput, recordHandoffDispatch, readHandoffPolicy } from '../clipmentor/handoff';
 import {
@@ -153,7 +154,14 @@ async function runServerTurnOnce(
 }> {
   const schemas = input.activation.current.schemas();
   const modelSchemas=schemas.map(schema=>input.activation.host?.modelSchema?.(schema)??schema);
-  const prepared = await prepareServerContext({ ...input, schemas:modelSchemas,beforeRequest:input.activation.host?.beforeRequest,
+  const host = input.activation.host;
+  const sourceFrames = host?.chatSourceFrames && input.provider === 'openai' && input.apiMode === 'chat'
+    ? chatSourceFrameContext(input.messages) : undefined;
+  const prepared = await prepareServerContext({ ...input, schemas:modelSchemas,beforeRequest:host?.beforeRequest,
+    ...(sourceFrames ? {
+      messages: sourceFrames.history,
+      transportOverheadTokens: messages => sourceFrames.mediaTokens(messages, host?.prepareModelMessages),
+    } : {}),
     beforeSummaryRequest:request=>recordHandoffDispatch(input.run,'summary',request,input.signal) });
   const tools = createServerTools(
     input.run,
@@ -162,7 +170,9 @@ async function runServerTurnOnce(
   );
   pushRunEvent(input.run, 'text-start', {});
   const options = serverProviderOptions(input.provider, input.apiMode, input.cacheMode);
-  const outgoingMessages = input.activation.host?.prepareModelMessages?.(prepared.messages) ?? prepared.messages;
+  const outgoingMessages = sourceFrames
+    ? sourceFrames.outgoing(prepared.messages, host?.prepareModelMessages)
+    : host?.prepareModelMessages?.(prepared.messages) ?? prepared.messages;
   await input.activation.host?.beforeRequest();
   const assertDispatch=await recordHandoffDispatch(input.run,'author',{backend:'api',model:input.run.model,instructions:input.instructions,messages:outgoingMessages,schemas:modelSchemas},input.signal);
   input.signal.throwIfAborted();

@@ -1,5 +1,6 @@
 import type { ToolResultPart } from 'ai';
 import { compactToolResultForModel } from './tool-result-compaction';
+import { agentArtifactRefOf } from './runtime-artifact';
 
 type ToolResultOutput = ToolResultPart['output'];
 interface FrameImage {
@@ -25,6 +26,18 @@ function frameImage(value: unknown): value is FrameImage {
     && isBase64Payload(value.base64);
 }
 
+/** Keep frame metadata once, with the pixels carried only by the media parts. */
+export function toolFrameMetadata(output: unknown): unknown {
+  if (!objectRecord(output) || !('__images' in output)) return output;
+  const { __images: _images, ...metadata } = output;
+  if (Array.isArray(_images) && Array.isArray(metadata.frames)) metadata.frames = metadata.frames.map(frame => {
+    if (!objectRecord(frame)) return frame;
+    const { base64: _base64, ...reference } = frame;
+    return reference;
+  });
+  return metadata;
+}
+
 /** Project browser tool output into the provider-visible AI SDK result contract. */
 export function toolResultModelOutput(
   output: unknown,
@@ -42,7 +55,7 @@ export function toolResultModelOutput(
     ? shaped.__images.filter(frameImage)
     : [];
   if (images.length > 0) {
-    const projected = compactToolResultForModel(output);
+    const projected = compactToolResultForModel(agentArtifactRefOf(output) ? output : toolFrameMetadata(output));
     return {
       type: 'content',
       value: [

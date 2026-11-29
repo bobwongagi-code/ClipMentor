@@ -388,9 +388,10 @@ export async function execClipMentorAnalysisTool(name: string, args: Args, ctx: 
         a.source_breakdown = structuredClone(record);
         const check = checkSourceBreakdown({ ...doc, clipMentorAnalysis: a });
         // Incomplete coverage is saved as pending so the Agent can read and repair it; invalid references are not evidence.
-        if (check.issues.some((i) => ['source_hash_missing_or_changed', 'segment_time_out_of_bounds', 'segment_evidence_kind_or_reference', 'segment_evidence_outside_range', 'point_segment_missing', 'unit_segment_missing', 'breakdown_unit_missing', 'coverage_point_missing', 'supporting_primary_missing', 'unrecognized_unit_field', 'original_playback_out_of_bounds', 'original_segment_outside_playback'].includes(i.code)
-          || i.code==='picture_plan_original_outside_evidence'&&record.units.some(unit=>unit.unit_id===i.id&&unit.revisit_purpose!==undefined)))
-          return { error: 'Resolve breakdown source/reference issues before saving', breakdown_check: check };
+        const blockingIssues = check.issues.filter((i) => ['source_hash_missing_or_changed', 'segment_time_out_of_bounds', 'segment_evidence_kind_or_reference', 'segment_evidence_outside_range', 'point_segment_missing', 'unit_segment_missing', 'breakdown_unit_missing', 'coverage_point_missing', 'supporting_primary_missing', 'unrecognized_unit_field', 'original_playback_out_of_bounds', 'original_segment_outside_playback'].includes(i.code)
+          || i.code==='picture_plan_original_outside_evidence'&&record.units.some(unit=>unit.unit_id===i.id&&unit.revisit_purpose!==undefined));
+        if (blockingIssues.length)
+          return { error: 'Resolve breakdown source/reference issues before saving', breakdown_check: check, blocking_issues: blockingIssues };
         for (const change of changes) a.audit.push({ revision: a.revision + 1, action: 'selected_point_changed',
           target_id: change.point_id, actor: args.actor, at: now, reason: JSON.stringify({ instruction_reason: args.reason, ...change }) });
         await invalidateChangedReviews(a);

@@ -21,7 +21,8 @@ export function registerInitialBreakdown(analysis: ClipMentorAnalysis, breakdown
     const evidenceIds = point.teaching_basis?.evidence_ids ?? available;
     if (linked.length !== point.segment_ids.length || !linked.length || !evidenceIds.length
       || evidenceIds.some(id => !available.includes(id) || !currentEvidence.has(id)))
-      return {error: 'breakdown_point_evidence_unbound', point_id: point.point_id};
+      return {error: 'breakdown_point_evidence_unbound', point_id: point.point_id, segment_ids: point.segment_ids,
+        next_step: '核对本点的 segment_ids。teaching_basis.evidence_ids 只选这些片段中已登记的有效证据。'};
     points.push({
       point_id: point.point_id, unit_id: unitId,
       source_range_seconds: [Math.min(...linked.map(segment => segment.source_range_seconds[0])),

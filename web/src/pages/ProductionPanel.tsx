@@ -542,7 +542,7 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
         method: 'POST', headers: { 'Content-Type': 'application/json' }, signal:AbortSignal.any([signal,AbortSignal.timeout(30_000)]),
         body: JSON.stringify({action:name,revision,boardIdentity:identity,boardPresentation:currentBoard?.presentation,renderId:task?.renderId,
           ...(name==='start'&&metricsIdentity?{confirmOpeningMetrics:metricsIdentity}:{}),
-          ...(name==='continue_blueprint_review'?{taskId:task?.taskId,sequence:task?.sequence}:{}),
+          ...(['continue_blueprint_review','continue_analysis'].includes(name)?{taskId:task?.taskId,sequence:task?.sequence}:{}),
           ...(name==='accept'?{previewWatched,languageConfirmed,visualCriteriaDigest:visual?.digest}:{}),
           ...(['approve_blueprint','produce_versions'].includes(name)?{blueprintReview:{scope:'whole_blueprint'}}:{}),
           ...(name==='revise_preview'?{text:feedback,feedbackTarget}:{}),

@@ -1,3 +1,8 @@
+import { revisionOf } from '../../src/agent/external-edit-session';
+import { isPanelBlueprintDraft, panelBlueprintRequirementsDigest, type ProductionTask } from './production-task';
+import type { HandoffPolicy } from '../../shared/clipmentor-handoff';
+import { productionWorkDeadline } from './production-shared-clock';
+import { productionReferenceStop } from './production-references';
 import type { ProjectDoc } from '../../src/editor/types';
 import { isClipMentorAnalysis } from '../../src/clipmentor/analysis';
 import { copyPreparationReady, prepareSourceBreakdownWrite } from '../../src/clipmentor/source-breakdown';
@@ -75,15 +80,71 @@ export function sourceBreakdownFailures(stop: AbortController) {
   return (name: string, args: Record<string, unknown>, result: unknown) => {
     if (name !== 'revise_clipmentor_analysis' || args.action !== 'set_source_breakdown') return;
     const failure = record(result);
-    if (failure.error !== 'Invalid source breakdown; nothing changed') return;
-    const fields = Array.isArray(failure.issues) ? failure.issues.map(entry => {
-      const { point_id, field, code } = record(entry);
-      return JSON.stringify([point_id, field, code]);
-    }).sort() : [];
-    const identity = digestValue([args.expectedRevision, fields.length ? fields : args.record]);
-    if (seen.has(identity)) stop.abort(new Error('production_source_breakdown_no_progress'));
+    let failedFields: unknown;
+    switch (failure.error) {
+      case 'Invalid source breakdown; nothing changed':
+        failedFields = Array.isArray(failure.issues) && failure.issues.length
+          ? failure.issues.map(entry => {
+            const { point_id, field, code } = record(entry);
+            return JSON.stringify([point_id, field, code]);
+          }) : args.record;
+        break;
+      case 'breakdown_point_evidence_unbound':
+        if (typeof failure.point_id !== 'string') return;
+        failedFields = failure.point_id;
+        break;
+      case 'Resolve breakdown source/reference issues before saving': {
+        const issues = failure.blocking_issues ?? record(failure.breakdown_check).issues;
+        if (!Array.isArray(issues) || !issues.length) return;
+        failedFields = issues.map(entry => {
+          const { id, code } = record(entry);
+          return JSON.stringify([id, code]);
+        });
+        break;
+      }
+      default:
+        return;
+    }
+    if (Array.isArray(failedFields)) failedFields = [...new Set(failedFields)].sort();
+    const identity = digestValue([args.expectedRevision, failure.error, failedFields]);
+    if (seen.has(identity)) stop.abort(new Error(noBreakdownProgress));
     else seen.add(identity);
   };
+}
+
+const noBreakdownProgress = 'production_source_breakdown_no_progress';
+
+export function teachingAnalysisAuthority(task: ProductionTask, policy: HandoffPolicy | null) {
+  return digestValue({brief: task.input.brief, feedback: task.blueprintFeedback,
+    feedbackRevision: task.blueprintFeedbackRevision, policy: panelBlueprintRequirementsDigest(policy)});
+}
+
+export function restoreTeachingAnalysis(task: ProductionTask, stored: ProjectDoc, revision: string) {
+  const publication = task.teachingAnalysisPublication;
+  if (!publication || publication.repairEpoch !== task.repairs ||
+      (task.projectRevision !== undefined && publication.baseRevision !== task.projectRevision) ||
+      publication.artifact.revision !== publication.revision ||
+      !isClipMentorAnalysis(publication.analysis) || publication.analysis.source.asset_id !== task.input.sourceAssetId ||
+      (revision !== publication.baseRevision && revision !== publication.revision)) return;
+
+  const source = publication.analysis.source;
+  const restored = revision !== publication.baseRevision ? stored : {
+    ...stored,
+    assets: stored.assets.map(asset => asset.id === source.asset_id && source.sourceContentHash && !asset.sourceContentHash
+      ? { ...asset, sourceContentHash: source.sourceContentHash } : asset),
+    clipMentorAnalysis: publication.analysis,
+  };
+  if (revisionOf(restored) !== publication.revision || digestValue(restored) !== publication.outputDigest) return;
+  return restored;
+}
+
+export function canContinueTeachingAnalysis(task: ProductionTask, saved: { doc: ProjectDoc; revision: string },
+  policy: HandoffPolicy | null) {
+  return task.status === 'blocked' && task.stage === 'analysis' && !task.completed.analysis && isPanelBlueprintDraft(task) &&
+    Date.now() < productionWorkDeadline(task) &&
+    ![noBreakdownProgress, productionReferenceStop, 'checkpoint_write_failed:'].some(code => task.error?.includes(code)) &&
+    task.teachingAnalysisPublication?.inputDigest === teachingAnalysisAuthority(task, policy) &&
+    !!restoreTeachingAnalysis(task, saved.doc, saved.revision);
 }
 
 /** One explicit recovery of the legacy format failure before any analysis was published. */

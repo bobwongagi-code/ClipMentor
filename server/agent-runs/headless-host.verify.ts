@@ -15,7 +15,8 @@ assert.throws(()=>resolveServerRunToolCatalog([serverFrame],false),/Non-canonica
 assert.equal(resolveServerRunToolCatalog([serverFrame],false,true)[0].name,serverFrame.name);
 assert(!canonicalServerRunToolCatalog(true,true).some(t=>t.name===serverFrame.name),'ask mode remains read-only');
 resetAgentRuntimeStoreMemory();resetServerRunStoreForTest();
-let requests=0,fail=false,failTool=false,throwTool=false,largeTool=false,repeatBreakdown=false,toolCalls=0,reservations=0;
+let requests=0,fail=false,failTool=false,throwTool=false,largeTool=false,repeatBreakdown=false,sourceFrames=false,toolCalls=0,reservations=0;
+const frameBytes=Buffer.alloc(24_000,71).toString('base64');
 const server=createServer(async(req,res)=>{
  assert(req.url?.startsWith('/llm/'),'no real model endpoint is reachable');
  let raw='';for await(const part of req)raw+=part;
@@ -24,7 +25,31 @@ const server=createServer(async(req,res)=>{
  const hasTool=body.messages.some((m:{role:string})=>m.role==='tool');
  res.writeHead(200,{'Content-Type':'text/event-stream'});
  const emit=(delta:unknown,finish_reason:string|null)=>res.write(`data: ${JSON.stringify({id:'fixture-chat',object:'chat.completion.chunk',created:0,model:'fixture',choices:[{index:0,delta,finish_reason}]})}\n\n`);
- if(repeatBreakdown){
+ if(sourceFrames){
+  const replies=body.messages.filter((message:{role:string})=>message.role==='tool');
+  const imageParts=body.messages.flatMap((message:{role:string;content:unknown})=>
+   message.role==='user'&&Array.isArray(message.content)?message.content.filter(part=>part.type==='image_url'):[]);
+  if(requests===1){
+   emit({role:'assistant',tool_calls:[
+    {index:0,id:'call_frame',type:'function',function:{name:'view_asset_frames',arguments:JSON.stringify({assetId:'fixture-video',frames:[12]})}},
+    {index:1,id:'call_read_1',type:'function',function:{name:'read_project',arguments:'{}'}},
+   ]},null);
+   emit({},'tool_calls');
+  }else if(requests===2){
+   assert.deepEqual(body.messages.slice(-4).map((message:{role:string})=>message.role),['assistant','tool','tool','user']);
+   assert.equal(imageParts.length,2,'original prompt and current frame are both native JPEG images');
+   assert.equal(imageParts[1].image_url.url,'data:image/jpeg;base64,'+frameBytes);
+   assert(!JSON.stringify(replies).includes(frameBytes),'no JPEG payload in Chat tool text');
+   assert.match(JSON.stringify(replies),/sourceTimeMs/);
+   emit({role:'assistant',tool_calls:[{index:0,id:'call_read_2',type:'function',
+    function:{name:'read_project',arguments:'{}'}}]},null);
+   emit({},'tool_calls');
+  }else{
+   assert.equal(imageParts.length,1,'old source frames do not ride subsequent author requests');
+   assert.match(JSON.stringify(replies),/fixture-video/);
+   emit({role:'assistant',content:'Done.'},null);emit({},'stop');
+  }
+ }else if(repeatBreakdown){
   const args={action:'set_source_breakdown',expectedRevision:8,reason:'Attempt '+requests,record:{},
    actor:{operator:'fixture',executor:'fixture',instruction:'Fixture only',identity:'local_declared_not_authenticated'}};
   emit({role:'assistant',tool_calls:[{index:0,id:'call_breakdown_'+requests,type:'function',
@@ -61,17 +86,43 @@ try{
  assert.match(JSON.stringify(thrownReceipt),/fixture host failure/);assert.equal(runtimeEvent(thrownReceipt).outcome?.kind,'outcome_unknown');throwTool=false;
  failTool=true;const refused=run();await executeRun(refused,input);assert.equal(refused.status,'failed');assert(refused.events.some(e=>e.type==='server-tool-diagnostic'&&JSON.stringify(e.data).includes('actual_source_binding_missing')),'machine-readable issue survives the host failure path');failTool=false;
  assert.equal(runtimeEvent(refused.events.find(e=>e.type==='server-tool-result')!).outcome?.kind,'terminal_failure');
- repeatBreakdown=true;requests=0;
- const stopRepeated=new AbortController();
- const repeated=run();
+ sourceFrames=true;requests=0;
+ const vision=run();
+ const frameSchema=canonicalServerRunToolCatalog(false,true).find(t=>t.name==='view_asset_frames')!;
+ await executeRun(vision,{...input,tools:[schema,frameSchema],messages:[{role:'user',content:[
+  {type:'text',text:'Read the source and the project.'},
+  {type:'image',image:'UVJTVA==',mediaType:'image/jpeg'},
+ ]}],host:{...input.host,chatSourceFrames:true,async execute(name){
+  if(name==='view_asset_frames')return {assetId:'fixture-video',frames:[{sourceTimeMs:400,base64:frameBytes}],
+   __images:[{frame:12,base64:frameBytes}]};
+  return {summary:'server-owned-read'};
+ }}});
+ assert.equal(vision.status,'completed',vision.error);
+ assert.equal(requests,3);
+ sourceFrames=false;
+
+ repeatBreakdown=true;
  const writeSchema=canonicalServerRunToolCatalog(false,true).find(t=>t.name==='revise_clipmentor_analysis')!;
- await executeRun(repeated,{...input,tools:[writeSchema],host:{...input.host,signal:stopRepeated.signal,afterFailure:sourceBreakdownFailures(stopRepeated),
-  async execute(){return {error:'Invalid source breakdown; nothing changed',
-   issues:[{point_id:'P1',field:'teaching_basis.exemplar',code:'expected_one_principle_id'}]};},
- }});
- assert.equal(requests,2,'the host must stop before requesting a third model response');
- assert.match(stopRepeated.signal.reason?.message??'',/production_source_breakdown_no_progress/);
- assert.equal(repeated.events.filter(e=>e.type==='server-tool-result').length,2,'both original failed results stay in the run');
+ const breakdownFailures=[
+  {error:'Invalid source breakdown; nothing changed',issues:[{point_id:'P1',field:'teaching_basis.exemplar',code:'expected_one_principle_id'}]},
+  {error:'breakdown_point_evidence_unbound',point_id:'P1'},
+  {error:'Resolve breakdown source/reference issues before saving',blocking_issues:[{code:'unrecognized_unit_field',id:'U01:line_guidance'}]},
+ ];
+ for(const failure of breakdownFailures){
+  requests=0;
+  const stopRepeated=new AbortController();
+  const repeated=run();
+  await executeRun(repeated,{...input,tools:[writeSchema],host:{...input.host,signal:stopRepeated.signal,afterFailure:sourceBreakdownFailures(stopRepeated),
+   async execute(){return failure;},
+  }});
+  assert.equal(requests,2,'the host must stop before requesting a third model response');
+  assert.match(stopRepeated.signal.reason?.message??'',/production_source_breakdown_no_progress/);
+  assert.equal(repeated.events.filter(e=>e.type==='server-tool-result').length,2,'both original failed results stay in the run');
+ }
+ const progress=new AbortController(),recordFailure=sourceBreakdownFailures(progress);
+ for(const point_id of ['P1','P2'])recordFailure(writeSchema.name,{action:'set_source_breakdown',expectedRevision:8},{...breakdownFailures[1],point_id});
+ recordFailure(writeSchema.name,{action:'set_source_breakdown',expectedRevision:9},breakdownFailures[1]);
+ assert(!progress.signal.aborted,'changing point or saving a new revision counts as progress');
  repeatBreakdown=false;
  fail=true;requests=0;const failed=run();await executeRun(failed,input);assert.equal(failed.status,'failed');assert.equal(requests,1,'no automatic retry or desktop fallback');
  requests=0;const zero=run();await executeRun(zero,{...input,host:{...input.host,async beforeRequest(){throw Error('model budget exhausted');}}});assert.equal(zero.status,'failed');assert.equal(requests,0);

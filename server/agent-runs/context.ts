@@ -78,6 +78,7 @@ export function buildServerRunPrompt(input: ServerRunMessageInput): {
 
 export interface ServerContextInput {
   beforeRequest?:()=>Promise<void>;
+  transportOverheadTokens?:(messages: readonly ModelMessage[]) => number;
   beforeSummaryRequest?:(request:Record<string,unknown>)=>Promise<(() => void)|undefined>;
   readonly run: ServerRun;
   readonly messages: readonly ModelMessage[];
@@ -127,6 +128,8 @@ export async function prepareServerContext(
         return result.text;
       },
     ));
+  const schemaTokens = estimateTextTokens(JSON.stringify(input.schemas));
+  const transportOverhead = input.transportOverheadTokens;
   const prepared = await prepareContext({
     messages: input.messages,
     system: input.instructions,
@@ -135,21 +138,22 @@ export async function prepareServerContext(
     contextWindowEstimated: input.contextWindowEstimated,
     maxInputTokens: input.maxInputTokens,
     maxOutputTokens: input.maxOutputTokens,
-    requestOverheadTokens: estimateTextTokens(JSON.stringify(input.schemas)),
+    requestOverheadTokens: transportOverhead
+      ? messages => schemaTokens + transportOverhead(messages)
+      : schemaTokens,
     ...(input.forceCompact ? { forceCompact: true } : {}),
     summarize,
   });
   if (prepared.checkpoint) {
     await persistServerCheckpoint(input.run, prepared.checkpoint);
   }
-  const schemaText = JSON.stringify(input.schemas);
   return {
     ...prepared,
     usage: {
       ...prepared.usage,
       systemTokens: estimateTextTokens(input.instructions),
       historyTokens: estimateContextTokens(input.messages),
-      toolSchemaTokens: estimateTextTokens(schemaText),
+      toolSchemaTokens: schemaTokens,
       toolCount: input.schemas.length,
     },
   };
