@@ -108,6 +108,7 @@ export interface ProductionTask {
  productionChildren?:Array<{projectId:string;taskId:string;audience:'new_contact'|'existing_partner'}>;
  sharedProduction?:{projectId:string;taskId:string;prepared?:true;endFrame?:number;digest?:string;workStartedAt?:number};
  previewReviewRetry?:{operationId:string;priorOperationId:string;renderId:string;videoSha256:string;reason:string;authorizedAt:number;readOnly?:true};
+ sourceObservationContinuation?:{operationId:string;priorOperationId:string;analysisRevision:number;reason:string};
  blueprintApproval?:{sourceProjectId:string;sourceTaskId:string;sourceRevision:string;digest:string;requirementsDigest:string;requirements?:HandoffPolicy;teachingBrief?:FrozenTeachingBrief;confirmedTeachingDigest?:string;openingPictureAdjustment?:{before:string;after:string};confirmedAt:number};
  blueprintReview?:BlueprintReviewRecord;
  finalAcceptance?:{renderId:string;watched:true;malayReviewed:true;confirmedAt:number};

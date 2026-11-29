@@ -17,6 +17,8 @@ import {createStoryboardHandler} from '../clipmentor/storyboard-api';
 import {createBlueprintReviewBoardHandler} from '../clipmentor/blueprint-review-board-api';
 import {canSeedSharedProduction,prepareSharedProduction,publishedProductionParent,queueBlueprintContinuations,readProductionOutputs} from '../clipmentor/production-continuation';
 import {authorizePreviewRetry} from '../clipmentor/production-preview-retry';
+import {authorizeSourceObservationContinuation} from '../clipmentor/production-observation-continuation';
+import {isProjectConnected} from '../external-agent/broker';
 import {canLaunchSharedFollower} from '../clipmentor/production-shared-clock';
 import {resolveUploadFile} from '../media-dir';
 import {sha256File} from '../../shared/node-content-hash';
@@ -300,7 +302,16 @@ export function clipMentorProductionPlugin(worker:StageWorker=productionStageWor
     if(body.action==='cancel'){send(202,await cancelProductionTask(task));return;}
     if(isActive(task.taskId,task.projectId))throw new Error('Production task already running');
     if(['resume','feedback','accept'].includes(String(body.action)))await publishedProductionParent(task);
-    if(['resume','feedback','retry_preview_review'].includes(body.action))releaseSlot=capacity.reserve(slotFor(task));
+    if(['resume','feedback','retry_preview_review','continue_source_observation'].includes(body.action))releaseSlot=capacity.reserve(slotFor(task));
+    if(body.action==='continue_source_observation'){
+     const [snapshot,current]=await Promise.all([loadOfflineStoredProject(task.projectId),currentPanelTask(task.projectId)]);
+     if(!snapshot||current?.taskId!==task.taskId||isProjectConnected(task.projectId))
+      throw Error('source_observation_continuation_draft_unavailable');
+     const next=await authorizeSourceObservationContinuation(task,body,snapshot);
+     next.input.author.origin=origin;next.input.reviewer.origin=origin;
+     await saveProductionControl(task,next,productionTaskStore,undefined,snapshot.doc,task.sequence);
+     launch(next);send(202,{taskId:next.taskId,projectId:next.projectId,status:'queued'});return;
+    }
     if(body.action==='retry_preview_review'){
      await publishedProductionParent(task);
      const snapshot=await loadOfflineStoredProject(task.projectId);
@@ -312,6 +323,7 @@ export function clipMentorProductionPlugin(worker:StageWorker=productionStageWor
      launch(next);send(202,{taskId:task.taskId,projectId:task.projectId,status:'queued'});return;
     }
     if(body.action==='resume'){
+     if(task.stage==='blueprint'&&task.sourceObservationContinuation)throw Error('source_observation_continuation_already_authorized');
      const blocked=blueprintRepairNotice(task);
      if(blocked)throw Error(blocked);
      if(!await requeuePanelAuthorCheck(task)){

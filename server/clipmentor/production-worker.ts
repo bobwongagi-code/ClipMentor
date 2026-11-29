@@ -671,6 +671,41 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
     ]:[],points:[],blueprint:[],transcripts:[],reviews:[],audit:[]}});
    if(!teachingAnalysis)await editor.commit();
   }
+  const importSourceObservation=async(receipt:SourceVideoReceipt)=>{
+   const before=editor.getDoc(),next=importProductionSourceEvidence(before.clipMentorAnalysis!,receipt,task.projectId);
+   if(!next)return false;
+   await invalidateChangedReviews(next);
+   const withEvidence={...before,clipMentorAnalysis:next};
+   if(!isClipMentorAnalysis(next)||!copyPreparationReady(withEvidence))
+    throw new Error('source_evidence_import_did_not_validate');
+   editor.context.commands.applyDoc(withEvidence);
+   await editor.commit();
+   task.projectRevision=editor.revision;
+   return true;
+  };
+  const continuation=task.stage==='blueprint'?task.sourceObservationContinuation:undefined;
+  if(continuation){
+   const doc=editor.getDoc(),analysis=doc.clipMentorAnalysis!;
+   if(!panelDraft||!task.input.budget.firstPassOnly||task.input.budget.maxRepairs!==0||task.repairs!==0
+    ||!task.projectRevision||analysis.revision!==continuation.analysisRevision)
+    throw Error('source_observation_continuation_draft_mismatch');
+   const {subject}=await prepareProductionBlueprint(doc);
+   const result=await executeWithRecovery('observe_clipmentor_source_video',{
+    operationId:continuation.operationId,maxRequests:1,expectedRevision:analysis.revision,
+   },'source-observation-continuation') as {ok?:boolean;current_binding?:string;receipt?:SourceVideoReceipt};
+   if(result.ok!==true||result.current_binding!=='current')
+    throw Error(result.receipt?.upstream_http_status===502?'source_observation_continuation_repeated_502':'source_observation_continuation_failed');
+   const receipt=await readSourceVideoReceipt(continuation.operationId,task.projectId,sourceVideoDependencies());
+   if(receipt.status!=='completed'||receipt.result?.validation.status!=='valid'||receipt.result.source_hash!==analysis.source.sourceContentHash
+    ||receipt.subject.revision!==subject.revision||receipt.subject.digest!==subject.digest)
+    throw Error('source_observation_continuation_result_unverified');
+   // Import neutral evidence before the normal copy-review stage, so it can
+   // review the saved draft without returning it to the author.
+   await importSourceObservation(receipt);
+   return {artifact:{revision:editor.revision,analysisRevision:editor.getDoc().clipMentorAnalysis!.revision,
+    blueprintReadiness:await productionBlueprintReadiness(editor.getDoc(),task.input.voice),sourceObservationOperation:receipt.operationId,
+    semantic_quality:'not_certified_by_structure'}};
+  }
   // Import saved neutral source evidence before author/self-check/review, not only
   // after exhausting a repair limit. Scoped repairs keep the evidence shown to the reviewer.
   // A saved observation remains readable on a confirmed continuation. Importing
@@ -680,15 +715,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
    let changed=false;
    for(const id of operations){
     const receipt=await readSourceVideoReceipt(id,task.projectId,sourceVideoDependencies());
-    const before=editor.getDoc(),next=importProductionSourceEvidence(before.clipMentorAnalysis!,receipt,task.projectId);
-    if(!next)continue;
-    await invalidateChangedReviews(next);
-    const withEvidence={...before,clipMentorAnalysis:next};
-    if(!isClipMentorAnalysis(next)||!copyPreparationReady(withEvidence))
-     throw new Error('source_evidence_import_did_not_validate');
-    editor.context.commands.applyDoc(withEvidence);
-    await editor.commit();
-    task.projectRevision=editor.revision;changed=true;
+    if(await importSourceObservation(receipt))changed=true;
    }
    if(changed&&task.stage==='copy_review')return {artifact:{revision:editor.revision,source_evidence_import:'saved_receipts'},repair:'blueprint'};
   }
