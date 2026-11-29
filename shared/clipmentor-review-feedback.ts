@@ -47,6 +47,7 @@ export const blueprintNotices={
   paused:'意见已保存，本次修改已暂停。',
   service:'制作服务暂时不可用，蓝图仍可查看。',
   checkStopped:'蓝图检查已暂停，仍可查看当前版本。',
+  sourceObservationStopped:'原片连续观察遇到网关错误（502）。可查看已保存的蓝图，独立审核尚未开始。',
   picturesPending:'部分画面待核。请看片确认这版画面能支撑讲解，再决定是否继续制作。',
   checking:'蓝图检查尚未完成，暂不能开始制作。',
 } as const

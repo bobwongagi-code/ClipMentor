@@ -10,6 +10,8 @@ import {productionWorkDeadline} from './production-shared-clock';
 import {isPanelBlueprintDraft,type ProductionTask} from './production-task';
 import {readSourceVideoReceipt,sourceVideoDependencies} from './source-video';
 
+type SavedProject=NonNullable<Awaited<ReturnType<typeof loadOfflineStoredProject>>>;
+
 function localEvidenceNotes(value:unknown,analysis:ClipMentorAnalysis){
  const invalid=()=>Error('source_observation_continuation_local_evidence_invalid');
  if(!Array.isArray(value)||!value.length||value.length>8)throw invalid();
@@ -36,20 +38,14 @@ function localEvidenceNotes(value:unknown,analysis:ClipMentorAnalysis){
  });
 }
 
-/** Bind a single explicit continuation to the exact draft that produced the durable 502. */
-export async function authorizeSourceObservationContinuation(task:ProductionTask,request:Record<string,unknown>,
- saved:NonNullable<Awaited<ReturnType<typeof loadOfflineStoredProject>>>){
- const {sequence,revision,priorOperationId,reason,confirmed}=request;
- const useLocalEvidence=request.action==='continue_blueprint_with_local_evidence';
- const budget=task.input.budget;
- if(!isPanelBlueprintDraft(task)||task.stage!=='blueprint'||task.status!=='blocked'
-  ||!budget.firstPassOnly||budget.maxRepairs!==0||task.repairs!==0||task.sourceObservationContinuation
-  ||task.error!=='Error: source_observation_failed_or_unknown'||!task.completed.analysis||task.completed.blueprint||task.completed.copy_review
-  ||task.attempts.observation!==1||(!useLocalEvidence&&task.attempts.observation>=budget.observation)||task.attempts.review!==0
-  ||(!useLocalEvidence&&request.localEvidence!==undefined)
-  ||confirmed!==true||sequence!==task.sequence||revision!==saved.revision
-  ||typeof priorOperationId!=='string'||typeof reason!=='string'||!reason.trim()||reason.length>500
-  ||Date.now()>=productionWorkDeadline(task))throw Error('source_observation_continuation_not_available');
+function stoppedBeforeIndependentReview(task:ProductionTask){
+ return isPanelBlueprintDraft(task)&&task.stage==='blueprint'&&task.status==='blocked'
+  &&!!task.completed.analysis&&!task.completed.blueprint&&!task.completed.copy_review&&task.attempts.review===0;
+}
+
+const observationEffects=(task:ProductionTask)=>Object.values(task.effects).filter(effect=>effect.kind==='observation');
+
+async function boundSourceObservationDraft(task:ProductionTask,saved:SavedProject,priorOperationId:string){
  const effect=task.effects[`blueprint:initial:0:${priorOperationId}`];
  const prior=(effect?.result as {body?:{receipt?:SourceVideoReceipt}}|undefined)?.body?.receipt;
  const analysis=saved.doc.clipMentorAnalysis;
@@ -60,19 +56,52 @@ export async function authorizeSourceObservationContinuation(task:ProductionTask
   &&receipt.raw_response_available===false&&!receipt.result;
  if(effect?.kind!=='observation'||effect.status!=='completed'||effect.operationId!==priorOperationId||prior?.requestsSent!==1||!looksLike502(prior)
   ||!analysis||analysis.analysis_id!==`production:${task.taskId}`||analysis.source.asset_id!==source?.id||source?.kind!=='video'
-  ||!source.sourceContentHash||source.sourceContentHash!==analysis.source.sourceContentHash
-  ||Object.values(task.effects).filter(entry=>entry.kind==='observation').length!==1)
+  ||!source.sourceContentHash||source.sourceContentHash!==analysis.source.sourceContentHash)
   throw Error('source_observation_continuation_receipt_mismatch');
  const receipt=await readSourceVideoReceipt(priorOperationId,task.projectId,sourceVideoDependencies());
  if(receipt.status==='completed')throw Error('source_observation_continuation_original_result_available');
  const subject=await copyReviewSubject(saved.doc);
  const binding={revision:subject.revision,digest:subject.digest,units:subject.units.map(({unit_id,candidate_id})=>({unit_id,candidate_id}))};
  const name=source.src.startsWith('/media/uploads/')?source.src.slice('/media/uploads/'.length):'';
- const file=isSafeUploadName(name)?resolveUploadFile(name):undefined;
  if(!looksLike502(receipt)||receipt.source_hash!==source.sourceContentHash||prior?.source_hash!==receipt.source_hash
   ||digestValue(prior?.subject)!==digestValue(binding)||digestValue(receipt.subject)!==digestValue(binding)
-  ||analysis.revision!==subject.revision||!file||await sha256File(file)!==receipt.source_hash)
+  ||analysis.revision!==subject.revision||!isSafeUploadName(name))
   throw Error('source_observation_continuation_draft_mismatch');
+ return {analysis,receipt,name};
+}
+
+/** A bound saved draft stays viewable after its execution window expires. */
+export async function readableSourceObservationDraft(task:ProductionTask,saved:SavedProject){
+ if(!stoppedBeforeIndependentReview(task))return false;
+ const effects=observationEffects(task);
+ const continuation=task.sourceObservationContinuation;
+ if(!effects.length||task.attempts.observation!==effects.length)return false;
+ let operations:string[];
+ if(!continuation&&task.error==='Error: source_observation_failed_or_unknown'&&effects.length===1){
+  operations=[effects[0].operationId];
+ }else if(task.error==='Error: source_observation_continuation_repeated_502'&&continuation?.operationId
+  &&continuation.priorOperationId!==continuation.operationId&&effects.length===2){
+  operations=[continuation.priorOperationId,continuation.operationId];
+ }else return false;
+ return Promise.all(operations.map(id=>boundSourceObservationDraft(task,saved,id))).then(()=>true,()=>false);
+}
+
+/** Bind a single explicit continuation to the exact draft that produced the durable 502. */
+export async function authorizeSourceObservationContinuation(task:ProductionTask,request:Record<string,unknown>,saved:SavedProject){
+ const {sequence,revision,priorOperationId,reason,confirmed}=request;
+ const useLocalEvidence=request.action==='continue_blueprint_with_local_evidence';
+ const budget=task.input.budget;
+ if(!stoppedBeforeIndependentReview(task)||task.error!=='Error: source_observation_failed_or_unknown'
+  ||task.attempts.observation!==1||!budget.firstPassOnly||budget.maxRepairs!==0
+  ||task.repairs!==0||task.sourceObservationContinuation
+  ||(!useLocalEvidence&&task.attempts.observation>=budget.observation)||(!useLocalEvidence&&request.localEvidence!==undefined)
+  ||confirmed!==true||sequence!==task.sequence||revision!==saved.revision
+  ||typeof priorOperationId!=='string'||typeof reason!=='string'||!reason.trim()||reason.length>500
+  ||Date.now()>=productionWorkDeadline(task))throw Error('source_observation_continuation_not_available');
+ if(observationEffects(task).length!==1)throw Error('source_observation_continuation_receipt_mismatch');
+ const {analysis,receipt,name}=await boundSourceObservationDraft(task,saved,priorOperationId);
+ const file=resolveUploadFile(name);
+ if(!file||await sha256File(file)!==receipt.source_hash)throw Error('source_observation_continuation_draft_mismatch');
  if(Date.now()>=productionWorkDeadline(task))throw Error('source_observation_continuation_not_available');
  const next=structuredClone(task);
  next.projectRevision=saved.revision;

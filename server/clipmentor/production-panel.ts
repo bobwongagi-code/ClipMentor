@@ -47,6 +47,7 @@ import { copyReviewDependencies } from './copy-review';
 import {frozenTeachingTopics} from './production-source-policy';
 import {readPanelSourceCriteria,readPanelSourceRegistration} from './production-panel-source-requirements';
 import {canResumeFirstGlanceReview,resumeFirstGlanceReview} from './production-blueprint-recovery';
+import {readableSourceObservationDraft} from './production-observation-continuation';
 import type {PublishedNarrationDecision} from './production-teaching-baseline';
 import {loadAgentRuntimeSidecar} from '../../src/persist/agentRuntimeStore';
 import {authorSelfCheckReceiptText,selectAuthorSelfCheckReceipt} from './production-author-self-check';
@@ -354,10 +355,12 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
       !isPanelBlueprintDraft(current)||panelAuthorCheckMatches(current,revision,panelBlueprintRequirementsDigest(currentPolicy))
         ||panelAuthorNeedsHumanReview(current,revision,panelBlueprintRequirementsDigest(currentPolicy))
         ||current.status==='awaiting_blueprint'&&panelAuthorCheckPending(current,revision,panelBlueprintRequirementsDigest(currentPolicy));
-    const draftReadable=(current:ProductionTask,revision:string,currentPolicy:HandoffPolicy|null)=>
-      draftChecked(current,revision,currentPolicy)||stoppedCandidateReadable(current,revision);
+    const draftAccess=async(current:ProductionTask,saved:Awaited<ReturnType<typeof snapshot>>,currentPolicy:HandoffPolicy|null)=>{
+      if(draftChecked(current,saved.revision,currentPolicy)||stoppedCandidateReadable(current,saved.revision))return {};
+      if(await readableSourceObservationDraft(current,saved))return {notice:blueprintNotices.sourceObservationStopped};
+    };
     // This identity belongs to the HTTP review surface, never to the authored blueprint.
-    const boardSubject=async(revision:string,currentTask=task,currentPolicy=policy)=>{
+    const boardSubject=async(revision:string,currentTask=task,currentPolicy=policy,draftNotice?:string)=>{
       const parent=currentTask?.blueprintApproval?await productionTaskStore.load(currentTask.blueprintApproval.sourceProjectId,currentTask.blueprintApproval.sourceTaskId):undefined;
       const siblingEntry=currentTask?.input.panelDelivery?.audience==='existing_partner'
         ?parent?.productionChildren?.find(entry=>entry.audience==='new_contact'):undefined;
@@ -368,10 +371,10 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
       const independentReview=currentTask&&(currentTask.status==='blocked'
         ||currentTask.input.blueprintGeneration?.visualReview==='candidate-frames-v1')
         ?candidateTeachingReview(currentTask,revision):undefined;
-      const notice=currentTask?.status==='blocked'
+      const notice=draftNotice??(currentTask?.status==='blocked'
         ?panelReviewIssue(currentTask.error)?.message??blueprintNotices.checkStopped
         :Array.isArray(artifact?.blueprint_picture_review_pending)&&artifact.blueprint_picture_review_pending.length
-          ?blueprintNotices.picturesPending:undefined;
+          ?blueprintNotices.picturesPending:undefined);
       const artifactIdentity=digestValue({version:2,projectId,taskId:currentTask?.taskId,revision,
         criteriaDigest:boundVisualCriteria(currentPolicy)?.digest,
         requirementsDigest:currentPolicy?panelBlueprintRequirementsDigest(currentPolicy):undefined,
@@ -479,10 +482,11 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
         const revision = query.get('revision');
         const saved=await snapshot();
         if (!revision || saved.revision !== revision) throw new Error('蓝图版本已变化，请刷新');
-        if(!draftReadable(task,revision,policy))throw Error('蓝图尚未完成教学自检');
+        const access=await draftAccess(task,saved,policy);
+        if(!access)throw Error('蓝图尚未完成教学自检');
         // A shared-body task owns the current teaching plan; its sibling owns only
         // the other ending. Join read-only presentation, never execution documents.
-        const subject=await boardSubject(revision);
+        const subject=await boardSubject(revision,task,policy,access.notice);
         const {identity,artifactIdentity,siblingEntry,sibling,siblingRevision,narrationDecisions,independentReview,notice}=subject;
         if(siblingEntry&&!sibling)throw Error('新建联片尾工程缺失');
         if(query.has('boardIdentity')&&query.get('boardIdentity')!==identity)throw Error('审片板已变化，请刷新');
@@ -491,10 +495,13 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
         const assertBoardCurrent=async()=>{
           const currentTask=manifestTask?await productionTaskStore.load(projectId,task.taskId):await currentPanelTask(projectId);
           const currentPolicy=await readRequirements();
-          if((await snapshot()).revision!==revision||!currentTask||currentTask.taskId!==task.taskId||active(currentTask.taskId,projectId)
-            ||!['awaiting_blueprint','blocked'].includes(currentTask.status)||!['blueprint','copy_review'].includes(currentTask.stage)
-            ||!draftReadable(currentTask,revision,currentPolicy)
-            ||(await boardSubject(revision,currentTask,currentPolicy)).identity!==identity)throw Error('审片板已变化，请刷新');
+          const current=await snapshot();
+          if(current.revision!==revision||!currentTask||currentTask.taskId!==task.taskId||active(currentTask.taskId,projectId)
+            ||!['awaiting_blueprint','blocked'].includes(currentTask.status)||!['blueprint','copy_review'].includes(currentTask.stage))
+            throw Error('审片板已变化，请刷新');
+          const currentAccess=await draftAccess(currentTask,current,currentPolicy);
+          if(!currentAccess||(await boardSubject(revision,currentTask,currentPolicy,currentAccess.notice)).identity!==identity)
+            throw Error('审片板已变化，请刷新');
         };
         if(query.has('excerpt')){
           if(query.get('excerpt')!=='1'||query.get('boardIdentity')!==identity||!isPanelBlueprintDraft(task))
@@ -579,7 +586,7 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
             if(artifact?.revision===revision)input.executionGeneration=artifact.executionGeneration as typeof input.executionGeneration;
             if(isPanelBlueprintDraft(task))input.teachingExcerptUnit=representativeTeachingExcerpt(saved.doc)?.unitId;
             const result = await renderReviewBoards(input, join(reviewBoardArtifactRoot(projectId), boardPresentationVersion, artifactIdentity), undefined, 'human');
-            if ((await snapshot()).revision !== revision || (await boardSubject(revision,task,await readRequirements())).identity!==identity || !result.artifacts[0]) throw new Error('审片板生成后蓝图已变化');
+            if ((await snapshot()).revision !== revision || (await boardSubject(revision,task,await readRequirements(),access.notice)).identity!==identity || !result.artifacts[0]) throw new Error('审片板生成后蓝图已变化');
             return result.artifacts[0].path;
           })();
           board = { identity, artifactIdentity, revision, criteriaDigest:criteria?.digest,requirementsDigest,siblingRevision,
@@ -659,7 +666,8 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
       const draft=task&&!running&&['blocked','awaiting_blueprint'].includes(task.status)&&['blueprint','copy_review'].includes(task.stage)
         ?await loadOfflineStoredProject(projectId):null;
       const draftRevision=draft?.doc.clipMentorAnalysis?.blueprint.length?draft.revision:undefined;
-      const uncheckedDraft=!!task&&!!draftRevision&&!draftReadable(task,draftRevision,policy);
+      const access=task&&draft&&draftRevision?await draftAccess(task,draft,policy):undefined;
+      const uncheckedDraft=!!draftRevision&&!access;
       const blueprintRevision=uncheckedDraft?undefined:draftRevision;
       const checked=task?.completed.copy_review?.artifact;
       const teachingBrief=blueprintRevision?productionTeachingBrief(task,policy,draft?.doc):undefined;
@@ -667,7 +675,7 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
       const needsHuman=!!blueprintRevision&&!!task&&panelAuthorNeedsHumanReview(task,blueprintRevision,panelBlueprintRequirementsDigest(policy));
       const previewReviewAvailable=!blueprintRevision||!!previewReviewCredential();
       const dualBlueprint=!!task?.input.panelDelivery&&!task.input.panelDelivery.audience;
-      const subject=blueprintRevision?await boardSubject(blueprintRevision):undefined;
+      const subject=blueprintRevision?await boardSubject(blueprintRevision,task,policy,access?.notice):undefined;
       const groups=draft?blueprintReviewGroups(draft.doc):[];
       let endings:ReturnType<typeof blueprintReviewEndings>=[];
       let reviewIssue=task?.status==='blocked'?panelReviewIssue(task.error):undefined;

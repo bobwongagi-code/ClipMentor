@@ -739,6 +739,37 @@ test('materials and a paused blueprint have no maintenance upload controls', asy
   expect(posts[0]).not.toHaveProperty('doneCriteria')
 })
 
+test('the saved blueprint is readable after an observation 502', async ({ page }) => {
+  await page.route('**/api/clipmentor/intake', route => route.fulfill({json:{
+    receipt:{projectId:'fixture',assets:['source.mp4','product.png','sales.png','cta.png'].map((name,id)=>({id:String(id),name}))},
+  }}))
+  let writes=0
+  await page.route('**/api/clipmentor/production*', route => {
+    if(route.request().method()!=='GET'){
+      writes++
+      return route.fulfill({status:409,json:{}})
+    }
+    const query=new URL(route.request().url()).searchParams
+    if(query.get('view')==='panel_board'){
+      expect(query.get('revision')).toBe('saved-candidate')
+      expect(query.get('boardIdentity')).toBe('saved-board')
+      return route.fulfill({contentType:'text/html',headers:{'X-ClipMentor-Board-Identity':'saved-board'},body:'<h1>已保存的蓝图</h1>'})
+    }
+    return route.fulfill({json:{task:{
+      taskId:'fixture-task',status:'blocked',stage:'blueprint',revision:'older-checkpoint',sequence:13,dualBlueprint:true,
+      blueprintRevision:'saved-candidate',boardIdentity:'saved-board',active:false,stopReason:'maintenance',
+      automaticRepairLimit:0,canConfirmBlueprint:false,canApproveBlueprint:false,canSubmitBlueprintOpinions:false,
+      blueprintMessage:'原片连续观察遇到网关错误（502）。可查看已保存的蓝图，独立审核尚未开始。',
+    }}})
+  })
+  await page.goto('/')
+  await expect(page.frameLocator('iframe[title="人审版蓝图"]').getByRole('heading',{name:'已保存的蓝图'})).toBeVisible()
+  await expect(page.getByText(/网关错误（502）.*独立审核尚未开始/u)).toBeVisible()
+  await expect(page.getByRole('button',{name:'提交意见'})).toBeDisabled()
+  await expect(page.getByRole('button',{name:'继续核对蓝图'})).toHaveCount(0)
+  expect(writes).toBe(0)
+})
+
 test('intake for another project uses the same neutral upload instructions', async ({page}) => {
   await page.route('**/api/clipmentor/intake',route=>route.fulfill({json:{receipt:null}}))
   await page.goto('/')

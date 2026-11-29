@@ -7,7 +7,7 @@ import fixture from './fixtures/blueprint-review-board-20261031.json';
 import type {BoardInput} from './blueprint-review-board';
 import type {ProjectDoc} from '../../src/editor/types';
 import {createMiniConnect} from '../../desktop/mini-connect';
-import {readReviewIssue} from '../../shared/clipmentor-review-feedback';
+import {blueprintNotices,readReviewIssue} from '../../shared/clipmentor-review-feedback';
 const root=await mkdtemp(join(tmpdir(),'review-board-check-')),priorData=process.env.OPENCHATCUT_DATA_DIR,realFetch=globalThis.fetch;
 process.env.OPENCHATCUT_DATA_DIR=root;let networks=0;globalThis.fetch=async()=>{networks++;throw Error('Network forbidden');};
 const hash=(v:string|Buffer)=>createHash('sha256').update(v).digest('hex'),clone=<T>(v:T):T=>structuredClone(v),exec=promisify(execFile);
@@ -852,6 +852,80 @@ try{
    assert.equal((await action('produce_versions',ready.boardIdentity,undefined,suppliedReview)).status,409);
    assert.equal((await action('produce_versions',ready.boardIdentity,undefined,{scope:'whole_blueprint'})).status,200);
    assert.equal(launched,1,'common body starts once and the second ending waits');
+  }finally{await new Promise<void>(r=>server.close(()=>r()));}
+ });
+ await test('Panel reads the saved candidate after the original observation 502 without opening production',async()=>{
+  const {withSerializedProjectStore}=await import('../plugins/project-store');
+  const {loadOfflineStoredProject}=await import('../external-agent/offline-project-store');
+  const {clipMentorProductionPlugin}=await import('../plugins/clipmentor-production');
+  const {createProductionTask,productionTaskStore}=await import('./production-task');
+  const {copyReviewSubject}=await import('../../src/clipmentor/production-gate');
+  const projectId='observation-502-board',doc=clone(bindings[0]);
+  const source=doc.clipMentorAnalysis!.source;
+  await withSerializedProjectStore(s=>s.writeEntry('project:'+projectId,doc));
+  const app=createMiniConnect(e=>{throw e;}),server=createServer((req,res)=>app.handle(req,res));
+  server.listen(0,'127.0.0.1');await once(server,'listening');
+  const origin='http://127.0.0.1:'+(server.address() as {port:number}).port;
+  let launches=0;
+  (clipMentorProductionPlugin(async()=>{launches++;throw Error('unexpected launch');}).configureServer as any)({httpServer:server,config:{server:{}},middlewares:app});
+  const api={provider:'openai' as const,model:'fixture',apiMode:'responses' as const,origin};
+  try{
+   const task=await createProductionTask({projectId,sourceAssetId:source.asset_id,product:{name:'Fixture',category:'test'},
+    author:api,reviewer:api,brief:'Fixture',humanBlueprintReview:true,
+    panelDelivery:{productAssetId:'product',productAssetHash:'a'.repeat(64),salesAssetId:'sales',ctaAssetId:'cta',ctaAssetHash:'b'.repeat(64),
+     editorialPolicy:'exemplar-v1',selectionPolicy:'v1',firstGlanceWriting:true,blueprintQuality:'v1',creatorQuality:'v1'},
+    budget:{model:10,observation:1,review:0,tts:0,render:0,preview_review:0,maxElapsedMs:120_000,maxRepairs:0,firstPassOnly:true}});
+   task.status='blocked';task.stage='blueprint';task.error='Error: source_observation_failed_or_unknown';
+   task.projectRevision=(await loadOfflineStoredProject(projectId))!.revision;
+   task.completed.analysis={at:task.createdAt,artifact:{revision:task.projectRevision}};
+   task.createdAt-=240_000;task.attempts.observation=1;
+   doc.clipMentorAnalysis!.analysis_id='production:'+task.taskId;
+   await withSerializedProjectStore(s=>s.writeEntry('project:'+projectId,doc));
+   const saved=(await loadOfflineStoredProject(projectId))!;
+   const {revision,digest,units}=await copyReviewSubject(saved.doc);
+   const subject={revision,digest,units:units.map(({unit_id,candidate_id})=>({unit_id,candidate_id}))};
+   const operationId='61f399f5-62b3-4fde-96cb-20b9ecdbaf1d';
+   const stored={projectId,subject,source_hash:source.sourceContentHash,status:'failed',phase:'gateway_request',http_status:502,requests_attempted:1};
+   const receipt={...stored,operationId,upstream_http_status:502,requestsAttempted:1,requestsSent:1,receipt_persisted:true,raw_response_available:false};
+   task.effects['blueprint:initial:0:'+operationId]={kind:'observation',status:'completed',operationId,result:{body:{receipt}}};
+   await productionTaskStore.save(task);
+   const dir=join(root,'clipmentor-source-video'),path=join(dir,operationId+'.json');
+   await mkdir(dir,{recursive:true});await writeFile(path,JSON.stringify(stored));
+   const url=(query:Record<string,string>)=>origin+'/api/clipmentor/production-task?'+new URLSearchParams({projectId,...query});
+   const headers={Origin:origin,'Sec-Fetch-Site':'same-origin','Content-Type':'application/json'};
+   const info=async()=>(await (await realFetch(url({view:'panel'}),{headers})).json()).task;
+   const board=()=>realFetch(url({view:'panel_board',revision:saved.revision,boardIdentity:result.boardIdentity}),{headers});
+   const result=await info();
+   assert.equal(result.blueprintRevision,saved.revision);
+   assert.equal(result.blueprintMessage,blueprintNotices.sourceObservationStopped);
+   assert.equal(result.automaticRepairLimit,0);
+   assert.equal(result.canConfirmBlueprint,false);
+   assert.equal(result.canApproveBlueprint,false);
+   assert.equal(result.canSubmitBlueprintOpinions,false);
+   const html=await board();
+   assert.equal(html.status,200);
+   assert.match(await html.text(),/原片连续观察遇到网关错误（502）/u);
+   await writeFile(path,JSON.stringify({...stored,subject:{...subject,digest:'f'.repeat(64)}}));
+   assert.equal((await info()).blueprintRevision,undefined,'a mismatched stored receipt cannot bind this candidate');
+   assert.equal((await board()).status,409,'a cached board cannot bypass the bound receipt');
+   assert.deepEqual(await productionTaskStore.load(projectId,task.taskId),task);
+   await writeFile(path,JSON.stringify(stored));
+   const retryId='76ce40be-a6a5-4b03-bf85-157aaac46655';
+   task.sourceObservationContinuation={priorOperationId:operationId,operationId:retryId,analysisRevision:revision,reason:'Offline fixture'};
+   task.attempts.observation=2;
+   task.projectRevision=saved.revision;
+   task.error='Error: source_observation_continuation_repeated_502';
+   task.effects['blueprint:initial:0:'+retryId]={kind:'observation',status:'completed',operationId:retryId,
+    result:{body:{receipt:{...receipt,operationId:retryId}}}};
+   await productionTaskStore.save(task);
+   assert.equal((await info()).blueprintRevision,undefined,'the second failure must have its own bound receipt');
+   await writeFile(join(dir,retryId+'.json'),JSON.stringify(stored));
+   const retried=await info();
+   assert.equal(retried.blueprintRevision,saved.revision);
+   assert.equal(retried.canConfirmBlueprint,false);
+   assert.equal(retried.canSubmitBlueprintOpinions,false);
+   assert.deepEqual(await productionTaskStore.load(projectId,task.taskId),task);
+   assert.equal(launches,0);assert.equal(networks,0);
   }finally{await new Promise<void>(r=>server.close(()=>r()));}
  });
  await test('Blocked panel blueprint feedback starts the saved revision without a resume request',async()=>{
