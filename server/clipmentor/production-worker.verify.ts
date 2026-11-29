@@ -144,6 +144,23 @@ assert.match(panelPlanning.deliveryRequirements!.instructions,/默认 layout=\{k
 assert.match(panelPlanning.deliveryRequirements!.instructions,/原海报整图等比适配，不自制替代卡/);
 assert.match(panelPlanning.deliveryRequirements!.instructions,/只有本项目原话明确要求分裁时/);
 assert.match(panelPlanning.deliveryRequirements!.instructions,/参照只比较构图，不作为上屏素材或本项目业绩事实/);
+const firstGlanceTask:ProductionTask={...task,stage:'analysis',input:{...task.input,panelDelivery:{
+ productAssetId:'product',productAssetHash:'a'.repeat(64),salesAssetId:'sales',ctaAssetId:'cta',ctaAssetHash:'b'.repeat(64),
+ firstGlanceWriting:true,blueprintQuality:'v1',
+},blueprintGeneration:{qualityRules:'v1',visualReview:'candidate-frames-v1'}}};
+const firstGlanceDoc=projectDoc(1080,1920);
+const firstGlanceInput=await productionAuthorTaskData(firstGlanceTask,firstGlanceDoc,{policy:null,references:[]});
+assert.match(firstGlanceInput.narrationBrief!.instruction,/用本组主讲点的 teaching_basis\.connection 写 first_glance/u);
+assert.match(firstGlanceInput.narrationBrief!.instruction,/分别说清看哪里、用来判断什么/u);
+assert.match(firstGlanceInput.narrationBrief!.instruction,/区分被比较的对象与共同参照/u);
+assert.match(firstGlanceInput.narrationBrief!.instruction,/原片只能让人尝试观察时，保留这个限度/u);
+assert.match(firstGlanceInput.narrationBrief!.instruction,/hook_curiosity:\{point_id,question\}/u);
+assert.deepEqual(firstGlanceInput.narrationBrief!.groups,[],'fresh analysis must not import another source\'s teaching choices');
+const legacyFirstGlanceInput=await productionAuthorTaskData({...firstGlanceTask,input:{
+ ...firstGlanceTask.input,blueprintGeneration:{qualityRules:'v1'},
+}},firstGlanceDoc,{policy:null,references:[]});
+assert.match(legacyFirstGlanceInput.narrationBrief!.instruction,/^先按原片为每组选定拍法、效果和删去的损失。/u);
+assert.doesNotMatch(legacyFirstGlanceInput.narrationBrief!.instruction,/teaching_basis\.connection/u);
 // The actual task-message entry must reject a wrong canvas before preparing a handoff.
 const wrongCanvas=structuredClone(checkDoc);wrongCanvas.timelines[0].width=1920;wrongCanvas.timelines[0].height=1080;
 const formatTask={...task,input:{...task.input,panelDelivery:{productAssetId:'p',salesAssetId:'s',ctaAssetId:'c'}}} as typeof task;

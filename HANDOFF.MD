@@ -26,6 +26,8 @@ The Green Makes test used the normal workbench intake with the actual four sourc
 
 The source-video compatibility test must finish the asynchronous Git build-stamp lookup before installing its preview-child spy. Both the previous baseline and the new runtime produced three intercepted processes for one child before this fixture correction. The check still exercises the actual production preview child's inherited configuration and blocks external calls.
 
+Green Makes follow-up: both rejected groups had a usable `teaching_basis.connection` in the saved analysis. The short `first_glance` field dropped the observation roles in G3 and reversed the comparison target and reference in G4. Current visual-contract analysis now asks the author to derive the short field from that existing connection, preserving the source limit. This changes one existing author instruction. The saved `v3-b9bfd084` payload and raw review replay with zero calls, retaining both original findings. A new isolated first pass is separately authorized with zero automatic repairs.
+
 ## 2026-11-09 · reference comparison and teaching-screen composition
 
 Goal: make actual exported screens comparable with their frozen approved references, and make each teaching screen direct attention to the object that explains the point. This is not animated blueprint thumbnails or generated replacement footage.

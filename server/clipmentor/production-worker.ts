@@ -1446,7 +1446,9 @@ export async function productionAuthorTaskData(task:ProductionTask,doc:ProjectDo
     '每组选中的 teaching_selection 分开写 decision（她怎么拍，20 字以内）、first_glance（达人一眼得到什么）、omission_loss（删掉会损失什么）。按本片可见证据写。凡例只用于借鉴判断方法。逐部位讲解的每个短标都要有自己可见的原片窗；静帧写明定格，现场动作和结果用可证明的连续窗。'}:{}),
    instruction:task.input.panelDelivery?.blueprintQuality==='v1'
     ?task.stage==='analysis'
-      ?'先按原片为每组选定拍法、效果和删去的损失。拆解原片钩子时登记 hook_curiosity:{point_id,question} 指向本组主讲。'
+      ?(task.input.blueprintGeneration?.visualReview==='candidate-frames-v1'
+       ?'用本组主讲点的 teaching_basis.connection 写 first_glance。多个画面承担不同任务时，分别说清看哪里、用来判断什么。对照时区分被比较的对象与共同参照。原片只能让人尝试观察时，保留这个限度。'
+       :'先按原片为每组选定拍法、效果和删去的损失。')+'拆解原片钩子时登记 hook_curiosity:{point_id,question} 指向本组主讲。'
       :'先从本组原片选能兑现 decision 和 first_glance 的画面，再写本组口播。先确认在所选窗里观众该看哪里、具体能看懂什么；把示范、过渡与结果分开判断。用现有 picture、context_source_ranges 和短标交接。选题变更走现有独立核验。'
     :task.stage==='analysis'
     ?'在各有主讲口播的组选题 teaching_selection.first_glance 写一条白话，讲她怎么拍、达人一眼得到什么。确实拆解原片钩子时，另填 hook_curiosity:{point_id,question}，指到本组负责钩子的主讲点，写清观众具体想弄明白什么。'
