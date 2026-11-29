@@ -53,6 +53,8 @@ try {
     assert.equal(fresh,1,'a fully cancelled verification must not become cached success');g.release();checks++;
   }
   // Actual preview plugin default dependency path: observe child env, not an injected deps.run.
+  // Finish the build stamp's Git reads before counting preview subprocesses.
+  await (await import('./production-generation')).loadedProductionGeneration;
   const launched:Array<{args:string[];env:NodeJS.ProcessEnv}>=[];
   childProcess.execFile=((_file:any,args:any,options:any,callback:any)=>{
     launched.push({args,env:options.env});queueMicrotask(()=>callback(Error('offline child intercepted')));return new EventEmitter();}) as any;
