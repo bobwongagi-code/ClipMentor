@@ -2,6 +2,9 @@
 
 ## Current · blueprint delivery, 2026-11-29
 
+- Repository workflow is defined in [AGENTS.md](AGENTS.md). Use the checkout that holds `main`, reconcile local and GitHub history before delivery, and verify the service's loaded generation separately before dispatching production.
+- Local branch cleanup leaves one `main` and two working directories. The original checkout is detached at `c8f85a94` and retains the common Git directory and dependencies used by the active checkout. The metadata-only detach preserved the index and all 112 local changes. Both workbench task lists remained available on the existing processes. The offline archives preserve the original commits and working files.
+
 - Entry: workbench **审蓝图** reads the current persisted candidate, its revision, and the exact independent response when one exists. Standalone human export uses the same selected frames and shows its saved revision. Candidate visibility and permission to start production are separate.
 - Formal JUDYDOLL stays blocked at copy review, checkpoint 19, analysis revision 18 (`v3-eadcc232`). Keep revision 17, its observation 502, and the original revision 18 review. The latest isolated visual review is a separate operation. Workbench readback retained both endings, rejected the stale request with HTTP 409, and matched all 8,641 characters of the original response.
 - All three Green Makes trials are paused. The first stopped at blueprint checkpoint 11 on two pre-copy teaching findings. The second stopped at analysis checkpoint 5 with its draft analysis in tool receipts. The latest stopped at blueprint checkpoint 7 on saved analysis revision 9 (`v3-db52a97e`). None published a Malay draft. Current scope and reproduction are in [Blueprint delivery implementation and verification](#blueprint-delivery-implementation-and-verification).
