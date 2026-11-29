@@ -20,7 +20,7 @@ Agent 从用户原话和本项目素材出发，交出值得审的蓝图。用�
 | 片尾写了商品和 Storyboard 同屏，现行结构只绑定封面。附件清单又由候选画面布局推导，漏掉布局时 PDF 也可能无项可查 | 任务先决定必交项。蓝图绑定、实际同屏、页面取回各自留证据 |
 | 网页意见曾只保存不派发。后来实际触发了返修，JUDYDOLL 到第 70 版仍停在自检 | 保留自动派发和原始反馈。每轮回看未解决义务，确认下一步能处理具体缺口。派发、内容通过和最终交付分别记录 |
 
-历史证据见 [HANDOFF.MD](HANDOFF.MD) 和 [状态机回归交接](CLIPMENTOR_STATE_HANDOFF.md)。
+历史证据见 [交接历史](CLIPMENTOR_HANDOFF_HISTORY.md) 和 [状态机回归交接](CLIPMENTOR_STATE_HANDOFF.md)。
 
 ## 冻结的执行方法
 
