@@ -746,11 +746,13 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
   if(task.stage==='export'||task.stage==='self_check'){check();await notifySavedExport();}
   check();
   if(task.input.panelDelivery?.blueprintQuality==='v1'){
-   const {creatorRules,...generation}=await loadedProductionGeneration;
+   const {creatorRules,analysisRegistration:_loadedAnalysisRegistration,...generation}=await loadedProductionGeneration;
    check();await published();check();
    const history=task.executionGenerations??[];
    const started=history.length||task.attempts.model>0||task.repairs>0||task.status!=='queued';
-   task.executionGenerations=[...history,{...generation,...(task.input.panelDelivery.creatorQuality==='v1'?{creatorRules:task.input.blueprintGeneration?.creatorRules??'creator-teaching-v2',loadedCreatorRules:creatorRules}:{}),checkpoint:task.sequence+1,repairEpoch:task.repairs,
+   const analysisRegistration=task.input.blueprintGeneration?.analysisRegistration;
+   task.executionGenerations=[...history,{...generation,...(analysisRegistration?{analysisRegistration}:{}),
+    ...(task.input.panelDelivery.creatorQuality==='v1'?{creatorRules:task.input.blueprintGeneration?.creatorRules??'creator-teaching-v2',loadedCreatorRules:creatorRules}:{}),checkpoint:task.sequence+1,repairEpoch:task.repairs,
     stage:task.stage,kind:started?'resume':'start'}];
   }
   task.status='running';delete task.error;await save();

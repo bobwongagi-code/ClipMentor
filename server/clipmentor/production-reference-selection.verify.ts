@@ -45,6 +45,16 @@ if(!fixture){
  delete analysis.source_breakdown;
  analysis.points=[];
  analysis.blueprint=[];
+ const {registerInitialBreakdown}=await import('../../src/clipmentor/initial-breakdown');
+ const repeated=structuredClone(baseline);
+ const shared=repeated.units[0].coverage[0];
+ repeated.units[1].coverage.push({...shared,treatment:'visual_only',reason:'The second clip reuses the first comparison as context'});
+ const projection=registerInitialBreakdown(analysis,repeated);
+ assert(!('error' in projection));
+ assert.equal(projection.points.filter(point=>point.point_id===shared.point_id).length,1);
+ assert.deepEqual(projection.units.filter(unit=>unit.point_ids.includes(shared.point_id)).map(unit=>unit.unit_id),
+  [repeated.units[0].unit_id]);
+ assert(repeated.units[1].coverage.some(entry=>entry.point_id===shared.point_id),'preserve the repeated modern coverage');
  const store=new MemoryPersistence(initial);
  const session=await openHeadlessEditor({...opts,persistence:store,registerInitialBreakdown:true});
  try{
@@ -473,6 +483,7 @@ try{
  await advanceProductionTask(task,paused,tasks);
  assert.equal(task.executionGenerations?.[0].kind,'start');
  assert.equal(task.executionGenerations?.[0].referenceRules,'registered-v1');
+ assert.equal(task.executionGenerations?.[0].analysisRegistration,undefined,'loading new code keeps an older task on its frozen registration contract');
  assert.equal(checkpoints[0].executionGenerations?.[0].checkpoint,checkpoints[0].sequence);
  task.repairs=1;
  current=structuredClone(task);

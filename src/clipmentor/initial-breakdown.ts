@@ -10,9 +10,7 @@ export function registerInitialBreakdown(analysis: ClipMentorAnalysis, breakdown
   const owners = new Map<string, string>();
   for (const unit of breakdown.units) {
     for (const coverage of unit.coverage) {
-      if (coverage.treatment === 'omit') continue;
-      if (owners.has(coverage.point_id)) return {error: 'breakdown_point_has_multiple_units', point_id: coverage.point_id};
-      owners.set(coverage.point_id, unit.unit_id);
+      if (coverage.treatment !== 'omit' && !owners.has(coverage.point_id)) owners.set(coverage.point_id, unit.unit_id);
     }
   }
   for (const point of breakdown.points) {
@@ -35,11 +33,12 @@ export function registerInitialBreakdown(analysis: ClipMentorAnalysis, breakdown
     });
   }
   for (const unit of breakdown.units) {
-    const pointIds = unit.coverage.filter(coverage => coverage.treatment !== 'omit').map(coverage => coverage.point_id);
-    const lead = breakdown.points.find(point => pointIds.includes(point.point_id) && point.role === 'primary')
-      ?? breakdown.points.find(point => pointIds.includes(point.point_id));
+    const covered = unit.coverage.filter(coverage => coverage.treatment !== 'omit').map(coverage => coverage.point_id);
+    const lead = breakdown.points.find(point => covered.includes(point.point_id) && point.role === 'primary')
+      ?? breakdown.points.find(point => covered.includes(point.point_id));
     if (!lead) return {error: 'breakdown_unit_without_selected_point', unit_id: unit.unit_id};
-    units.push({unit_id: unit.unit_id, point_ids: pointIds,
+    // An old point index has one owning unit. Modern readers use all coverage in the breakdown.
+    units.push({unit_id: unit.unit_id, point_ids: covered.filter(id => owners.get(id) === unit.unit_id),
       intent_zh: unit.teaching_selection?.decision ?? lead.teaching_question, line_guidance: ''});
   }
   return {points, units};
