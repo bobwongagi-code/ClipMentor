@@ -15,6 +15,7 @@ import {frozenParameterEdits} from '../../src/clipmentor/execution-parameters';
 import {productionTeachingPresentation} from './production-teaching-presentation';
 import {assertLocalFeedbackPreservation,feedbackProjectDigest,captureBlueprintFeedbackSummary} from './production-feedback';
 import {guardBlueprintOpinionWrite} from './production-blueprint-opinions';
+import {assertTeachingRepairProgress,assertTeachingRepairScope,copyTeachingRepairScope,createTeachingRepairScope,mergeTeachingRepairBreakdown,repairReflectionInput,unlocatedTeachingRepair,writableTeachingUnits,type TeachingRepairScope} from './production-teaching-repair-scope';
 import {confirmedCopyReviewScopeConflict,currentExecutionPreparation,currentReviewRepair,needsVisualReviewCompletion} from './execution-view';
 import {createHash} from 'node:crypto';
 import {digestValue} from '../agent-runs/store-values';
@@ -254,7 +255,7 @@ export async function prepareProductionCopyReview(
 
 async function runProductionCopyReview({
  task,stage,editor,doc,policy,criteria,prepared,teachingBriefDigest,baselinePolicyDigest,confirmedSelection,approvedDraft,
- teachingDigest,pictureReviewPending,panelScope,panelDraft,strictEditorial,executeWithRecovery,operation,
+ teachingDigest,pictureReviewPending,panelScope,panelDraft,strictEditorial,executeWithRecovery,operation,reviewScope,
 }:{
  task:ProductionTask;
  stage:StageContext;
@@ -274,6 +275,7 @@ async function runProductionCopyReview({
  strictEditorial:boolean;
  executeWithRecovery:(name:string,args:Record<string,unknown>,id:string)=>Promise<unknown>;
  operation:(scope:string)=>string;
+ reviewScope?:TeachingRepairScope;
 }):Promise<StageResult>{
  const a=doc.clipMentorAnalysis!;
  const authorCriteria=productionAuthorCriteria(task,policy,doc),authorCriteriaDigest=digestValue(authorCriteria);
@@ -297,7 +299,11 @@ async function runProductionCopyReview({
     inputDigest:pdf.inputDigest,status:'complete_pdf_bytes_verified_for_this_source',
     note:'交付布局的 attachment 素材字段标识绑定的原片 Storyboard。独立 PDF 已由宿主读取，成片确认时经随片附件入口交付。'};
   }
-  const check=await checkProductionAuthorBlueprint(task,stage,doc,prepared,await editor.loadSkill('clipmentor','references/blueprint-self-check.md'),authorCriteria,hostDeliveryEvidence,panelDraft);
+  const authorPrepared=reviewScope?{...prepared,rawPacket:{...prepared.rawPacket,
+   units:prepared.rawPacket.units.filter(unit=>reviewScope.reviewUnits.includes(unit.unit_id))},
+   reviewed:{...prepared.reviewed,packet:{...prepared.reviewed.packet,
+    units:prepared.reviewed.packet.units.filter(unit=>reviewScope.reviewUnits.includes(unit.unit_id))}}}:prepared;
+  const check=await checkProductionAuthorBlueprint(task,stage,doc,authorPrepared,await editor.loadSkill('clipmentor','references/blueprint-self-check.md'),authorCriteria,hostDeliveryEvidence,panelDraft);
   if(check.digest!==digest)throw new Error('blueprint_author_self_check_stale');
   const issues=blockingAuthorBlueprintChecks(check.checks,panelDraft&&strictEditorial);
   const incompleteAttachment=panelDraft&&strictEditorial&&!!check.referenceIssues?.length;
@@ -533,6 +539,8 @@ function productionAuthorToolExecutor({
 export const productionStageWorker:StageWorker=async(task,stage)=>{
  let reflowBaseline:ProjectDoc|undefined;
  const panelDraft=isPanelBlueprintDraft(task);
+ const repairScope=panelDraft&&!task.blueprintFeedback&&!task.blueprintOpinions
+  ?task.repairContext?.teaching_repair_scope as TeachingRepairScope|undefined:undefined;
  const savedNarrationFindings=task.repairContext?.narration_repair_findings;
  if(panelDraft&&task.stage==='blueprint'&&Array.isArray(savedNarrationFindings)
   &&savedNarrationFindings.some(finding=>!finding?.baseline_criterion))
@@ -591,6 +599,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
      throw error;
     }
    }
+   if(repairScope)assertTeachingRepairScope(repairScope,next);
    if(analysisCopyDigest&&teachingDraftPointersDigest(next)!==analysisCopyDigest)throw Error('teaching_baseline_analysis_cannot_write_copy');
    assertQualifiedWrite?.(next);
   }}:{}),
@@ -619,6 +628,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
  };
  const operation=(scope:string)=>{const h=createHash('sha256').update(`${task.taskId}:${task.stage}:${task.repairs}:${task.feedbackUsed}:${scope}`).digest('hex');return `${h.slice(0,8)}-${h.slice(8,12)}-4${h.slice(13,16)}-8${h.slice(17,20)}-${h.slice(20,32)}`;};
  try{
+  if(repairScope)assertTeachingRepairScope(repairScope,editor.getDoc());
   if(teachingAnalysis)retainedReferenceTeaching=retainedReferenceRepairTeaching(editor.getDoc(),task);
   assertConfirmedTeaching(editor.getDoc());
   const teachingPublication=teachingAnalysis?task.teachingAnalysisPublication:undefined;
@@ -826,6 +836,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
   const rebuild=panelDraft?task.repairContext?.teaching_rebuild as TeachingRebuild|undefined:undefined;
   const baselineRequirements=productionAuthorCriteria(task,policy,doc);
   const baselinePolicyDigest=panelBlueprintRequirementsDigest(policy);
+  if(repairScope&&repairScope.requirements!==baselinePolicyDigest)throw Error(unlocatedTeachingRepair);
   const baselineSource=(next:ProjectDoc)=>teachingBaselineSource(next,task,baselineRequirements,policy?.brief.objective,
    references.length?digestValue(references):undefined);
   let teachingDigest:string|undefined;
@@ -923,14 +934,16 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
     }
    }
    let checked:Awaited<ReturnType<typeof checkTeachingBaseline>>;
+   const reviewScope=task.stage==='copy_review'?copyTeachingRepairScope(repairScope):repairScope;
+   if(reviewScope?.stage===task.stage)assertTeachingRepairProgress(reviewScope,doc,task.stage as 'blueprint'|'copy_review');
    const visualReview=panelDraft&&task.stage==='copy_review'&&task.input.blueprintGeneration?.visualReview==='candidate-frames-v1';
    const visuals=visualReview?{revision:editor.revision,frames:await blueprintReviewPictures(doc,
-    AbortSignal.any([stage.signal,AbortSignal.timeout(30_000)])).catch(error=>{
+    AbortSignal.any([stage.signal,AbortSignal.timeout(30_000)]),reviewScope?.reviewUnits).catch(error=>{
     if(stage.signal.aborted||error instanceof BlueprintReviewSourceError)throw error;
     task.repairContext={...task.repairContext,blueprint_picture_review_error:error instanceof Error?error.message:String(error)};
     return [];
    })}:undefined;
-   try{checked=await checkTeachingBaseline(task,stage,source,baselinePolicyDigest,teachingDefinition,visuals);}
+   try{checked=await checkTeachingBaseline(task,stage,source,baselinePolicyDigest,teachingDefinition,visuals,reviewScope);}
    catch(error){
     if(!creatorDecisions||!(error instanceof Error)||error.message!=='creator_review_criteria_invalid')throw error;
     const prefix=`${task.stage}:${task.feedbackUsed?'feedback':'initial'}:${task.repairs}:teaching-baseline:`;
@@ -946,13 +959,30 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
    if(source.narrationTargets?.length&&checked.review.units.some(unit=>unit.status!=='ok'&&
     !unit.point_checks?.some(point=>point.status!=='ok')))
      throw Error('teaching_final_narration_unit_finding_unbound');
-   const unitIssues=checked.review.units.filter(unit=>unit.status!=='ok').map(unit=>unit.unit_id+' '+unit.reason);
+   const failedUnits=checked.review.units.filter(unit=>unit.status!=='ok');
+   const unitIssues=failedUnits.map(unit=>unit.unit_id+' '+unit.reason);
+   const scopedRepair=(result:StageResult,findings:{unitId:string;reason:string}[],reviewOnly=false):StageResult=>{
+    if(task.input.blueprintGeneration?.visualReview!=='candidate-frames-v1'||task.blueprintFeedback||task.blueprintOpinions||result.pause)return result;
+    const artifact={...result.artifact,teaching_baseline_digest:checked.digest};
+    try{
+     if(source.creatorWorksheet&&!checked.review.creator_checks)throw Error(unlocatedTeachingRepair);
+     const report=reviewOnly?{...checked.review,affected_unit_ids:checked.review.affected_unit_ids?.filter(id=>!reviewScope?.reviewUnits.includes(id))}:checked.review;
+     const scope=createTeachingRepairScope(doc,editor.revision,baselinePolicyDigest,
+      task.stage==='copy_review'?'copy_review':'blueprint',report,checked.operationId,checked.reviewFrames??[],findings,repairScope,reviewOnly);
+     return {...result,artifact:{...artifact,teaching_repair_scope:scope}};
+    }catch(error){
+     return {artifact,pause:error instanceof Error?error.message:unlocatedTeachingRepair};
+    }
+   };
    const wholeIssue=wholeFilmIssue(checked.review.whole_film),confirmedIssue=confirmedTeachingIssue(checked.review);
    if(confirmedIssue&&!wholeIssue)throw Error('teaching_confirmed_scope_requires_maintenance:'+confirmedIssue);
    const topicIssues=[wholeIssue,confirmedIssue]
     .filter(issue=>!!issue).map(issue=>'整片选题 '+issue);
    const issues=[...topicIssues,...unitIssues];
-   if(issues.length)return repairBaseline(issues.join('；'),teachingRebuild(source,doc,checked.review,rebuild));
+   if(issues.length){
+    const result=repairBaseline(issues.join('；'),teachingRebuild(source,doc,checked.review,rebuild));
+    return scopedRepair(result,failedUnits.map(unit=>({unitId:unit.unit_id,reason:unit.reason})));
+   }
    const narrationIssues=checked.review.narration_checks?.filter(answer=>answer.status!=='ok')??[];
    if(creatorDecisions){
     const relationshipKeys=new Map([...relationshipGroups.keys()].flatMap(unitId=>{
@@ -976,7 +1006,10 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
       incorrectBindings.length||task.stage==='blueprint'||blockingIssues.some(issue=>issue.key.endsWith(':analogy'))?'analysis':'blueprint',blockingIssues);
      if((usesCreatorRubric(task.input)||blockingIssues.some(issue=>issue.repeatKey))&&narrationIssues.length&&narrationIssues.every(answer=>answer.baseline_criterion))
       Object.assign(result.artifact,narrationRepairArtifact(narrationIssues));
-     return result;
+     return scopedRepair(result,[
+      ...blockingIssues.map(issue=>({unitId:source.units.find(unit=>issue.key.startsWith(unit.unit_id+':'))?.unit_id??'',reason:issue.reason})),
+      ...narrationIssues.map(issue=>({unitId:issue.unit_id,reason:issue.reason})),
+     ]);
     }
     if(unresolvedPictures.length)pictureReviewPending=unresolvedPictures;
    }
@@ -1000,8 +1033,11 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
      task.repairContext=productionRepairContext(task.repairContext,artifact);
      throw Error('teaching_final_narration_repair_no_progress: 同一讲解缺口重复出现，已保留候选和回执，待维护侧核对。'+repeated.unit_id+' '+repeated.reason);
     }
-    return {artifact,repair:'blueprint'};
+    return scopedRepair({artifact,repair:'blueprint'},narrationIssues.map(issue=>({unitId:issue.unit_id,reason:issue.reason})));
    }
+   const newAffected=checked.review.affected_unit_ids?.filter(id=>reviewScope&&!reviewScope.reviewUnits.includes(id));
+   if(reviewScope&&newAffected?.length)
+    return scopedRepair({artifact:{revision:editor.revision},repair:task.stage as 'blueprint'|'copy_review'},[],true);
    teachingDigest=checked.digest;
    if(task.stage==='blueprint'&&panelScope){
     let qualifiedCopy=teachingDraftPointersDigest(doc);
@@ -1024,7 +1060,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
    if(!('prepared' in copyInput))return copyInput;
    return await runProductionCopyReview({task,stage,editor,doc,policy,criteria,prepared:copyInput.prepared,teachingBriefDigest,
     baselinePolicyDigest,confirmedSelection:!!teachingBrief?.confirmedGroups,approvedDraft,
-    teachingDigest,pictureReviewPending,panelScope,panelDraft,strictEditorial,executeWithRecovery,operation});
+    teachingDigest,pictureReviewPending,panelScope,panelDraft,strictEditorial,executeWithRecovery,operation,reviewScope:copyTeachingRepairScope(repairScope)});
   }
   if(['audio','edit','export','self_check'].includes(task.stage)){
    assertSharedProduction(task,doc);
@@ -1243,16 +1279,28 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
   const executeTool=productionAuthorToolExecutor({task,editor,panelDraft,panelScope,pictureOnlyRepair,sourceObservationAllowed,
    source:a.source,hasQualifiedTeaching:()=>writingSelectionDigest(editor.getDoc(),!!creatorDecisions)===teachingDefinition,
    executeWithRecovery,requestObservation,preparePanelAssets});
+  const writableUnits=repairScope&&writableTeachingUnits(repairScope);
+  const copyWrites=['set_copy_candidate','set_picture_plan','select_copy_lines'];
+  const scopedAuthorData=repairScope?{...taskData,teachingRepair:repairReflectionInput(repairScope,editor.getDoc()),
+   ...(taskData.narrationBrief?{narrationBrief:{...taskData.narrationBrief,groups:taskData.narrationBrief.groups.filter(group=>writableUnits?.includes(group.unit_id))}}:{})}:taskData;
   await executeRun(run,{backend:task.input.authorBackend??'api',provider:task.input.author.provider,model:task.input.author.model,openAiApiMode:task.input.author.apiMode,cacheMode:'short',maxOutputTokens:8192,
    autonomousAcceptance:false,maxAcceptanceIterations:1,origin:task.input.author.origin,tools,
-   messages:[{role:'user',content:JSON.stringify(referenceSelection?{...taskData,
+   messages:[{role:'user',content:JSON.stringify(referenceSelection?{...scopedAuthorData,
     assetChoices:referenceSelection.assetChoices(),
-    referenceInstructions:'引用素材、证据、帧、观察和来源时，只选当前登记清单的数字 selection。用 read_clipmentor_references 按 kind 查询或翻页。填证据的 source_ids 时，查询 kind:"source" 并用 evidenceKind 选本条证据的类型。此规则覆盖技能示例中的字符串 ID。布局、拆解、逐句画面等嵌套字段也传编号，代码会写回完整 ID。visible_action 的 supporting_evidence_ids 和 Storyboard 的 source_frames 选择 frame，其他支持证据选 evidence。新证据省略 evidence_id，由工具登记；登记后再选择引用。收到 referenceRetry 时保留同一操作的其余参数，按候选补调一次。'}:taskData)}],
+    referenceInstructions:'引用素材、证据、帧、观察和来源时，只选当前登记清单的数字 selection。用 read_clipmentor_references 按 kind 查询或翻页。填证据的 source_ids 时，查询 kind:"source" 并用 evidenceKind 选本条证据的类型。此规则覆盖技能示例中的字符串 ID。布局、拆解、逐句画面等嵌套字段也传编号，代码会写回完整 ID。visible_action 的 supporting_evidence_ids 和 Storyboard 的 source_frames 选择 frame，其他支持证据选 evidence。新证据省略 evidence_id，由工具登记；登记后再选择引用。收到 referenceRetry 时保留同一操作的其余参数，按候选补调一次。'}:scopedAuthorData)}],
    instructions:`${guidance}\n服务端制作任务；只使用可用工具。临时网关故障由系统在额度内处理；不要自行换服务或重提同一技术故障。不要等待逐阶段人工指令，不能调用本机Codex、文件脚本或自签审核。先读当前工程与现行稿，不读旧稿替代当前指针。阶段目标：${goal}${recoveredSourceOperation?' 本轮已经完成连续观察，直接使用任务所附的只读回执。':''}${feedbackSource?' 完成本轮后，在最终回复末尾附 <feedback_summary>["位置：用户希望的效果", "另一位置：另一项要求"]</feedback_summary>。用中文归并本次意见的独立修改目标，通常2至5点，每点短句；保留范围、否定和条件，不逐句照抄口语，不添加要求或声称已解决。只用于页面显示，原始意见始终是修改与审核依据。不要为摘要追加模型调用或工具。':''}`,
    ...(task.input.humanBlueprintReview&&task.input.authorBackend==='codex'?{localProductionCodex:true as const}:{}),
    host:{signal:teachingAnalysis||referenceSelection?AbortSignal.any([stage.signal,breakdownStop.signal]):stage.signal,
     ...(teachingAnalysis?{afterFailure:sourceBreakdownFailures(breakdownStop)}:{}),
-    ...(referenceSelection?{modelSchema:referenceSelection.modelSchema,resolveReferences:referenceSelection.resolveReferences}:{}),
+    ...(referenceSelection?{modelSchema:schema=>{
+     const selected=referenceSelection.modelSchema(schema);
+     if(!writableUnits||schema.name!=='revise_clipmentor_analysis')return selected;
+     const prior=selected.input_schema.allOf;
+     return {...selected,input_schema:{...selected.input_schema,allOf:[...(Array.isArray(prior)?prior:[]),{
+      if:{required:['action'],properties:{action:{enum:copyWrites}}},
+      then:{required:['id'],properties:{id:{type:'string',enum:writableUnits}}},
+     }]}};
+    },resolveReferences:referenceSelection.resolveReferences}:{}),
     maxTurns:Math.max(1,task.input.budget.model-task.attempts.model),deadlineAt:productionWorkDeadline(task),
     normalizeArgs:(name,args)=>name==='load_skill'&&typeof args.limit==='number'&&Number.isSafeInteger(args.limit)&&args.limit>48000
      ?{...args,limit:48000}:args,
@@ -1260,9 +1308,18 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
      if(opinionStop)throw opinionStop;
      return stage.effect('model',`author-${task.attempts.model}`,async()=>null).then(()=>undefined);
     },
-    execute:async(name,args,id)=>name===productionReferenceTool&&referenceSelection
-     ?referenceSelection.list(args.kind as typeof productionReferenceKinds[number],Number(args.offset??0),args.timelineId as string|undefined,
-      args.referenceRetry as number|undefined,args.evidenceKind as Parameters<typeof referenceSelection.list>[4]):executeTool(name,args,id)}});
+    execute:async(name,args,id)=>{
+     if(name===productionReferenceTool&&referenceSelection)return referenceSelection.list(args.kind as typeof productionReferenceKinds[number],
+      Number(args.offset??0),args.timelineId as string|undefined,args.referenceRetry as number|undefined,args.evidenceKind as Parameters<typeof referenceSelection.list>[4]);
+     if(repairScope&&name==='revise_clipmentor_analysis'){
+      if(copyWrites.includes(String(args.action))&&!writableUnits?.includes(String(args.id)))return {error:'此组已冻结，不能写入。'};
+      if(task.stage==='analysis'&&args.action==='set_source_breakdown'&&args.record&&typeof args.record==='object'&&!Array.isArray(args.record)){
+       try{args={...args,record:mergeTeachingRepairBreakdown(repairScope,editor.getDoc(),args.record as Record<string,unknown>)};}
+       catch(error){return {error:error instanceof Error?error.message:unlocatedTeachingRepair};}
+      }
+     }
+     return executeTool(name,args,id);
+    }}});
   breakdownStop.signal.throwIfAborted();
   if(opinionStop)throw opinionStop;
   if(panelDraft&&task.stage==='blueprint'&&writingSelectionDigest(editor.getDoc(),!!creatorDecisions)!==teachingDefinition){
@@ -1277,6 +1334,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
   if(recoveredWrite)await stage.assertCurrent?.();
   captureBlueprintFeedbackSummary(task,feedbackSource,run.events.filter(event=>event.type==='text-delta').map(event=>(event.data as {text?:string}).text??'').join(''));
   let next=editor.getDoc();const analysis=next.clipMentorAnalysis;
+  if(repairScope)assertTeachingRepairScope(repairScope,next);
   if(!isClipMentorAnalysis(analysis)||!analysis.points.length||!analysis.blueprint.length||!analysis.evidence.length)throw new Error('analysis_stage_incomplete');
   if(task.stage==='blueprint'){
    if(panelDraft){

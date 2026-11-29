@@ -1,6 +1,7 @@
 import type {ProductionTask} from './production-task';
 import {createHash} from 'node:crypto';
 import {productionReferenceStop} from './production-references';
+import {reviewMessages} from '../../shared/clipmentor-review-feedback';
 
 /** Decisions over existing facts only. These routes are candidates, never permissions:
  * the worker must still verify current source, receipts, ownership and budgets. */
@@ -110,7 +111,8 @@ const creatorQualityStopped=(task:Pick<ProductionTask,'status'|'error'>)=>
  task.status==='blocked'&&/^Error: (?:creator_quality_repair_no_progress |creator_opening_metrics_unconfirmed:|creator_incomplete_review_with_rejection$)/u.test(task.error??'');
 
 export function blueprintRepairStopped(task:Pick<ProductionTask,'status'|'error'>){
- return pictureRepairStopped(task)||narrationRepairStopped(task)||sourceAnalysisStopped(task)||creatorQualityStopped(task);
+ return pictureRepairStopped(task)||narrationRepairStopped(task)||sourceAnalysisStopped(task)||creatorQualityStopped(task)
+  ||task.status==='blocked'&&task.error?.endsWith(reviewMessages.repairScopeUnlocated)===true;
 }
 export function blueprintRepairNotice(task:Pick<ProductionTask,'status'|'error'|'repairContext'>){
  if(creatorQualityStopped(task))return task.error?.includes('creator_opening_metrics_unconfirmed')

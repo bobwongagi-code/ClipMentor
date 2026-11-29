@@ -19,6 +19,7 @@ export function panelReviewIssue(error:unknown){
  if(error instanceof PanelReviewIssue)return readReviewIssue(error);
  if(typeof error!=='string'&&!(error instanceof Error))return;
  const message=typeof error==='string'?error:error.message;
+ if(message.endsWith(copy.repairScopeUnlocated))return {kind:'content',message:copy.repairScopeUnlocated} as const;
  if(/^(?:Error: )?production_reference_retry_no_progress$/.test(message)
   ||/(?:^|[（(;；]\s*)revise_clipmentor_analysis: reference_retry_binding_changed(?=$|[)）;；])/u.test(message))
   return {kind:'binding',message:copy.analysisReferencePaused} as const;

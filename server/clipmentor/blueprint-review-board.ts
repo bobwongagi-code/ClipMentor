@@ -317,9 +317,9 @@ export function requiredReviewViewIssues(plans:ReviewBoardPlan[],views:SourceRev
 }
 
 /** Review the same selected images, plus the edges of motion windows whose cut can change the lesson. */
-export async function blueprintReviewPictures(doc:ProjectDoc,signal?:AbortSignal){
+export async function blueprintReviewPictures(doc:ProjectDoc,signal?:AbortSignal,unitIds?:readonly string[]){
  const {plans,assets}=planReviewBoards({value:doc,sha256:hash(JSON.stringify(doc)),hashMode:'project',assertUnchanged:async()=>{}});
- const rows=humanBoardRows(plans).filter(row=>row.stage==='explanation');
+ const rows=humanBoardRows(plans).filter(row=>row.stage==='explanation'&&(!unitIds||unitIds.includes(row.unit_id)));
  const temp=await mkdtemp(join(tmpdir(),'blueprint-review-pictures-'));
  try{
   const source=plans[0].source;

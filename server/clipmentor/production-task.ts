@@ -47,6 +47,7 @@ export function productionRepairContext(previous:Record<string,unknown>|undefine
   creator_quality_findings:artifact.creator_quality_findings??previous?.creator_quality_findings,
  }:{}),...(priorPreviewFindings?{preview_alignment_findings:priorPreviewFindings}:{}),...(coverage.length?{picture_repair_coverage:coverage}:{}),...(pictureIssue?{last_picture_repair_issue:pictureIssue}:{}),...(previous?.audio_picture_repair?{audio_picture_repair:previous.audio_picture_repair}:{}),...(pending?{pending_review_repair:pending}:{}),
   ...(artifact.teaching_rebuild??previous?.teaching_rebuild?{teaching_rebuild:artifact.teaching_rebuild??previous?.teaching_rebuild}:{}),
+  ...(artifact.teaching_repair_scope??previous?.teaching_repair_scope?{teaching_repair_scope:artifact.teaching_repair_scope??previous?.teaching_repair_scope}:{}),
   ...(artifact.narration_repair_digest??previous?.narration_repair_digest?{
    narration_repair_digest:artifact.narration_repair_digest??previous?.narration_repair_digest,
    narration_repair_findings:artifact.narration_repair_findings??previous?.narration_repair_findings,
@@ -974,6 +975,7 @@ async function saveBlueprintFeedback(task:ProductionTask,revision:string,text:st
  next.blueprintFeedbackSummary=undefined;
  if(next.repairContext&&(dispatch||task.blueprintFeedback!==text||task.blueprintFeedbackRevision!==revision)){
   delete next.repairContext.teaching_rebuild;
+  delete next.repairContext.teaching_repair_scope;
   delete next.repairContext.teaching_baseline_issue;
   delete next.repairContext.blueprint_structure_issue;
   delete next.repairContext.last_picture_repair_issue;

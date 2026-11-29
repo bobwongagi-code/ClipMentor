@@ -10,6 +10,7 @@ export const reviewMessages={
   reviewPaused:'成片复核暂未完成。',
   updated:'请刷新后查看当前版本。',
   sameIssue:'本次修改已暂停，当前版本仍可查看。',
+  repairScopeUnlocated:'无法定位返修范围，已保留审核回执，待维护侧核对。',
   checkBoard:'请查看当前蓝图，按需提交修改意见。',
   blueprintPictureRejected:'独立审核指出画面与讲解有偏差。请查看审片板上的审核原文。',
   refreshBoard:'请刷新蓝图后重新确认。',

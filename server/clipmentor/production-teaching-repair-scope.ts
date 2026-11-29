@@ -1,0 +1,190 @@
+import type {ProjectDoc} from '../../src/editor/types';
+import {deliverySectionsFromDoc} from '../../src/clipmentor/delivery-bindings';
+import {digestValue} from '../agent-runs/store-values';
+import type {BaselineReview} from './production-teaching-baseline';
+import {reviewMessages} from '../../shared/clipmentor-review-feedback';
+
+export const unlocatedTeachingRepair=reviewMessages.repairScopeUnlocated;
+type Finding={unitId:string;reason:string};
+type Frame={unit:string;index?:number};
+type ReviewFrame=Omit<Awaited<ReturnType<typeof import('./blueprint-review-board').blueprintReviewPictures>>[number],'base64'>&{index:number};
+
+function currentGroupMaterial(doc:ProjectDoc){
+ const analysis=doc.clipMentorAnalysis!;
+ const baseline=analysis.source_breakdown!;
+ const evidenceById=new Map(analysis.evidence.map(entry=>[entry.evidence_id,entry]));
+ const assetsById=new Map(doc.assets.map(asset=>[asset.id,asset]));
+ return baseline.units.map(unit=>{
+  const {revisits,original_source_ranges,placement,...selection}=unit;
+  const points=baseline.points.filter(point=>unit.coverage.some(entry=>entry.point_id===point.point_id));
+  const segments=baseline.segments.filter(segment=>unit.original_segment_ids.includes(segment.segment_id)
+   ||unit.explanation_segment_ids.includes(segment.segment_id)||points.some(point=>point.segment_ids.includes(segment.segment_id)));
+  const linked=new Set([...segments.flatMap(segment=>[...segment.visible_evidence_ids,...segment.claim_evidence_ids,...segment.interpretation_evidence_ids]),
+   ...points.flatMap(point=>point.teaching_basis?.evidence_ids??[]),...(unit.teaching_selection?.creator_quality?.analogy.evidence_ids??[])]);
+  const boundEvidence=()=>{
+   for(const id of linked)for(const frame of evidenceById.get(id)?.supporting_evidence_ids??[])linked.add(frame);
+   const evidence=[...linked].sort().map(id=>evidenceById.get(id));
+   const sources=new Set(evidence.flatMap(entry=>entry?.source_ids??[]));
+   const observations=new Set(evidence.flatMap(entry=>entry?.observation_id?[entry.observation_id]:[]));
+   return {evidence,transcripts:analysis.transcripts.filter(entry=>sources.has(entry.source_id)),
+    observations:analysis.observations?.filter(entry=>observations.has(entry.observation_id))};
+  };
+  const selectionEvidence=boundEvidence();
+  const blueprint=analysis.blueprint.find(entry=>entry.unit_id===unit.unit_id);
+  const review=(blueprint as {internal_review?:Record<string,unknown>}|undefined)?.internal_review;
+  const candidateId=review?.current_script_candidate;
+  const planId=review?.current_picture_plan;
+  const candidate=typeof candidateId==='string'?review?.[candidateId] as {lines?:Array<{id?:string;narration_ms?:string;caption_lines?:string[]}>}:undefined;
+  const plan=typeof planId==='string'?review?.[planId]:undefined;
+  const assets=new Set<string>([analysis.source.asset_id]);
+  const bindReferences=(value:unknown):void=>{
+   if(typeof value==='string'){
+    if(evidenceById.has(value))linked.add(value);
+    if(assetsById.has(value))assets.add(value);
+   }else if(value&&typeof value==='object'){
+    Object.values(value).forEach(bindReferences);
+   }
+  };
+  bindReferences(candidate);
+  bindReferences(plan);
+  const draftEvidence=boundEvidence();
+  for(const id of draftEvidence.evidence.flatMap(entry=>entry?.source_ids??[]))if(assetsById.has(id))assets.add(id);
+  const assetBindings=[...assets].sort().map(id=>{
+   const asset=assetsById.get(id);
+   return [id,asset?.kind,asset?.src,asset?.sourceContentHash,asset?.width,asset?.height];
+  });
+  const lines=candidate?.lines?.map(line=>({id:line.id,text:line.narration_ms,captions:line.caption_lines}))??[];
+  const {status:_status,review_status:_review,production_allowed:_production,base_analysis_revision:_revision,
+   script_candidate_id:_script,selected_narration:_lines,...currentPicture}=plan as Record<string,unknown>|undefined??{};
+  return {id:unit.unit_id,lines,selection:digestValue({selection,points,segments,...selectionEvidence,
+   intent:blueprint?.intent_zh,pointsInBlueprint:blueprint?.point_ids}),
+   content:candidate&&plan?digestValue({lines:candidate.lines,picture:currentPicture}):undefined,
+   draft:candidate&&plan?digestValue({candidateId,planId,candidate,plan,assetBindings,draftEvidence,revisits,original_source_ranges,placement,guidance:blueprint?.line_guidance}):undefined};
+ });
+}
+
+function repairSharedMaterial(doc:ProjectDoc){
+ const analysis=doc.clipMentorAnalysis!;
+ return digestValue({source:analysis.source,product:analysis.product,scope:analysis.source_breakdown?.review_scope,
+  closing:analysis.source_breakdown?.source_closing,film:analysis.source_breakdown?.creator_quality});
+}
+
+export type TeachingRepairScope={
+ revision:string;requirements:string;stage:'blueprint'|'copy_review';review:BaselineReview;
+ operationId:string;frames:ReviewFrame[];editable:string[];reviewUnits:string[];
+ findings:Finding[];seen:Finding[];groups:ReturnType<typeof currentGroupMaterial>;shared:string;delivery?:string;
+ priorCopy?:Pick<TeachingRepairScope,'review'|'operationId'|'frames'|'reviewUnits'>;
+};
+
+export function createTeachingRepairScope(doc:ProjectDoc,revision:string,requirements:string,stage:TeachingRepairScope['stage'],
+ review:BaselineReview,operationId:string,frames:readonly ReviewFrame[],findings:Finding[],previous?:TeachingRepairScope,reviewOnly=false){
+ const groups=currentGroupMaterial(doc);
+ const ids=groups.map(group=>group.id);
+ const affected=review.affected_unit_ids??[];
+ const whole=review.whole_film?.status!=='ok'?review.whole_film?.affected_unit_ids??[]:[];
+ if(whole.length)findings=[...findings,...whole.map(unitId=>({unitId,reason:review.whole_film!.reason}))];
+ if((!findings.length&&(!reviewOnly||!affected.length))||findings.some(finding=>!ids.includes(finding.unitId))||affected.some(id=>!ids.includes(id)))
+  throw Error(unlocatedTeachingRepair);
+ const reason=(text:string)=>text.normalize('NFKC').trim().replace(/\s+/gu,' ').replace(/[。.!！]+$/u,'');
+ const seen=previous?.seen??[];
+ const repeated=findings.find(finding=>seen.some(old=>old.unitId===finding.unitId&&reason(old.reason)===reason(finding.reason)));
+ if(repeated)throw Error('teaching_final_narration_repair_no_progress: 同一讲解缺口重复出现，已保留候选和回执，待维护侧核对。'+repeated.unitId+' '+repeated.reason);
+ const editable=ids.filter(id=>findings.some(finding=>finding.unitId===id));
+ const delivery=deliverySectionsFromDoc(doc);
+ const priorCopy=stage==='blueprint'&&previous?.stage==='copy_review'
+  ?{review:previous.review,operationId:previous.operationId,frames:previous.frames,reviewUnits:previous.reviewUnits}
+  :stage==='blueprint'?previous?.priorCopy:undefined;
+ return {revision,requirements,stage,review,operationId,frames:[...frames],editable,reviewUnits:ids.filter(id=>editable.includes(id)||affected.includes(id)),
+  findings,seen:[...seen,...findings],groups,shared:repairSharedMaterial(doc),...(delivery.length?{delivery:digestValue(delivery)}:{}),
+  ...(priorCopy?{priorCopy}:{})} satisfies TeachingRepairScope;
+}
+
+export function copyTeachingRepairScope(scope:TeachingRepairScope|undefined):TeachingRepairScope|undefined{
+ if(!scope||scope.stage==='copy_review')return scope;
+ if(!scope.priorCopy)return;
+ return {...scope,...scope.priorCopy,stage:'copy_review',reviewUnits:[...new Set([...scope.reviewUnits,...scope.priorCopy.reviewUnits])]};
+}
+
+export function assertTeachingRepairScope(scope:TeachingRepairScope,doc:ProjectDoc){
+ const groups=currentGroupMaterial(doc);
+ if(groups.length!==scope.groups.length||groups.some((group,index)=>scope.groups[index]?.id!==group.id))
+  throw Error('分组返修不可改变组数或顺序。');
+ for(const [index,before] of scope.groups.entries()){
+  const after=groups[index];
+  if(scope.editable.includes(before.id))continue;
+  if(before.selection===after.selection&&(!before.draft||before.draft===after.draft))continue;
+  const line=before.lines.find((entry,i)=>digestValue(entry)!==digestValue(after.lines[i]));
+  throw Error('第 '+(index+1)+' 组 '+before.id+(line?.id?' '+line.id:'')+' 已冻结，口播、画面或证据发生变化。');
+ }
+ if(scope.shared!==repairSharedMaterial(doc)||scope.delivery!==undefined&&scope.delivery!==digestValue(deliverySectionsFromDoc(doc)))
+  throw Error('分组返修不可改动共同素材、片头或片尾。');
+}
+
+export function writableTeachingUnits(scope:TeachingRepairScope){
+ return scope.groups.filter(group=>scope.editable.includes(group.id)||!group.draft).map(group=>group.id);
+}
+
+export function assertTeachingRepairProgress(scope:TeachingRepairScope,doc:ProjectDoc,stage:TeachingRepairScope['stage']){
+ const groups=currentGroupMaterial(doc);
+ const unchanged=scope.groups.find((before,index)=>scope.editable.includes(before.id)
+  &&before.selection===groups[index]?.selection&&(stage==='blueprint'||before.content===groups[index]?.content));
+ if(unchanged)throw Error('第 '+(scope.groups.indexOf(unchanged)+1)+' 组 '+unchanged.id+' 的返修内容未改变，已停止复审。');
+}
+
+/** The analysis tool still publishes one complete source breakdown. An author
+ * repairing one group supplies only that group's rows; the host keeps the rest. */
+export function mergeTeachingRepairBreakdown(scope:TeachingRepairScope,doc:ProjectDoc,record:Record<string,unknown>){
+ const prior=doc.clipMentorAnalysis!.source_breakdown!;
+ const rows=(name:string,id:string)=>{
+  const value=record[name];
+  if(!Array.isArray(value)||value.some(item=>!item||typeof item!=='object'||typeof item[id]!=='string')
+   ||new Set(value.map(item=>item[id])).size!==value.length)throw Error(unlocatedTeachingRepair);
+  return value as Record<string,unknown>[];
+ };
+ const units=rows('units','unit_id'),points=rows('points','point_id'),segments=rows('segments','segment_id');
+ if(!units.length||units.some(unit=>!scope.editable.includes(String(unit.unit_id))))throw Error('分组返修只能提交待修组选题。');
+ const locked=prior.units.filter(unit=>!scope.editable.includes(unit.unit_id));
+ const lockedPoints=new Set(locked.flatMap(unit=>unit.coverage.map(coverage=>coverage.point_id)));
+ const lockedSegments=new Set([...locked.flatMap(unit=>[...unit.original_segment_ids,...unit.explanation_segment_ids]),
+  ...prior.points.filter(point=>lockedPoints.has(point.point_id)).flatMap(point=>point.segment_ids)]);
+ if(points.some(point=>lockedPoints.has(String(point.point_id)))||segments.some(segment=>lockedSegments.has(String(segment.segment_id))))
+  throw Error('分组返修不可改动通过组所用的教学点或证据窗。');
+ const pointIds=new Set(units.flatMap(unit=>Array.isArray(unit.coverage)?unit.coverage.map(entry=>entry?.point_id):[]));
+ const segmentIds=new Set([...units.flatMap(unit=>[unit.original_segment_ids,unit.explanation_segment_ids].flat()),
+  ...points.flatMap(point=>Array.isArray(point.segment_ids)?point.segment_ids:[])]);
+ if(points.some(point=>!pointIds.has(point.point_id))||segments.some(segment=>!segmentIds.has(segment.segment_id)))
+  throw Error('分组返修只可登记本次待修组实际引用的教学点与证据窗。');
+ if(Object.entries(record).some(([name,value])=>!['units','points','segments'].includes(name)
+  &&digestValue(value)!==digestValue((prior as unknown as Record<string,unknown>)[name])))
+  throw Error('分组返修不可改动整片选题或共同证据。');
+ const merge=(existing:object[],changed:Record<string,unknown>[],id:string)=>{
+  const changes=new Map(changed.map(item=>[item[id],item]));
+  const original=existing.map(item=>{
+   const key=(item as Record<string,unknown>)[id];
+   const replacement=changes.get(key);
+   changes.delete(key);
+   return replacement??item;
+  });
+  return [...original,...changes.values()];
+ };
+ return {...prior,units:merge(prior.units,units,'unit_id'),points:merge(prior.points,points,'point_id'),
+  segments:merge(prior.segments,segments,'segment_id')};
+}
+
+export function repairReflectionInput(scope:TeachingRepairScope,doc:ProjectDoc){
+ const example=scope.groups.find(group=>!scope.reviewUnits.includes(group.id));
+ const exampleReview=scope.review.units.find(unit=>unit.unit_id===example?.id&&unit.status==='ok');
+ return {
+  groups:scope.editable.map(id=>({unitId:id,findings:scope.findings.filter(item=>item.unitId===id).map(item=>item.reason),
+   lines:scope.groups.find(group=>group.id===id)?.lines,
+   decision:doc.clipMentorAnalysis?.source_breakdown?.units.find(unit=>unit.unit_id===id)?.teaching_selection?.decision})),
+  ...(example&&exampleReview?{passedExample:{unitId:example.id,lines:example.lines,reason:exampleReview.reason,
+   decision:doc.clipMentorAnalysis?.source_breakdown?.units.find(unit=>unit.unit_id===example.id)?.teaching_selection?.decision}}:{}),
+  instruction:'逐组对照一处通过和一处退回，先用一两句话说明证据、口播或画面为什么产生差异，再修本组。把反思写在现有工具调用的 reason 或最终说明。反思不参与放行。已通过的组及片头片尾锁定。返修分析时，set_source_breakdown 只提交待修组的 units 和本轮新增或修改的 points、segments，其他项由宿主保留。若通过组尚无首稿，按冻结的选题首次写稿。'
+ };
+}
+
+export function scopedReviewFrames<T extends Frame>(retained:readonly T[],fresh:readonly T[],scope:TeachingRepairScope){
+ return [...fresh,...retained.filter(frame=>!scope.reviewUnits.includes(frame.unit))]
+  .map((frame,index)=>({...frame,index:index+1}));
+}

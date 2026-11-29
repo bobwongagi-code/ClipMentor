@@ -264,6 +264,38 @@ try{
  old.assets=[{id:'source',kind:'video',src:'/media/uploads/judy-fixture.mp4',name:'fixture',durationInFrames:2020,width:1080,height:1920,sourceContentHash:'a'.repeat(64)}];
  old.clipMentorAnalysis={schema_version:1,analysis_id:'revision-9-fixture',revision:9,import_origin:'isolated_fixture',
   audit:[],reviews:[],...structuredClone(fixture)} as unknown as ClipMentorAnalysis;
+ {
+  const {assertTeachingRepairProgress,assertTeachingRepairScope,createTeachingRepairScope,mergeTeachingRepairBreakdown,writableTeachingUnits}=await import('./production-teaching-repair-scope');
+  const baseline=old.clipMentorAnalysis.source_breakdown!;
+  const report:import('./production-teaching-baseline').BaselineReview={feedback_scope:'none',
+   units:baseline.units.map(unit=>({unit_id:unit.unit_id,status:unit.unit_id==='U-03'?'fix':'ok',
+    evidence_ids:[],source_role:'fixture',takeaway:'fixture',reason:'fixture reason'})),affected_unit_ids:['U-02']};
+  const findings=[{unitId:'U-03',reason:'fixture reason'}];
+  const scope=createTeachingRepairScope(old,'original','policy','copy_review',report,'prior-review',[],findings);
+  assert.deepEqual(scope.reviewUnits,['U-02','U-03']);
+  assert.deepEqual(writableTeachingUnits(scope),['U-03'],'adjacent review does not open a write');
+  assert.throws(()=>assertTeachingRepairProgress(scope,old,'copy_review'),/返修内容未改变/u);
+  const touched=structuredClone(old);
+  const unit=touched.clipMentorAnalysis!.blueprint[0] as unknown as {internal_review:Record<string,any>};
+  unit.internal_review[unit.internal_review.current_script_candidate].lines[0].narration_ms+=' changed';
+  assert.throws(()=>assertTeachingRepairScope(scope,touched),/第 1 组 U-01 .*已冻结/u);
+  assert.throws(()=>createTeachingRepairScope(old,'changed','policy','copy_review',report,'new-review',[],findings,scope),/同一讲解缺口重复出现/u);
+  const selected=structuredClone(baseline.units[2]);selected.revisit_purpose='只修第三组回看。';
+  const part={units:[selected],points:[],segments:[]};
+  const merged=mergeTeachingRepairBreakdown(scope,old,part);
+  assert.deepEqual(merged.units,[...baseline.units.slice(0,2),selected]);
+  assert.deepEqual(merged.points,baseline.points);
+  assert.deepEqual(merged.segments,baseline.segments);
+  assert.throws(()=>mergeTeachingRepairBreakdown(scope,old,{...part,units:[baseline.units[1],selected]}),/只能提交待修组/u);
+  const beforeFirstCopy=structuredClone(old);
+  for(const group of beforeFirstCopy.clipMentorAnalysis!.blueprint)delete (group as {internal_review?:unknown}).internal_review;
+  const selectionScope=createTeachingRepairScope(beforeFirstCopy,'early','policy','blueprint',report,'selection-review',[],findings);
+  const firstCopy=structuredClone(beforeFirstCopy);
+  (firstCopy.clipMentorAnalysis!.blueprint[0] as {internal_review?:unknown}).internal_review=
+   (old.clipMentorAnalysis.blueprint[0] as {internal_review?:unknown}).internal_review;
+  assert.doesNotThrow(()=>assertTeachingRepairScope(selectionScope,firstCopy),'a pre-copy approval freezes teaching without forbidding its first draft');
+  assert.throws(()=>createTeachingRepairScope(old,'original','policy','copy_review',{...report,affected_unit_ids:[]},'unlocated',[],[]),/无法定位返修范围/u);
+ }
  const {copyTeachingPacketFromDoc,copyReviewSubject}=await import('../../src/clipmentor/production-gate');
  const {productionRepairTargets,productionAuthorSelfCheckSource,validateAuthorSelfCheck}=await import('./production-author-self-check');
  const rawPacket=await copyTeachingPacketFromDoc(old);
