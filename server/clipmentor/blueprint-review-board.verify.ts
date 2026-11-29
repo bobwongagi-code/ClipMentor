@@ -7,6 +7,7 @@ import fixture from './fixtures/blueprint-review-board-20261031.json';
 import type {BoardInput} from './blueprint-review-board';
 import type {ProjectDoc} from '../../src/editor/types';
 import {createMiniConnect} from '../../desktop/mini-connect';
+import {readReviewIssue} from '../../shared/clipmentor-review-feedback';
 const root=await mkdtemp(join(tmpdir(),'review-board-check-')),priorData=process.env.OPENCHATCUT_DATA_DIR,realFetch=globalThis.fetch;
 process.env.OPENCHATCUT_DATA_DIR=root;let networks=0;globalThis.fetch=async()=>{networks++;throw Error('Network forbidden');};
 const hash=(v:string|Buffer)=>createHash('sha256').update(v).digest('hex'),clone=<T>(v:T):T=>structuredClone(v),exec=promisify(execFile);
@@ -337,8 +338,8 @@ try{
   assert.equal(panelReviewIssue('blueprint_opinion_scope_locked: 第 1 组第 2 句已确认保留。')?.message,'第 1 组第 2 句已确认保留。');
   assert.equal(panelReviewIssue('blueprint_opinion_scope_locked: 内部回执 /本地/工程')?.message,'请刷新后查看当前版本。');
   assert.equal(panelReviewIssue('provider error blueprint_opinion_scope_group: 第 2 组未收到修改意见。')?.message,'请刷新后查看当前版本。');
-  assert.deepEqual(panelReviewIssue("Error: I couldn't complete the requested operation because a tool failed (revise_clipmentor_analysis: reference_retry_binding_changed). No success was recorded for the failed operation."),
-   {kind:'binding',message:'同一处引用补调后仍未通过。已保留回执，待维护侧核对。'});
+  const referenceRetryIssue=panelReviewIssue("Error: I couldn't complete the requested operation because a tool failed (revise_clipmentor_analysis: reference_retry_binding_changed). No success was recorded for the failed operation.");
+  assert.deepEqual(readReviewIssue(referenceRetryIssue),{kind:'binding',message:'同一处引用补调后仍未通过。已保留回执，待维护侧核对。'});
   assert.equal(panelReviewIssue('copy_review_reference_binding_changed')?.message,'请刷新后查看当前版本。');
   const clarification='第 2 组，请写清要改的是第几句。';
   assert.equal(panelReviewIssue(new PanelReviewIssue('content',clarification))?.message,clarification);

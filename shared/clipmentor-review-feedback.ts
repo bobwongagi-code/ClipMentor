@@ -2,6 +2,7 @@ export type ReviewIssue={kind:'content'|'gate'|'binding';message:string}
 
 export const reviewMessages={
   analysisPaused:'原片分析已暂停，已上传素材仍在。',
+  analysisReferencePaused:'同一处引用补调后仍未通过。已保留回执，待维护侧核对。',
   paused:'制作已暂停，进度已保存。',
   choicesRetained:'现有讲解已保留。选题变更需由你决定。',
   openingPaused:'片头画面时长不够，制作已暂停。',

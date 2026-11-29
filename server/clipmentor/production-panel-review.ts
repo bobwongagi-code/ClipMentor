@@ -21,7 +21,7 @@ export function panelReviewIssue(error:unknown){
  const message=typeof error==='string'?error:error.message;
  if(/^(?:Error: )?production_reference_retry_no_progress$/.test(message)
   ||/(?:^|[（(;；]\s*)revise_clipmentor_analysis: reference_retry_binding_changed(?=$|[)）;；])/u.test(message))
-  return {kind:'binding',message:'同一处引用补调后仍未通过。已保留回执，待维护侧核对。'} as const;
+  return {kind:'binding',message:copy.analysisReferencePaused} as const;
  if(/^(?:Error: )?production_reference_repair_confirmed_teaching_changed$/.test(message))
   return {kind:'binding',message:copy.choicesRetained} as const;
  if(/^(?:Error: )?production_source_breakdown_no_progress$/.test(message))
