@@ -21,6 +21,7 @@ import { deliveryPictureBindings } from '../../clipmentor/delivery-sections';
 import {deliveryOpeningTextIssue,deliverySectionFieldIssues,deliverySectionsFromDoc,missingDeliverySectionKinds}from'../../clipmentor/delivery-bindings';
 import {readClipMentorStoryboard} from '../../clipmentor/read-storyboard';
 import {renderClipMentorReviewBoard} from '../../clipmentor/render-review-board';
+import {registerInitialBreakdown} from '../../clipmentor/initial-breakdown';
 
 type Args = Record<string, unknown>;
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
@@ -39,7 +40,7 @@ function captureAnalysisSnapshot(ctx: AgentContext, liveDoc: ProjectDoc, signal:
   return { doc, isCurrent, projectId };
 }
 
-export async function execClipMentorAnalysisTool(name: string, args: Args, ctx: AgentContext): Promise<unknown> {
+export async function execClipMentorAnalysisTool(name: string, args: Args, ctx: AgentContext, registerInitial = false): Promise<unknown> {
   if(name==='render_clipmentor_review_board')return renderClipMentorReviewBoard(ctx,args.view);
   if (name === 'edit_clipmentor_preview') return editClipMentorPreview(args, ctx);
   if (name === 'review_clipmentor_preview') return requestPreviewReview(args, ctx);
@@ -374,6 +375,12 @@ export async function execClipMentorAnalysisTool(name: string, args: Args, ctx: 
         const error = breakdownRevisionError(a.source_breakdown, record, confirmed);
         if (error) return { error };
         const changes = selectedPointChanges(a.source_breakdown, record);
+        if (registerInitial && !a.source_breakdown && !a.points.length && !a.blueprint.length) {
+          const registration = registerInitialBreakdown(a, record);
+          if ('error' in registration) return registration;
+          a.points = registration.points;
+          a.blueprint = registration.units;
+        }
         a.source_breakdown = structuredClone(record);
         const check = checkSourceBreakdown({ ...doc, clipMentorAnalysis: a });
         // Incomplete coverage is saved as pending so the Agent can read and repair it; invalid references are not evidence.

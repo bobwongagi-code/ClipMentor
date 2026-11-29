@@ -46,7 +46,7 @@ function referenceKind(field:string,value:Row,name:string,atRoot:boolean):Kind|u
 }
 
 /** Reference numbers are issued per author run and remain stable when earlier rows change. */
-export function productionReferenceSelection(getDoc:()=>ProjectDoc,sourceId:string,stop:AbortController,allowOperatorEvidence=true){
+export function productionReferenceSelection(getDoc:()=>ProjectDoc,sourceId:string,stop:AbortController,allowOperatorEvidence=true,registerInitialBreakdown=false){
  const numbers=new Map<string,number>();
  const published=new Set<number>();
  const pending=new Map<number,{operation:string;args:Row;shape:string;issue:{field:string;kind:Kind;choices:readonly Choice[]};boundChoices:Map<string,Set<string>>;selected:Map<string,string>;used:boolean;shapeRejected?:true}>();
@@ -180,8 +180,14 @@ export function productionReferenceSelection(getDoc:()=>ProjectDoc,sourceId:stri
      type:'object',properties:{...references,picture:record}}}}}}};
    const evidenceRecord=allowOperatorEvidence?record:{...record,properties:{...references,
     kind:{type:'string',enum:authorEvidenceKinds.filter(kind=>kind!=='operator_supplied')}}};
-   properties.records={...records,properties:{...recordsProperties,
-    evidence:{type:'array',items:{...evidenceRecord,not:{required:['evidence_id']}}},points:{type:'array',items:record},
+   const appendProperties:Row={...recordsProperties,points:{type:'array',items:record}};
+   if(registerInitialBreakdown){
+    delete appendProperties.points;
+    delete appendProperties.blueprint;
+    properties.collection={type:'string',enum:['evidence','transcripts']};
+   }
+   properties.records={...records,properties:{...appendProperties,
+    evidence:{type:'array',items:{...evidenceRecord,not:{required:['evidence_id']}}},
     transcripts:{type:'array',items:{...record,not:{required:['source_id']}}}}};
    properties.id={anyOf:[properties.id,selectionSchema],
     description:'For an evidence or transcript revision choose the registered numeric reference. For a teaching unit use its existing record ID.'};
@@ -198,7 +204,10 @@ export function productionReferenceSelection(getDoc:()=>ProjectDoc,sourceId:stri
    if:{required:['action','collection'],properties:{action:{const:'revise'},collection:{enum:['evidence','transcripts']}}},
    then:{properties:{id:selectionSchema}},
   }]}:{};
-  return {...schema,input_schema:{...schema.input_schema,properties,...referenceRevision}};
+  return {...schema,...(registerInitialBreakdown&&schema.name==='revise_clipmentor_analysis'
+   ?{description:'During initial analysis, register selected teaching once with set_source_breakdown. '
+    +(schema.description??'').replace('{product?,evidence?,points?,blueprint?,transcripts?}', '{product?,evidence?,transcripts?}')}:{}),
+   input_schema:{...schema.input_schema,properties,...referenceRevision}};
  }
  function resolveReferences(name:string,input:Row,callId:string) {
   if(name===productionReferenceTool)return {args:input};

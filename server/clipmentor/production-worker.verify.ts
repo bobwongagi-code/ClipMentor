@@ -150,6 +150,10 @@ const firstGlanceTask:ProductionTask={...task,stage:'analysis',input:{...task.in
 },blueprintGeneration:{qualityRules:'v1',visualReview:'candidate-frames-v1'}}};
 const firstGlanceDoc=projectDoc(1080,1920);
 const firstGlanceInput=await productionAuthorTaskData(firstGlanceTask,firstGlanceDoc,{policy:null,references:[]});
+assert.equal(firstGlanceInput.analysisRegistration,undefined,'paused tasks retain their original registration contract');
+const singleRegistration=await productionAuthorTaskData({...firstGlanceTask,input:{...firstGlanceTask.input,
+ blueprintGeneration:{...firstGlanceTask.input.blueprintGeneration!,analysisRegistration:'source-breakdown-v1'}}},firstGlanceDoc,{policy:null,references:[]});
+assert.match(singleRegistration.analysisRegistration??'',/set_source_breakdown 一次提交/);
 assert.match(firstGlanceInput.narrationBrief!.instruction,/用本组主讲点的 teaching_basis\.connection 写 first_glance/u);
 assert.match(firstGlanceInput.narrationBrief!.instruction,/分别说清看哪里、用来判断什么/u);
 assert.match(firstGlanceInput.narrationBrief!.instruction,/区分被比较的对象与共同参照/u);

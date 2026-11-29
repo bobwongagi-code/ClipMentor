@@ -523,6 +523,7 @@ export function validateProductionInput(v:ProductionInput){
   if(!generation||v.panelDelivery?.blueprintQuality!=='v1'||generation.qualityRules!=='v1'
    ||generation.referenceRules!==undefined&&generation.referenceRules!=='registered-v1'
    ||generation.visualReview!==undefined&&generation.visualReview!=='candidate-frames-v1'
+   ||generation.analysisRegistration!==undefined&&generation.analysisRegistration!=='source-breakdown-v1'
    ||generation.creatorRules!==undefined&&generation.creatorRules!=='creator-teaching-v1'&&generation.creatorRules!=='creator-teaching-v2'&&generation.creatorRules!=='creator-teaching-v3'
    ||generation.commit!==undefined&&(typeof generation.commit!=='string'||! /^[a-f0-9]{40}$/u.test(generation.commit))
    ||generation.trackedChanges!==undefined&&(!generation.commit||typeof generation.trackedChanges!=='boolean'))

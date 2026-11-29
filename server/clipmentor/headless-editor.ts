@@ -45,6 +45,7 @@ export interface HeadlessOptions {
  finalFeedback?:Record<string,unknown>;
  creatorStoryboardDraft?:boolean;
  stageEditWrites?:boolean;
+ registerInitialBreakdown?:boolean;
  projectForTimelinePreview?:(doc:ProjectDoc)=>ProjectDoc;
  assertCanvas?:(doc:ProjectDoc)=>void;
  assertCurrent?:()=>Promise<void>;
@@ -320,7 +321,7 @@ export async function openHeadlessEditor(options:HeadlessOptions) {
    let result:unknown;
    if(creatorStoryboardDraft)result=await execEditAssetTool(name,args,ctx);
    else if(name==='edit_item')result=executeCoreEditItem(args,ctx);
-   else if(name.includes('clipmentor'))result=await execClipMentorAnalysisTool(name,args,ctx);
+   else if(name.includes('clipmentor'))result=await execClipMentorAnalysisTool(name,args,ctx,options.registerInitialBreakdown);
    else if(isExternalServerDirectCall(name,args))result=await executeOfflineTool(name,args,ctx);
    else throw new Error(`Tool/action requires an unsupported browser host: ${name}`);
    if(result&&typeof result==='object'&&'error' in result){engine=makeDraft(before);sync();return result;}

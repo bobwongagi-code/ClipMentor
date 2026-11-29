@@ -585,7 +585,8 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
    if(analysisCopyDigest&&teachingDraftPointersDigest(next)!==analysisCopyDigest)throw Error('teaching_baseline_analysis_cannot_write_copy');
    assertQualifiedWrite?.(next);
   }}:{}),
-  stageEditWrites:task.stage==='edit'||teachingAnalysis,assertCurrent:stage.assertCurrent,effect:(kind,key,work,recover)=>stage.effect(kind,key,work,recover)});
+  stageEditWrites:task.stage==='edit'||teachingAnalysis,registerInitialBreakdown:teachingAnalysis&&task.input.blueprintGeneration?.analysisRegistration==='source-breakdown-v1',
+  assertCurrent:stage.assertCurrent,effect:(kind,key,work,recover)=>stage.effect(kind,key,work,recover)});
  const openedRevision=editor.revision;
  if(panelDraft&&task.stage==='analysis')analysisCopyDigest=teachingDraftPointersDigest(editor.getDoc());
  editor.context.getAgentRunSignal=()=>stage.signal;
@@ -1221,7 +1222,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
   const inheritsDeclaration=task.stage==='analysis'&&!!task.input.panelDelivery?.creatorReference;
   const hasNewFeedback=!!(task.feedback||task.blueprintFeedback||task.blueprintOpinions);
   const referenceSelection=task.input.panelDelivery?.blueprintQuality==='v1'
-   ?productionReferenceSelection(editor.getDoc,task.input.sourceAssetId,breakdownStop,!inheritsDeclaration||hasNewFeedback):undefined;
+   ?productionReferenceSelection(editor.getDoc,task.input.sourceAssetId,breakdownStop,!inheritsDeclaration||hasNewFeedback,!!taskData.analysisRegistration):undefined;
   const run=createRun({projectId:task.projectId,sessionGeneration:await currentAgentSessionGeneration(task.projectId),backend:task.input.authorBackend??'api',provider:task.input.author.provider,model:task.input.author.model,context:{productionTaskId:task.taskId,stage:task.stage}});
   await flushRunPersistence(run);
   const sourceObservationAllowed=!approvedOutput&&!panelDraft&&productionSourceObservationAllowed(task,recoveredSourceOperation);
@@ -1420,6 +1421,9 @@ export async function productionAuthorTaskData(task:ProductionTask,doc:ProjectDo
  const openingResults=productionOpeningComparison(task,policy,doc)?.results;
  const creatorRubric=usesCreatorRubric(task.input);
  return {evidenceInspection:productionEvidenceInspection(doc,task),task:task.input.brief,stage:task.stage,goal,feedback:task.stage==='blueprint'?task.blueprintFeedback??task.feedback??null:task.feedback??null,repairContext:task.repairContext?.repair?{repair:task.repairContext.repair,revision:task.repairContext.revision,final_feedback:task.repairContext.final_feedback??null}:task.repairContext??null,
+  ...(task.stage==='analysis'&&task.input.blueprintGeneration?.analysisRegistration==='source-breakdown-v1'
+   &&!doc.clipMentorAnalysis?.source_breakdown&&!doc.clipMentorAnalysis?.points.length&&!doc.clipMentorAnalysis?.blueprint.length
+   ?{analysisRegistration:'先登记原片证据。首次用 set_source_breakdown 一次提交 segments、points、units，代码会生成教学发现和蓝图的兼容索引。append 只登记商品、原片证据和听写。teaching_basis.evidence_ids 选本点原片证据编号。teaching_basis.exemplar 填原则 ID，creator_quality.analogy.entry 填范例卡 ID。'}:{}),
   ...(task.input.panelDelivery&&(task.stage==='blueprint'||task.stage==='edit'&&!task.sharedProduction?.prepared
    &&!task.repairContext?.final_feedback&&!isBoundCanvasReflow(task,doc))?{teachingPhasePalette:{original:stageCuePalette(undefined,'original'),explanation:stageCuePalette(undefined,'explanation')},teachingPresentation:task.stage==='blueprint'
    ?'证据窗保留为事实记录。需要压缩示范时用 original_playback:{mode:"selected_cuts",ranges,purpose} 登记实际原声选段，和 original 阶段保持一致。选能讲清关系的展示顺序和大小：若细节看不清，先放大；若比较依赖同屏，先保留共同参照。读图停留交代看哪里、读出什么，按需要选择近景、标注或压缩口播。'

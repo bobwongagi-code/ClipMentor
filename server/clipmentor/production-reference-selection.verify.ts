@@ -38,6 +38,49 @@ try{
  assert.equal(frameReads,1);
 }finally{await editor.close();}
 
+if(!fixture){
+ const initial=structuredClone(saved.doc);
+ const analysis=initial.clipMentorAnalysis!;
+ const baseline=analysis.source_breakdown!;
+ delete analysis.source_breakdown;
+ analysis.points=[];
+ analysis.blueprint=[];
+ const store=new MemoryPersistence(initial);
+ const session=await openHeadlessEditor({...opts,persistence:store,registerInitialBreakdown:true});
+ try{
+  const call={action:'set_source_breakdown',expectedRevision:analysis.revision,record:baseline,
+   actor:{operator:'fixture',executor:'fixture',instruction:'Register the selected teaching once',identity:'local_declared_not_authenticated'},
+   reason:'First source breakdown'};
+  const invalid=structuredClone(call);
+  invalid.record.segments[0].visible_evidence_ids=['unregistered-source-evidence'];
+  assert((await session.execute('revise_clipmentor_analysis',invalid,'invalid-breakdown') as {error?:string}).error);
+  assert.deepEqual(session.getDoc().clipMentorAnalysis,analysis);
+  const unrelated=structuredClone(call);
+  const point=unrelated.record.points[0];
+  const pointEvidence=unrelated.record.segments.filter(segment=>point.segment_ids.includes(segment.segment_id))
+   .flatMap(segment=>[...segment.visible_evidence_ids,...segment.claim_evidence_ids,...segment.interpretation_evidence_ids]);
+  const other=analysis.evidence.find(evidence=>!pointEvidence.includes(evidence.evidence_id))!;
+  point.teaching_basis={selling_point:'Visible choice',evidence_ids:[other.evidence_id],method:'Keep the product in frame',
+   connection:'The buyer can recognize the product',must_capture:'Product',claim_limit:'Visible only',exemplar:'buyer-first',difference:'Same framing task'};
+  assert.equal((await session.execute('revise_clipmentor_analysis',unrelated,'unrelated-breakdown') as {error?:string}).error,
+   'breakdown_point_evidence_unbound');
+  assert.deepEqual(session.getDoc().clipMentorAnalysis,analysis);
+  const saved=await session.execute('revise_clipmentor_analysis',call,'single-breakdown') as {ok?:boolean;error?:string};
+  assert.equal(saved.ok,true,saved.error);
+  const next=session.getDoc().clipMentorAnalysis!;
+  assert.deepEqual(next.source_breakdown,baseline);
+  assert.deepEqual(next.evidence,analysis.evidence);
+  assert.deepEqual(next.reviews,[]);
+  assert.equal(next.revision,analysis.revision+1);
+  assert.deepEqual(next.blueprint.map(unit=>unit.unit_id),baseline.units.map(unit=>unit.unit_id));
+  assert(!next.blueprint.some(unit=>'internal_review' in unit),'teaching registration cannot author copy');
+  assert(next.points.every(point=>point.status==='candidate'&&point.review_status==='pending'));
+  await session.commit();
+  const reread=await session.execute('read_clipmentor_analysis',{view:'source_breakdown'},'single-breakdown-read') as {revision:number};
+  assert.equal(reread.revision,next.revision);
+ }finally{await session.close();}
+}
+
 // Exercise the actual server-tool bridge. Fetch is closed except for local
 // frame extraction injected above. Production task and project stay isolated.
 const {mkdtemp,rm,writeFile}=await import('node:fs/promises');
@@ -83,6 +126,14 @@ try{
   actor:{operator:'fixture',executor:'production_host',instruction:'loaded source receipt',identity:'local_declared_not_authenticated'},
   at:0,reason:'fixture'});
  const typed=productionReferenceSelection(()=>referenceDoc,full,new AbortController());
+ const analysisSchema=canonicalServerRunToolCatalog(false,true).find(schema=>schema.name==='revise_clipmentor_analysis')!;
+ const initialSelection=productionReferenceSelection(()=>referenceDoc,full,new AbortController(),true,true);
+ const appendProperties=(initialSelection.modelSchema(analysisSchema).input_schema.properties.records as {properties:Record<string,unknown>}).properties;
+ assert.deepEqual(Object.keys(appendProperties).sort(),['evidence','product','transcripts']);
+ assert.deepEqual(initialSelection.modelSchema(analysisSchema).input_schema.properties.collection,{type:'string',enum:['evidence','transcripts']});
+ assert.match(initialSelection.modelSchema(analysisSchema).description,/agent_observed_candidate/,'retain evidence status instructions');
+ const legacyAppend=(typed.modelSchema(analysisSchema).input_schema.properties.records as {properties:Record<string,unknown>}).properties;
+ assert(legacyAppend.points&&legacyAppend.blueprint,'legacy runs retain the original tools');
  const findOption=(kind:'evidence'|'frame'|'source',id:string)=>{
   for(let offset=0;;){
    const page=typed.list(kind,offset);
