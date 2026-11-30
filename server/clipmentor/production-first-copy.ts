@@ -103,17 +103,33 @@ function firstCopyChoices(doc: ProjectDoc, groups: ReturnType<typeof groupChoice
   }));
 }
 
-export function firstCopySchemaForModel(schema: AgentToolSchema): AgentToolSchema {
+const firstCopyDescription = 'Save a first-draft group with set_copy_candidate. Choose group, evidence points and picture windows by number. The host fills all IDs and revisions. For evidence, use append or revise.';
+
+// Code Mode shortens nested array items to Array<unknown> in its generated signature.
+// Keep the existing payload shape and show the fields in the tool's own description.
+const firstCopyCodeModeDescription = [
+  firstCopyDescription,
+  'For set_copy_candidate pass action, group, and record. Add referenceRetry only when correcting a rejected reference.',
+  'record.lines[]: {narration_ms: string, zh: string, point_choices: number[], cue: {text: string, enter: string, exit: string, zh?: string}, caption_lines?: string[], labels?: string[], labels_zh?: string[]}. point_choices selects registered evidence points in this group.',
+  'record.phases[]: {window_choice: number, picture: string, sentence?: number, detail?: [{window_choice: number, purpose: string}]}. Choose registered windows in playback order. Omit sentence for original sound. Set sentence to the 1-based index in lines for an explanation.',
+  'record also requires original_cue (same fields as cue) and line_guidance (string). Use conclusion_sentence (1-based) to identify the relationship sentence when needed.',
+  'Optional record.delivery_sections[]: {section_id, line: {narration_ms, meaning_zh, caption_lines?, labels?, labels_zh?}, evidence_ids: number[], picture: {asset_id: number, description, crop?, layout?}}. Use the registered opening or ending assets and evidence.',
+].join('\n');
+
+export function firstCopySchemaForModel(schema: AgentToolSchema, codeMode = false): AgentToolSchema {
   if (schema.name !== tool) return schema;
-  return {...schema, description: 'Save a first-draft group with set_copy_candidate. Choose group, evidence points and picture windows by number. The host fills all IDs and revisions. For evidence, use append or revise.',
+  return {...schema, description: codeMode ? firstCopyCodeModeDescription : firstCopyDescription,
     input_schema: {type: 'object', properties: {...schema.input_schema.properties, ...firstCopySchema.properties,
       action: {type: 'string', enum: [copy, 'import', 'revise', 'append', 'set_source_breakdown']},
       record: {type: 'object', properties: record.properties, description: 'Group copy and pictures for set_copy_candidate. Other actions use their existing evidence fields.'}},
-      required: ['action'], allOf: [
+      required: ['action'],
+      // Code Mode renders root conditional branches as unknown & unknown. The
+      // host still enforces both the projected write and the canonical schema.
+      ...(!codeMode ? {allOf: [
         {if: {properties: {action: {const: copy}}}, then: firstCopySchema},
         {if: {properties: {action: {not: {const: copy}}}}, then: {required: schema.input_schema.required,
           ...(Array.isArray(schema.input_schema.allOf) ? {allOf: schema.input_schema.allOf} : {})}},
-      ]}};
+      ]} : {})}};
 }
 
 export function firstCopyAuthor(getDoc: () => ProjectDoc) {

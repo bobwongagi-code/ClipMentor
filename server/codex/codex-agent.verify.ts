@@ -11,6 +11,7 @@ import { mapCodexModels, parseCodexTurnRequest } from '../plugins/codex-agent.ts
 import { KEY_NAMES, seedKeystore } from '../keystore.ts';
 import { CLIPMENTOR_ANALYSIS_TOOL_SCHEMAS } from '../../src/agent/tools/schemas/clipmentor-analysis-tools.ts';
 import { validateAgentToolInvocation } from '../../src/agent/execution-policy.ts';
+import { firstCopySchemaForModel } from '../clipmentor/production-first-copy.ts';
 const observeSchema = CLIPMENTOR_ANALYSIS_TOOL_SCHEMAS.find((tool) => tool.name === 'observe_clipmentor_source')!;
 const visibleObserveSchema = codexModelInputSchema(observeSchema.input_schema);
 assert.equal(visibleObserveSchema.oneOf, undefined);
@@ -27,6 +28,16 @@ for (const args of [{ seconds: [1] }, { ...validObserve, unrecognized: true }, {
   assert(!validateAgentToolInvocation(observeSchema, args, [observeSchema]).ok, 'host retains required identity and exclusive sampling checks');
 }
 
+const reviseSchema = CLIPMENTOR_ANALYSIS_TOOL_SCHEMAS.find((tool) => tool.name === 'revise_clipmentor_analysis')!;
+const apiFirstCopy = firstCopySchemaForModel(reviseSchema);
+const codexFirstCopy = firstCopySchemaForModel(reviseSchema, true);
+// The native signature renderer cannot express the conditional root and nested
+// array items, so the tools offered to Codex include the concrete author fields.
+assert.equal(codexModelInputSchema(codexFirstCopy.input_schema).allOf, undefined);
+assert.deepEqual(codexFirstCopy.input_schema.properties, apiFirstCopy.input_schema.properties);
+assert(Array.isArray(apiFirstCopy.input_schema.allOf));
+assert.match(codexFirstCopy.description ?? '', /record.lines\[\].*narration_ms.*point_choices/);
+assert.match(codexFirstCopy.description ?? '', /record.phases\[\].*window_choice.*picture.*sentence/);
 
 seedKeystore({
   ...Object.fromEntries(KEY_NAMES.map((name) => [name, ''])),

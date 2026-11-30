@@ -1427,7 +1427,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
     ...(referenceSelection||editTargets||authorPictures||firstCopy?{modelSchema:schema=>{
      if(editTargets&&schema.name==='revise_clipmentor_analysis')return teachingEditSchema(schema,editTargets,authorPictures?.localChoices);
      const selected=referenceSelection?.modelSchema(schema)??schema;
-     if(firstCopy)return firstCopySchemaForModel(selected);
+     if(firstCopy)return firstCopySchemaForModel(selected,task.input.authorBackend==='codex');
      if(!writableUnits||schema.name!=='revise_clipmentor_analysis')return selected;
      const prior=selected.input_schema.allOf;
      return {...selected,input_schema:{...selected.input_schema,allOf:[...(Array.isArray(prior)?prior:[]),{

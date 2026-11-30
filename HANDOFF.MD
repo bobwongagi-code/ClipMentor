@@ -59,3 +59,5 @@
 - `r18-current-main.ulXnWnZO` 有修订 18 的现行主线 HTTP 读回。两版原片逐组比对和此前隔离视觉审核原文见 `冻结方案-实施验收/最终复验`。
 
 - 2026-11-30 JUDYDOLL 检查点 11 零调用复验。普通工作台首稿按组选择已登记证据与窗口，宿主填写修订、候选与画面计划 ID、逐句绑定，再走原保存入口。回执 88 的第 1 组口播在隔离副本从分析修订 6 保存到 7，读回核对关系句、片头三项、两版片尾和其他三组。回执 25/26 与 29/30 复放后，第 1 组第二次同类错误即停。正式任务与原档案保持原状态。[回放结果](/Users/wangbo5/.openchatcut/clipmentor-checkpoint-11-replay.8JpWXC/result.json)
+
+- 2026-11-30 首稿 Code Mode 工具声明已明确列出口播、证据点、画面窗与短标字段。真实本机入口零调用对照中，完整参数原样抵达并在隔离副本保存、读回；空口播、手填候选 ID、未登记窗口仍由原校验拦截。已将 `v3-57b78e4e` 的同素材登记原件迁入当前工作台，实际入口读回三组决定、四处示范、两条关系要求和片头三项成绩。检查点 14 及旧工程保持原状态。[真实工具验收](/Users/wangbo5/.openchatcut/clipmentor-codex-first-copy-declaration.q3eXdI/native-zero-call-acceptance.json) · [工作台登记读回](/Users/wangbo5/.openchatcut/clipmentor-codex-first-copy-declaration.q3eXdI/workbench-registration-verified.json)
