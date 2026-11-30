@@ -7,7 +7,7 @@ import fixture from './fixtures/blueprint-review-board-20261031.json';
 import type {BoardInput} from './blueprint-review-board';
 import type {ProjectDoc} from '../../src/editor/types';
 import {createMiniConnect} from '../../desktop/mini-connect';
-import {blueprintNotices,readReviewIssue} from '../../shared/clipmentor-review-feedback';
+import {blueprintNotices,readReviewIssue,reviewMessages} from '../../shared/clipmentor-review-feedback';
 const root=await mkdtemp(join(tmpdir(),'review-board-check-')),priorData=process.env.OPENCHATCUT_DATA_DIR,realFetch=globalThis.fetch;
 process.env.OPENCHATCUT_DATA_DIR=root;let networks=0;globalThis.fetch=async()=>{networks++;throw Error('Network forbidden');};
 const hash=(v:string|Buffer)=>createHash('sha256').update(v).digest('hex'),clone=<T>(v:T):T=>structuredClone(v),exec=promisify(execFile);
@@ -341,7 +341,7 @@ try{
   const referenceRetryIssue=panelReviewIssue("Error: I couldn't complete the requested operation because a tool failed (revise_clipmentor_analysis: reference_retry_binding_changed). No success was recorded for the failed operation.");
   assert.deepEqual(readReviewIssue(referenceRetryIssue),{kind:'binding',message:'同一处引用补调后仍未通过。已保留回执，待维护侧核对。'});
   const limited=panelReviewIssue('Error: 已用完自动返修额度。未解决：本组现行口播没有交代观察用途。');
-  assert.deepEqual(readReviewIssue(limited),{kind:'content',message:blueprintNotices.repairLimitReached});
+  assert.deepEqual(readReviewIssue(limited),{kind:'content',message:reviewMessages.paused});
   assert.equal(panelReviewIssue('Error: model budget exhausted')?.message,undefined,'technical limits stay separate from content repair exhaustion');
   assert.equal(panelReviewIssue('copy_review_reference_binding_changed')?.message,'请刷新后查看当前版本。');
   const clarification='第 2 组，请写清要改的是第几句。';
@@ -1009,7 +1009,7 @@ try{
    const result=await info();
    assert.equal(result.blueprintRevision,saved.revision);
    assert.equal(result.blueprintMessage,blueprintNotices.sourceObservationStopped);
-   assert.equal(result.automaticRepairLimit,0);
+   assert.equal(Object.hasOwn(result,'automaticRepairLimit'),false);
    assert.equal(result.canConfirmBlueprint,false);
    assert.equal(result.canApproveBlueprint,false);
    assert.equal(result.canSubmitBlueprintOpinions,false);

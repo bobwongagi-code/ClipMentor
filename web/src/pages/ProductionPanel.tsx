@@ -28,7 +28,6 @@ export type Task = {
   canConfirmBlueprint?: boolean; audience?: 'new_contact' | 'existing_partner';blueprintConfirmed?:boolean
   confirmedAt?: number; materialAttachment?: {assetId:string;label:string}; materialAttachmentUnavailable?:boolean
   canContinueAnalysis?: boolean; canContinueBlueprintReview?: boolean
-  automaticRepairLimit?: 0
 }
 export type Audience = 'new_contact' | 'existing_partner'
 export const audienceTitleFor=(audience:Audience)=>audience==='new_contact'?'新建联达人版':'已合作达人版'
@@ -683,10 +682,8 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
   const completed = task?.status === 'completed'
   const canWritePreviewOpinion=(awaitingPreview||pendingPreview)&&!task.feedbackUsed&&!task.deliveryHeld&&!task.previewNeedsChanges&&!!task.renderId
   const stopMessage = task?.stopReason === 'materials' ? '读不到已上传的原片，请核对素材。'
-    : task?.stopReason === 'limit' ? '已暂停，进度已保存，无需重新上传。'
-    : task?.stopReason === 'maintenance' ? '已暂停，进度已保存，无需重新上传。'
+    : task?.stopReason === 'limit' || task?.stopReason === 'maintenance' ? displayReviewCopy(reviewMessages.paused)
     : task?.stopReason === 'service' ? serviceUnavailable : undefined
-  const firstPassLimit=task?.automaticRepairLimit===0?' 自动返修上限 0 次。':''
   const canConfirm = !!task && (!!task.canConfirmBlueprint || !task.dualBlueprint && task.canApproveBlueprint===true)
   const showBoard=workspaceView!=='film'&&showPreview
   const showFilm=workspaceView!=='blueprint'&&showPreview
@@ -856,7 +853,7 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
           </details>
         </form>}
         {task.status==='blocked'&&!task.canContinueBlueprintReview&&!task.canContinueAnalysis&&<details className="cm-stop-reason">
-          <summary>查看原因</summary><p>{displayReviewCopy(reviewIssue?.message??stopMessage??'暂时不能继续，请联系维护人员。')}{firstPassLimit}</p>
+          <summary>查看原因</summary><p>{displayReviewCopy(reviewIssue?.message??stopMessage??'暂时不能继续，请联系维护人员。')}</p>
         </details>}
         <div className="cm-footer cm-action-bar">
           <p>{slotsFull&&canConfirm?'同时制作已满 5 个，有空位后可以继续。'
@@ -1032,7 +1029,7 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
     </> : <>
       <section className="cm-panel cm-production-progress" aria-label={outputAudience?audienceTitle:'制作进度'}>
         <div className="cm-output-heading"><h2>{unifiedBlueprint?'蓝图进度':outputAudience?audienceTitle:productionPageTitle(task)}</h2>
-          <span role="status">{stopMessage || (task.status==='cancelled'?'制作已取消':task.status==='waiting'?'等另一版剪完':productionActivity(task))}{firstPassLimit}</span>
+          <span role="status">{stopMessage || (task.status==='cancelled'?'制作已取消':task.status==='waiting'?'等另一版剪完':productionActivity(task))}</span>
         </div>
         <div className="cm-production-track" aria-label="制作阶段">
           {productionProgress(task,sharedTask).map(({label,state})=><ProgressNode key={label} label={label} state={state} />)}

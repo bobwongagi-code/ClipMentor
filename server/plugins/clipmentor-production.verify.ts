@@ -190,7 +190,7 @@ try{
   panelTask.status='blocked';panelTask.error=error;await productionTaskStore.save(panelTask);
   const projected=(await panelGet()).task;
   assert.equal(projected.status,'blocked');assert.equal(projected.stopReason,reason);
-  assert.equal(projected.automaticRepairLimit,undefined,'ordinary tasks have stage-specific remaining allowances');
+  assert.equal(Object.hasOwn(projected,'automaticRepairLimit'),false,'repair settings stay out of the workbench response');
   assert(!('blocked' in projected)&&!('error' in projected)&&!('canContinue' in projected));
   assert.equal((await productionTaskStore.load(panelTask.projectId,panelTask.taskId)).error,error);
  }
