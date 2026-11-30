@@ -1,0 +1,262 @@
+import {randomUUID} from 'node:crypto';
+import Ajv from 'ajv';
+import type {AgentToolSchema} from '../../src/agent/tool-schema';
+import type {ProjectDoc} from '../../src/editor/types';
+import {teachingCaptionLines} from './production-teaching-edits';
+
+const tool = 'revise_clipmentor_analysis';
+const copy = 'set_copy_candidate';
+const laterWrites = ['set_picture_plan', 'select_copy_lines'];
+type Row = Record<string, unknown>;
+type Range = [number, number];
+type Cue = {text: string; enter: string; exit: string; zh?: string};
+
+const choice = {type: 'integer', minimum: 1};
+const nonempty = {type: 'string', pattern: '\\S'};
+const list = (items: Row, minItems = 0) => ({type: 'array', items, minItems});
+const shape = (properties: Row, required = Object.keys(properties)) =>
+  ({type: 'object', additionalProperties: false, properties, required});
+const labels = {labels: list(nonempty), labels_zh: list(nonempty)};
+const cue = shape({text: nonempty, enter: nonempty, exit: nonempty, zh: nonempty}, ['text', 'enter', 'exit']);
+const line = shape({narration_ms: nonempty, zh: nonempty, point_choices: {...list(choice, 1), uniqueItems: true},
+  cue, caption_lines: list(nonempty, 1), ...labels}, ['narration_ms', 'zh', 'point_choices', 'cue']);
+const phase = shape({window_choice: choice, picture: nonempty, sentence: choice,
+  detail: list(shape({window_choice: choice, purpose: nonempty}))}, ['window_choice', 'picture']);
+const assetRef = shape({asset_id: choice});
+const fraction = {type: 'number', minimum: 0, maximum: 1};
+const crop = shape({top: fraction, right: fraction, bottom: fraction, left: fraction});
+const layoutFields = {
+  original_underlay: {window_choice: choice, shade: fraction, show_sales: {type: 'boolean'},
+    headline: list(nonempty), transition: list(nonempty, 1)},
+  recruitment_card: {poster: assetRef},
+  product_storyboard: {product: assetRef, storyboard: assetRef, attachment: assetRef},
+  product_commission: {product_crop: crop, commission_crop: crop},
+};
+const deliveryLayout = {
+  type: 'object', properties: {kind: {type: 'string', enum: Object.keys(layoutFields)},
+    ...Object.assign({}, ...Object.values(layoutFields))}, required: ['kind'],
+  allOf: Object.entries(layoutFields).map(([kind, fields]) => ({
+    if: {properties: {kind: {const: kind}}}, then: shape({kind: {const: kind}, ...fields}),
+  })),
+};
+const delivery = shape({
+  section_id: {type: 'string', enum: ['opening', 'new_contact', 'existing_partner']},
+  line: shape({narration_ms: nonempty, meaning_zh: nonempty, caption_lines: list(nonempty, 1), ...labels},
+    ['narration_ms', 'meaning_zh']),
+  evidence_ids: {...list(choice, 1), uniqueItems: true},
+  picture: shape({asset_id: choice, description: nonempty, crop, layout: deliveryLayout}, ['asset_id', 'description']),
+});
+const record = shape({lines: list(line, 1), phases: list(phase, 2), original_cue: cue,
+  conclusion_sentence: choice, line_guidance: nonempty, delivery_sections: list(delivery, 1)},
+  ['lines', 'phases', 'original_cue', 'line_guidance']);
+const firstCopySchema = shape({action: {const: copy}, group: choice, record, referenceRetry: choice},
+  ['action', 'group', 'record']);
+const validate = new Ajv({allErrors: true, strict: false}).compile(firstCopySchema);
+
+type DraftLine = {narration_ms: string; zh: string; point_choices: number[]; cue: Cue; caption_lines?: string[];
+  labels?: string[]; labels_zh?: string[]};
+type Picture = {window_choice: number; picture: string; sentence?: number; detail?: {window_choice: number; purpose: string}[]};
+type DraftDelivery = {section_id: string; line: Omit<DraftLine, 'zh'|'point_choices'|'cue'> & {meaning_zh: string};
+  evidence_ids: string[]; picture: {asset_id: string; description: string; crop?: Row; layout?: Row}};
+type Draft = {lines: DraftLine[]; phases: Picture[]; original_cue: Cue; conclusion_sentence?: number;
+  line_guidance: string; delivery_sections?: DraftDelivery[]};
+type References = (name: string, args: Row, id: string) => {args: Row; failure?: Row; operation?: string; stop?: () => void};
+
+function groupChoices(doc: ProjectDoc) {
+  const analysis = doc.clipMentorAnalysis;
+  const breakdown = analysis?.source_breakdown;
+  if (!analysis || !breakdown) return [];
+  const evidence = new Map(analysis.evidence.map(entry => [entry.evidence_id, entry]));
+  return breakdown.units.map((unit, index) => {
+    const windows = breakdown.segments.flatMap(segment => {
+      const original = unit.original_segment_ids.includes(segment.segment_id);
+      const explanation = unit.explanation_segment_ids.includes(segment.segment_id);
+      if (!original && !explanation) return [];
+      const points = breakdown.points.filter(point => point.segment_ids.includes(segment.segment_id));
+      const fromEvidence = segment.visible_evidence_ids.flatMap(id => {
+        const range = evidence.get(id)?.source_range_seconds;
+        return range && range[0] < range[1] ? [range] : [];
+      });
+      const registered = [segment.source_range_seconds, ...(unit.original_source_ranges ?? []), ...fromEvidence];
+      const ranges = new Map(registered.filter(([start, end]) =>
+        start >= segment.source_range_seconds[0] && end <= segment.source_range_seconds[1] && end > start)
+        .map(seconds => [seconds.join(':'), seconds]));
+      return [...ranges.values()].map(seconds => ({segment, seconds, original, explanation, points}));
+    });
+    return {unit, group: index + 1, windows,
+      points: unit.coverage.map((coverage, index) => ({...coverage, choice: index + 1,
+        point: breakdown.points.find(point => point.point_id === coverage.point_id)}))};
+  });
+}
+
+function firstCopyChoices(doc: ProjectDoc, groups: ReturnType<typeof groupChoices>) {
+  const evidence = new Map(doc.clipMentorAnalysis?.evidence.map(item => [item.evidence_id, item.text]));
+  return groups.map(({unit, group, windows, points}) => ({
+    group, unit_id: unit.unit_id,
+    points: points.map(({choice, point_id, treatment, point}) =>
+      ({choice, point_id, treatment, what_to_teach: point?.teaching_question})),
+    windows: windows.map(({segment, seconds, original, explanation, points: related}, index) => ({
+      choice: index + 1, seconds, original, explanation,
+      point_choices: points.filter(p => related.some(entry => entry.point_id === p.point_id)).map(p => p.choice),
+      visible: segment.visible_evidence_ids.map(id => evidence.get(id)).filter(Boolean),
+    })),
+  }));
+}
+
+export function firstCopySchemaForModel(schema: AgentToolSchema): AgentToolSchema {
+  if (schema.name !== tool) return schema;
+  return {...schema, description: 'Save a first-draft group with set_copy_candidate. Choose group, evidence points and picture windows by number. The host fills all IDs and revisions. For evidence, use append or revise.',
+    input_schema: {type: 'object', properties: {...schema.input_schema.properties, ...firstCopySchema.properties,
+      action: {type: 'string', enum: [copy, 'import', 'revise', 'append', 'set_source_breakdown']},
+      record: {type: 'object', properties: record.properties, description: 'Group copy and pictures for set_copy_candidate. Other actions use their existing evidence fields.'}},
+      required: ['action'], allOf: [
+        {if: {properties: {action: {const: copy}}}, then: firstCopySchema},
+        {if: {properties: {action: {not: {const: copy}}}}, then: {required: schema.input_schema.required,
+          ...(Array.isArray(schema.input_schema.allOf) ? {allOf: schema.input_schema.allOf} : {})}},
+      ]}};
+}
+
+export function firstCopyAuthor(getDoc: () => ProjectDoc) {
+  const doc = getDoc();
+  const groups = groupChoices(doc);
+  const groupId = (args: Row) => groups[Number(args.group) - 1]?.unit.unit_id
+    ?? groups.find(({unit}) => unit.unit_id === args.id)?.unit.unit_id;
+  return {
+    choices: firstCopyChoices(doc, groups),
+    groupId,
+    resolve(args: Row, id: string, actor: Row, voice?: {provider: string; voiceId: string}, references?: References) {
+      return resolveFirstCopy(getDoc(), groups, groupId(args), args, id, actor, voice, references);
+    },
+  };
+}
+
+function failure(args: Row, unitId: string | undefined, code: string, error: string, fields?: string[], allowed_fields?: string[]) {
+  return {args, failure: {code, error, location: '组 ' + (unitId ?? '未选择'),
+    ...(fields ? {fields} : {}), ...(allowed_fields ? {allowed_fields} : {})}};
+}
+
+function assetBinding(doc: ProjectDoc, id: unknown) {
+  const asset = doc.assets.find(a => a.id === id);
+  if (!asset?.src || !asset.sourceContentHash) throw Error('交付图片未登记或缺少已登记的素材指纹。');
+  return {asset_id: asset.id, src: asset.src, sha256: asset.sourceContentHash};
+}
+
+function deliveryPlan(doc: ProjectDoc, item: DraftDelivery, firstWindows: ReturnType<typeof groupChoices>[number]['windows'],
+  voice: {provider: string; voiceId: string} | undefined) {
+  const {line, picture, section_id} = item;
+  if (!voice) throw Error('没有已登记的交付配音。');
+  const layout = picture.layout;
+  let currentLayout: Row | undefined;
+  if (layout?.kind === 'original_underlay') {
+    const {window_choice, ...presentation} = layout;
+    const window = firstWindows[Number(window_choice) - 1];
+    if (!window?.original) throw Error('片头铺底请选择第一组已登记的原片窗口。');
+    currentLayout = {...presentation, source: assetBinding(doc, doc.clipMentorAnalysis?.source.asset_id), range: window.seconds};
+  } else if (layout) {
+    currentLayout = {...layout};
+    for (const key of ['poster', 'product', 'storyboard', 'attachment']) {
+      if (layout[key]) currentLayout[key] = assetBinding(doc, (layout[key] as Row).asset_id);
+    }
+  }
+  const {layout: _layout, asset_id, ...presentation} = picture;
+  return {section_id, kind: section_id === 'opening' ? 'performance_opening' : 'creator_invitation',
+    line: {...line, line_id: 'delivery-' + section_id, caption_lines: line.caption_lines ?? teachingCaptionLines(line.narration_ms), labels: line.labels ?? []},
+    evidence_ids: item.evidence_ids,
+    picture: {...presentation, ...assetBinding(doc, asset_id), ...(currentLayout ? {layout: currentLayout} : {})},
+    voice: {...voice, speed: 1}};
+}
+
+function resolveFirstCopy(doc: ProjectDoc, groups: ReturnType<typeof groupChoices>, unitId: string | undefined, args: Row, id: string, actor: Row,
+  voice?: {provider: string; voiceId: string}, resolve?: References): ReturnType<References> {
+  const fail = (code: string, error: string, fields?: string[], allowed?: string[]) => failure(args, unitId, code, error, fields, allowed);
+  if (laterWrites.includes(String(args.action))) return fail('first_copy_action', '首轮请用 set_copy_candidate 保存本组口播和画面安排。');
+  if (args.action !== copy) return resolve?.(tool, args, id) ?? {args};
+  if (!validate(args)) {
+    const errors = validate.errors ?? [];
+    const extra = errors.filter(issue => issue.keyword === 'additionalProperties');
+    const fields = [...new Set(extra.map(issue => (issue.instancePath || '/') + ' ' + issue.params.additionalProperty))];
+    const fieldsByObject = new Map(extra.map(issue => {
+      // JSON Pointer in schemaPath points back to the same advertised contract.
+      const path = issue.schemaPath.split('/').slice(1, -1);
+      const schema = path.reduce<unknown>((entry, key) => (entry as Row | undefined)?.[key], firstCopySchema) as Row | undefined;
+      return [issue.instancePath || '/', Object.keys(schema?.properties as Row ?? {})] as const;
+    }));
+    const guidance = [...fieldsByObject].map(([path, allowed]) => path + ' 允许字段 ' + allowed.join('、'));
+    return fields.length ? fail('extra_fields', '首稿包含额外字段。' + fields.join('、') + '。' + guidance.join('；'),
+      fields, [...new Set([...fieldsByObject.values()].flat())])
+      : fail('first_copy_input', '首稿参数不完整：' + errors.slice(0, 4).map(issue => issue.instancePath + ' ' + issue.message).join('；'));
+  }
+  const group = groups[Number(args.group) - 1];
+  const analysis = doc.clipMentorAnalysis;
+  const liveUnit = analysis?.blueprint.find(unit => unit.unit_id === group?.unit.unit_id);
+  if (!analysis || !group || !liveUnit) return fail('first_copy_group', '请选择已登记的组号。');
+  const references = resolve?.(tool, args, id);
+  if (references?.failure) return references;
+  const draft = (references?.args ?? args).record as Draft;
+  const content = draft.lines.map(({point_choices, cue: _cue, ...words}, index) => ({
+    ...words, id: group.unit.unit_id + '-L' + (index + 1),
+    caption_lines: words.caption_lines ?? teachingCaptionLines(words.narration_ms),
+    point_ids: point_choices.map(p => group.points[p - 1]?.point_id),
+  }));
+  if (content.some(line => line.point_ids.some(id => !id))) return fail('first_copy_evidence', '请选择本组已登记的证据点编号。');
+  const phases = [];
+  const ranges: Range[][] = content.map(() => []);
+  for (const [index, phase] of draft.phases.entries()) {
+    const window = group.windows[phase.window_choice - 1];
+    const isOriginal = phase.sentence === undefined;
+    const sentence = isOriginal ? undefined : content[phase.sentence! - 1];
+    if (!window || (isOriginal ? !window.original : !window.explanation))
+      return fail('first_copy_window', `第 ${index + 1} 个画面请选择本组该用途已登记的窗口。`);
+    const {segment_id} = window.segment;
+    const source_range_seconds = window.seconds;
+    const picture = {mode: isOriginal ? 'original' : 'explanation', source_range_seconds, segment_ids: [segment_id], picture: phase.picture};
+    if (isOriginal) {
+      if (phase.detail?.length) return fail('first_copy_window_detail', '原声画面只选原片窗口。请将说明细节放在对应的讲解画面。');
+      phases.push(picture);
+      continue;
+    }
+    if (!sentence) return fail('first_copy_sentence', `第 ${index + 1} 个画面请选择本组这一稿中的口播句序号。`);
+    const details = (phase.detail ?? []).map(detail => ({purpose: detail.purpose, window: group.windows[detail.window_choice - 1]}));
+    if (details.some(({window}) => !window?.explanation || window.seconds[0] < source_range_seconds[0]
+      || window.seconds[1] > source_range_seconds[1]))
+      return fail('first_copy_window_detail', `第 ${index + 1} 个画面的细节窗须在所选讲解窗口内。`);
+    ranges[phase.sentence! - 1].push(source_range_seconds);
+    phases.push({...picture, line_id: sentence.id, point_ids: sentence.point_ids,
+      ...(details.length ? {context_source_ranges: details.map(({window, purpose}) => ({
+        segment_id: window.segment.segment_id, source_range_seconds: window.seconds, purpose,
+      }))} : {})});
+  }
+  if (ranges.some(windows => !windows.length)) return fail('first_copy_sentence_window', '每句口播须选对应的讲解窗口。');
+  const conclusion = draft.conclusion_sentence === undefined ? undefined : content[draft.conclusion_sentence - 1];
+  if (draft.conclusion_sentence !== undefined && !conclusion) return fail('first_copy_conclusion', '关系句请选择本组这一稿里的句序号。');
+  const internal = (liveUnit as {internal_review?: Row}).internal_review;
+  const oldPlanId = internal?.current_picture_plan;
+  const oldPlan = typeof oldPlanId === 'string' ? internal?.[oldPlanId] as Row | undefined : undefined;
+  let sections = oldPlan?.delivery_sections;
+  if (draft.delivery_sections) {
+    try {
+      const updated = new Map((Array.isArray(sections) ? sections : []).map(section => [section.section_id, section]));
+      const seen = new Set<string>();
+      for (const item of draft.delivery_sections) {
+        if (seen.has(item.section_id)) throw Error('同一交付段请只提交一次。');
+        seen.add(item.section_id);
+        updated.set(item.section_id, deliveryPlan(doc, item, groups[0].windows, voice));
+      }
+      sections = [...updated.values()];
+    } catch (error) {
+      return fail('first_copy_delivery', error instanceof Error ? error.message : String(error));
+    }
+  }
+  const suffix = randomUUID();
+  return {...references, args: {action: copy, id: group.unit.unit_id, expectedRevision: analysis.revision, actor,
+    reason: '保存本组首轮口播和逐句画面', record: {
+      source_candidate_id: internal?.current_script_candidate ?? null, candidate_id: 'script_candidate_' + suffix,
+      plan_id: 'picture_plan_' + suffix, line_guidance: draft.line_guidance,
+      lines: content.map((line, index) => ({...line, source_seconds: [
+        Math.min(...ranges[index].map(window => window[0])), Math.max(...ranges[index].map(window => window[1])),
+      ]})),
+      plan: {phases, ...(conclusion ? {creator_conclusion_line_id: conclusion.id} : {}),
+        viewer_stage_cues: {original: draft.original_cue, revisit: draft.lines.map(({cue}, index) => ({...cue, line_ids: [content[index].id]})),
+          layout: {placement: 'top_strip'}}, ...(sections ? {delivery_sections: sections} : {})},
+    }}};
+}

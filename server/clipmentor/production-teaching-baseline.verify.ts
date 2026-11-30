@@ -54,6 +54,7 @@ const firstDraft={source_candidate_id:null,candidate_id:'script_candidate_first'
  }};
 let draftAttempt:{
  creator?:boolean;
+ projected?:'save'|'repeat';
  change?:Record<string,unknown>;
  receipts:Array<{ok?:boolean;revision?:number;error?:string}>;
  skillText?:string;
@@ -84,7 +85,22 @@ const host=createServer(async(req,res)=>{
    const previous=returned.at(-1);
    const write={action:'set_copy_candidate',id:'fixture-group',record:firstDraft};
    let tool:{name:string;args:Record<string,unknown>}|undefined;
-   if(draftAttempt.creator){
+   if(draftAttempt.projected){
+    assert.equal(data.firstCopyGroups[0].group,1);
+    const group=data.firstCopyGroups[0];
+    const cue={text:'Ulasan',enter:'切入时显示',exit:'讲解结束时收起'};
+    const choice=group.windows.find((item:{original:boolean;explanation:boolean})=>item.original&&item.explanation).choice;
+    const record={lines:[{narration_ms:draftLine.narration_ms,zh:draftLine.zh,point_choices:[1],cue}],
+     phases:[{window_choice:choice,picture:'保留原片'},
+      {window_choice:choice,picture:'回看同框中的鼻侧和刷子',sentence:1}],
+     original_cue:{...cue,text:'Video asal'},conclusion_sentence:1,line_guidance:firstDraft.line_guidance};
+    if(previous)draftAttempt.receipts.push(JSON.parse(previous.content));
+    if(!previous||draftAttempt.projected==='repeat'&&returned.length===1){
+     const alias=returned.length===0?'script_candidate_id':'picture_plan_id';
+     tool={name:'revise_clipmentor_analysis',args:{action:'set_copy_candidate',group:1,
+      record:draftAttempt.projected==='repeat'?{...record,[alias]:'untrusted'}:record}};
+    }
+   }else if(draftAttempt.creator){
     assert(data.creatorQuality);
     if(!previous)tool={name:'load_skill',args:{name:'clipmentor',file:'references/creator-teashell.json'}};
     else if(returned.length===1){
@@ -645,6 +661,40 @@ try{
   assert.equal(request.creatorWorksheet.copy,undefined,'the qualifying review gets the questionnaire before there is a candidate');
   console.log('PASS creator worksheet author projection, bounded evidence selection and first-copy write/readback on the actual production worker');
  }
+ for(const projected of ['save','repeat'] as const){
+  const doc=structuredClone(firstCopyDoc);
+  const unit=doc.clipMentorAnalysis!.source_breakdown!.units[0];
+  unit.revisits=[];
+  unit.revisit_purpose='让买家看清刷子在鼻侧的位置。';
+  const task=await taskFor('projected-first-copy-'+projected,doc,0,'exemplar-v1');
+  task.input.blueprintGeneration={qualityRules:'v1',revisitPolicy:'picture-phases-v1'};
+  await productionTaskStore.save(task);
+  draftAttempt={projected,receipts:[]};calls=[];
+  await advanceProductionTask(task,productionStageWorker);
+  const attempt=draftAttempt;
+  draftAttempt=undefined;
+  assert.deepEqual(calls,['baseline','draft','draft']);
+  const saved=await loadOfflineStoredProject(task.projectId);
+  const internal=(saved?.doc.clipMentorAnalysis?.blueprint[0] as {internal_review?:Record<string,any>}).internal_review;
+  if(projected==='save'){
+   assert.equal(attempt.receipts[0].ok,true,JSON.stringify(attempt.receipts));
+   const candidate=internal?.[internal.current_script_candidate];
+   const plan=internal?.[internal.current_picture_plan];
+   assert.match(internal?.current_script_candidate??'',/^script_candidate_/);
+   assert.equal(candidate.lines[0].narration_ms,draftLine.narration_ms);
+   assert.equal(plan.creator_conclusion_line_id,candidate.lines[0].id);
+   assert.equal(plan.phases[1].line_id,candidate.lines[0].id);
+   assert.notEqual(saved?.revision,task.completed.analysis?.artifact?.revision);
+  }else{
+   assert.equal(internal,undefined);
+   assert.match(attempt.receipts[0].error??'',/script_candidate_id/);
+   const stopped=await productionTaskStore.load(task.projectId,task.taskId);
+   assert.equal(stopped.teachingWriteFailures?.first.length,1);
+   assert.match(stopped.teachingWriteFailures?.second?.failure.error??'',/picture_plan_id/);
+   assert.match(stopped.error??'',/production_teaching_write_no_progress/);
+  }
+ }
+ console.log('PASS modern first copy writes through the worker and a repeated group write stops without a third author request');
  console.log('PASS qualified first copy saves on the unchanged project and rejects real definition or same-ID evidence changes');
  for(const [feedback,rewind] of [
   ['第1组教学方向是错的。',true],

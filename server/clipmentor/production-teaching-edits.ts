@@ -200,8 +200,8 @@ function withoutCopyText(line:RecordFields){
  return rest;
 }
 
-function captionLines(narration:string){
- const words=narration.split(/\s+/u);
+export function teachingCaptionLines(narration:string){
+ const words=narration.trim().split(/\s+/u);
  const starts=segmentWords(words.map(text=>({text})),{maxCharsPerLine:CAPTION_MAX_CHARS_PER_LINE*2,wordsPerPage:10});
  return starts.map((start,index)=>words.slice(start,starts[index+1]).join(' '));
 }
@@ -224,7 +224,7 @@ export function prepareTeachingEdit(before:ProjectDoc,args:RecordFields,targets:
   if(typeof line.narration_ms==='string'&&line.narration_ms.trim().replace(/\s+/gu,' ')===narration.replace(/\s+/gu,' '))
    return fail('unchanged','点名句的马来语口播没有改动。');
   const prior={narration_ms:line.narration_ms,zh:line.zh,caption_lines:line.caption_lines};
-  const changed={narration_ms:narration,zh,caption_lines:captionLines(narration)};
+  const changed={narration_ms:narration,zh,caption_lines:teachingCaptionLines(narration)};
   Object.assign(line,changed);
   if(Array.isArray(plan.lines)&&plan.lines.some(entry=>row(entry)&&('narration_ms' in entry||'caption_lines' in entry)))
    plan.lines=plan.lines.map(entry=>row(entry)&&entry.id===target.lineId?{...entry,...changed}:entry);
