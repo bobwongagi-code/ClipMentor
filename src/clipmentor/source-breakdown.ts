@@ -324,6 +324,8 @@ export function groupedPlaybackRelations(phases: unknown, lineIds: string[], uni
     if (!range(value)) throw new PicturePlanIssue('picture_plan_phase_range_invalid',unitId,[`phase[${i}]`]);
     const source = value as [number, number];
     if (phase.mode === 'original') {
+      if (phase.detail_source_ranges !== undefined)
+        throw new PicturePlanIssue('picture_plan_original_detail_invalid',unitId,[`phase[${i}]`]);
       originals.push(source);
       if (!groups.length || groups.at(-1)!.explanations.length) groups.push({originals:[],explanations:[]});
       groups.at(-1)!.originals.push(source);
@@ -455,14 +457,13 @@ export function copyLineSourceBinding(b: SourceBreakdown, unit: SourceBreakdown[
   if (split && planPhases.indexOf(phases.at(-1)) - planPhases.indexOf(phases[0]) + 1 !== phases.length) return null;
   const contexts: CopySourceBinding['context_source_ranges'] = [];
   const pointEvidence: CopySourceBinding['evidence_source_ranges'] = [];
+  const details: CopySourceBinding['context_source_ranges'] = [];
   for (const phase of phases.length ? phases : [undefined]) {
     const phaseRange = split ? phase?.source_range_seconds ?? phase?.source_seconds : window;
     if ((split && phase?.mode !== 'explanation') || !range(phaseRange)
       || phaseRange[0] < window[0] || phaseRange[1] > window[1]) return null;
     const selectedIds = new Set<string>();
-    const declared = phase?.context_source_ranges;
-    if (declared !== undefined && !Array.isArray(declared)) return null;
-    for (const c of (declared ?? []) as unknown[]) {
+    const readRange = (c: unknown) => {
       if (!row(c) || Object.keys(c).some(key => !['segment_id', 'source_range_seconds', 'purpose'].includes(key))
         || !text(c.segment_id) || !text(c.purpose) || !Array.isArray(c.source_range_seconds) || c.source_range_seconds.length !== 2
         || !c.source_range_seconds.every(n => typeof n === 'number' && Number.isFinite(n))) return null;
@@ -471,11 +472,20 @@ export function copyLineSourceBinding(b: SourceBreakdown, unit: SourceBreakdown[
       if (!segment || !unit.explanation_segment_ids.includes(segment.segment_id) || end < start
         || start < segment.source_range_seconds[0] || start >= segment.source_range_seconds[1] || end > segment.source_range_seconds[1]
         || start < phaseRange[0] || end > phaseRange[1]) return null;
-      if (directIds.has(segment.segment_id)) {
+      return {segment_id: segment.segment_id, source_range_seconds: [start, end] as [number, number], purpose: c.purpose};
+    };
+    const declared = phase?.context_source_ranges;
+    if (declared !== undefined && !Array.isArray(declared)) return null;
+    const evidenceStart = pointEvidence.length, contextStart = contexts.length;
+    for (const c of (declared ?? []) as unknown[]) {
+      const selected = readRange(c);
+      if (!selected) return null;
+      const {segment_id, source_range_seconds: [start, end]} = selected;
+      if (directIds.has(segment_id)) {
         if (end === start) return null;
-        selectedIds.add(segment.segment_id);
-        pointEvidence.push({segment_id:segment.segment_id,source_range_seconds:[start,end]});
-      } else contexts.push({segment_id:segment.segment_id,source_range_seconds:[start,end],purpose:c.purpose});
+        selectedIds.add(segment_id);
+        pointEvidence.push({segment_id,source_range_seconds:selected.source_range_seconds});
+      } else contexts.push(selected);
     }
     for (const segment of direct) {
       if (selectedIds.has(segment.segment_id)) continue;
@@ -483,13 +493,29 @@ export function copyLineSourceBinding(b: SourceBreakdown, unit: SourceBreakdown[
       const end = Math.min(phaseRange[1], segment.source_range_seconds[1]);
       if (end > start) pointEvidence.push({segment_id:segment.segment_id,source_range_seconds:[start,end]});
     }
+    // Detail is a focus inside already bound footage. Existing explicit
+    // context slices still select which parts of a segment actually play.
+    const focus = phase?.detail_source_ranges;
+    if (focus !== undefined) {
+      const main = phase?.source_range_seconds ?? phase?.source_seconds;
+      if (phase?.mode !== 'explanation' || !range(main) || !Array.isArray(focus)) return null;
+      const bound = [...pointEvidence.slice(evidenceStart), ...contexts.slice(contextStart)];
+      for (const item of focus) {
+        const detail = readRange(item);
+        if (!detail) return null;
+        const [start, end] = detail.source_range_seconds;
+        const sameSegment = bound.filter(entry => entry.segment_id === detail.segment_id).map(entry => entry.source_range_seconds);
+        if (start === end || start < main[0] || end > main[1] || !rangesCover(sameSegment, [start, end], 0)) return null;
+        details.push(detail);
+      }
+    }
   }
   if(ids.some(id=>!b.points.find(point=>point.point_id===id)?.segment_ids.some(segment=>pointEvidence.some(item=>item.segment_id===segment))))return null;
   // Direct evidence and context are selected pictures, not a request to play
   // the envelope continuously. Both edges must still resolve to registered use.
   const used = [...pointEvidence, ...contexts].map((e) => e.source_range_seconds);
   if (Math.min(...used.map((r) => r[0])) !== window[0] || Math.max(...used.map((r) => r[1])) !== window[1]) return null;
-  return { evidence_source_ranges: pointEvidence, context_source_ranges: contexts };
+  return { evidence_source_ranges: pointEvidence, context_source_ranges: [...contexts, ...details] };
 }
 
 /** Resolve executable rows from the CURRENT saved picture plan, never from

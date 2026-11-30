@@ -1364,7 +1364,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
   const authorData=referenceSelection?{...scopedAuthorData,
     assetChoices:referenceSelection.assetChoices(),
     referenceInstructions:'引用素材、证据、帧、观察和来源时，只选当前登记清单的数字 selection。用 read_clipmentor_references 按 kind 查询或翻页。填证据的 source_ids 时，查询 kind:"source" 并用 evidenceKind 选本条证据的类型。此规则覆盖技能示例中的字符串 ID。布局、拆解、逐句画面等嵌套字段也传编号，代码会写回完整 ID。visible_action 的 supporting_evidence_ids 和 Storyboard 的 source_frames 选择 frame，其他支持证据选 evidence。新证据省略 evidence_id，由工具登记；登记后再选择引用。收到 referenceRetry 时保留同一操作的其余参数，按候选补调一次。'}:scopedAuthorData;
-  const firstCopyInstruction='首稿保存用 revise_clipmentor_analysis 的 set_copy_candidate。每次传 action、group 和 record。用 firstCopyGroups 的组号及该组的证据点和窗口编号；按实际播放顺序写 phases，有口播的画面填 sentence（本组 lines 从 1 开始的序号），原声画面省略 sentence。关系句选 conclusion_sentence。使用 record.delivery_sections 登记片头和片尾，素材和证据选已登记编号，片头铺底选第一组窗口。按工具格式提交，旧示例中的 ID、版本、绑定和配音参数由宿主填写，不要抄入。';
+  const firstCopyInstruction='按 revise_clipmentor_analysis 当前工具说明逐组保存首稿。证据和画面从 firstCopyGroups 选择，片头铺底从第一组选择。口播和画面按实际播放顺序安排，交付段按所附交付要求登记。ID、版本、绑定和配音参数由宿主填写。';
   const authorInput=firstCopy?{...authorData,firstCopyGroups:firstCopy.choices,
    ...(taskData.deliveryRequirements?{deliveryRequirements:{...taskData.deliveryRequirements,
     instructions:'片头用同款成绩提问引出拍法。已有正式成绩图与证据时，成绩标题按确认项分行，图作前景、本片原片压暗铺底。无确认成绩时不报数字，用原片铺底和学习提问。新建联选已上传 CTA 原图和对应证据，整图等比显示；已合作选本片的商品与 Storyboard 同屏图及对应证据，另附同一份 PDF。邀请收到产品后按自己的风格拍摄，保持海报和素材支持的事实边界。需要时先保存 Storyboard，再用交付段菜单登记。'}}:{})}:authorData;

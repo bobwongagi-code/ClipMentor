@@ -36,8 +36,10 @@ const codexFirstCopy = firstCopySchemaForModel(reviseSchema, true);
 assert.equal(codexModelInputSchema(codexFirstCopy.input_schema).allOf, undefined);
 assert.deepEqual(codexFirstCopy.input_schema.properties, apiFirstCopy.input_schema.properties);
 assert(Array.isArray(apiFirstCopy.input_schema.allOf));
-assert.match(codexFirstCopy.description ?? '', /record.lines\[\].*narration_ms.*point_choices/);
-assert.match(codexFirstCopy.description ?? '', /record.phases\[\].*window_choice.*picture.*sentence/);
+assert.equal(codexFirstCopy.description, apiFirstCopy.description);
+assert.match(codexFirstCopy.description ?? '', /record: \{lines: Array<\{narration_ms: string, zh: string, point_choices: Array<integer>/);
+assert.match(codexFirstCopy.description ?? '', /phases: Array<\{window_choice: integer, picture: string, sentence\?: integer, detail\?: Array<\{window_choice: integer, purpose: string\}>/);
+assert.doesNotMatch(codexFirstCopy.description ?? '', /expectedRevision|source_candidate_id|candidate_id|plan_id/);
 
 seedKeystore({
   ...Object.fromEntries(KEY_NAMES.map((name) => [name, ''])),

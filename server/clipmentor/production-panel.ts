@@ -45,7 +45,7 @@ import {deliveryFileName,attachmentDisposition} from './delivery-filename';
 import {currentCreatorDocument} from './creator-storyboard-document';
 import { copyReviewDependencies } from './copy-review';
 import {frozenTeachingTopics} from './production-source-policy';
-import {readPanelSourceCriteria,readPanelSourceRegistration} from './production-panel-source-requirements';
+import {readPanelSourceCriteria,readPanelSourceIntake} from './production-panel-source-requirements';
 import {canResumeFirstGlanceReview,resumeFirstGlanceReview} from './production-blueprint-recovery';
 import {readableSourceObservationDraft} from './production-observation-continuation';
 import {openingMetricImageLimit,readOpeningMetrics,type OpeningMetricsRead} from './production-opening-metrics';
@@ -703,8 +703,9 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
       const config = task ? null : await settings();
       const intakeSnapshot=task?null:await loadOfflineStoredProject(projectId);
       const intakeMaterials=intakeSnapshot&&registeredAssets(intakeSnapshot.doc.assets);
-      const openingMetrics=intakeSnapshot&&intakeMaterials
-        &&!sourcePerformanceCriterion(await readPanelSourceCriteria(projectId,intakeMaterials[0],intakeMaterials[2])??[])
+      const sourceIntake=intakeMaterials?await readPanelSourceIntake(projectId,intakeMaterials[0],intakeMaterials[2]):undefined;
+      const openingMetrics=intakeSnapshot&&intakeMaterials&&sourceIntake?.confirmation.status!=='unavailable'
+        &&!sourcePerformanceCriterion(sourceIntake?.registration?.doneCriteria??[])
         ?await readPanelOpeningMetrics(projectId,intakeSnapshot.revision,intakeMaterials):undefined;
       const running = !!task && active(task.taskId,projectId);
       const queued=!!task&&!running&&deferred(task.taskId);
@@ -865,6 +866,7 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
         ...(attachments.length?{attachments}:{}),...(deliveryUnavailable?{deliveryUnavailable:true}:{}),
       } : null,
         openingMetrics,
+        confirmedBlueprint:sourceIntake?.confirmation,
         unavailable: (config && 'unavailable' in config) || (!task && isProjectConnected(projectId)) ? panelServiceUnavailable : undefined,
       });
       return;
@@ -895,7 +897,12 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
         const entry = Array.isArray(index) ? index.find(row => row?.id === projectId) : undefined;
         const name = entry?.clipMentorTask ? undefined : entry?.name;
         if(body.doneCriteria!==undefined)throw Error('source_requirements_maintenance_only');
-        const registration=await readPanelSourceRegistration(projectId,source,sales);
+        const {registration,confirmation}=await readPanelSourceIntake(projectId,source,sales);
+        const referenceRevision=confirmation.status==='confirmed'?confirmation.revision:null;
+        if(confirmation.status==='unavailable')
+          throw new PanelReviewIssue('binding',reviewMessages.confirmedBlueprintUnavailable);
+        if(body.expectedCreatorReference!==undefined&&body.expectedCreatorReference!==referenceRevision)
+          throw new PanelReviewIssue('binding',reviewMessages.confirmedBlueprintChanged);
         let doneCriteria=registration?.doneCriteria;
         const creatorReference=registration?.creatorReference;
         if(!sourcePerformanceCriterion(doneCriteria??[])){

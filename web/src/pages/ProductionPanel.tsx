@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { Check, Download, Play } from 'lucide-react'
 import { BLUEPRINT_OPINION_MAX_LENGTH, BLUEPRINT_OPINION_TOTAL_MAX_LENGTH, type BlueprintOpinion, type BlueprintOpinionConfirmation, type BlueprintOpinionDifference, type BlueprintOpinionPlacement } from '../../../shared/clipmentor-blueprint-opinions'
-import { blueprintNotices, readReviewIssue, reviewMessages, type ReviewIssue } from '../../../shared/clipmentor-review-feedback'
+import { blueprintNotices, readReviewIssue, reviewMessages, type IntakeBlueprintConfirmation, type ReviewIssue } from '../../../shared/clipmentor-review-feedback'
 
 import { ProgressNode } from '../components/processing/ProgressNode'
 import { hasPlayablePreview, previewActions, previewStatus, previewSummary, productionProgress, productionActivity, productionPageTitle, reviewableBlueprintRevision, showSharedBlueprint } from './productionPanelState'
@@ -38,7 +38,8 @@ type OpeningMetric=typeof openingMetricFields[number]
 type OpeningMetrics=
   |{status:'ready';identity:string;results:Record<OpeningMetric,string>;images:Record<OpeningMetric,string>}
   |{status:'unreadable'|'unavailable'}
-type State = { task: Task | null; unavailable?: string; openingMetrics?:OpeningMetrics; outputs?: {audience:Audience}[]; outputOwner?:{taskId:string;sequence:number} }
+type State = { task: Task | null; unavailable?: string; openingMetrics?:OpeningMetrics; confirmedBlueprint?:IntakeBlueprintConfirmation;
+  outputs?: {audience:Audience}[]; outputOwner?:{taskId:string;sequence:number} }
 
 export function matchesPanelOutput(task: Task | null | undefined, audience: Audience, sourceTaskId?: string): task is Task {
   return !!task && (sourceTaskId ? task.sourceTaskId === sourceTaskId && task.audience === audience && !!task.taskId
@@ -140,6 +141,10 @@ export async function readPanelState(response: Response): Promise<State | undefi
   if (!data || typeof data !== 'object' || !('task' in data)) return
   if (data.task !== null && (typeof data.task?.status !== 'string' || !Number.isSafeInteger(data.task.sequence))) return
   const metrics=data.openingMetrics
+  const confirmation=data.confirmedBlueprint
+  if(confirmation!==undefined&&(!confirmation||data.task!==null||
+    (confirmation.status==='confirmed'?typeof confirmation.revision!=='string'||!confirmation.revision
+      :confirmation.status!=='none'&&confirmation.status!=='unavailable')))return
   if(metrics!==undefined&&(!metrics||data.task!==null||
     (metrics.status==='ready'?(typeof metrics.identity!=='string'||!metrics.identity
       ||openingMetricFields.some(field=>typeof metrics.results?.[field]!=='string'
@@ -278,7 +283,10 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
   const currentBoard=board?.key===boardKey&&board.presentation===boardPresentation?board:undefined
   const metrics=state?.openingMetrics
   const metricsIdentity=metrics?.status==='ready'?metrics.identity:undefined
-  const actionKey=JSON.stringify([boardKey,boardPresentation,task?.renderId,visual?.digest,state?.outputOwner?.taskId,metricsIdentity])
+  const confirmedBlueprint=state?.confirmedBlueprint
+  const expectedCreatorReference=confirmedBlueprint?.status==='confirmed'?confirmedBlueprint.revision
+    :confirmedBlueprint?.status==='none'?null:undefined
+  const actionKey=JSON.stringify([boardKey,boardPresentation,task?.renderId,visual?.digest,state?.outputOwner?.taskId,metricsIdentity,confirmedBlueprint])
   const feedbackKey=JSON.stringify([endpoint,task?.taskId,task?.renderId])
   const videoKey=JSON.stringify([feedbackKey,videoReload])
   const draftProject=reviewProjectId??task?.taskId
@@ -541,6 +549,7 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
         method: 'POST', headers: { 'Content-Type': 'application/json' }, signal:AbortSignal.any([signal,AbortSignal.timeout(30_000)]),
         body: JSON.stringify({action:name,revision,boardIdentity:identity,boardPresentation:currentBoard?.presentation,renderId:task?.renderId,
           ...(name==='start'&&metricsIdentity?{confirmOpeningMetrics:metricsIdentity}:{}),
+          ...(name==='start'?{expectedCreatorReference}:{}),
           ...(['continue_blueprint_review','continue_analysis'].includes(name)?{taskId:task?.taskId,sequence:task?.sequence}:{}),
           ...(name==='accept'?{previewWatched,languageConfirmed,visualCriteriaDigest:visual?.digest}:{}),
           ...(['approve_blueprint','produce_versions'].includes(name)?{blueprintReview:{scope:'whole_blueprint'}}:{}),
@@ -785,6 +794,8 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
         <ul className="cm-saved-assets">{assets.map(asset => <li key={asset.id}>
           <Check size={17} aria-hidden="true" /> <strong>{asset.title}</strong><span>{asset.name}</span>
         </li>)}</ul>
+        {confirmedBlueprint?.status==='confirmed'&&<p role="status">沿用 {confirmedBlueprint.revision} 确认。</p>}
+        {confirmedBlueprint?.status==='none'&&<p role="status">这支原片暂无已确认蓝图。</p>}
         {metrics?.status==='ready'&&<div className="cm-opening-metrics" role="group" aria-label="核对成绩图">
           {openingMetricFields.map(field=><figure key={field}>
             <figcaption>{openingMetricLabels[field]} <strong>{metrics.results[field]}</strong></figcaption>
@@ -793,11 +804,12 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
         </div>}
         {(error||reviewIssue)&&<p className="cm-upload-error" role="alert">{error||displayReviewCopy(reviewIssue?.message??'')}</p>}
         <div className="cm-footer cm-action-bar">
-          <p>{state?.unavailable ? serviceUnavailable : metrics?.status==='unreadable'?'没有读清三项总数，请核对成绩图。'
+          <p>{confirmedBlueprint?.status==='unavailable'?reviewMessages.confirmedBlueprintUnavailable
+            :state?.unavailable ? serviceUnavailable : metrics?.status==='unreadable'?'没有读清三项总数，请核对成绩图。'
             :metrics?.status==='unavailable'?'当前无法识别成绩图，素材已保存。'
             :metrics?.status==='ready'?'请确认成绩图属于这支原片，并核对三项总数。'
             :state?'蓝图生成后请你审核，确认了才开始剪辑。':'正在获取进度…'}</p>
-          <button className="cm-button" disabled={!state||!!state.unavailable||pending||slotsFull||(!!metrics&&!metricsIdentity)} onClick={() => void action('start')}>
+          <button className="cm-button" disabled={!state||!!state.unavailable||confirmedBlueprint?.status==='unavailable'||pending||slotsFull||(!!metrics&&!metricsIdentity)} onClick={() => void action('start')}>
             <Play size={17} /> {slotsFull?'等待空位':metricsIdentity?'确认成绩并开始':'开始制作'}
           </button>
         </div>

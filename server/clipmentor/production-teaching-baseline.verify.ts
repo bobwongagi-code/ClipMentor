@@ -90,9 +90,11 @@ const host=createServer(async(req,res)=>{
     const group=data.firstCopyGroups[0];
     const cue={text:'Ulasan',enter:'切入时显示',exit:'讲解结束时收起'};
     const choice=group.windows.find((item:{original:boolean;explanation:boolean})=>item.original&&item.explanation).choice;
+    const detail=group.windows.find((item:{seconds:number[]})=>item.seconds[0]===0&&item.seconds[1]===3.5).choice;
     const record={lines:[{narration_ms:draftLine.narration_ms,zh:draftLine.zh,point_choices:[1],cue}],
      phases:[{window_choice:choice,picture:'保留原片'},
-      {window_choice:choice,picture:'回看同框中的鼻侧和刷子',sentence:1}],
+      {window_choice:choice,picture:'回看同框中的鼻侧和刷子',sentence:1,
+       detail:[{window_choice:detail,purpose:'刷子和鼻侧同框的局部'}]}],
      original_cue:{...cue,text:'Video asal'},conclusion_sentence:1,line_guidance:firstDraft.line_guidance};
     if(previous)draftAttempt.receipts.push(JSON.parse(previous.content));
     if(!previous||draftAttempt.projected==='repeat'&&returned.length===1){
@@ -684,6 +686,12 @@ try{
    assert.equal(candidate.lines[0].narration_ms,draftLine.narration_ms);
    assert.equal(plan.creator_conclusion_line_id,candidate.lines[0].id);
    assert.equal(plan.phases[1].line_id,candidate.lines[0].id);
+   assert.deepEqual(plan.phases[1].detail_source_ranges,
+    [{segment_id:'fixture-segment',source_range_seconds:[0,3.5],purpose:'刷子和鼻侧同框的局部'}]);
+   const projectedPlan=(await copyTeachingPacketFromDoc(saved!.doc)).units[0].picture_plan!;
+   assert.deepEqual(projectedPlan.line_source_ranges[0].evidence_source_ranges,
+    [{segment_id:'fixture-segment',source_range_seconds:[0,4.5]}]);
+   assert.deepEqual(projectedPlan.line_source_ranges[0].context_source_ranges,plan.phases[1].detail_source_ranges);
    assert.notEqual(saved?.revision,task.completed.analysis?.artifact?.revision);
   }else{
    assert.equal(internal,undefined);

@@ -11,7 +11,7 @@ import {revisionOf} from '../../src/agent/external-edit-session';
 import {recordEditorApprovedGateProbe,firstSuspectedGateDefect} from './production-gate-probes';
 import {sourceClosingDecision} from './production-source-policy';
 import {repeatedPictureRepair} from './production-decisions';
-import {readPanelSourceCriteria,readPanelSourceRegistration,registerPanelSourceCriteria} from './production-panel-source-requirements';
+import {readPanelSourceCriteria,readPanelSourceIntake,readPanelSourceRegistration,registerPanelSourceCriteria} from './production-panel-source-requirements';
 
 type Source=ReturnType<typeof teachingBaselineSource>;
 type Review=ReturnType<typeof validateTeachingBaselineReview>;
@@ -103,6 +103,16 @@ export async function verifyFrozenTopics(draft:ProjectDoc,strictTask:ProductionT
  const withRelationship=await readPanelSourceRegistration('another-editor-replay',incomingSource,incomingSales);
  assert.deepEqual(withRelationship?.creatorReference,creatorReference,'a relationship-only update keeps the approved same-source comparison');
  assert.deepEqual(withRelationship?.doneCriteria[0],{...confirmedDeclaration,source:{...source,assetId:incomingSource.id},guidance:[relationship]});
+ await registerPanelSourceCriteria('equivalent-project',[{...confirmedDeclaration,guidance:[relationship]},performance],incomingSource,incomingSales);
+ assert.deepEqual((await readPanelSourceIntake('equivalent-project',incomingSource,incomingSales)).confirmation,
+  {status:'confirmed',revision:creatorReference.revision});
+ await registerPanelSourceCriteria('missing-relationship',[confirmedDeclaration,performance],incomingSource,incomingSales);
+ assert.deepEqual((await readPanelSourceIntake('missing-relationship',incomingSource,incomingSales)).confirmation,
+  {status:'unavailable'},'an override cannot claim inheritance while dropping a confirmed relationship');
+ assert.deepEqual((await readPanelSourceIntake('new-editor-replay',incomingSource,incomingSales)).confirmation,
+  {status:'unavailable'},'a conflicting project choice must not present the older confirmed revision');
+ assert.deepEqual((await readPanelSourceIntake('changed-sales',incomingSource,{...incomingSales,sourceContentHash:'b'.repeat(64)})).confirmation,
+  {status:'unavailable'},'recognizing a confirmed original does not authorize a different sales screenshot');
  await registerPanelSourceCriteria('registered-editor-replay',[{...confirmedDeclaration,guidance:[{...relationship,text:'另一个拍摄决定。'}]},performance],incomingSource,incomingSales,reusable);
  assert.equal((await readPanelSourceRegistration('another-editor-replay',incomingSource,incomingSales))?.creatorReference,undefined,
   'a teaching change must not reuse an earlier approved comparison');

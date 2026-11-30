@@ -803,6 +803,33 @@ test('opening numbers can only be confirmed against the recognised screenshot', 
   expect(posts[0]).toEqual({action:'start',confirmOpeningMetrics:'bound-read'})
 })
 
+test('confirmed blueprint is visible before start and a missing expected blueprint holds start', async ({page}) => {
+  await page.route('**/api/clipmentor/intake',route=>route.fulfill({json:{
+    receipt:{projectId:'fixture',assets:['source.mp4','product.png','sales.png','cta.png'].map((name,id)=>({id:String(id),name}))},
+  }}))
+  const posts:unknown[]=[]
+  let confirmation:{status:string;revision?:string}={status:'unavailable'}
+  await page.route('**/api/clipmentor/production*',route=>{
+    if(route.request().method()==='GET')return route.fulfill({json:{task:null,confirmedBlueprint:confirmation}})
+    posts.push(route.request().postDataJSON())
+    return route.fulfill({json:{accepted:true}})
+  })
+  await page.goto('/')
+  const start=page.getByRole('button',{name:'开始制作',exact:true})
+  await expect(page.getByText(/未能读回这支原片的已确认蓝图/)).toBeVisible()
+  await expect(start).toBeDisabled()
+  expect(posts).toHaveLength(0)
+  confirmation={status:'none'}
+  await page.reload()
+  await expect(page.getByText('这支原片暂无已确认蓝图。')).toBeVisible()
+  await expect(start).toBeEnabled()
+  confirmation={status:'confirmed',revision:'v3-57b78e4e'}
+  await page.reload()
+  await expect(page.getByText('沿用 v3-57b78e4e 确认。')).toBeVisible()
+  await start.click()
+  await expect.poll(()=>posts).toEqual([{action:'start',expectedCreatorReference:'v3-57b78e4e'}])
+})
+
 test('intake for another project uses the same neutral upload instructions', async ({page}) => {
   await page.route('**/api/clipmentor/intake',route=>route.fulfill({json:{receipt:null}}))
   await page.goto('/')

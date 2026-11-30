@@ -263,7 +263,7 @@ export default function ClipMentorPage({ projectId, workspaceNew = false, embedd
             window.location.assign(taskPage(target))
             return
           }
-          if(!preflight||preflight.openingMetrics||preflight.unavailable){
+          if(!preflight||preflight.openingMetrics||preflight.confirmedBlueprint||preflight.unavailable){
             window.location.assign(taskPage(target,'materials'))
             return
           }

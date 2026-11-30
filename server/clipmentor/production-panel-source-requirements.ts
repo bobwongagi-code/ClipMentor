@@ -1,20 +1,24 @@
 import {digestValue} from '../agent-runs/store-values';
 import {sourceTeachingCriterion} from '../../shared/clipmentor-handoff';
+import type {IntakeBlueprintConfirmation} from '../../shared/clipmentor-review-feedback';
 import {isCreatorConfirmedReference,type CreatorConfirmedReference} from './production-creator-quality';
-import {readFile,mkdir} from 'node:fs/promises';
+import {readFile,mkdir,readdir} from 'node:fs/promises';
 import {dirname,join} from 'node:path';
 import {runtimeProfile} from '../runtime-profile';
 import {atomicWriteFile} from '../plugins/project-store-durable';
 import {bindPanelSourceCriteria} from './production-source-policy';
 
 type MaterialBinding={id:string;sourceContentHash?:string};
+const sha=/^[a-f0-9]{64}$/u;
+const declarations=()=>join(runtimeProfile().rootDir,'clipmentor-source-requirements');
 
 function reusableDeclarationPath(source:MaterialBinding,sales:MaterialBinding){
  const original=source.sourceContentHash,performance=sales.sourceContentHash;
- const sha=/^[a-f0-9]{64}$/u;
  if(!original||!performance||!sha.test(original)||!sha.test(performance))return;
- return join(runtimeProfile().rootDir,'clipmentor-source-requirements','same-materials',original+'-'+performance+'.json');
+ return join(declarations(),'same-materials',original+'-'+performance+'.json');
 }
+
+const confirmedOriginalPath=(original:string)=>join(declarations(),'confirmed-originals',original+'.json');
 
 async function readDeclaration(file:string){
  return readFile(file,'utf8').then(bytes=>JSON.parse(bytes)).catch((error:NodeJS.ErrnoException)=>{
@@ -25,16 +29,10 @@ async function readDeclaration(file:string){
 
 function declarationPath(projectId:string){
  if(!/^[a-zA-Z0-9_-]{1,160}$/.test(projectId))throw Error('source_criteria_project_invalid');
- return join(runtimeProfile().rootDir,'clipmentor-source-requirements',projectId+'.json');
+ return join(declarations(),projectId+'.json');
 }
 
-/** Host-owned intake data. The business client can only start the saved project. */
-export async function readPanelSourceRegistration(projectId:string,source:MaterialBinding,sales:MaterialBinding){
- const value=await readDeclaration(declarationPath(projectId));
- if(value!==undefined){
-  if(value?.projectId!==projectId)throw Error('source_criteria_project_invalid');
-  return {doneCriteria:bindPanelSourceCriteria(value.doneCriteria,source,sales)};
- }
+async function readReusableRegistration(source:MaterialBinding,sales:MaterialBinding){
  const reusableFile=reusableDeclarationPath(source,sales);
  if(!reusableFile)return;
  const reusable=await readDeclaration(reusableFile);
@@ -46,8 +44,58 @@ export async function readPanelSourceRegistration(projectId:string,source:Materi
  return {doneCriteria,...(reference?{creatorReference:reference}:{})};
 }
 
+/** Host-owned intake data. The business client can only start the saved project. */
+export async function readPanelSourceRegistration(projectId:string,source:MaterialBinding,sales:MaterialBinding){
+ const value=await readDeclaration(declarationPath(projectId));
+ if(value===undefined)return readReusableRegistration(source,sales);
+ if(value?.projectId!==projectId)throw Error('source_criteria_project_invalid');
+ const doneCriteria=bindPanelSourceCriteria(value.doneCriteria,source,sales);
+ const reusable=await readReusableRegistration(source,sales);
+ if(reusable?.creatorReference&&digestValue(reusable.doneCriteria)===digestValue(doneCriteria))
+  return {doneCriteria,creatorReference:reusable.creatorReference};
+ return {doneCriteria};
+}
+
 export async function readPanelSourceCriteria(projectId:string,source:MaterialBinding,sales:MaterialBinding){
  return (await readPanelSourceRegistration(projectId,source,sales))?.doneCriteria;
+}
+
+type IntakeRegistration=Awaited<ReturnType<typeof readPanelSourceRegistration>>;
+
+/** The source expectation persists separately from the exact materials binding.
+ * Older registrations can still establish that expectation by their file contents.
+ */
+async function expectsCreatorReference(source:MaterialBinding,registration:IntakeRegistration){
+ const teaching=sourceTeachingCriterion(registration?.doneCriteria??[]);
+ if(teaching&&'guidance' in teaching&&teaching.guidance.some(item=>item.confirmedDecisionId))return true;
+ const original=source.sourceContentHash;
+ if(!original||!sha.test(original))return false;
+ if(await readDeclaration(confirmedOriginalPath(original))!==undefined)return true;
+ const directory=join(declarations(),'same-materials');
+ const files=await readdir(directory).catch((error:NodeJS.ErrnoException)=>{
+  if(error.code==='ENOENT')return [];
+  throw error;
+ });
+ for(const file of files){
+  const salesHash=file.slice(original.length+1,-5);
+  if(!file.startsWith(original+'-')||!file.endsWith('.json')||!sha.test(salesHash))continue;
+  const value=await readDeclaration(join(directory,file));
+  if(value?.creatorReference!==undefined)return true;
+ }
+ return false;
+}
+
+export async function readPanelSourceIntake(projectId:string,source:MaterialBinding,sales:MaterialBinding):
+ Promise<{confirmation:IntakeBlueprintConfirmation;registration?:IntakeRegistration}>{
+ try{
+  const registration=await readPanelSourceRegistration(projectId,source,sales);
+  if(registration?.creatorReference)return {confirmation:{status:'confirmed',revision:registration.creatorReference.revision},registration};
+  if(await expectsCreatorReference(source,registration))return {confirmation:{status:'unavailable'}};
+  return {confirmation:{status:'none'},registration};
+ }catch(error){
+  console.error('ClipMentor source declaration unavailable',projectId,error);
+  return {confirmation:{status:'unavailable'}};
+ }
 }
 
 function validateReference(value:unknown,criteria:ReturnType<typeof bindPanelSourceCriteria>,source:MaterialBinding,sales:MaterialBinding){
@@ -66,6 +114,10 @@ function comparableCreatorCriteria(criteria:ReturnType<typeof bindPanelSourceCri
   :entry);
 }
 
+function sameCreatorCriteria(left:ReturnType<typeof bindPanelSourceCriteria>,right:ReturnType<typeof bindPanelSourceCriteria>){
+ return digestValue(comparableCreatorCriteria(left))===digestValue(comparableCreatorCriteria(right));
+}
+
 export async function registerPanelSourceCriteria(projectId:string,value:unknown,source:MaterialBinding,sales:MaterialBinding,options:{reuseSameMaterials?:boolean;creatorReference?:CreatorConfirmedReference}={}){
  const doneCriteria=bindPanelSourceCriteria(value,source,sales);
  const file=declarationPath(projectId);
@@ -78,8 +130,13 @@ export async function registerPanelSourceCriteria(projectId:string,value:unknown
    const previous=await readDeclaration(reusableFile);
    if(previous?.creatorReference!==undefined&&previous.version===1&&previous.originalSha256===source.sourceContentHash
     &&previous.salesSha256===sales.sourceContentHash
-    &&digestValue(comparableCreatorCriteria(bindPanelSourceCriteria(previous.doneCriteria,source,sales)))===digestValue(comparableCreatorCriteria(doneCriteria)))
+    &&sameCreatorCriteria(bindPanelSourceCriteria(previous.doneCriteria,source,sales),doneCriteria))
     reference=validateReference(previous.creatorReference,doneCriteria,source,sales);
+  }
+  if(reference){
+   const expectation=confirmedOriginalPath(reference.originalSha256);
+   await mkdir(dirname(expectation),{recursive:true,mode:0o700});
+   await atomicWriteFile(expectation,JSON.stringify({originalSha256:reference.originalSha256}));
   }
   await mkdir(dirname(reusableFile),{recursive:true,mode:0o700});
   await atomicWriteFile(reusableFile,JSON.stringify({version:1,projectId,originalSha256:source.sourceContentHash,

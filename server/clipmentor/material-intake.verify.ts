@@ -343,7 +343,7 @@ try {
   assert.equal((await loadOfflineStoredProject(id))?.revision,wrongSaved.revision,'format refusal does not silently migrate saved work');
   // Legacy review-ready/completed tasks never revisit the worker. Exercise the
   // existing acceptance and panel media entry points with actual local files.
-  const {createProductionTask,productionTaskStore,acceptProductionTask}=await import('./production-task');
+  const {createProductionTask,productionTaskStore,acceptProductionTask,latestPanelProductionTask}=await import('./production-task');
   const {createProductionPanel}=await import('./production-panel');
   for(const [name,size] of [['legacy-wrong','32x18'],['legacy-portrait','18x32']])
     execFileSync(ffmpegBin(),['-hide_banner','-loglevel','error','-f','lavfi','-i',`color=s=${size}:d=0.1`,
@@ -524,10 +524,12 @@ try {
   const openingOrigin='http://127.0.0.1:'+(openingServer.address() as {port:number}).port;
   try{
     const panelUrl=(projectId:string)=>openingOrigin+'/?view=panel&projectId='+projectId;
-    const start=(identity?:string)=>fetch(panelUrl(uncertainId),{method:'POST',
+    const start=(identity?:string,projectId=uncertainId,expectedCreatorReference?:string|null)=>fetch(panelUrl(projectId),{method:'POST',
       headers:{Origin:openingOrigin,'Sec-Fetch-Site':'same-origin','Content-Type':'application/json'},
-      body:JSON.stringify({action:'start',confirmOpeningMetrics:identity,openingPerformance:{...expected,units:'1350'}})});
-    const read=async(projectId:string)=>(await (await fetch(panelUrl(projectId))).json()).openingMetrics;
+      body:JSON.stringify({action:'start',confirmOpeningMetrics:identity,expectedCreatorReference,openingPerformance:{...expected,units:'1350'}})});
+    const state=async(projectId:string)=>(await fetch(panelUrl(projectId))).json();
+    const read=async(projectId:string)=>(await state(projectId)).openingMetrics;
+    assert.deepEqual((await state(uncertainId)).confirmedBlueprint,{status:'none'});
     const shown=await read(uncertainId);
     assert.deepEqual(shown.results,expected);
     const other=await read(webmId);
@@ -536,7 +538,7 @@ try {
     assert.equal((await start()).status,409);
     assert.equal((await start(other.identity)).status,409);
     assert.equal(starts.length,0);
-    assert.equal((await start(shown.identity)).status,200);
+    assert.equal((await start(shown.identity,uncertainId,null)).status,200);
     const [task]=starts;
     const [source,,salesScreenshot]=committed.doc.assets;
     assert.deepEqual(task.input.openingComparison?.results,expected,'ignore values typed into forged browser fields');
@@ -547,6 +549,36 @@ try {
     assert.equal((await read(uncertainId)),undefined,'a task never repeats intake recognition');
     assert.equal(recognitions,1);
     assert.equal(starts.length,1);
+
+    const {registerPanelSourceCriteria}=await import('./production-panel-source-requirements');
+    const [original,,sale]=(await loadOfflineStoredProject(webmId))!.doc.assets;
+    const sourceBinding={assetId:original.id,sha256:original.sourceContentHash!};
+    const decision={category:'teaching_decision',text:'先让观众看清落点，再回看对照。',confirmedDecisionId:'confirmed-group',
+      source:{who:'fixture editor',reference:'v3-57b78e4e'},rationale:'让落点可辨',reconsiderWhen:'原片变化'};
+    const reference={revision:'v3-57b78e4e',originalSha256:sourceBinding.sha256,salesSha256:sale.sourceContentHash!,
+      groups:[{id:decision.confirmedDecisionId,originalSeconds:1,sentences:1,longestSentence:12}]};
+    const criteria=[{kind:'source_teaching',source:sourceBinding,quote:'沿用原片确认决定',
+      closing:{status:'none',note:'尾部没有促单演示',evidenceRange:[0,0.05]},guidance:[decision]},
+      {kind:'source_performance',source:sourceBinding,evidence:{assetId:sale.id,sha256:reference.salesSha256},
+        quote:'先看同款成绩',results:expected}];
+    const register=()=>registerPanelSourceCriteria(webmId,criteria,original,sale,{reuseSameMaterials:true,creatorReference:reference});
+    const file=join(root,'clipmentor-source-requirements','same-materials',reference.originalSha256+'-'+reference.salesSha256+'.json');
+    await register();
+    const preflight=await state(webmId);
+    assert.deepEqual(preflight.confirmedBlueprint,{status:'confirmed',revision:reference.revision});
+    assert.equal(preflight.openingMetrics,undefined);
+    assert.equal((await start(undefined,webmId,null)).status,409,'a stale no-reference preflight must be refreshed');
+    assert.equal((await start(undefined,webmId,'v3-old')).status,409,'a different displayed reference cannot silently change at launch');
+    await rm(file);
+    assert.deepEqual((await state(webmId)).confirmedBlueprint,{status:'unavailable'});
+    assert.equal((await start(undefined,webmId)).status,409,'an expected original with missing registration must be held even without a browser token');
+    assert.equal(await latestPanelProductionTask(webmId),undefined);
+    assert.equal(starts.length,1,'missing registration does not dispatch');
+    assert.equal(recognitions,1,'blocked registration needs no new recognition');
+    await register();
+    assert.equal((await start(undefined,webmId,reference.revision)).status,200);
+    assert.deepEqual(starts[1]?.input.panelDelivery?.creatorReference,reference);
+    assert.deepEqual(starts[1]?.input.doneCriteria?.[0],criteria[0]);
   }finally{await new Promise<void>(resolve=>openingServer.close(()=>resolve()));}
   console.log('material intake verified: real-byte receipts, exact-content missing/corrupt repair, stale-read refusal, post-commit preservation, origin, idempotence and cleanup');
 } finally {

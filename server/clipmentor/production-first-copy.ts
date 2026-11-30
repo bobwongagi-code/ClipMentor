@@ -12,16 +12,20 @@ type Range = [number, number];
 type Cue = {text: string; enter: string; exit: string; zh?: string};
 
 const choice = {type: 'integer', minimum: 1};
+const describedChoice = (description: string) => ({...choice, description});
 const nonempty = {type: 'string', pattern: '\\S'};
 const list = (items: Row, minItems = 0) => ({type: 'array', items, minItems});
 const shape = (properties: Row, required = Object.keys(properties)) =>
   ({type: 'object', additionalProperties: false, properties, required});
 const labels = {labels: list(nonempty), labels_zh: list(nonempty)};
 const cue = shape({text: nonempty, enter: nonempty, exit: nonempty, zh: nonempty}, ['text', 'enter', 'exit']);
-const line = shape({narration_ms: nonempty, zh: nonempty, point_choices: {...list(choice, 1), uniqueItems: true},
+const line = shape({narration_ms: nonempty, zh: nonempty, point_choices: {...list(choice, 1), uniqueItems: true,
+  description: 'Select registered evidence points in this group.'},
   cue, caption_lines: list(nonempty, 1), ...labels}, ['narration_ms', 'zh', 'point_choices', 'cue']);
-const phase = shape({window_choice: choice, picture: nonempty, sentence: choice,
-  detail: list(shape({window_choice: choice, purpose: nonempty}))}, ['window_choice', 'picture']);
+const phase = shape({window_choice: describedChoice('Select the main registered window.'), picture: nonempty,
+  sentence: describedChoice('Omit for original sound. For explanation, select the 1-based index in lines.'),
+  detail: {...list(shape({window_choice: choice, purpose: nonempty})),
+    description: 'Optional focus within the selected explanation window. The main window stays in place.'}}, ['window_choice', 'picture']);
 const assetRef = shape({asset_id: choice});
 const fraction = {type: 'number', minimum: 0, maximum: 1};
 const crop = shape({top: fraction, right: fraction, bottom: fraction, left: fraction});
@@ -47,9 +51,11 @@ const delivery = shape({
   picture: shape({asset_id: choice, description: nonempty, crop, layout: deliveryLayout}, ['asset_id', 'description']),
 });
 const record = shape({lines: list(line, 1), phases: list(phase, 2), original_cue: cue,
-  conclusion_sentence: choice, line_guidance: nonempty, delivery_sections: list(delivery, 1)},
+  conclusion_sentence: describedChoice('Select the 1-based relationship sentence when needed.'),
+  line_guidance: nonempty, delivery_sections: list(delivery, 1)},
   ['lines', 'phases', 'original_cue', 'line_guidance']);
-const firstCopySchema = shape({action: {const: copy}, group: choice, record, referenceRetry: choice},
+const firstCopySchema = shape({action: {const: copy}, group: choice, record,
+  referenceRetry: describedChoice('Only when correcting a rejected reference.')},
   ['action', 'group', 'record']);
 const validate = new Ajv({allErrors: true, strict: false}).compile(firstCopySchema);
 
@@ -105,20 +111,34 @@ function firstCopyChoices(doc: ProjectDoc, groups: ReturnType<typeof groupChoice
 
 const firstCopyDescription = 'Save a first-draft group with set_copy_candidate. Choose group, evidence points and picture windows by number. The host fills all IDs and revisions. For evidence, use append or revise.';
 
-// Code Mode shortens nested array items to Array<unknown> in its generated signature.
-// Keep the existing payload shape and show the fields in the tool's own description.
-const firstCopyCodeModeDescription = [
+// Native Code Mode shortens nested array items to Array<unknown>. Give both
+// channels the same readable contract from the schema the host validates.
+function describeFirstCopyFields(schema: Row): string {
+  if (schema.const !== undefined) return JSON.stringify(schema.const);
+  if (Array.isArray(schema.enum)) return schema.enum.map(value => JSON.stringify(value)).join(' | ');
+  if (schema.type === 'array') return 'Array<' + describeFirstCopyFields(schema.items as Row) + '>';
+  if (schema.type === 'object') {
+    if (Array.isArray(schema.allOf)) return schema.allOf.map(branch => describeFirstCopyFields(branch.then)).join(' | ');
+    const required = Array.isArray(schema.required) ? schema.required : [];
+    const fields = Object.entries(schema.properties as Record<string, Row>).map(([key, field]) =>
+      key + (required.includes(key) ? '' : '?') + ': ' + describeFirstCopyFields(field));
+    return '{' + fields.join(', ') + '}';
+  }
+  return schema.type === 'integer' ? 'integer' : String(schema.type);
+}
+
+const firstCopyModelDescription = [
   firstCopyDescription,
-  'For set_copy_candidate pass action, group, and record. Add referenceRetry only when correcting a rejected reference.',
-  'record.lines[]: {narration_ms: string, zh: string, point_choices: number[], cue: {text: string, enter: string, exit: string, zh?: string}, caption_lines?: string[], labels?: string[], labels_zh?: string[]}. point_choices selects registered evidence points in this group.',
-  'record.phases[]: {window_choice: number, picture: string, sentence?: number, detail?: [{window_choice: number, purpose: string}]}. Choose registered windows in playback order. Omit sentence for original sound. Set sentence to the 1-based index in lines for an explanation.',
-  'record also requires original_cue (same fields as cue) and line_guidance (string). Use conclusion_sentence (1-based) to identify the relationship sentence when needed.',
-  'Optional record.delivery_sections[]: {section_id, line: {narration_ms, meaning_zh, caption_lines?, labels?, labels_zh?}, evidence_ids: number[], picture: {asset_id: number, description, crop?, layout?}}. Use the registered opening or ending assets and evidence.',
+  'set_copy_candidate input ' + describeFirstCopyFields(firstCopySchema),
+  ...[line, phase, record, firstCopySchema].flatMap(schema =>
+    Object.entries(schema.properties as Record<string, Row>).flatMap(([name, field]) =>
+      typeof field.description === 'string' ? [name + ': ' + field.description] : [])),
+  'List phases in playback order.',
 ].join('\n');
 
 export function firstCopySchemaForModel(schema: AgentToolSchema, codeMode = false): AgentToolSchema {
   if (schema.name !== tool) return schema;
-  return {...schema, description: codeMode ? firstCopyCodeModeDescription : firstCopyDescription,
+  return {...schema, description: firstCopyModelDescription,
     input_schema: {type: 'object', properties: {...schema.input_schema.properties, ...firstCopySchema.properties,
       action: {type: 'string', enum: [copy, 'import', 'revise', 'append', 'set_source_breakdown']},
       record: {type: 'object', properties: record.properties, description: 'Group copy and pictures for set_copy_candidate. Other actions use their existing evidence fields.'}},
@@ -232,13 +252,14 @@ function resolveFirstCopy(doc: ProjectDoc, groups: ReturnType<typeof groupChoice
       continue;
     }
     if (!sentence) return fail('first_copy_sentence', `第 ${index + 1} 个画面请选择本组这一稿中的口播句序号。`);
-    const details = (phase.detail ?? []).map(detail => ({purpose: detail.purpose, window: group.windows[detail.window_choice - 1]}));
-    if (details.some(({window}) => !window?.explanation || window.seconds[0] < source_range_seconds[0]
-      || window.seconds[1] > source_range_seconds[1]))
-      return fail('first_copy_window_detail', `第 ${index + 1} 个画面的细节窗须在所选讲解窗口内。`);
+    const details = (phase.detail ?? []).map(detail => ({...detail, window: group.windows[detail.window_choice - 1]}));
+    const outside = details.find(({window}) => !window?.explanation || window.seconds[0] < source_range_seconds[0]
+      || window.seconds[1] > source_range_seconds[1]);
+    if (outside)
+      return fail('first_copy_window_detail', `第 ${phase.sentence} 句的画面 ${index + 1} 中，细节窗 ${outside.window_choice} 须在讲解窗 ${phase.window_choice} 内。`);
     ranges[phase.sentence! - 1].push(source_range_seconds);
     phases.push({...picture, line_id: sentence.id, point_ids: sentence.point_ids,
-      ...(details.length ? {context_source_ranges: details.map(({window, purpose}) => ({
+      ...(details.length ? {detail_source_ranges: details.map(({window, purpose}) => ({
         segment_id: window.segment.segment_id, source_range_seconds: window.seconds, purpose,
       }))} : {})});
   }

@@ -568,7 +568,7 @@ const PLAN_FIELDS = {
     'excluded_line_ids', 'excluded_current_lines'],
   composition: ['canvas', 'detail', 'caption_policy', 'comparison_detail'],
   phases: ['line_id', 'point_ids', 'source_seconds', 'source_range_seconds', 'segment_ids', 'picture', 'purpose', 'mode',
-    'audio_seconds', 'duration_seconds', 'duration_frames', 'capacity', 'constraints', 'context_source_ranges'],
+    'audio_seconds', 'duration_seconds', 'duration_frames', 'capacity', 'constraints', 'context_source_ranges', 'detail_source_ranges'],
   context_source_ranges: ['segment_id', 'source_range_seconds', 'purpose'],
   viewer_stage_cues: ['scope', 'layout', 'original', 'revisit', 'handoff'],
   layout: ['original', 'revisit', 'safe_area', 'placement', 'height_fraction'],
@@ -584,7 +584,8 @@ const PLAN_CHILDREN: Partial<Record<PlanContainer, Record<string, { container: P
   root: { phases: { container: 'phases', many: true }, lines: { container: 'phases', many: true },
     viewer_stage_cues: { container: 'viewer_stage_cues' }, experience_group: { container: 'experience_group' },
     original_playback: { container: 'original_playback' }, visual_only_points: { container: 'visual_only_points', many: true } },
-  phases: { context_source_ranges: { container: 'context_source_ranges', many: true } },
+  phases: { context_source_ranges: { container: 'context_source_ranges', many: true },
+    detail_source_ranges: { container: 'context_source_ranges', many: true } },
   viewer_stage_cues: { layout: { container: 'layout' }, original: { container: 'original' }, revisit: { container: 'revisit', many: true } },
   original_playback: { person_visual_only: { container: 'person_visual_only' } },
 };
