@@ -128,6 +128,15 @@ try{
    assert.match(board,/data-show="1" aria-pressed="false">外观/u);
    assert.match(board,/data-show="recap" aria-pressed="false">总览/u);
   }
+  // First-copy details keep the main phase and must surface the same named views.
+  phase.detail_source_ranges=phase.context_source_ranges;
+  delete phase.context_source_ranges;
+  const directPlans=planReviewBoards(input(doc)).plans;
+  assert.deepEqual(requiredReviewViewIssues(directPlans,[
+   {labelZh:'翻开',labelMs:labels[0],range:[11.5,14],kind:'moving'},
+   {labelZh:'外观',labelMs:labels[1],range:[20,23.5],kind:'moving'},
+  ]),{unitIds:[unit.unit_id],missing:[]});
+  delete phase.detail_source_ranges;
   const {inspectReviewReplay}=await import('./blueprint-review-board-human-context');
   const second=346/30;
   const breakdown=doc.clipMentorAnalysis.source_breakdown!;

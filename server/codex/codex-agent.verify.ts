@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { access, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -67,10 +67,19 @@ const FAKE_APP_SERVER = String.raw`
 import { createInterface } from 'node:readline';
 import assert from 'node:assert/strict';
 import { runInNewContext } from 'node:vm';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { setTimeout as delay } from 'node:timers/promises';
 
 if (process.argv.slice(-3).join(' ') === 'debug models --bundled') {
-  console.log(JSON.stringify({models:[{slug:'gpt-5.4',tool_mode:'code_mode_only',input_modalities:['text','image']}]}));
+  const gate = process.argv.find(arg => arg.startsWith('--catalog-gate='))?.slice('--catalog-gate='.length);
+  if (gate) {
+    writeFileSync(gate + '.started', '');
+    while (!existsSync(gate + '.release')) await delay(10);
+  }
+  console.log(JSON.stringify({models:[
+    {slug:'gpt-5.4',tool_mode:'code_mode_only',input_modalities:['text','image']},
+    {slug:'text-only',tool_mode:'code_mode_only',input_modalities:['text']},
+  ]}));
   process.exit(0);
 }
 const direct = process.argv.includes('features.code_mode_host=false');
@@ -78,7 +87,10 @@ if (direct) {
   const override = process.argv.find(arg => arg.startsWith('model_catalog_json='));
   assert(override);
   const catalog = JSON.parse(readFileSync(JSON.parse(override.slice('model_catalog_json='.length)), 'utf8'));
-  assert.deepEqual(catalog.models, [{slug:'gpt-5.4',tool_mode:'direct',input_modalities:['text','image']}]);
+  assert.deepEqual(catalog.models, [
+    {slug:'gpt-5.4',tool_mode:'direct',input_modalities:['text','image']},
+    {slug:'text-only',tool_mode:'direct',input_modalities:['text']},
+  ]);
 }
 
 
@@ -299,6 +311,8 @@ await writeFile(scriptPath, FAKE_APP_SERVER, 'utf8');
 
 const client = new CodexAppServerClient(process.execPath, [scriptPath]);
 const directClient = new CodexAppServerClient(process.execPath, [scriptPath], true);
+const gate = join(directory, 'catalog');
+const startingClient = new CodexAppServerClient(process.execPath, [scriptPath, '--catalog-gate=' + gate], true);
 assert.deepEqual(mapCodexModels({
   data: [{
     id: 'gpt-5.6-sol',
@@ -321,6 +335,23 @@ assert.deepEqual(mapCodexModels({
   ],
 }]);
 try {
+  const stoppedRequest = startingClient.request('account/read', { refreshToken: false });
+  const stoppedError = assert.rejects(stoppedRequest, /app-server stopped/);
+  for (let tries = 0; tries < 200; tries += 1) {
+    if (await access(gate + '.started').then(() => true, () => false)) break;
+    await delay(10);
+  }
+  await access(gate + '.started');
+  startingClient.stop();
+  await writeFile(gate + '.release', '');
+  await stoppedError;
+
+  const directSignal = new AbortController().signal;
+  await directClient.prepareDirectTools('gpt-5.4', directSignal);
+  await assert.rejects(directClient.prepareDirectTools('text-only', directSignal), /unavailable for direct image tools/);
+  await assert.rejects(directClient.prepareDirectTools('missing-model', directSignal), /unavailable for direct image tools/);
+  await assert.rejects(directClient.request('thread/start', {model: 'missing-model'}), /unavailable for direct image tools/);
+
   const account = await client.request('account/read', { refreshToken: false });
   assert.deepEqual(account, {
     account: { type: 'chatgpt', email: 'test@example.com', planType: 'pro' },
@@ -400,6 +431,7 @@ try {
     });
   }
 } finally {
+  startingClient.stop();
   directClient.stop();
   client.stop();
   if (previousOpenAiKey === undefined) delete process.env.OPENAI_API_KEY;

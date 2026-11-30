@@ -131,7 +131,11 @@ async function requireClient(): Promise<{ installation: CodexInstallation; clien
   if (activeClient?.executablePath !== installation.path) {
     activeClient?.stop();
     stopDirectClient();
-    activeClient = new CodexAppServerClient(installation.path);
+    const client = new CodexAppServerClient(installation.path);
+    client.onNotification(({ method, params }) => {
+      if (activeClient === client && method === 'account/login/completed' && params.success === true) stopDirectClient();
+    });
+    activeClient = client;
   }
   if (!activeClient) throw new HttpError(503, unavailableMessage(installation));
   return { installation, client: activeClient };
@@ -428,7 +432,11 @@ async function handleCodexRequest(req: IncomingMessage, res: ServerResponse): Pr
     await readJson(req);
     const { client } = await requireClient();
     stopDirectClient();
-    await client.logout();
+    try {
+      await client.logout();
+    } finally {
+      stopDirectClient();
+    }
     return sendJson(res, 200, { ok: true });
   }
   if (path === '/turn' && req.method === 'POST') return streamTurn(req, res, await readJson(req));
@@ -470,6 +478,22 @@ export function codexAgentPlugin(): Plugin {
   };
 }
 
+async function requireDirectClient() {
+  const { client } = await requireClient();
+  if (directClient?.executablePath !== client.executablePath) {
+    // The regular client owns credential initialization. A second process
+    // must not re-import the system login after sign-out.
+    await client.request('account/read', { refreshToken: false }, { timeoutMs: ACCOUNT_READ_TIMEOUT_MS });
+    if (activeClient !== client) throw new CodexProcessError();
+    directClient ??= new CodexAppServerClient(client.executablePath, [], true);
+  }
+  return directClient;
+}
+
+export async function prepareServerCodexDirectTools(model: string, signal: AbortSignal): Promise<void> {
+  await (await requireDirectClient()).prepareDirectTools(model, signal);
+}
+
 /**
  * Internal server-side entry for the Agent run executor: runs one Codex turn
  * through the same turn manager the HTTP bridge uses, without an HTTP round
@@ -482,14 +506,6 @@ export async function runServerCodexTurn(
   directTools?: true,
 ): Promise<void> {
   if (codexTurnManager.hasRequest(request.requestId)) throw new Error('requestId is already active');
-  const { client: defaultClient } = await requireClient();
-  let client = defaultClient;
-  if (directTools) {
-    if (directClient?.executablePath !== defaultClient.executablePath) {
-      directClient?.stop();
-      directClient = new CodexAppServerClient(defaultClient.executablePath, [], true);
-    }
-    client = directClient;
-  }
+  const client = directTools ? await requireDirectClient() : (await requireClient()).client;
   await codexTurnManager.run(client, request, emit, signal);
 }

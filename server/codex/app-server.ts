@@ -141,7 +141,8 @@ function safeTimeout(value: number | undefined): number {
 export class CodexAppServerClient {
   private child: ChildProcessWithoutNullStreams | null = null;
   private runtimeCwd: string | null = null;
-  private startPromise: Promise<void> | null = null;
+  private startup: { promise: Promise<void>; controller: AbortController } | null = null;
+  private directImageModels = new Set<string>();
   private initialized = false;
   private nextRequestId = 1;
   private readonly pending = new Map<number, PendingRpc>();
@@ -182,7 +183,21 @@ export class CodexAppServerClient {
 
   async request(method: string, params: unknown, options: RpcOptions = {}): Promise<unknown> {
     await this.ensureStarted();
+    if (this.directTools && method === 'thread/start') this.assertDirectModel(record(params)?.model);
     return this.rawRequest(method, params, options);
+  }
+
+  async prepareDirectTools(model: string, signal: AbortSignal): Promise<void> {
+    signal.throwIfAborted();
+    await this.ensureStarted();
+    signal.throwIfAborted();
+    this.assertDirectModel(model);
+  }
+
+  private assertDirectModel(model: unknown): void {
+    if (typeof model !== 'string' || !this.directImageModels.has(model.trim())) {
+      throw new CodexProcessError('The selected Codex model is unavailable for direct image tools in this CLI catalog.');
+    }
   }
 
   async startLogin(mode: CodexLoginMode): Promise<unknown> {
@@ -212,8 +227,10 @@ export class CodexAppServerClient {
   }
 
   restart(message = 'Codex app-server was restarted.'): void {
+    const error = new CodexProcessError(message);
+    this.startup?.controller.abort(error);
     const child = this.child;
-    if (child) this.resetProcess(child, new CodexProcessError(message));
+    if (child) this.resetProcess(child, error);
   }
 
   stop(): void {
@@ -222,13 +239,14 @@ export class CodexAppServerClient {
 
   private async ensureStarted(): Promise<void> {
     if (this.child && this.initialized) return;
-    if (this.startPromise) return this.startPromise;
-    const starting = this.startProcess();
-    this.startPromise = starting;
+    if (this.startup) return this.startup.promise;
+    const controller = new AbortController();
+    const starting = this.startProcess(controller.signal);
+    this.startup = { promise: starting, controller };
     try {
       await starting;
     } finally {
-      if (this.startPromise === starting) this.startPromise = null;
+      if (this.startup?.promise === starting) this.startup = null;
     }
   }
 
@@ -262,15 +280,20 @@ export class CodexAppServerClient {
     }
   }
 
-  private async startProcess(): Promise<void> {
+  private async startProcess(signal: AbortSignal): Promise<void> {
     await mkdir(CODEX_HOME, { recursive: true, mode: 0o700 });
-    await this.seedCredentials();
+    signal.throwIfAborted();
+    if (!this.directTools) await this.seedCredentials();
+    signal.throwIfAborted();
     const runtimeCwd = await mkdtemp(join(tmpdir(), 'openchatcut-codex-runtime-'));
     let catalog: string | undefined;
     try {
-      if (this.directTools) catalog = await this.directModelCatalog(runtimeCwd);
+      signal.throwIfAborted();
+      if (this.directTools) catalog = await this.directModelCatalog(runtimeCwd, signal);
+      signal.throwIfAborted();
     } catch {
       await rm(runtimeCwd, { recursive: true, force: true });
+      signal.throwIfAborted();
       throw new CodexProcessError('Could not load the bundled Codex model catalog for direct tools.');
     }
     const command = codexCommand(this.executablePath, [...this.argsPrefix,
@@ -291,7 +314,8 @@ export class CodexAppServerClient {
       await this.rawRequest('initialize', {
         clientInfo: { name: 'openchatcut', title: 'OpenChatCut', version: '1' },
         capabilities: { experimentalApi: true, requestAttestation: false },
-      }, { timeoutMs: INITIALIZE_TIMEOUT_MS, restartOnTimeout: true });
+      }, { timeoutMs: INITIALIZE_TIMEOUT_MS, restartOnTimeout: true, signal });
+      signal.throwIfAborted();
       this.writeMessage({ method: 'initialized' });
       this.initialized = true;
     } catch (error) {
@@ -300,17 +324,19 @@ export class CodexAppServerClient {
     }
   }
 
-  private async directModelCatalog(runtimeCwd: string): Promise<string> {
+  private async directModelCatalog(runtimeCwd: string, signal: AbortSignal): Promise<string> {
     const command = codexCommand(this.executablePath, [...this.argsPrefix, 'debug', 'models', '--bundled']);
     const { stdout } = await promisify(execFile)(command.executable, [...command.args], {
-      cwd: runtimeCwd, env: childEnvironment(), timeout: INITIALIZE_TIMEOUT_MS,
-      maxBuffer: MAX_PROTOCOL_LINE_BYTES, windowsVerbatimArguments: command.windowsVerbatimArguments,
+      cwd: runtimeCwd, env: childEnvironment(), timeout: INITIALIZE_TIMEOUT_MS, signal,
+      maxBuffer: MAX_PROTOCOL_LINE_BYTES, windowsHide: true, windowsVerbatimArguments: command.windowsVerbatimArguments,
     });
     const catalog = record(JSON.parse(stdout));
     if (!Array.isArray(catalog?.models) || !catalog.models.length || !catalog.models.every(model => record(model)?.slug))
       throw new Error('Invalid bundled Codex model catalog.');
     const path = join(runtimeCwd, 'direct-model-catalog.json');
-    await writeFile(path, JSON.stringify({ ...catalog, models: catalog.models.map(model => ({ ...model, tool_mode: 'direct' })) }), { mode: 0o600 });
+    await writeFile(path, JSON.stringify({ ...catalog, models: catalog.models.map(model => ({ ...model, tool_mode: 'direct' })) }), { mode: 0o600, signal });
+    this.directImageModels = new Set(catalog.models.flatMap(model =>
+      typeof model.slug === 'string' && Array.isArray(model.input_modalities) && model.input_modalities.includes('image') ? [model.slug] : []));
     return path;
   }
 
@@ -477,6 +503,7 @@ export class CodexAppServerClient {
     if (this.child !== child) return;
     this.child = null;
     this.initialized = false;
+    this.directImageModels.clear();
     this.loginIds.clear();
     this.completedLoginIds.clear();
     for (const id of [...this.pending.keys()]) this.rejectPending(id, error);

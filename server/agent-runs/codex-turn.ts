@@ -2,7 +2,7 @@ import { recordHandoffDispatch } from '../clipmentor/handoff';
 import {createHash} from 'node:crypto';
 import type { ModelMessage,UserContent } from 'ai';
 import { codexTurnManager } from '../codex/turn-manager';
-import { runServerCodexTurn } from '../plugins/codex-agent';
+import { prepareServerCodexDirectTools, runServerCodexTurn } from '../plugins/codex-agent';
 import type { CodexTurnRequest, CodexTurnStreamEvent } from '../../shared/codex-agent';
 import {
   estimateTextTokens,
@@ -97,6 +97,7 @@ async function summarizeWithCodex(
   systemPrompt: string,
 ): Promise<string> {
   const requestId = `summary-${input.run.id}-${input.requestIndex}-${crypto.randomUUID().slice(0, 8)}`;
+  const directTools = input.activation.host?.codexDirectTools;
   let text = '';
   await input.activation.host?.beforeRequest();
   const assertDispatch=await recordHandoffDispatch(input.run,'summary',{backend:'codex',system:systemPrompt,prompt,tools:[]},input.signal);
@@ -109,12 +110,14 @@ async function summarizeWithCodex(
       prompt,
       projectId: input.projectId,
       askOnly: true,
+      ...(directTools ? { model: input.model } : {}),
       tools: [],
     },
     (event) => {
       if (event.type === 'text-delta') text += event.delta;
     },
     input.signal,
+    directTools,
   );
   if (!text.trim()) throw new Error('Codex context summary returned no text.');
   return text.slice(0, maxOutputTokens * 4);
@@ -150,6 +153,7 @@ async function prepareCodexContext(
 }
 
 export interface ServerCodexTurnDeps {
+  readonly prepareDirectTools?: typeof prepareServerCodexDirectTools;
   /** Overridable for verification; defaults to the real server Codex runner. */
   readonly runTurn?: (
     request: CodexTurnRequest,
@@ -177,6 +181,10 @@ export async function executeServerCodexTurn(
   hitMaxTokens: boolean;
 }> {
   input.signal.throwIfAborted();
+  const directTools = input.activation.host?.codexDirectTools;
+  if (directTools) {
+    await (deps.prepareDirectTools ?? prepareServerCodexDirectTools)(input.model, input.signal);
+  }
   const schemas = input.activation.current.allSchemas();
   const modelSchemas = schemas.map(schema=>input.activation.host?.modelSchema?.(schema)??schema);
   const prepared = await prepareCodexContext({ ...input, schemas:modelSchemas });
@@ -310,7 +318,6 @@ export async function executeServerCodexTurn(
     await input.activation.host?.beforeRequest();
     const promptParts=codexMultipartPrompt(prepared.messages);
     const prompt=serializeMessagesForPrompt(prepared.messages);
-    const directTools=input.activation.host?.codexDirectTools;
     const assertDispatch=await recordHandoffDispatch(input.run,'author',{backend:'codex',model:input.model,system:input.instructions,prompt,tools:codexToolSpecs(modelSchemas),
       ...(directTools?{toolMode:'direct'}:{}),
       ...(promptParts?{promptParts:promptParts.map(part=>part.type==='text'?part:

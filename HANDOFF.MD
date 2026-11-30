@@ -43,6 +43,8 @@
 
 - 2026-11-30 ClipMentor 本机 Codex 正常首稿改走普通函数直调。专用 app-server 用本机二进制自带目录将工具模式设为 direct，抽帧像素随 inputImage 返回，文字只带帧定位。首稿两种 schema 的特例已合为一份，作者说明去掉宿主负责的阶段条和句子绑定字段。原生 CLI 回放三图逐字节到达，3 条口播和 6 段画面一次保存、冷读一致。隔离整版从检查点 14 保存分析写完旧四组，约 165 秒保存到 `v3-cba45a88`，独立内容审核一次后停止。原判第 2 组口播未讲清盘中取色与脸部地标如何帮助判断落点，任务未能定位可自动返修范围，返修为 0。用实际整版发现的冲突修正作者说明并通过零调用回归。正式检查点和工程文件不变。 [原生回放](/Users/wangbo5/.openchatcut/clipmentor-direct-integration.mWrKPv/cases/ordinary/result.json) · [隔离终态](/Users/wangbo5/.openchatcut/clipmentor-direct-integration.mWrKPv/full-live/terminal.json) · [审核原文](/Users/wangbo5/.openchatcut/clipmentor-direct-integration.mWrKPv/full-live/independent-review-raw.txt)
 
+- 2026-11-30 首稿直调两轮对抗复审已收口。第一轮核对冷启动、账户和模型。模型目录读取期间停止服务会一并取消启动。工作台换登会清掉直调进程的旧账户缓存，退出后直调不会回填系统登录。所选模型不支持直调图片时在占用模型额度前报错。第二轮核对作者实际输入和审片板。首稿说明使用当前工具字段，已保存且证据绑定有效的细节窗进入人审和独审图包，主窗仍保留。真实本机 CLI 连到隔离模拟端点，三张 JPEG 逐字节一致，第 1 组 3 条口播、6 段画面一次保存并冷读，其他组一致。审片板 42 项通过。正式 JUDYDOLL 检查点 14 仍停止，已保存分析 `v3-2d0e7101`、调用计数和原工程文件一致。复验覆盖一组保存和送图，完整蓝图与真实独审留待验证。[本机零调用回放](/Users/wangbo5/.openchatcut/clipmentor-direct-review.m7DfcK/cases/ordinary/result.json) · [账户切换模拟](/Users/wangbo5/.openchatcut/clipmentor-direct-review.m7DfcK/auth-test/result.log)
+
 ## 维护入口
 
 - [蓝图验收与阅片指南](docs/clipmentor-blueprint-review.md)

@@ -238,6 +238,7 @@ export function planReviewBoards(input:BoardInput,variant?:string):{plans:Review
    const samples=(frames:number[])=>frames.map(frame=>({key:hash(sourceHash+':'+frame),frame,seconds:frame/fps,label:formatFrameLabel(frame,fps)}));
    const breakdown=rootDoc.clipMentorAnalysis?.source_breakdown;
    const explicitRanges=arr(phase.context_source_ranges);
+   const detailRanges=arr(phase.detail_source_ranges);
    const unit=stage==='explanation'&&ids.length===1
     ?breakdown?.units.find(unit=>unit.unit_id===selected.unit.unit_id):undefined;
    const binding=unit&&breakdown&&copyLineSourceBinding(breakdown,unit,lineById.get(ids[0])!.raw,operational);
@@ -253,8 +254,8 @@ export function planReviewBoards(input:BoardInput,variant?:string):{plans:Review
    }));
    // Derived evidence follows the source, regardless of segment registration order.
    if(!explicitRanges.length)implicitRanges.sort((a,b)=>a.source_range_seconds[0]-b.source_range_seconds[0]);
-   const selectedRanges=[...explicitRanges,...implicitRanges];
-   const useScopedRanges=!!explicitRanges.length||selectedRanges.some(value=>{
+   const selectedRanges=[...explicitRanges,...detailRanges,...implicitRanges];
+   const useScopedRanges=!!(explicitRanges.length||detailRanges.length)||selectedRanges.some(value=>{
     const slice=window(obj(value).source_range_seconds);
     return slice?.[0]!==range[0]||slice?.[1]!==range[1];
    });

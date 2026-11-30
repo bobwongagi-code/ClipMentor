@@ -116,9 +116,11 @@ export function productionStageToolAllowed(stage:ProductionTask['stage'],name:st
  if(stage==='blueprint'&&name==='edit_asset')return true;
  return (stage==='analysis'||stage==='blueprint')&&['observe_clipmentor_source','observe_clipmentor_source_video'].includes(name);
 }
+const blueprintWritingGoal='成绩与学习过渡缺资料时明确记录原因，不静默删掉；按完整话意和动作决定看一组讲一组或其他组织，不固定四组。按 planning.md 的 Before drafting the narration 从本组事实与回看安排起稿。对有口播的主讲，只读实际马来语，达人就能听出原作者的拍摄选择，以及观众当场得到的具体信息或想弄清的问题。原消费者促单与达人阶段邀请分开。每组用既有unit表达原声与解释，必要条件、画面承担、回看进出和视觉继承明确。未配音仅填语义锚点，不编实测秒数；先检查最终审核投影。不得自签审核或剪辑。';
+const firstCopyGoal='回读现行选题与口播，沿用已核验的组和顺序。按当前首稿工具选择组、证据与画面窗，逐组保存口播和逐句画面。候选版本、句子绑定和阶段样式由宿主负责。'+blueprintWritingGoal;
 const goals={
  analysis:'完整观察原片，理解商品购买理由及结构，登记证据、重点与蓝图基线。登记完整分析基线供下阶段连续视听；抽帧只证明可见画面。读取当前项目中的商品图和销量截图。不能听清的留未知。用 source_breakdown 回读登记。人审版由后续蓝图阶段处理。不得配音或剪辑。',
- blueprint:'先回读已保存的 source_breakdown 和 current_copy。逐个保留组用 revise_clipmentor_analysis 的 set_copy_candidate 一次登记马来语口播、同文字幕、中文与画面计划；首稿在 record 内写 source_candidate_id:null，已有稿用现行 ID。两种情况都给新的 script_candidate_ 和 picture_plan_ ID，不用 revise 手写指针。全部保留组登记后再用 observe_clipmentor_source_video 补核关键原声和动作，需要时局部修订。成绩与学习过渡缺资料时明确记录原因，不静默删掉；按完整话意和动作决定看一组讲一组或其他组织，不固定四组。按 planning.md 的 Before drafting the narration 从本组事实与回看安排起稿。对有口播的主讲，只读实际马来语，达人就能听出原作者的拍摄选择，以及观众当场得到的具体信息或想弄清的问题。原消费者促单与达人阶段邀请分开。每组用既有unit表达原声与解释，必要条件、画面承担、回看进出和视觉继承明确。未配音仅填语义锚点，不编实测秒数；先检查最终审核投影。不得自签审核或剪辑。',
+ blueprint:'先回读已保存的 source_breakdown 和 current_copy。逐个保留组用 revise_clipmentor_analysis 的 set_copy_candidate 一次登记马来语口播、同文字幕、中文与画面计划；首稿在 record 内写 source_candidate_id:null，已有稿用现行 ID。两种情况都给新的 script_candidate_ 和 picture_plan_ ID，不用 revise 手写指针。全部保留组登记后再用 observe_clipmentor_source_video 补核关键原声和动作，需要时局部修订。'+blueprintWritingGoal,
  audio:'只处理已审现行稿。先找同文、同音色现有音频；仅合成缺少的句子，保留实测声长及来源。按整组核承载，缺素材或需改稿时说明冲突，不赶读、慢放、循环或长定格凑时长。',
  edit:'按当前已审蓝图和真实音频执行。edit_item 的 adds 用于从真实素材创建尚不存在的实例；fixed_native_edits 只是已有实例的差异补丁，空数组不代表禁止创建。空时间线应按已审阶段顺序创建；输出帧位由实测音频长度及有效词级锚点落实，不能把无绝对摆放位置误判成没有音频锚点，不得把估算当实测。保留已定源窗，声画无法承载时返回具体句和冲突，不把整项交回用户。读取 current_copy 的 summary/candidate/picture_plan 必须带实际 unitId。按已审逐句 evidence_source_ranges 落回看，每个所讲重点都要用到自己的证据；context_source_ranges 只补充。短标跟随本组约定的原声、回看或讲解句。完成原生实例组装后回读；宿主根据真实音频实例、原声播放和已审逐句选材核对实际摆放，不要求执行者改写蓝图或补production_rows，不自行调用revise_clipmentor_analysis登记。原声实例保留正常声音，讲解回看视频静音；源片参照图用save_clipmentor_source_frame保留来源，不用无关素材。保留教学重点和必要拍法，让原片和讲解一眼可分，字幕清楚且不盖住正在讲的画面。源片对象、阶段与讲解意群对应。用实际合成帧自查，保存后停止，不自行导出。'
 };
@@ -1278,7 +1280,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
   const picturePairing=task.stage==='blueprint'&&task.input.authorPicturePairing;
   const firstCopy=panelDraft&&task.stage==='blueprint'&&phaseOwnedRevisits&&!repairScope&&!picturePairing&&!task.feedbackUsed&&task.repairs===0
    ?firstCopyAuthor(editor.getDoc):undefined;
-  const taskData={...await productionAuthorTaskData(task,editor.getDoc(),{policy,references,firstCopy:!!firstCopy}),goal,
+  const taskData={...await productionAuthorTaskData(task,editor.getDoc(),{policy,references,firstCopy:!!firstCopy}),goal:firstCopy?firstCopyGoal:goal,
    ...(opinions?{blueprintOpinions:{
     entries:opinions.opinions.filter(entry=>entry.edits&&(!repairScope||entry.unitId&&repairScope.editable.includes(entry.unitId)))
      .map(({unitId,label,text,keep,change})=>({unitId,label,text,keep,change})),
@@ -1678,7 +1680,7 @@ export async function productionAuthorTaskData(task:ProductionTask,doc:ProjectDo
 }){
  if(task.input.panelDelivery&&!isBoundCanvasReflow(task,doc))assertProductionCanvas(doc);
  const policy=checked?checked.policy:await productionReviewRequirements(task.projectId);
- const goal=goals[task.stage as keyof typeof goals];if(!goal)throw new Error('production_stage_not_authoring');
+ const goal=checked?.firstCopy?firstCopyGoal:goals[task.stage as keyof typeof goals];if(!goal)throw new Error('production_stage_not_authoring');
  const prepared=['audio','edit'].includes(task.stage)?await currentExecutionPreparation(doc,task.input.voice):null;
  const references=['analysis','blueprint'].includes(task.stage)
   ?checked?.references??await teachingReferenceInputs(doc,boundVisualCriteria(policy),{resolve:resolveUploadFile,hash:sha256File}):[];
@@ -1694,8 +1696,9 @@ export async function productionAuthorTaskData(task:ProductionTask,doc:ProjectDo
  const {teaching_repair_scope:_hostRepairScope,...repairContext}=task.repairContext??{};
  return {evidenceInspection:productionEvidenceInspection(doc,task),task:task.input.brief,stage:task.stage,goal,feedback:task.stage==='blueprint'?task.blueprintFeedback??task.feedback??null:task.feedback??null,
   repairContext:repairContext.repair?{repair:repairContext.repair,revision:repairContext.revision,final_feedback:repairContext.final_feedback??null}:task.repairContext?repairContext:null,
-  ...(phaseOwnedRevisits&&['analysis','blueprint'].includes(task.stage)?{revisitPlanning:
-   '每组在 units[].revisit_purpose 用一句话写明观众回去看什么以及为什么值得看。无计划回跳时填 null。原片与讲解段落列表是候选证据，写稿时按实际播放顺序排 phases，宿主据此派生回跳切点。选定的原声窗须落在已登记的原片证据内，可以只播其中一部分。'}
+  ...(phaseOwnedRevisits&&['analysis','blueprint'].includes(task.stage)?{revisitPlanning:checked?.firstCopy
+   ?'沿用本组已登记的回看目的，按实际播放顺序选画面窗。宿主从保存顺序派生回跳切点。'
+   :'每组在 units[].revisit_purpose 用一句话写明观众回去看什么以及为什么值得看。无计划回跳时填 null。原片与讲解段落列表是候选证据，写稿时按实际播放顺序排 phases，宿主据此派生回跳切点。选定的原声窗须落在已登记的原片证据内，可以只播其中一部分。'}
    :!phaseOwnedRevisits&&task.stage==='analysis'?{legacyRevisits:
     '需要登记回看时，revisits 每条用 {from_segment_id,to_segment_id,reason}，选择本组实际原声和讲解证据段。'}:{}),
   ...(task.stage==='analysis'&&task.input.blueprintGeneration?.analysisRegistration==='source-breakdown-v1'
@@ -1747,7 +1750,8 @@ export async function productionAuthorTaskData(task:ProductionTask,doc:ProjectDo
       :'先从本组原片选能兑现 decision 和 first_glance 的画面，再写本组口播。先确认在所选窗里观众该看哪里、具体能看懂什么；把示范、过渡与结果分开判断。'
        +(task.input.blueprintGeneration?.visualReview==='candidate-frames-v1'
         ?'把本组 buying_concerns 带到实际马来语句子中，让观众知道为什么看这些对象、可以判断什么。原片只支持查看时保留这个边界。若一句讲两个镜头各自让人看懂什么，讲解回看要分别给出这两个对象；只在原声段出现不算已经对上本句。用原片核对每个窗口进出点，已切到下一对象的帧留给对应的句或组。':'')
-       +'用现有 picture、context_source_ranges 和短标交接。选题变更走现有独立核验。'
+       +(checked?.firstCopy?'按首稿工具提交画面和短标。':'用现有 picture、context_source_ranges 和短标交接。')
+       +'选题变更走现有独立核验。'
     :task.stage==='analysis'
     ?'在各有主讲口播的组选题 teaching_selection.first_glance 写一条白话，讲她怎么拍、达人一眼得到什么。确实拆解原片钩子时，另填 hook_curiosity:{point_id,question}，指到本组负责钩子的主讲点，写清观众具体想弄明白什么。'
     :'直接从已核 first_glance 写马来语。hook_curiosity 只负责留下这个具体问题，讲解兑现拍法和效果。返修用审核定位哪句话漏了这个意思，先替换弱句，避免把审核备注、部位或动作清单写进口播。改选题走现有分析和独立核验，写稿时不改卡迁就返修。'
@@ -1758,7 +1762,9 @@ export async function productionAuthorTaskData(task:ProductionTask,doc:ProjectDo
    selectionAdviceInstruction:'selectionAdvice 来自本任务已登记的声明，直接用作分析输入。已确认决定和事实边界保留，声明本身无需写入证据。每个教学点引用本点最能说明拍法的真实依据，分别交代各镜头能证明什么。新发现可作选题建议。收尾按 sourceClosing 处置。'
     +'若给出 approvedPictures，使用当前 sourceAssetId 回看对应窗，先看旧稿让观众看哪里、为什么能看懂，再决定本版画面。可以换同源片段；在现有画面计划里交代替代窗怎样保住读图任务。档案说明是取舍参考，不能替代对当前画面的核对。'
     +('reviewViews' in frozenTopics&&frozenTopics.reviewViews?.length?
-     '同一组正式画面须覆盖 requiredReviewViews。给每处选所登记证据内的实际窗，用 labels、labels_zh 保存同一对短标，在该句对应 phase.context_source_ranges 的 purpose 明确写该短标。不同部位分别登记。不能把动作照片写成连续播放。':'')}:{}),
+     '同一组正式画面须覆盖 requiredReviewViews。给每处选所登记证据内的实际窗，用 labels、labels_zh 保存同一对短标。'
+      +(checked?.firstCopy?'在对应讲解画面的细节用途写该短标。':'在该句对应 phase.context_source_ranges 的 purpose 明确写该短标。')
+      +'不同部位分别登记。不能把动作照片写成连续播放。':'')}:{}),
   ...(task.sharedProduction?.prepared?{sharedBody:{end_frame:task.sharedProduction.endFrame,
    instruction:'片头和教学主体已从同批另一版本复用，实际时间线中此前的画面、音频、字幕和样式全部保持。只为本版本补齐片尾，不能重新剪主体、重复配同文音频或改动前段。'}}:{}),
   ...(doneCriteria.length?{doneCriteria}:{}),

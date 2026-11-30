@@ -87,9 +87,11 @@ const host=createServer(async(req,res)=>{
    let tool:{name:string;args:Record<string,unknown>}|undefined;
    if(draftAttempt.projected){
     assert.equal(data.firstCopyGroups[0].group,1);
-    assert.doesNotMatch(JSON.stringify([data.teachingPresentation,data.creatorEditRubric,data.sourceObservationPlan,
+    assert.doesNotMatch(JSON.stringify([data.goal,data.revisitPlanning,data.teachingPresentation,data.creatorEditRubric,
+      data.sourceObservationPlan,data.narrationBrief?.instruction,data.selectionAdviceInstruction,
       data.creatorQuality?.instruction,data.creatorQuality?.narration_relationships?.instruction]),
-    /viewer_stage_cues|context_source_ranges|creator_conclusion_line_id/,'first-copy instructions use the current author contract');
+    /viewer_stage_cues|context_source_ranges|creator_conclusion_line_id|source_candidate_id|script_candidate_|picture_plan_|observe_clipmentor_source_video/,
+    'first-copy instructions use the current author contract');
     const group=data.firstCopyGroups[0];
     const cue={text:'Ulasan',enter:'切入时显示',exit:'讲解结束时收起'};
     const choice=group.windows.find((item:{original:boolean;explanation:boolean})=>item.original&&item.explanation).choice;

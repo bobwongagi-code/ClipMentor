@@ -647,8 +647,6 @@ function sequence(events: readonly CodexTurnStreamEvent[]): ServerCodexTurnDeps 
   await executeRun(run,{backend:'codex',model:'mock',messages:[],tools:[]} as never);
   assert.equal(run.status,'failed');assert.match(run.error??'',/deadline exceeded/i);
 }
-console.log('server Codex turn and execution regression suite passed');
-
 // A headless production dispatch must reserve the task budget before starting Codex.
 {
   const input = makeInput(makeRun());
@@ -675,4 +673,18 @@ console.log('server Codex turn and execution regression suite passed');
   await executeServerCodexTurn({...input,activation},deps);
   await assert.rejects(executeServerCodexTurn({...input,activation},deps), /model budget exhausted/);
   assert.equal(dispatches,1);
+
+  reservations = 0;
+  dispatches = 0;
+  const directActivation: ActivationState = {...activation, host: {...activation.host!, codexDirectTools: true}};
+  await assert.rejects(executeServerCodexTurn({...input, activation: directActivation}, {
+    ...deps,
+    async prepareDirectTools(model) {
+      assert.equal(model, input.model);
+      throw new Error('selected model has no direct image support');
+    },
+  }), /selected model has no direct image support/);
+  assert.equal(reservations, 0);
+  assert.equal(dispatches, 0);
 }
+console.log('server Codex turn and execution regression suite passed');
