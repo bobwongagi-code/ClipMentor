@@ -1,8 +1,9 @@
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
-import { copyFile, mkdir, mkdtemp, readFile, rm, chmod } from 'node:fs/promises';
+import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { copyFile, mkdir, mkdtemp, readFile, rm, chmod, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { promisify } from 'node:util';
 import type { CodexLoginMode } from '../../shared/codex-agent.ts';
 import { codexCommand } from './command.ts';
 
@@ -39,7 +40,6 @@ export const CODEX_DISABLED_FEATURES = [
 ] as const;
 const APP_SERVER_ARGS: readonly string[] = [
   ...CODEX_DISABLED_FEATURES.flatMap((feature) => ['-c', `features.${feature}=false`]),
-  '-c', 'features.code_mode_host=true',
   '-c', 'tools.view_image=false',
   '-c', 'web_search=disabled',
   'app-server', '--listen', 'stdio://',
@@ -152,11 +152,13 @@ export class CodexAppServerClient {
   private readonly completedLoginIds = new Set<string>();
 
   readonly executablePath: string;
+  readonly directTools: boolean;
   private readonly argsPrefix: readonly string[];
 
-  constructor(executablePath: string, argsPrefix: readonly string[] = []) {
+  constructor(executablePath: string, argsPrefix: readonly string[] = [], directTools = false) {
     this.executablePath = executablePath;
     this.argsPrefix = argsPrefix;
+    this.directTools = directTools;
   }
 
   get loginPending(): boolean {
@@ -264,7 +266,16 @@ export class CodexAppServerClient {
     await mkdir(CODEX_HOME, { recursive: true, mode: 0o700 });
     await this.seedCredentials();
     const runtimeCwd = await mkdtemp(join(tmpdir(), 'openchatcut-codex-runtime-'));
-    const command = codexCommand(this.executablePath, [...this.argsPrefix, ...APP_SERVER_ARGS]);
+    let catalog: string | undefined;
+    try {
+      if (this.directTools) catalog = await this.directModelCatalog(runtimeCwd);
+    } catch {
+      await rm(runtimeCwd, { recursive: true, force: true });
+      throw new CodexProcessError('Could not load the bundled Codex model catalog for direct tools.');
+    }
+    const command = codexCommand(this.executablePath, [...this.argsPrefix,
+      '-c', `features.code_mode_host=${!this.directTools}`,
+      ...(catalog ? ['-c', 'model_catalog_json=' + JSON.stringify(catalog)] : []), ...APP_SERVER_ARGS]);
     const child = spawn(command.executable, command.args, {
       cwd: runtimeCwd,
       env: childEnvironment(),
@@ -287,6 +298,20 @@ export class CodexAppServerClient {
       this.resetProcess(child, error instanceof Error ? error : new CodexProcessError());
       throw error;
     }
+  }
+
+  private async directModelCatalog(runtimeCwd: string): Promise<string> {
+    const command = codexCommand(this.executablePath, [...this.argsPrefix, 'debug', 'models', '--bundled']);
+    const { stdout } = await promisify(execFile)(command.executable, [...command.args], {
+      cwd: runtimeCwd, env: childEnvironment(), timeout: INITIALIZE_TIMEOUT_MS,
+      maxBuffer: MAX_PROTOCOL_LINE_BYTES, windowsVerbatimArguments: command.windowsVerbatimArguments,
+    });
+    const catalog = record(JSON.parse(stdout));
+    if (!Array.isArray(catalog?.models) || !catalog.models.length || !catalog.models.every(model => record(model)?.slug))
+      throw new Error('Invalid bundled Codex model catalog.');
+    const path = join(runtimeCwd, 'direct-model-catalog.json');
+    await writeFile(path, JSON.stringify({ ...catalog, models: catalog.models.map(model => ({ ...model, tool_mode: 'direct' })) }), { mode: 0o600 });
+    return path;
   }
 
   private attachProcess(child: ChildProcessWithoutNullStreams): void {

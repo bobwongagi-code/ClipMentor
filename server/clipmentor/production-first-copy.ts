@@ -111,8 +111,7 @@ function firstCopyChoices(doc: ProjectDoc, groups: ReturnType<typeof groupChoice
 
 const firstCopyDescription = 'Save a first-draft group with set_copy_candidate. Choose group, evidence points and picture windows by number. The host fills all IDs and revisions. For evidence, use append or revise.';
 
-// Native Code Mode shortens nested array items to Array<unknown>. Give both
-// channels the same readable contract from the schema the host validates.
+// Keep author instructions and the validator on the same field definition.
 function describeFirstCopyFields(schema: Row): string {
   if (schema.const !== undefined) return JSON.stringify(schema.const);
   if (Array.isArray(schema.enum)) return schema.enum.map(value => JSON.stringify(value)).join(' | ');
@@ -136,20 +135,18 @@ const firstCopyModelDescription = [
   'List phases in playback order.',
 ].join('\n');
 
-export function firstCopySchemaForModel(schema: AgentToolSchema, codeMode = false): AgentToolSchema {
+export function firstCopySchemaForModel(schema: AgentToolSchema): AgentToolSchema {
   if (schema.name !== tool) return schema;
   return {...schema, description: firstCopyModelDescription,
     input_schema: {type: 'object', properties: {...schema.input_schema.properties, ...firstCopySchema.properties,
       action: {type: 'string', enum: [copy, 'import', 'revise', 'append', 'set_source_breakdown']},
       record: {type: 'object', properties: record.properties, description: 'Group copy and pictures for set_copy_candidate. Other actions use their existing evidence fields.'}},
       required: ['action'],
-      // Code Mode renders root conditional branches as unknown & unknown. The
-      // host still enforces both the projected write and the canonical schema.
-      ...(!codeMode ? {allOf: [
+      allOf: [
         {if: {properties: {action: {const: copy}}}, then: firstCopySchema},
         {if: {properties: {action: {not: {const: copy}}}}, then: {required: schema.input_schema.required,
           ...(Array.isArray(schema.input_schema.allOf) ? {allOf: schema.input_schema.allOf} : {})}},
-      ]} : {})}};
+      ]}};
 }
 
 export function firstCopyAuthor(getDoc: () => ProjectDoc) {

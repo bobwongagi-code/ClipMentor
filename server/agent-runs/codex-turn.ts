@@ -310,7 +310,9 @@ export async function executeServerCodexTurn(
     await input.activation.host?.beforeRequest();
     const promptParts=codexMultipartPrompt(prepared.messages);
     const prompt=serializeMessagesForPrompt(prepared.messages);
+    const directTools=input.activation.host?.codexDirectTools;
     const assertDispatch=await recordHandoffDispatch(input.run,'author',{backend:'codex',model:input.model,system:input.instructions,prompt,tools:codexToolSpecs(modelSchemas),
+      ...(directTools?{toolMode:'direct'}:{}),
       ...(promptParts?{promptParts:promptParts.map(part=>part.type==='text'?part:
         {type:'image',sha256:createHash('sha256').update(part.jpeg,'base64').digest('hex')})}:{})},input.signal);
     input.signal.throwIfAborted();
@@ -330,6 +332,7 @@ export async function executeServerCodexTurn(
       },
       emit,
       controller.signal,
+      directTools,
     )]);
   } catch (error) {
     turnError = error;

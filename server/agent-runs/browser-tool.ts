@@ -25,6 +25,7 @@ import {
 
 export interface ServerToolHost {
   chatSourceFrames?: true;
+  codexDirectTools?: true;
   modelSchema?(schema:AgentToolSchema):AgentToolSchema;
   prepareModelMessages?(messages: ModelMessage[]): ModelMessage[];
   resolveReferences?(name:string,args:Record<string,unknown>,callId:string):{

@@ -41,6 +41,8 @@
 
 - 2026-11-30 检查点 14 首稿写入修复。作者工具说明由保存参数定义生成，两种模式共用；主讲解窗完整登记，细节窗只作同一画面内的关注范围。真实拒绝稿零调用保存到 `v3-d95c6a07`，原片窗、细节窗及逐句绑定读回，越界仍拒。另用本机 Codex 凭实际工具声明写第 1 组，一次提交保存至 `v3-8e4f01eb`，3 条口播、6 段画面，作者和重新打开工程均读回，耗时 39 秒，自动返修 0。生产任务仍停在检查点 14。启动前显示已确认版本、暂无确认稿或需维护三种结果。原片已有确认登记却读不回时，创建任务前停止；等价的工程声明可沿用确认版本，换成绩图、丢确认关系或点击前版本变化均拒绝。确认登记时单独保留原片已确认的记录，用于发现档案缺失。历史档案需仍有现存登记或已登记的确认决定才能建立这一预期。两轮复审分别覆盖细节越界和旧画面兼容、启动与登记变化。 [零调用回放](/Users/wangbo5/.openchatcut/clipmentor-jd-closeout-final-replay.bR4Qyb/run-summary.json) · [真实首稿](/Users/wangbo5/.openchatcut/clipmentor-jd-group1-verified.AOWty4/group-1-persisted.json) · [确认稿预检](/Users/wangbo5/.openchatcut/clipmentor-jd-group1-closeout.6zlv0v/confirmation-preflight.json)
 
+- 2026-11-30 ClipMentor 本机 Codex 正常首稿改走普通函数直调。专用 app-server 用本机二进制自带目录将工具模式设为 direct，抽帧像素随 inputImage 返回，文字只带帧定位。首稿两种 schema 的特例已合为一份，作者说明去掉宿主负责的阶段条和句子绑定字段。原生 CLI 回放三图逐字节到达，3 条口播和 6 段画面一次保存、冷读一致。隔离整版从检查点 14 保存分析写完旧四组，约 165 秒保存到 `v3-cba45a88`，独立内容审核一次后停止。原判第 2 组口播未讲清盘中取色与脸部地标如何帮助判断落点，任务未能定位可自动返修范围，返修为 0。用实际整版发现的冲突修正作者说明并通过零调用回归。正式检查点和工程文件不变。 [原生回放](/Users/wangbo5/.openchatcut/clipmentor-direct-integration.mWrKPv/cases/ordinary/result.json) · [隔离终态](/Users/wangbo5/.openchatcut/clipmentor-direct-integration.mWrKPv/full-live/terminal.json) · [审核原文](/Users/wangbo5/.openchatcut/clipmentor-direct-integration.mWrKPv/full-live/independent-review-raw.txt)
+
 ## 维护入口
 
 - [蓝图验收与阅片指南](docs/clipmentor-blueprint-review.md)

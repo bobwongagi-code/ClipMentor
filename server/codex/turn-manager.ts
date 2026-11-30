@@ -4,6 +4,7 @@ import type {
   CodexTurnRequest,
   CodexTurnStreamEvent,
 } from '../../shared/codex-agent.ts';
+import { toolFrameMetadata } from '../../src/agent/tool-result-output';
 import {
   CODEX_DISABLED_FEATURES,
   CodexAppServerClient,
@@ -123,9 +124,16 @@ function validImagePayload(value: unknown): value is Array<{ base64: string }> {
   });
 }
 
-function dynamicToolResult(body: CodexToolResultRequest): Record<string, unknown> {
+function dynamicToolResult(body: CodexToolResultRequest, directTools: boolean): Record<string, unknown> {
   const shaped = object(body.result);
   if (validImagePayload(shaped?.__images)) {
+    if (directTools) return {
+      contentItems: [
+        { type: 'inputText', text: JSON.stringify(toolFrameMetadata(shaped)) },
+        ...shaped.__images.map(image => ({ type: 'inputImage', imageUrl: 'data:image/jpeg;base64,' + image.base64 })),
+      ],
+      success: body.success,
+    };
     // Nested code-mode tools expose a string result, not app-server image
     // attachments. Keep an explicit MCP image envelope for image(block).
     const { __images, ...metadata } = shaped!;
@@ -176,7 +184,7 @@ function dynamicTools(tools: readonly CodexAgentToolSpec[]): unknown[] {
   }));
 }
 
-function baseInstructions(request: CodexTurnRequest): string {
+function baseInstructions(request: CodexTurnRequest, directTools: boolean): string {
   const mode = request.askOnly
     ? [
         'Answer the user without changing the project.',
@@ -192,25 +200,27 @@ function baseInstructions(request: CodexTurnRequest): string {
     `The requested project id is ${JSON.stringify(request.projectId)}. Do not switch to another project.`,
     mode,
     'Shell, direct filesystem edits, web search, image-view, and multi-agent tools are disabled.',
+    ...(directTools ? ['Call the editor tools directly by name. Read the pictures in the tool attachments. Keep current revision and IDs from the readback.'] : [
     'functions.exec runs isolated JavaScript, not Node.js or a browser. structuredClone is not available in functions.exec; do not use it while preparing tool arguments. For JSON-only tool data, copy with JSON.parse(JSON.stringify(value)); this is not a general clone for non-JSON values. Read tools may return JSON strings: parse those once before accessing fields. Keep current revision and IDs from the readback; copying data does not authorize changes or approval.',
     'JSON clone example: const copy = JSON.parse(JSON.stringify(value));',
     'Image tool results in functions.exec are JSON strings containing {metadata, content:[{type:"image",data,mimeType}]}. Parse a string result with JSON.parse; call image(block) for each image content block and text(result.metadata) for coordinates. Never text/JSON.stringify the image payload or claim you saw it without emitting it. This applies to all editor tools returning pictures.',
+    ]),
   ].filter(Boolean).join('\n\n');
 }
 
-function threadStartParams(request: CodexTurnRequest): Record<string, unknown> {
+function threadStartParams(request: CodexTurnRequest, directTools: boolean): Record<string, unknown> {
   return {
     ...(request.model?.trim() ? { model: request.model.trim() } : {}),
     cwd: null,
     approvalPolicy: 'never',
     sandbox: 'read-only',
     ephemeral: true,
-    baseInstructions: baseInstructions(request),
+    baseInstructions: baseInstructions(request, directTools),
     dynamicTools: dynamicTools(request.tools),
     config: {
       features: {
         ...Object.fromEntries(CODEX_DISABLED_FEATURES.map((feature) => [feature, false])),
-        code_mode_host: true,
+        code_mode_host: !directTools,
       },
       tools: { view_image: false },
       web_search: 'disabled',
@@ -297,7 +307,7 @@ export class CodexTurnManager {
     const pending = session.pendingTools.get(body.callId);
     if (!pending) return 'unknown-call';
     session.pendingTools.delete(body.callId);
-    if (!pending.request.respond(dynamicToolResult(body))) return 'unknown-call';
+    if (!pending.request.respond(dynamicToolResult(body, session.client.directTools))) return 'unknown-call';
     session.emit({
       type: 'tool-end',
       callId: body.callId,
@@ -323,7 +333,7 @@ export class CodexTurnManager {
   private async startTurn(session: TurnSession, request: CodexTurnRequest, signal: AbortSignal): Promise<void> {
     const threadResponse = object(await session.client.request(
       'thread/start',
-      threadStartParams(request),
+      threadStartParams(request, session.client.directTools),
       { timeoutMs: THREAD_START_TIMEOUT_MS, restartOnTimeout: true, signal },
     ));
     session.threadId = identifier(object(threadResponse?.thread)?.id);

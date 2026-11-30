@@ -57,7 +57,7 @@ export function creatorAuthorInstruction(doc: ProjectDoc, decisions: readonly st
     ...(decisions.length ? { confirmed_decision_ids: decisions } : {}),
     ...(relationships.size ? { narration_relationships: {
       by_confirmed_decision_id: Object.fromEntries(relationships),
-      instruction: '只按本组绑定的 confirmed_decision_id 使用具体要求。在马来语正文直接讲清对应的拍法与观众据此能判断什么，并用 plan.creator_conclusion_line_id 指向本组承载该关系的现行主讲句。句式自定。中文回译、标题、画面备注和作者问卷不能代替口播原句。',
+      instruction: '只按本组绑定的 confirmed_decision_id 使用具体要求。在马来语正文直接讲清对应的拍法与观众据此能判断什么，并按当前保存工具说明选定本组承载该关系的现行主讲句。句式自定。中文回译、标题、画面备注和作者问卷不能代替口播原句。',
     }} : {}),
     worksheet: baseline?.creator_quality,
     groups: baseline?.units.map(unit => {
@@ -66,7 +66,7 @@ export function creatorAuthorInstruction(doc: ProjectDoc, decisions: readonly st
       const exemplar=rubric&&entry?creatorExemplars.get(entry):undefined;
       return {unit_id:unit.unit_id,...selection,...(exemplar?{exemplar}:{})};
     }),
-    instruction: '分析阶段保留 decision、first_glance、omission_loss。各组 teaching_selection.creator_quality 写 next_decision、narration_why、still_focus 及 analogy:{entry,evidence_ids,application,difference}。'+(rubric?'先看本组现有类比或用单条索引选相近例子。':'先看共同判断，再用 load_skill 按 file 读取最接近的一至两张卡，借其中对本片有用的判断。')+'只能用本任务该组已选证据编号。application 说清这项判断如何改变本组，difference 写本片成立条件和边界。如有已确认决定，从 confirmed_decision_ids 选择本组登记项，填在 teaching_selection.creator_quality.confirmed_decision_id。全片 source_breakdown.creator_quality 写 opening、balance，各用一句白话。写蓝图时按已核定的表编排实际原声、画面和马来语口播。每个讲解组在当前画面 plan.creator_conclusion_line_id 选择一个真正讲出取舍和作用的本组主讲句。只需要看图的细节作为组内画面或辅助点，写清读图任务。意外发现登记为建议。',
+    instruction: '分析阶段保留 decision、first_glance、omission_loss。各组 teaching_selection.creator_quality 写 next_decision、narration_why、still_focus 及 analogy:{entry,evidence_ids,application,difference}。'+(rubric?'先看本组现有类比或用单条索引选相近例子。':'先看共同判断，再用 load_skill 按 file 读取最接近的一至两张卡，借其中对本片有用的判断。')+'只能用本任务该组已选证据编号。application 说清这项判断如何改变本组，difference 写本片成立条件和边界。如有已确认决定，从 confirmed_decision_ids 选择本组登记项，填在 teaching_selection.creator_quality.confirmed_decision_id。全片 source_breakdown.creator_quality 写 opening、balance，各用一句白话。写蓝图时按已核定的表编排实际原声、画面和马来语口播。每个讲解组按当前保存工具说明选择一个真正讲出取舍和作用的本组主讲句。只需要看图的细节作为组内画面或辅助点，写清读图任务。意外发现登记为建议。',
   };
 }
 

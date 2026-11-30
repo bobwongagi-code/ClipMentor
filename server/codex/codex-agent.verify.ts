@@ -29,14 +29,8 @@ for (const args of [{ seconds: [1] }, { ...validObserve, unrecognized: true }, {
 }
 
 const reviseSchema = CLIPMENTOR_ANALYSIS_TOOL_SCHEMAS.find((tool) => tool.name === 'revise_clipmentor_analysis')!;
-const apiFirstCopy = firstCopySchemaForModel(reviseSchema);
-const codexFirstCopy = firstCopySchemaForModel(reviseSchema, true);
-// The native signature renderer cannot express the conditional root and nested
-// array items, so the tools offered to Codex include the concrete author fields.
-assert.equal(codexModelInputSchema(codexFirstCopy.input_schema).allOf, undefined);
-assert.deepEqual(codexFirstCopy.input_schema.properties, apiFirstCopy.input_schema.properties);
-assert(Array.isArray(apiFirstCopy.input_schema.allOf));
-assert.equal(codexFirstCopy.description, apiFirstCopy.description);
+const codexFirstCopy = firstCopySchemaForModel(reviseSchema);
+assert(Array.isArray(codexModelInputSchema(codexFirstCopy.input_schema).allOf));
 assert.match(codexFirstCopy.description ?? '', /record: \{lines: Array<\{narration_ms: string, zh: string, point_choices: Array<integer>/);
 assert.match(codexFirstCopy.description ?? '', /phases: Array<\{window_choice: integer, picture: string, sentence\?: integer, detail\?: Array<\{window_choice: integer, purpose: string\}>/);
 assert.doesNotMatch(codexFirstCopy.description ?? '', /expectedRevision|source_candidate_id|candidate_id|plan_id/);
@@ -73,11 +67,24 @@ const FAKE_APP_SERVER = String.raw`
 import { createInterface } from 'node:readline';
 import assert from 'node:assert/strict';
 import { runInNewContext } from 'node:vm';
+import { readFileSync } from 'node:fs';
+
+if (process.argv.slice(-3).join(' ') === 'debug models --bundled') {
+  console.log(JSON.stringify({models:[{slug:'gpt-5.4',tool_mode:'code_mode_only',input_modalities:['text','image']}]}));
+  process.exit(0);
+}
+const direct = process.argv.includes('features.code_mode_host=false');
+if (direct) {
+  const override = process.argv.find(arg => arg.startsWith('model_catalog_json='));
+  assert(override);
+  const catalog = JSON.parse(readFileSync(JSON.parse(override.slice('model_catalog_json='.length)), 'utf8'));
+  assert.deepEqual(catalog.models, [{slug:'gpt-5.4',tool_mode:'direct',input_modalities:['text','image']}]);
+}
 
 
 const requiredFeatureArgs = ${JSON.stringify(CODEX_DISABLED_FEATURES.map((feature) => `features.${feature}=false`))};
 if (requiredFeatureArgs.some((arg) => !process.argv.includes(arg))) process.exit(71);
-if (!process.argv.includes('features.code_mode_host=true')) process.exit(71);
+if (!direct && !process.argv.includes('features.code_mode_host=true')) process.exit(71);
 if (!process.argv.includes('tools.view_image=false') || !process.argv.includes('web_search=disabled')) process.exit(71);
 const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
 const send = (message) => process.stdout.write(JSON.stringify(message) + '\n');
@@ -152,21 +159,26 @@ lines.on('line', (line) => {
 
     if (!message.params.baseInstructions?.includes('without changing the project')) process.exit(80);
     const instructions = message.params.baseInstructions;
-    assert(instructions.includes('structuredClone is not available in functions.exec'), 'code-mode runtime contract must reach thread/start');
-    const cloneExample = instructions.match(/JSON clone example: ([^\n]+)/)?.[1];
-    assert(cloneExample, 'the runtime must supply an executable JSON-only copy example');
-    const value = { id: 'existing-line', captions: ['气味', 'bau sabun'], range: [59.4, 64.6], state: null };
-    const scope = { value };
-    assert.equal(runInNewContext('typeof structuredClone', scope), 'undefined');
-    assert.throws(() => runInNewContext('structuredClone(value)', scope), /structuredClone is not defined/);
-    const copy = runInNewContext(cloneExample + '; copy', scope);
-    assert.equal(JSON.stringify(copy), JSON.stringify(value));
-    copy.captions[0] = 'changed';
-    copy.range[0] = 0;
-    assert.equal(value.captions[0], '气味');
-    assert.equal(value.range[0], 59.4, 'building arguments must not mutate the readback');
+    if (direct) {
+      assert(instructions.includes('tools directly by name'));
+      assert(!instructions.includes('functions.exec'));
+    } else {
+      assert(instructions.includes('structuredClone is not available in functions.exec'), 'code-mode runtime contract must reach thread/start');
+      const cloneExample = instructions.match(/JSON clone example: ([^\n]+)/)?.[1];
+      assert(cloneExample, 'the runtime must supply an executable JSON-only copy example');
+      const value = { id: 'existing-line', captions: ['气味', 'bau sabun'], range: [59.4, 64.6], state: null };
+      const scope = { value };
+      assert.equal(runInNewContext('typeof structuredClone', scope), 'undefined');
+      assert.throws(() => runInNewContext('structuredClone(value)', scope), /structuredClone is not defined/);
+      const copy = runInNewContext(cloneExample + '; copy', scope);
+      assert.equal(JSON.stringify(copy), JSON.stringify(value));
+      copy.captions[0] = 'changed';
+      copy.range[0] = 0;
+      assert.equal(value.captions[0], '气味');
+      assert.equal(value.range[0], 59.4, 'building arguments must not mutate the readback');
+    }
     if (message.params.config?.features?.code_mode !== false
-      || message.params.config?.features?.code_mode_host !== true
+      || message.params.config?.features?.code_mode_host !== !direct
       || message.params.config?.features?.computer_use !== false
       || message.params.config?.features?.unified_exec !== false
       || message.params.config?.web_search !== 'disabled') process.exit(81);
@@ -203,13 +215,21 @@ lines.on('line', (line) => {
     // Code-mode nested calls return text; images must have an explicit JSON
     // content contract that the caller can forward with image(contentBlock).
     const items = message.result.contentItems;
-    if (items?.length !== 1 || items[0]?.type !== 'inputText') process.exit(82);
-    const visual = JSON.parse(items[0].text);
-    if (visual.metadata.note !== 'image boundary check'
-      || visual.content[0]?.type !== 'image' || visual.content[0]?.data !== 'aGVsbG8='
-      || visual.content[1]?.type !== 'image' || visual.content[1]?.data !== 'd29ybGQ='
-      || visual.content[0]?.mimeType !== 'image/jpeg'
-      || '__images' in visual.metadata) process.exit(82);
+    if (direct) {
+      assert.deepEqual(items, [
+        {type:'inputText',text:JSON.stringify({projectId:'project-1',note:'image boundary check',frames:[{frame:1}]})},
+        {type:'inputImage',imageUrl:'data:image/jpeg;base64,aGVsbG8='},
+        {type:'inputImage',imageUrl:'data:image/jpeg;base64,d29ybGQ='},
+      ]);
+    } else {
+      if (items?.length !== 1 || items[0]?.type !== 'inputText') process.exit(82);
+      const visual = JSON.parse(items[0].text);
+      if (visual.metadata.note !== 'image boundary check'
+        || visual.content[0]?.type !== 'image' || visual.content[0]?.data !== 'aGVsbG8='
+        || visual.content[1]?.type !== 'image' || visual.content[1]?.data !== 'd29ybGQ='
+        || visual.content[0]?.mimeType !== 'image/jpeg'
+        || '__images' in visual.metadata) process.exit(82);
+    }
     // A total-only event must not be passed downstream as a request sample.
     send({
       method: 'thread/tokenUsage/updated',
@@ -278,6 +298,7 @@ process.env.CODEX_ACCESS_TOKEN = 'must-not-reach-codex';
 await writeFile(scriptPath, FAKE_APP_SERVER, 'utf8');
 
 const client = new CodexAppServerClient(process.execPath, [scriptPath]);
+const directClient = new CodexAppServerClient(process.execPath, [scriptPath], true);
 assert.deepEqual(mapCodexModels({
   data: [{
     id: 'gpt-5.6-sol',
@@ -322,60 +343,64 @@ try {
   controller.abort(new Error('cancelled by test'));
   await assert.rejects(hanging, /cancelled by test/);
 
-  const manager = new CodexTurnManager();
-  const events: CodexTurnStreamEvent[] = [];
-  const finalAnswers: string[] = [];
-  await manager.run(client, {
-    requestId: 'request-1',
-    system: 'Use OpenChatCut tools.',
-    prompt: 'Read the current project.',
-    promptParts:[{type:'text',text:'Read the current project.'},{type:'image',jpeg:'/9j/2Q=='},
-      {type:'text',text:'Then use the context.'}],
-    projectId: 'project-1',
-    model: 'gpt-5.4',
-    reasoningEffort: 'high',
-    askOnly: true,
-    tools: [{
-      name: 'read_project',
-      description: 'Read project state',
-      inputSchema: { type: 'object', properties: { section: { type: 'string' } } },
-    }, { name: observeSchema.name, description: observeSchema.description, inputSchema: observeSchema.input_schema }],
-  }, (event) => {
-    events.push(event);
-    if (event.type === 'tool-start') {
-      assert.equal(manager.settleToolResult({
-        requestId: 'request-1',
-        callId: event.callId,
-        success: true,
-        result: { projectId: 'project-1', note: 'image boundary check',
-          __images: [{ frame: 1, base64: 'aGVsbG8=' }, { frame: 2, base64: 'd29ybGQ=' }] },
-      }), 'ok');
-    }
-  }, new AbortController().signal, text => finalAnswers.push(text));
+  for (const turnClient of [client, directClient]) {
+    const manager = new CodexTurnManager();
+    const events: CodexTurnStreamEvent[] = [];
+    const finalAnswers: string[] = [];
+    await manager.run(turnClient, {
+      requestId: 'request-1',
+      system: 'Use OpenChatCut tools.',
+      prompt: 'Read the current project.',
+      promptParts:[{type:'text',text:'Read the current project.'},{type:'image',jpeg:'/9j/2Q=='},
+        {type:'text',text:'Then use the context.'}],
+      projectId: 'project-1',
+      model: 'gpt-5.4',
+      reasoningEffort: 'high',
+      askOnly: true,
+      tools: [{
+        name: 'read_project',
+        description: 'Read project state',
+        inputSchema: { type: 'object', properties: { section: { type: 'string' } } },
+      }, { name: observeSchema.name, description: observeSchema.description, inputSchema: observeSchema.input_schema }],
+    }, (event) => {
+      events.push(event);
+      if (event.type === 'tool-start') {
+        assert.equal(manager.settleToolResult({
+          requestId: 'request-1',
+          callId: event.callId,
+          success: true,
+          result: { projectId: 'project-1', note: 'image boundary check',
+            ...(turnClient.directTools ? {frames:[{frame:1,base64:'aGVsbG8='}]} : {}),
+            __images: [{ frame: 1, base64: 'aGVsbG8=' }, { frame: 2, base64: 'd29ybGQ=' }] },
+        }), 'ok');
+      }
+    }, new AbortController().signal, text => finalAnswers.push(text));
 
-  assert.equal(manager.hasRequest('request-1'), false);
-  assert.deepEqual(finalAnswers, ['Final review result']);
-  assert.deepEqual(events.map((event) => event.type), [
-    'tool-end', 'tool-start', 'tool-end', 'context-usage', 'text-delta', 'done',
-  ]);
-  assert.deepEqual(events[0], {
-    type: 'tool-end',
-    callId: 'rejected:request-1:1',
-    name: 'google_drive_search',
-    args: { query: 'private files' },
-    result: { error: 'This OpenChatCut tool call is unavailable. It was not part of this request (stale tool list, duplicate call, or malformed id). Tell the user to open the project and retry; if it persists, start a new run.' },
-    success: false,
-  });
-  assert.deepEqual(events.find((event) => event.type === 'context-usage'), {
-    type: 'context-usage',
-    inputTokens: 321,
-    contextWindowTokens: 272_000,
-    outputTokens: 89,
-    reasoningTokens: 34,
-    cacheReadTokens: 200,
-    noCacheInputTokens: 121,
-  });
+    assert.equal(manager.hasRequest('request-1'), false);
+    assert.deepEqual(finalAnswers, ['Final review result']);
+    assert.deepEqual(events.map((event) => event.type), [
+      'tool-end', 'tool-start', 'tool-end', 'context-usage', 'text-delta', 'done',
+    ]);
+    assert.deepEqual(events[0], {
+      type: 'tool-end',
+      callId: 'rejected:request-1:1',
+      name: 'google_drive_search',
+      args: { query: 'private files' },
+      result: { error: 'This OpenChatCut tool call is unavailable. It was not part of this request (stale tool list, duplicate call, or malformed id). Tell the user to open the project and retry; if it persists, start a new run.' },
+      success: false,
+    });
+    assert.deepEqual(events.find((event) => event.type === 'context-usage'), {
+      type: 'context-usage',
+      inputTokens: 321,
+      contextWindowTokens: 272_000,
+      outputTokens: 89,
+      reasoningTokens: 34,
+      cacheReadTokens: 200,
+      noCacheInputTokens: 121,
+    });
+  }
 } finally {
+  directClient.stop();
   client.stop();
   if (previousOpenAiKey === undefined) delete process.env.OPENAI_API_KEY;
   else process.env.OPENAI_API_KEY = previousOpenAiKey;

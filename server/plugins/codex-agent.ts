@@ -43,6 +43,12 @@ class HttpError extends Error {
 }
 
 let activeClient: CodexAppServerClient | null = null;
+let directClient: CodexAppServerClient | null = null;
+
+function stopDirectClient() {
+  directClient?.stop();
+  directClient = null;
+}
 
 function object(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -124,6 +130,7 @@ async function requireClient(): Promise<{ installation: CodexInstallation; clien
   }
   if (activeClient?.executablePath !== installation.path) {
     activeClient?.stop();
+    stopDirectClient();
     activeClient = new CodexAppServerClient(installation.path);
   }
   if (!activeClient) throw new HttpError(503, unavailableMessage(installation));
@@ -145,11 +152,13 @@ export async function codexStatus(): Promise<CodexAgentStatus> {
   const installation = await inspectCodexInstallation();
   if (!installation.installed) {
     activeClient?.stop();
+    stopDirectClient();
     activeClient = null;
     return { installed: false, version: null, account: null, loginPending: false };
   }
   if (!installation.supported || !installation.path) {
     activeClient?.stop();
+    stopDirectClient();
     activeClient = null;
     return {
       installed: true,
@@ -418,6 +427,7 @@ async function handleCodexRequest(req: IncomingMessage, res: ServerResponse): Pr
   if (path === '/logout' && req.method === 'POST') {
     await readJson(req);
     const { client } = await requireClient();
+    stopDirectClient();
     await client.logout();
     return sendJson(res, 200, { ok: true });
   }
@@ -453,6 +463,7 @@ export function codexAgentPlugin(): Plugin {
       });
       server.httpServer?.once('close', () => {
         activeClient?.stop();
+        stopDirectClient();
         activeClient = null;
       });
     },
@@ -468,8 +479,17 @@ export async function runServerCodexTurn(
   request: CodexTurnRequest,
   emit: (event: CodexTurnStreamEvent) => void,
   signal: AbortSignal,
+  directTools?: true,
 ): Promise<void> {
   if (codexTurnManager.hasRequest(request.requestId)) throw new Error('requestId is already active');
-  const { client } = await requireClient();
+  const { client: defaultClient } = await requireClient();
+  let client = defaultClient;
+  if (directTools) {
+    if (directClient?.executablePath !== defaultClient.executablePath) {
+      directClient?.stop();
+      directClient = new CodexAppServerClient(defaultClient.executablePath, [], true);
+    }
+    client = directClient;
+  }
   await codexTurnManager.run(client, request, emit, signal);
 }

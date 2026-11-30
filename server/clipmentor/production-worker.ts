@@ -1275,7 +1275,10 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
     registered_segments:a.source_breakdown!.segments.filter(segment=>registered?.original_segment_ids.includes(segment.segment_id)
      ||registered?.explanation_segment_ids.includes(segment.segment_id)).map(({segment_id,source_range_seconds})=>({segment_id,source_range_seconds}))}];
   }):[];
-  const taskData={...await productionAuthorTaskData(task,editor.getDoc(),{policy,references}),goal,
+  const picturePairing=task.stage==='blueprint'&&task.input.authorPicturePairing;
+  const firstCopy=panelDraft&&task.stage==='blueprint'&&phaseOwnedRevisits&&!repairScope&&!picturePairing&&!task.feedbackUsed&&task.repairs===0
+   ?firstCopyAuthor(editor.getDoc):undefined;
+  const taskData={...await productionAuthorTaskData(task,editor.getDoc(),{policy,references,firstCopy:!!firstCopy}),goal,
    ...(opinions?{blueprintOpinions:{
     entries:opinions.opinions.filter(entry=>entry.edits&&(!repairScope||entry.unitId&&repairScope.editable.includes(entry.unitId)))
      .map(({unitId,label,text,keep,change})=>({unitId,label,text,keep,change})),
@@ -1292,7 +1295,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
    ...(localSpeech?{localSpeech:{...localSpeech,...(localSpeech.status==='machine_transcript_candidate'?{
     source_id:`local-asr:${localSpeech.source_hash}`,instruction:'宿主已登记这条听写来源。仅将看得清、听写与上下文都支持的原话列为候选，source_ids 填此 source_id；不要把机器听写标为人工听审或用户确认。',
    }:{})}}:{}),
-   ...((task.stage==='analysis'||task.stage==='blueprint')&&panelDraft?{sourceObservationPlan:'宿主将在蓝图结构校验完成后，负责提交一次原片连续观察。当前先用本地抽帧和本机听写候选还原全片表达，再选组。每组的主要点是该段实际承担、达人可复用的表达作用（coverage.role=primary）。原作者的开场或转折若承担关键教学作用，可以成为主要点。只作过渡的片段并入同一教学关系。写 phases 时同时登记 viewer_stage_cues，其 original 和 revisit 都要写 text、enter、exit，revisit 每项用 line_ids 覆盖本组对应的解释句。'}:{}),
+   ...((task.stage==='analysis'||task.stage==='blueprint')&&panelDraft?{sourceObservationPlan:'宿主将在蓝图结构校验完成后，负责提交一次原片连续观察。当前先用本地抽帧和本机听写候选还原全片表达。每组的主要点是该段实际承担、达人可复用的表达作用。原作者的开场或转折若承担关键教学作用，可以成为主要点。只作过渡的片段并入同一教学关系。'}:{}),
    ...(task.stage==='blueprint'&&task.sourceObservationUnavailableOperation?{savedObservation:{operationId:task.sourceObservationUnavailableOperation,
     instruction:'用 read_clipmentor_source_video 回读这次观察。无法取得连续视听时，依靠实际上传素材与本地画面证据完成整份蓝图。无法核实的原声、色号或动作留未知或缩窄稿件，不补写原话。优先用 set_picture_plan 逐组补齐现行稿的 phases，再分别登记片头和两种片尾。沿用已准备好的 Storyboard 及正式图片绑定。'}}:{}),
    ...(pictureOnlyRepair?{measuredExecution:await currentExecutionPreparation(doc,task.input.voice)}:{}),
@@ -1310,9 +1313,6 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
   const breakdownStop=new AbortController();
   const inheritsDeclaration=task.stage==='analysis'&&!!task.input.panelDelivery?.creatorReference;
   const hasNewFeedback=!!(task.feedback||task.blueprintFeedback||task.blueprintOpinions);
-  const picturePairing=task.stage==='blueprint'&&task.input.authorPicturePairing;
-  const firstCopy=panelDraft&&task.stage==='blueprint'&&phaseOwnedRevisits&&!repairScope&&!picturePairing&&!task.feedbackUsed&&task.repairs===0
-   ?firstCopyAuthor(editor.getDoc):undefined;
   const referenceSelection=task.input.panelDelivery?.blueprintQuality==='v1'||firstCopy
    ?productionReferenceSelection(editor.getDoc,task.input.sourceAssetId,breakdownStop,!inheritsDeclaration||hasNewFeedback,
     !!taskData.analysisRegistration,phaseOwnedRevisits):undefined;
@@ -1405,6 +1405,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
     :`${guidance}\n服务端制作任务；只使用可用工具。临时网关故障由系统在额度内处理；不要自行换服务或重提同一技术故障。不要等待逐阶段人工指令，不能调用本机Codex、文件脚本或自签审核。先读当前工程与现行稿，不读旧稿替代当前指针。阶段目标：${scopedAuthorData.goal}${sourceVisualGuidance}${recoveredSourceOperation?' 本轮已经完成连续观察，直接使用任务所附的只读回执。':''}${feedbackSource?' 完成本轮后，在最终回复末尾附 <feedback_summary>["位置：用户希望的效果", "另一位置：另一项要求"]</feedback_summary>。用中文归并本次意见的独立修改目标，通常2至5点，每点短句；保留范围、否定和条件，不逐句照抄口语，不添加要求或声称已解决。只用于页面显示，原始意见始终是修改与审核依据。不要为摘要追加模型调用或工具。':''}`,
    ...(task.input.humanBlueprintReview&&task.input.authorBackend==='codex'?{localProductionCodex:true as const}:{}),
    host:{signal:teachingAnalysis||referenceSelection||editTargets||authorPictures||firstCopy?AbortSignal.any([stage.signal,breakdownStop.signal]):stage.signal,
+    ...(firstCopy&&task.input.authorBackend==='codex'?{codexDirectTools:true as const}:{}),
     ...(chatSourceFrames?{chatSourceFrames:true as const}:{}),
     ...(picturePairing==='images'?{prepareModelMessages:reusePairedToolFrames}:{}),
     ...(teachingAnalysis?{afterFailure:sourceBreakdownFailures(breakdownStop)}:{}),
@@ -1427,7 +1428,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
     ...(referenceSelection||editTargets||authorPictures||firstCopy?{modelSchema:schema=>{
      if(editTargets&&schema.name==='revise_clipmentor_analysis')return teachingEditSchema(schema,editTargets,authorPictures?.localChoices);
      const selected=referenceSelection?.modelSchema(schema)??schema;
-     if(firstCopy)return firstCopySchemaForModel(selected,task.input.authorBackend==='codex');
+     if(firstCopy)return firstCopySchemaForModel(selected);
      if(!writableUnits||schema.name!=='revise_clipmentor_analysis')return selected;
      const prior=selected.input_schema.allOf;
      return {...selected,input_schema:{...selected.input_schema,allOf:[...(Array.isArray(prior)?prior:[]),{
@@ -1673,6 +1674,7 @@ function productionAuthorCriteria(task:ProductionTask,policy:Awaited<ReturnType<
 }
 export async function productionAuthorTaskData(task:ProductionTask,doc:ProjectDoc,checked?:{
  policy:Awaited<ReturnType<typeof productionReviewRequirements>>;references:Awaited<ReturnType<typeof teachingReferenceInputs>>;
+ firstCopy?:boolean;
 }){
  if(task.input.panelDelivery&&!isBoundCanvasReflow(task,doc))assertProductionCanvas(doc);
  const policy=checked?checked.policy:await productionReviewRequirements(task.projectId);
@@ -1705,10 +1707,14 @@ export async function productionAuthorTaskData(task:ProductionTask,doc:ProjectDo
     ?'证据窗保留为事实记录。示范压缩时在 phases 的 original 阶段写实际原声窗，由宿主同步。'
     :'证据窗保留为事实记录。需要压缩示范时用 original_playback:{mode:"selected_cuts",ranges,purpose} 登记实际原声选段，和 original 阶段保持一致。')
     +'选能讲清关系的展示顺序和大小：若细节看不清，先放大；若比较依赖同屏，先保留共同参照。读图停留交代看哪里、读出什么，按需要选择近景、标注或压缩口播。'
-    +(creatorRubric?'阶段条和静帧按 creatorEditRubric 登记。':'用 viewer_stage_cues.layout 交接本片已认可的样式；选用贯通顶栏时填 placement:"top_strip"、可选 height_fraction。没指定颜色时用 teachingPhasePalette。')
+    +(creatorRubric?'阶段条和静帧按 creatorEditRubric 登记。':checked?.firstCopy
+     ?'阶段样式由宿主应用，按工具说明填写每个阶段的提示。'
+     :'用 viewer_stage_cues.layout 交接本片已认可的样式；选用贯通顶栏时填 placement:"top_strip"、可选 height_fraction。没指定颜色时用 teachingPhasePalette。')
    :'按已审原声选段和回看顺序执行。用近景、随口播出现的提示或局部放大交代读图重点。若口播逐处点名，切到被点名的部位或突出对应的格；只总结共同拍法时，用清楚的各处画面和短标举例，给总览单独的读图任务。大图与总览复用同一短标，标题、字幕和提示留出位置，保证画面主体不被盖住。仅在 viewer_stage_cues.layout 选 top_strip 时宿主应用贴顶通栏；其他版式照本片的配色和位置。用 view_timeline_frames 抽查原声切讲解、一个关键局部及总览或对照的进出点，在手机大小看字幕、焦点和留白，随后连实际配音听一次，逐词对位和听感未验时标明。'}:{}),
   ...(creatorRubric&&task.stage==='blueprint'?{creatorEditRubric:
-   '每组在 viewer_stage_cues.layout 用 placement:"top_strip"。原片用标准蓝底白字，讲解用标准暖金底深棕字，省略色值即可用默认色。为定格在本句 context_source_ranges 登记源时点，purpose 对应本句的 labels 短标或对应中文标；标出实际要看的对象。阶段标题和同文字幕不作标注。用 pembeli 指买家。口播以简明第三人称解释取舍。'
+   (checked?.firstCopy?'宿主应用顶部阶段条，按首稿工具说明提交阶段提示和讲解细节。'
+    :'每组在 viewer_stage_cues.layout 用 placement:"top_strip"，省略色值即可用默认色。为定格在本句 context_source_ranges 登记源时点，purpose 对应本句的 labels 短标或对应中文标。')
+   +'原片用标准蓝底白字，讲解用标准暖金底深棕字。短标指出实际要看的对象，阶段标题和同文字幕不作标注。用 pembeli 指买家。口播以简明第三人称解释取舍。'
    +(task.input.blueprintGeneration?.visualReview==='candidate-frames-v1'
      ?'每组优先用一两句讲清拍法与效果，必要的说明可以保留。'
      :'每组不超过两句。')+'实配时长、画面覆盖及可读性沿用成片复核。'
