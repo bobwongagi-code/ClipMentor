@@ -52,6 +52,14 @@ try{
    qualityRules:'v1',generationCommit:'7'.repeat(40),generationTrackedChanges:true});
   for(const area of parts)assert.match(structure,new RegExp('data-show="[0-3]" aria-pressed="(?:false|true)">'+area));
   assert.match(structure,/蓝图规则 v1 · 启动提交 777777777777 · 启动时有未提交改动/u);
+  const review={units:[{unit_id:unit.unit_id,status:'ok',takeaway:'看清工具落在哪一带。'}],
+   creator_checks:{groups:[{unit_id:unit.unit_id,checks:[{question:'teaching_readback',status:'fix',answer:'少了看哪个部位的判断。'}]}]}};
+  const reviewPage=(judgment:unknown,pendingPictures:string[]=[])=>humanReviewBoardPage(projected,data,lint,[],[],true,undefined,[],{
+   independentReview:{judgment,pendingPictures,original:'{"internal_field":"<example>"}'}});
+  assert.match(reviewPage(review),/<h3>第 1 组 · 需修改<\/h3><p>少了看哪个部位的判断。<\/p>/u);
+  assert.match(reviewPage({units:review.units},[unit.unit_id]),/<h3>第 1 组 · 待核<\/h3><p>本组有画面待核。<\/p>/u);
+  assert.match(reviewPage(undefined),/<details class="picture-note"><summary>本版审核原判（技术记录）<\/summary><pre>\{&quot;internal_field&quot;:&quot;&lt;example&gt;&quot;\}/u);
+  assert.doesNotMatch(reviewPage(undefined),/<h3>第 1 组 · 通过<\/h3>/u);
   assert.deepEqual(reviewReplayViews(rows).map(({frame})=>frame.key),['context','step-0','step-1','step-2','step-3']);
   assert.deepEqual(reviewReplayViews([{...rows[0],frames:samples.slice(0,3)}]),[],'limited frames cannot appear as a complete recap');
   assert.deepEqual(reviewReplayViews([...rows,{...rows[0],stage_text:'another cue'}]),[],'never flatten two different stage cues');
@@ -900,9 +908,12 @@ try{
     authorSelfCheckNotice:'PRIVATE_S7_SENTINEL：片头成绩与字幕信息待核对',
     authorSelfCheckFinding:{id:'S7',status:'unresolved',reason:'需要核对片头已经引用的数字'},
     authorSelfCheckReferenceIssues:[{field:'S1.reference_ids[0]',material:'current_author_check_source'}]};
+   const priorModelAttempts=task.attempts.model;
+   task.attempts.model=task.input.budget.model;
    await productionTaskStore.save(task);
    const needsBusiness=await status();
    assert.equal(needsBusiness.canConfirmBlueprint,false);
+   assert.match(needsBusiness.blueprintMessage,/请核对片尾的佣金/,'a spent model budget does not hide the actionable business check');
    assert.doesNotMatch(JSON.stringify(needsBusiness),/PRIVATE_S7_SENTINEL|片尾合作条款待核实|片尾有待确认|authorSelfCheckNotice/);
    const unresolved=await action('produce_versions',needsBusiness.boardIdentity,undefined,{scope:'whole_blueprint'});
    assert.equal(unresolved.status,409);
@@ -912,6 +923,7 @@ try{
    await productionTaskStore.save(task);
    assert.match((await status()).blueprintMessage,/蓝图检查已暂停/,'the CTA prompt does not hide an expired task');
    task.createdAt=originalCreatedAt;
+   task.attempts.model=priorModelAttempts;
    assert.equal(task.completed.blueprint.artifact.authorSelfCheckNotice,'PRIVATE_S7_SENTINEL：片头成绩与字幕信息待核对');
    task.completed.blueprint.artifact=structuredClone(pass);
    // A saved but unprocessed edit invalidates confirmation even at the same revision.

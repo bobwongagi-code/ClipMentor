@@ -19,6 +19,35 @@ const sourceTime=(start:number,end:number)=>start===end?n(start):n(start)===n(en
 const selectedFrameTime=(frame:ReviewBoardRow['frames'][number])=>
  `原片 ${n(frame.seconds)}秒${frame.selection?.start===frame.selection?.end&&frame.selection?.end!==undefined?'（定格）':''}`;
 const questionKey=(r:ReviewBoardRow)=>r.stage==='opening'||r.stage==='closing'?r.key:r.unit_id;
+
+function independentReviewSummary(judgment:unknown,unitIds:readonly string[],pendingPictures:readonly unknown[]=[]){
+ const review=obj(judgment);
+ const whole=obj(review.whole_film),worksheet=obj(review.creator_checks);
+ const verdict=(status:unknown)=>status==='ok'?'通过':status==='fix'?'需修改':'待核';
+ const concerns=(checks:Record<string,unknown>[])=>[...new Set(checks.filter(check=>
+  check.status==='fix'||check.status==='unresolved'||check.status==='missing')
+  .map(check=>text(check.answer??check.reason).trim()).filter(Boolean))];
+ const overall=concerns([...arr(worksheet.film),...arr(review.confirmed_teaching_checks)].map(obj));
+ const focus=whole.status==='ok'?text(whole.focus):text(whole.reason);
+ const groups=unitIds.flatMap((id,index)=>{
+  const unit=arr(review.units).map(obj).find(unit=>unit.unit_id===id);
+  if(!unit)return [];
+  const group=arr(worksheet.groups).map(obj).find(group=>group.unit_id===id);
+  const checks=arr(group?.checks).map(obj).filter(check=>check.question!=='copy_form');
+  const analogy=obj(group?.analogy);
+  const narration=arr(review.narration_checks).map(obj).filter(check=>check.unit_id===id);
+  const outcomes=[unit,...checks,...narration,...(analogy.status&&!analogy.reference_only?[analogy]:[])];
+  const picturePending=pendingPictures.includes(id);
+  const status=outcomes.some(check=>check.status==='fix'&&!(picturePending&&check.question==='picture_support'))?'fix'
+   :picturePending||outcomes.some(check=>check.status!=='ok')?'unresolved':'ok';
+  const notes=concerns(outcomes);
+  const takeaway=text(checks.find(check=>check.question==='teaching_readback')?.answer)||text(unit.takeaway)||text(unit.reason);
+  return `<li><h3>第 ${index+1} 组 · ${verdict(status)}</h3>${picturePending?'<p>本组有画面待核。</p>':''}${(notes.length?notes:[takeaway]).filter(Boolean).map(note=>`<p>${esc(note)}</p>`).join('')}</li>`;
+ });
+ if(!focus&&!overall.length&&!groups.length)return '';
+ return `<div class="review-summary">${focus?`<h3>整片主线 · ${verdict(whole.status)}</h3><p>${esc(focus)}</p>`:''}
+  ${overall.map(note=>`<p>${esc(note)}</p>`).join('')}${groups.length?`<ul>${groups.join('')}</ul>`:''}</div>`;
+}
 export function endingLabel(variant:string,index=0){
  if(variant==='new_contact')return'新建联达人';
  if(variant==='existing_partner')return'已合作达人';
@@ -302,7 +331,7 @@ export function humanReviewBoardPage(board:ReviewBoardPlan,data:Data,lint:Lint,_
  const endingsHtml=endings.length?`<section class="delivery" data-card="endings"><h2>片尾</h2>${!embedded&&sharedCrop?'<aside class="questions"><p>两个达人结尾使用同一张原图与同一裁切。请分别核对合作条件与开拍参考是否已经体现。</p></aside>':''}<div class="ending-grid">${endingCards}</div></section>`:'';
  const durationSummary=lint.durations.map((d,i)=>`${audiences.get(d.variant)??endingLabel('',i)}约${d.estimated_total_seconds===null?'未知':Math.round(d.estimated_total_seconds)+'秒'}`).join('；');
  const review=generation?.independentReview;
- const reviewHtml=review?`<section class="delivery" data-card="independent-review"><h2>独立审核</h2>${review.notice?`<p>${esc(review.notice)}</p>`:''}${review.original?`<details class="picture-note"><summary>本版审核原判</summary><pre>${esc(review.original)}</pre></details>`:''}</section>`:'';
+ const reviewHtml=review?`<section class="delivery" data-card="independent-review"><h2>独立审核</h2>${review.notice?`<p>${esc(review.notice)}</p>`:''}${independentReviewSummary(review.judgment,unitIds,review.pendingPictures)}${review.original?`<details class="picture-note"><summary>本版审核原判（技术记录）</summary><pre>${esc(review.original)}</pre></details>`:''}</section>`:'';
  const payload=json({hash:board.candidate_sha256,mode:board.hash_mode}),pictures=json(board.rows.map(r=>r.frames.map((f,i)=>({jpeg:f.jpeg,label:frameLabel(r,i)}))));
  return`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; ${excerptUnit?'media-src blob:; ':''}script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'"><title>${embedded?`审核蓝图 · ${esc(title)}`:`人审版 · ${esc(title)} · ${revision}`}</title><style>
 .source-speech{margin:0 0 30px;padding:22px 24px;background:#f5f6f0;border-left:3px solid #a1ae95}.provenance-note{font-size:12px;color:#72806c}.speech-record{scroll-margin-top:24px;padding:14px 0;border-top:1px solid #dde3d5}.speech-time{font-size:12px;color:#64745e;margin-bottom:7px}.speech-meaning{font-size:18px;line-height:1.8;margin-bottom:8px}.source-ms{font-size:13px;color:#64745e}.source-ms p{margin:10px 0 0;white-space:pre-wrap}.source-link,.stage-translations{font-size:13px;color:#687565}.source-link a{color:#3f6d54;text-underline-offset:4px}.stage-translations{margin-bottom:14px}.label-copy h4{font-size:12px;font-weight:500;margin:0 0 6px}.label-copy ul{list-style:none;padding:0;margin:0}.label-copy li{margin:4px 0}.input-notice,.missing-translation{color:#8b591d;font-size:13px}.evidence-boundaries{font-size:13px;border-top:1px solid #e1e5da;padding-top:14px;margin-top:22px;color:#687565}.evidence-boundaries ul{padding-left:20px}.delivery-check{display:grid;grid-template-columns:1fr 1fr;gap:24px;border-top:1px solid #e1e5da;padding-top:20px;margin-top:20px;font-size:14px;overflow-wrap:anywhere}.delivery-check blockquote{margin:0;padding:0}.delivery-check blockquote>span{font-size:11px;color:#75826e}.delivery-check p{white-space:pre-wrap}.ending .delivery-check{grid-template-columns:1fr;gap:12px}.thumb-strip figure{margin:0;min-width:0}.thumb-strip figcaption{font-size:11px;color:#718069;margin-top:5px;text-align:center}.speech-record:target{background:#fff8e8;outline:2px solid #d5aa3e;outline-offset:6px}
@@ -311,6 +340,7 @@ export function humanReviewBoardPage(board:ReviewBoardPlan,data:Data,lint:Lint,_
 .layered-opening .delivery-body{grid-template-columns:1fr}.layered-opening .provided{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(130px,100%),1fr));gap:12px}.layered-opening figure{margin:0;text-align:center}
 .teaching-excerpt{margin:0 0 22px}.teaching-excerpt button{font:inherit;color:inherit;background:#fff;border:1px solid #c9d2c4;padding:6px 12px;cursor:pointer}.teaching-excerpt [role=status]{margin-left:10px;font-size:13px}.teaching-excerpt video{display:block;max-width:min(100%,320px);max-height:65vh;background:#101310}.teaching-excerpt video[hidden]{display:none}
 .group-opinion{border-top:1px solid #d9ded4;padding-top:12px;margin-top:22px}.group-opinion textarea{box-sizing:border-box;width:100%;display:block;resize:vertical;margin-top:8px;padding:8px;border:1px solid #d2d8ce;border-radius:6px;font:inherit}
+.review-summary ul{list-style:none;padding:0;margin:20px 0 0}.review-summary li{border-top:1px solid #e1e5da;padding:12px 0}.review-summary h3{font-size:15px;margin:0 0 6px}.review-summary p{margin:0 0 6px;overflow-wrap:anywhere}
 .focused-original{margin-bottom:24px}.focused-original .source-description{margin-top:10px}
 .source-rail{display:flex;gap:12px;overflow-x:auto;padding:3px 3px 10px}
 .source-rail>div{flex:0 0 min(82%,290px);min-width:0}

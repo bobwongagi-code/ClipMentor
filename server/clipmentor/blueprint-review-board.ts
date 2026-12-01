@@ -135,7 +135,7 @@ export interface BoardInput {
  generationCommit?:string;
  generationTrackedChanges?:boolean;
  executionGeneration?:ProductionGeneration;
- independentReview?:{original?:string;notice?:string};
+ independentReview?:{original?:string;notice?:string;judgment?:unknown;pendingPictures?:readonly unknown[]};
 }
 export async function loadReviewBoardInput(input:string,options:{bindings?:string[];mediaDir?:string}={}):Promise<BoardInput>{
  let value:unknown,sha256:string,hashMode:'file'|'project',assertUnchanged:()=>Promise<void>,projectRevision:string|undefined;

@@ -1399,7 +1399,9 @@ try{
    view:'panel_board',projectId,revision,boardIdentity:activePanel.task.boardIdentity,
   }),{headers});
   assert.equal(activeBoard.status,200);
-  assert.match(await activeBoard.text(),/本版审核原判[\s\S]*narration_checks/u,
+  const activeHtml=await activeBoard.text();
+  assert.match(activeHtml,/<h3>第 1 组 · 通过<\/h3>/u,'render a readable status from the bound review');
+  assert.match(activeHtml,/<details class="picture-note"><summary>本版审核原判（技术记录）<\/summary><pre>[\s\S]*narration_checks/u,
    'same-revision publication displays the actual settled verdict even if an older repair context is still retained');
   await productionTaskStore.save(task);
   const {openHeadlessEditor}=await import('./headless-editor');

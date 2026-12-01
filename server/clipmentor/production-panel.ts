@@ -70,7 +70,7 @@ function needsSourceRequirementsMaintenance(task:ProductionTask){
 type PanelSettings = { unavailable: string } | { provider:'openai'; model:string; apiMode:'chat'|'responses'; backend:'api'|'codex' };
 
 export const panelServiceUnavailable = '制作服务暂时不可用。';
-const boardPresentationVersion='panel-opinions-v13';
+const boardPresentationVersion='panel-opinions-v14';
 function boardPresentation(doc:import('../../src/editor/types').ProjectDoc){
   return doc.clipMentorAnalysis?.source_breakdown?.units?.some(unit=>unit.teaching_selection?.first_glance?.trim())
     ?boardPresentationVersion:undefined;
@@ -85,10 +85,10 @@ function candidateTeachingReview(task:ProductionTask,revision:string){
     if(!key.startsWith('copy_review:')||effect.kind!=='model')return [];
     const locator={operationId:effect.operationId};
     if(effect.status==='completed'){
-      const result=effect.result as {digest?:string;runId?:string;visualBinding?:{revision?:string}}|undefined;
+      const result=effect.result as {digest?:string;runId?:string;visualBinding?:{revision?:string};review?:unknown}|undefined;
       return result?.digest&&result.runId===effect.operationId&&key.endsWith(':teaching-baseline:'+result.digest)
         &&(!result.visualBinding||result.visualBinding.revision===revision)
-        ?[{...locator,digest:result.digest,current:key.startsWith(epoch)
+        ?[{...locator,digest:result.digest,judgment:result.review,current:key.startsWith(epoch)
           &&(result.visualBinding?.revision===revision||task.repairContext?.revision===revision),completed:true}]:[];
     }
     if(!key.startsWith(epoch))return [];
@@ -104,7 +104,7 @@ function candidateTeachingReview(task:ProductionTask,revision:string){
     :typeof digest==='string'?matches.filter(match=>match.completed&&match.digest===digest):current;
   if(preferred.length===1){
     const [{operationId,digest}]=preferred;
-    return {operationId,digest};
+    return {operationId,digest,judgment:'judgment' in preferred[0]?preferred[0].judgment:undefined};
   }
 }
 
@@ -619,7 +619,11 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
                   if(receipt.verified&&receipt.text.trim())original=receipt.text;
                 }
               }catch{/* A damaged original does not hide the saved board. */}
-              input.independentReview={original,notice:notice??(!original?'独立审核原文待核。':undefined)};
+              const board=task.completed.blueprint?.artifact;
+              const pendingPictures=board?.revision===revision&&Array.isArray(board.blueprint_picture_review_pending)
+                ?board.blueprint_picture_review_pending:undefined;
+              input.independentReview={original,judgment:original?independentReview?.judgment:undefined,pendingPictures,
+                notice:notice??(!original?'独立审核原文待核。':undefined)};
             }
             input.qualityRules=task.input.panelDelivery?.blueprintQuality;
             input.generationCommit=task.input.blueprintGeneration?.commit;
@@ -763,8 +767,9 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
         :undefined;
       const blueprintMessage=subject?.notice??(!blueprintRevision||canConfirmBlueprint||!dualBlueprint&&canApproveBlueprint?undefined
         :task?.repairContext?.pending_blueprint_feedback?(running||queued?blueprintNotices.saved:blueprintNotices.paused)
+        :atLimit?blueprintNotices.checkStopped
         :needsHuman?reviewMessages.commission
-        :atLimit||dualBlueprint&&!canConfirmBlueprint&&!!task&&task.attempts.model>=task.input.budget.model?blueprintNotices.checkStopped
+        :dualBlueprint&&!canConfirmBlueprint&&!!task&&task.attempts.model>=task.input.budget.model?blueprintNotices.checkStopped
         :!previewReviewAvailable?blueprintNotices.service
         :stopReason||task&&needsSourceRequirementsMaintenance(task)?blueprintNotices.checkStopped
         :blueprintNotices.checking);
