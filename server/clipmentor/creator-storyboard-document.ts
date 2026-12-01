@@ -10,6 +10,7 @@ export interface CreatorStoryboardDocument {
  rows:Array<{source_range_seconds:[number,number];source_frames:number[];shot_ms:string;information_ms:string;
   visible_evidence_ids:string[];claim_evidence_ids:string[]}>;
 }
+export const creatorStoryboardFrameLimit=2;
 const hash=(value:unknown)=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 function orderedCreatorDocument({source_sha256,rows}:CreatorStoryboardDocument):CreatorStoryboardDocument{
  return {source_sha256,rows:rows.map(({source_range_seconds,source_frames,shot_ms,information_ms,visible_evidence_ids,claim_evidence_ids})=>
@@ -23,7 +24,7 @@ export function validateCreatorDocument(doc:ProjectDoc,value:unknown):CreatorSto
  for(const row of v.rows){
   const range=row.source_range_seconds;
   if(!Array.isArray(range)||range.length!==2||range.some(n=>!Number.isFinite(n))||Math.abs(range[0]-end)>.01
-   ||range[1]<=range[0]||range[1]>a.source.duration_seconds+.01||!Array.isArray(row.source_frames)||!row.source_frames.length||row.source_frames.length>2||new Set(row.source_frames).size!==row.source_frames.length
+   ||range[1]<=range[0]||range[1]>a.source.duration_seconds+.01||!Array.isArray(row.source_frames)||!row.source_frames.length||row.source_frames.length>creatorStoryboardFrameLimit||new Set(row.source_frames).size!==row.source_frames.length
    ||row.source_frames.some(f=>!Number.isSafeInteger(f)||f<0||f/a.source.fps<range[0]||f/a.source.fps>=range[1]))
    throw Error('storyboard_document_range_or_frame_invalid');
   for(const key of ['shot_ms','information_ms'] as const)if(typeof row[key]!=='string'||!row[key].trim()||row[key].length>1200)
