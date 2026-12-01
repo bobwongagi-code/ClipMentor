@@ -1,7 +1,7 @@
 import Ajv from 'ajv';
 import type {AgentToolSchema} from '../../src/agent/tool-schema';
 import type {ProjectDoc} from '../../src/editor/types';
-import {validateCreatorDocument,type CreatorStoryboardDocument} from './creator-storyboard-document';
+import {creatorStoryboardFrameLimit,validateCreatorDocument,type CreatorStoryboardDocument} from './creator-storyboard-document';
 import {digestValue} from '../agent-runs/store-values';
 
 type Row = CreatorStoryboardDocument['rows'][number];
@@ -9,9 +9,12 @@ type Copy = Pick<Row,'shot_ms'|'information_ms'>;
 const draftKey = 'clipmentorCreatorStoryboardDraft';
 const selection = {type:'integer',minimum:1};
 const copy = {type:'string',pattern:'\\S',maxLength:1200};
+export const storyboardRowFrameInstruction='frame_choices 只填当前行 frames 里的 choice，每行最多 '
+ +creatorStoryboardFrameLimit+' 张。assetId 由宿主填写。';
 const properties = {
  row:selection, shot_ms:copy, information_ms:copy,
- frame_choices:{type:'array',items:selection,minItems:1,maxItems:2,uniqueItems:true},
+ frame_choices:{type:'array',items:selection,minItems:1,maxItems:creatorStoryboardFrameLimit,uniqueItems:true,
+  description:storyboardRowFrameInstruction},
  claim_choices:{type:'array',items:selection,uniqueItems:true},
 };
 const rowSchema = {type:'object',properties,required:['row'],additionalProperties:false,minProperties:2};
@@ -22,14 +25,16 @@ type Patch = Partial<Copy> & {row:number;frame_choices?:number[];claim_choices?:
 type Draft = {source_sha256:string;rows:Record<string,Row>};
 
 export function storyboardRowSchema(tool:AgentToolSchema):AgentToolSchema {
- const legacy=tool.input_schema;
- return {...tool,input_schema:{type:'object',properties:{...legacy.properties,...schema.properties},required:['action'],
-  allOf:[{if:{required:['storyboard_row']},then:schema,else:legacy}]},
+ const {props,referenceRetry}=tool.input_schema.properties??{};
+ const documentFields={...schema.properties,props:props??{type:'object'},
+  ...(referenceRetry?{referenceRetry}:{})};
+ return {...tool,input_schema:{type:'object',properties:documentFields,required:['action'],additionalProperties:false,
+  allOf:[{if:{required:['storyboard_row']},then:schema,else:{required:['props']}}]},
   description:'Save one original-video Storyboard row with action update and storyboard_row. '
-   +'Use the row number from read_clipmentor_analysis with view storyboard. Set shot_ms and information_ms in Malay, '
-   +'or change frame_choices and claim_choices from that row. The host keeps the source span, evidence IDs and other rows. '
-   +'Allowed row fields: '+Object.keys(properties).join(', ')+'. '
-   +'For an existing complete document or a source plan that needs different row boundaries, the established update with assetId and props.clipmentorCreatorStoryboard is also available.'};
+   +'Read the available rows using read_clipmentor_analysis with view=storyboard and boardPart=draft_rows. '
+   +storyboardRowFrameInstruction+' Set shot_ms and information_ms in Malay, or select claim_choices listed on that row. '
+   +'The host keeps the source span, evidence IDs and other rows. '
+   +'Only use props.clipmentorCreatorStoryboard instead of storyboard_row when the full document needs different row boundaries.'};
 }
 
 function currentRows(doc:ProjectDoc) {
@@ -91,6 +96,7 @@ export function storyboardRowMenu(doc:ProjectDoc) {
  if(!rows)return;
  const choices=rows.map(({row,range,seen,visual,claims,value,fps})=>({
   row,range, state:!seen.length?'needs_evidence':value?.shot_ms&&value.information_ms?'saved':'needs_copy',
+  max_frame_choices:Math.min(creatorStoryboardFrameLimit,seen.length),
   frames:seen.map(({frame,visible},index)=>({choice:index+1,frame,seconds:frame/fps,
    evidence:visual.filter(e=>e&&visible.includes(e.evidence_id)).map(e=>e!.text)})),
   claims:claims.map(({text},index)=>({choice:index+1,text})),
@@ -107,10 +113,18 @@ export function replaceStoryboardDraft(doc:ProjectDoc,args:Record<string,unknown
 export function storyboardRowInputFailure(args:Record<string,unknown>){
  if(validate(args))return;
  const fields=validate.errors?.flatMap(e=>e.keyword==='additionalProperties'?[e.params.additionalProperty as string]:[]);
- const number=(args.storyboard_row as Patch|undefined)?.row;
- return {code:fields?.length?'extra_fields':'storyboard_row_input',
-  error:'请按当前分镜行工具的字段提交。'+(fields?.length?'额外字段 '+fields.join('、'):''),
-  location:'原片分镜第 '+(typeof number==='number'?number:'?')+' 行',fields,allowed_fields:Object.keys(properties)};
+ const patch=args.storyboard_row as Patch|undefined;
+ const number=patch?.row;
+ const tooManyFrames=validate.errors?.some(e=>e.keyword==='maxItems'&&e.instancePath==='/storyboard_row/frame_choices');
+ const extra=fields?.length?' 额外字段 '+fields.join('、')+'。':'';
+ const asset=fields?.includes('assetId')?' assetId 由宿主填写，请省略。':'';
+ const count=tooManyFrames?'第 '+(typeof number==='number'?number:'?')+' 行最多选 '+creatorStoryboardFrameLimit
+  +' 张帧，本次选了 '+patch?.frame_choices?.length+' 张。请从本行选项中保留至多 '+creatorStoryboardFrameLimit+' 张。':'';
+ const code=tooManyFrames?'storyboard_row_frame_limit':fields?.length?'extra_fields':'storyboard_row_input';
+ return {code,
+  error:(count||'请按当前分镜行工具的字段提交。')+extra+asset,
+  location:'原片分镜第 '+(typeof number==='number'?number:'?')+' 行',fields:tooManyFrames?['frame_choices']:fields,
+  allowed_fields:Object.keys(properties)};
 }
 
 /** Resolve only inside the editor's serialized write, against the live saved analysis. */
@@ -134,9 +148,12 @@ export function storyboardRowWrite(doc:ProjectDoc,args:Record<string,unknown>,of
   ??row.value?.source_frames.map(frame=>row.seen.find(item=>item.frame===frame))
   ??[row.seen[0]];
  const claims=patch.claim_choices?.map(choice=>row.claims[choice-1]?.evidence_id)??row.value?.claim_evidence_ids??[];
- if(frames.some(frame=>!frame)||claims.some(claim=>!claim)){
-  return {...fail('storyboard_row_choice','请选择本行列出的画面或原声选项。'),
-   choices:{frames:row.seen.map((_,index)=>index+1),claims:row.claims.map((_,index)=>index+1)}};
+ const invalidFrames=frames.some(frame=>!frame),invalidClaims=claims.some(claim=>!claim);
+ if(invalidFrames||invalidClaims){
+  const fields=[...(invalidFrames?['frame_choices']:[]),...(invalidClaims?['claim_choices']:[])];
+  const lists=[...(invalidFrames?['frames']:[]),...(invalidClaims?['claims']:[])];
+  const {failure}=fail('storyboard_row_choice','所选编号须来自第 '+row.row+' 行的 '+lists.join('、')+' 清单。',fields);
+  return {failure:{...failure,choices:{frames:row.seen.map((_,index)=>index+1),claims:row.claims.map((_,index)=>index+1)}}};
  }
  const value:Row={source_range_seconds:row.range,source_frames:frames.map(e=>e!.frame),
   visible_evidence_ids:[...new Set(frames.flatMap(e=>e!.visible))],claim_evidence_ids:claims as string[],

@@ -55,7 +55,7 @@ import {blockingAuthorBlueprintChecks,checkProductionAuthorBlueprint} from './pr
 import {preparePanelStoryboardForAuthor,panelDeliveryIssues,panelStoryboardAsset,panelSalesEvidence,panelEndingEvidence,preparePanelPartnerCard,panelPartnerPicture,partnerStoryboardRequired,panelPartnerCardIssue} from './production-panel-delivery';
 import {creatorStoryboard} from './creator-storyboard';
 import {assertCreatorDocumentEdit,currentCreatorDocument} from './creator-storyboard-document';
-import {storyboardRowInputFailure,storyboardRowMenu,storyboardRowSchema} from './production-storyboard-rows';
+import {storyboardRowFrameInstruction,storyboardRowInputFailure,storyboardRowMenu,storyboardRowSchema} from './production-storyboard-rows';
 import {createProductionPreparation,productionBoardPhaseIssues,verifyProductionNarrationFiles,prepareProductionBlueprint,retainedBlueprintAfterRejectedCopy,productionBlueprintReadiness,productionExecutionReport} from './production-readiness';
 import {openHeadlessEditor,type RenderSnapshotBinding} from './headless-editor';
 import {loadOfflineProjectVersion,loadOfflineStoredProject} from '../external-agent/offline-project-store';
@@ -1371,10 +1371,9 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
    ...(taskData.creatorQuality?{creatorQuality:{...taskData.creatorQuality,groups:taskData.creatorQuality.groups?.filter(group=>writableUnits?.includes(group.unit_id))}}:{})}:taskData;
   const authorPictures=picturePairing
    ?await prepareAuthorPictures(editor.getDoc(),picturePairing,stage.signal,writableUnits,editTargets):undefined;
-  const storyboardInput=storyboardRows?{storyboard:'用 read_clipmentor_analysis 的 view=storyboard、boardPart=draft_rows 查看原片分镜行。通过 edit_asset 的 storyboard_row 单行保存。全部有证据和说明后，宿主生成分镜与片尾素材。'}:{};
-  const authorData=referenceSelection?{...scopedAuthorData,...storyboardInput,
+  const authorData=referenceSelection?{...scopedAuthorData,
     assetChoices:referenceSelection.assetChoices(),
-    referenceInstructions:'引用素材、证据、帧、观察和来源时，只选当前登记清单的数字 selection。用 read_clipmentor_references 按 kind 查询或翻页。填证据的 source_ids 时，查询 kind:"source" 并用 evidenceKind 选本条证据的类型。此规则覆盖技能示例中的字符串 ID。布局、拆解、逐句画面等嵌套字段也传编号，代码会写回完整 ID。visible_action 的 supporting_evidence_ids 和整份 Storyboard 的 source_frames 选择 frame，其他支持证据选 evidence。新证据省略 evidence_id，由工具登记；登记后再选择引用。收到 referenceRetry 时保留同一操作的其余参数，按候选补调一次。'}:{...scopedAuthorData,...storyboardInput};
+    referenceInstructions:'引用素材、证据、帧、观察和来源时，只选当前登记清单的数字 selection。用 read_clipmentor_references 按 kind 查询或翻页。填证据的 source_ids 时，查询 kind:"source" 并用 evidenceKind 选本条证据的类型。此规则覆盖技能示例中的字符串 ID。布局、拆解、逐句画面等嵌套字段也传编号，代码会写回完整 ID。visible_action 的 supporting_evidence_ids 和整份 Storyboard 的 source_frames 选择 frame，其他支持证据选 evidence。新证据省略 evidence_id，由工具登记；登记后再选择引用。收到 referenceRetry 时保留同一操作的其余参数，按候选补调一次。'}:scopedAuthorData;
   const firstCopyInstruction='按 revise_clipmentor_analysis 当前工具说明逐组保存首稿。证据和画面从 firstCopyGroups 选择，片头铺底从第一组选择。画面要承担口播的判断时，先用 view_asset_frames 的 group 和 window_choice 看该窗实际入点。细节窗从主窗对应的 detail_choices 里选。口播和画面按实际播放顺序安排，交付段按所附交付要求登记。ID、版本、绑定和配音参数由宿主填写。';
   const authorInput=firstCopy?{...authorData,firstCopyGroups:firstCopy.choices,
    ...(taskData.deliveryRequirements?{deliveryRequirements:{...taskData.deliveryRequirements,
@@ -1461,6 +1460,11 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
       const failure=storyboardRowInputFailure(args);
       return failure?{args,failure}:{args:{...args,assetId:task.input.sourceAssetId}};
      }
+     if(storyboardRows&&name==='edit_asset'&&args.action==='update'&&Object.hasOwn(args,'props')&&!Object.hasOwn(args,'assetId')){
+      const resolved=referenceSelection?.resolveReferences(name,args,id)??{args};
+      if('failure' in resolved&&resolved.failure)return resolved;
+      return {...resolved,args:{...resolved.args,assetId:task.input.sourceAssetId}};
+     }
      if(storyboardRows&&name==='read_clipmentor_analysis'&&args.view==='storyboard'&&args.boardPart==='draft_rows'){
       if(Object.keys(args).some(field=>!['view','boardPart'].includes(field)))
        return {args,failure:{error:'回读待写分镜只需 view 和 boardPart。'}};
@@ -1494,7 +1498,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
       return {error:'原片分镜行只在当前首稿写入入口可编辑。'};
      if(name==='read_clipmentor_analysis'&&storyboardReads.delete(id)){
       storyboardMenu=storyboardRowMenu(editor.getDoc());
-      return {rows:storyboardMenu?.choices,status:'storyboard_draft',production_approved:false};
+      return {rows:storyboardMenu?.choices,instruction:storyboardRowFrameInstruction,status:'storyboard_draft',production_approved:false};
      }
      if(storyboardRows&&name==='edit_asset'&&Object.hasOwn(args,'storyboard_row')){
       const row=(args.storyboard_row as {row?:number}|undefined)?.row;
@@ -1838,7 +1842,8 @@ export async function productionAuthorTaskData(task:ProductionTask,doc:ProjectDo
    ...(task.input.panelDelivery.audience==='new_contact'?{}:{storyboardAssetId:panelStoryboardAsset(doc,await currentCreatorDocument(doc))?.id??null,
    storyboardDocument:{source_sha256:doc.clipMentorAnalysis?.source.sourceContentHash,
     instruction:checked?.storyboardRows
-     ?'用现有登记逐行整理原片的镜头动作和马来语信息。用 storyboard_row 保存，已完成行直接沿用。需要改变分段时可用原整份分镜格式。没有可回读的连续原话回执时只写实际所见。宿主在完整分镜可生成后返回本片文档与已合作片尾素材。'
+     ?'用 read_clipmentor_analysis 的 view=storyboard、boardPart=draft_rows 查看分镜行。通过 edit_asset 的 storyboard_row 逐行保存镜头动作与马来语信息。'
+      +storyboardRowFrameInstruction+' 已完成行直接沿用。需要改变分段时可用原整份分镜格式。没有可回读的连续原话回执时只写实际所见。宿主在完整分镜可生成后返回本片文档与已合作片尾素材。'
      :'原片 Storyboard 是另一个交付文档，不是教学蓝图。用原片证据整理逐段的镜头动作说明与原片信息，按三列 PDF 组织，不交零散听写或空白动作栏。若 storyboardAssetId 缺失，先用现有 edit_asset 更新 sourceAssetId，props 仅写 clipmentorCreatorStoryboard:{source_sha256,rows:[{source_range_seconds:[起,止],source_frames:[已核原帧],shot_ms:马来语客观动作说明,information_ms:马来语原片信息整理,visible_evidence_ids:[可见证据],claim_evidence_ids:[原话证据]}]}。各行连续覆盖完整原片，每行用半开区间内的 1–2 个原帧，至少一帧须能回读为本行所用的每条本地可见证据的支撑帧。没有可回读的连续视听原话回执时，claim_evidence_ids 保持空数组，信息栏只写实际所见；本机听写候选仍可用于蓝图的原话证据。工具会返回本片文档封面资产ID，再将它绑定到已合作片尾；不新增配音或模型调用步骤。'}}),
    instructions:(task.input.panelDelivery.audience?`本次只制作 ${task.input.panelDelivery.audience}，保留一个 performance_opening 和该达人阶段的一个 creator_invitation。`:'在现行 picture_plan.delivery_sections 登记一个 performance_opening 和两个 creator_invitation，分别使用 section_id new_contact、existing_partner。')+'每段各有独立 line_id、马来语口播、同文字幕、中文、图片绑定和对应证据。'+
    '交付段与正文句字段不同。交付段用嵌套 line:{line_id,narration_ms,caption_lines,meaning_zh,labels:[]}。picture.description 必填，voice:{provider,voiceId,speed:1}。分两次保存：先逐组补正文 phases，再用现行计划增补交付段。'+

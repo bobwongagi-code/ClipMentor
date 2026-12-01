@@ -72,13 +72,28 @@ try{
   observation_method:'main_agent_direct_image_read_not_independently_verified',status:'agent_observed_candidate',call_status:'unknown'});
  const {verifyCreatorStoryboardEvidence}=await import('./creator-storyboard');
  await verifyCreatorStoryboardEvidence(local);
- const {storyboardRowMenu,storyboardRowSchema,storyboardRowWrite}=await import('./production-storyboard-rows');
+ const {storyboardRowInputFailure,storyboardRowMenu,storyboardRowSchema,storyboardRowWrite}=await import('./production-storyboard-rows');
  const {EDIT_ASSET_TOOL_SCHEMAS}=await import('../../src/agent/tools/schemas/edit-asset-tools');
+ const {codexModelInputSchema}=await import('../codex/turn-manager');
  const {default:Ajv}=await import('ajv');
- const projected=new Ajv({strict:false}).compile(storyboardRowSchema(EDIT_ASSET_TOOL_SCHEMAS[0]).input_schema);
+ const offered=storyboardRowSchema(EDIT_ASSET_TOOL_SCHEMAS[0]);
+ const nativeSchema=codexModelInputSchema(offered.input_schema);
+ assert.match(offered.description,/只填当前行.*最多 2 张.*assetId 由宿主填写/);
+ assert(!Object.hasOwn(nativeSchema.properties as object,'assetId'),'Codex is not offered a host-owned asset ID');
+ const projected=new Ajv({strict:false}).compile(nativeSchema);
  assert(projected({action:'update',storyboard_row:{row:1,shot_ms:localRow.shot_ms}}));
- assert(projected({action:'update',assetId:'source',props:{clipmentorCreatorStoryboard:content}}));
+ assert(projected({action:'update',props:{clipmentorCreatorStoryboard:content}}));
  assert(!projected({action:'update',assetId:'source',storyboard_row:{row:1,shot_ms:'extra'}}));
+ assert(!projected({action:'update',props:{clipmentorCreatorStoryboard:content},storyboard_row:{row:1,frame_choices:[1]}}));
+ for(const extra of [{assetId:1},{}, {storyboard_row:{row:1,frame_choices:[1,2,3],claim_choices:[]}}]){
+  const request={action:'update',storyboard_row:{row:1,frame_choices:[1,2,3]},...extra};
+  assert(!projected(request));
+  const failure=storyboardRowInputFailure(request);
+  assert.equal(failure?.code,'storyboard_row_frame_limit');
+  assert.match(failure.error,/第 1 行最多选 2 张帧，本次选了 3 张/);
+  if('assetId' in extra)assert.match(failure.error,/assetId 由宿主填写/);
+ }
+ assert(projected({action:'update',storyboard_row:{row:1,frame_choices:[1,2]}}));
  {
   const rowDoc=structuredClone(local);
   delete rowDoc.assets[0].props!.clipmentorCreatorStoryboard;
@@ -93,10 +108,14 @@ try{
   const cold=JSON.parse(JSON.stringify(rowDoc,(_key,value)=>value&&typeof value==='object'&&!Array.isArray(value)
    ?Object.fromEntries(Object.entries(value).sort(([a],[b])=>a.localeCompare(b))):value)) as ProjectDoc;
   assert.equal(storyboardRowMenu(cold)!.choices[0].shot_ms,localRow.shot_ms);
+  assert.equal(storyboardRowMenu(cold)!.choices[0].max_frame_choices,1);
   const stale=structuredClone(cold);
   stale.clipMentorAnalysis!.evidence.find(e=>e.evidence_id===visible.evidence_id)!.text+=' Changed observation.';
   assert.equal(storyboardRowWrite(stale,make({frame_choices:[1]}),binding).failure?.code,'storyboard_row_changed');
-  assert.equal(storyboardRowWrite(cold,make({frame_choices:[2]}),binding).failure?.code,'storyboard_row_choice');
+  const outside=storyboardRowWrite(cold,make({frame_choices:[2]}),binding);
+  assert.equal(outside.failure?.code,'storyboard_row_choice');
+  assert(outside.failure&&'choices' in outside.failure);
+  assert.deepEqual(outside.failure.choices.frames,[1]);
   const finished=storyboardRowWrite(cold,make({information_ms:localRow.information_ms}),binding);
   assert('args' in finished&&finished.args&&finished.complete);
   cold.assets[0].props=finished.args.props;
