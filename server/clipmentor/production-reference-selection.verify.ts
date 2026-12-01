@@ -5,6 +5,9 @@ import {MemoryPersistence, projectDoc, projectId} from '../external-agent/offlin
 import type {ProjectDoc} from '../../src/editor/types';
 import type {ClipMentorAnalysis} from '../../src/clipmentor/analysis';
 import {openHeadlessEditor} from './headless-editor';
+import {productionAuthorToolExecutor} from './production-worker';
+import {analogyEvidenceWriteFailure} from './production-teaching-baseline';
+import type {ProductionTask} from './production-task';
 import baseline from './fixtures/judydoll-teaching-baseline-r9.json';
 
 const fixture = process.env.CLIPMENTOR_OFFLINE_REFERENCE_REPLAY;
@@ -79,6 +82,20 @@ if(!fixture){
   const pointEvidence=unrelated.record.segments.filter(segment=>point.segment_ids.includes(segment.segment_id))
    .flatMap(segment=>[...segment.visible_evidence_ids,...segment.claim_evidence_ids,...segment.interpretation_evidence_ids]);
   const other=analysis.evidence.find(evidence=>!pointEvidence.includes(evidence.evidence_id))!;
+  const partialScope=structuredClone(call);
+  const first=partialScope.record.units[0];
+  first.teaching_selection={decision:'拍清工具和位置',omission_loss:'看不出示范在哪一带',buyer_roles:['interest'],basis:'observed',
+   creator_quality:{next_decision:'先选位置',narration_why:'看清落点',still_focus:'看工具边缘',
+    analogy:{entry:'JD-application',evidence_ids:[other.evidence_id],application:'对比取景',difference:'仅描述本片可见区域'}}};
+  const executeAuthor=productionAuthorToolExecutor({task:{stage:'analysis',input:{brief:'Review the complete source'}} as ProductionTask,
+   editor:session,panelDraft:true,panelScope:undefined,pictureOnlyRepair:false,sourceObservationAllowed:false,
+   source:analysis.source,hasQualifiedTeaching:()=>false,executeWithRecovery:session.execute,
+   requestObservation:async()=>assert.fail('offline'),preparePanelAssets:async()=>assert.fail('offline'),
+   checkAnalysisEvidence:record=>analogyEvidenceWriteFailure(session.getDoc(),record,false,ids=>[...ids])});
+  const crossedScope=await executeAuthor('revise_clipmentor_analysis',{...partialScope,
+   record:{...partialScope.record,review_scope:{kind:'full_source'}}},'host-owned-scope') as {blocking_issues?:Array<{code:string;id:string}>};
+  assert(crossedScope.blocking_issues?.some(issue=>issue.code==='analogy_evidence_outside_unit'&&issue.id===first.unit_id));
+  assert.deepEqual(session.getDoc().clipMentorAnalysis,analysis);
   point.teaching_basis={selling_point:'Visible choice',evidence_ids:[other.evidence_id],method:'Keep the product in frame',
    connection:'The buyer can recognize the product',must_capture:'Product',claim_limit:'Visible only',exemplar:'buyer-first',difference:'Same framing task'};
   assert.equal((await session.execute('revise_clipmentor_analysis',unrelated,'unrelated-breakdown') as {error?:string}).error,
@@ -157,6 +174,19 @@ try{
  const closingWrite={action:'set_source_breakdown',expectedRevision:9,reason:'replay',
   actor:{operator:'fixture',executor:'fixture',instruction:'fixture',identity:'local_declared_not_authenticated'}};
  const closing={segment_id:'closing',note:'Keep the result unconfirmed.'};
+ const teachingBasis={selling_point:'Visible choice',method:'Keep the product in frame',connection:'Recognize the product',
+  must_capture:'Product and number',claim_limit:'Visible only',difference:'Two products are compared',
+  exemplar:'buyer-first',evidence_ids:[1]};
+ const authorCanSubmit=(basis:unknown)=>validateAgentToolInvocation(modelSchema,
+  {...closingWrite,record:{points:[{teaching_basis:basis}]}},[modelSchema]).ok;
+ assert(authorCanSubmit(teachingBasis));
+ assert(authorCanSubmit({...teachingBasis,must_capture:'👁'.repeat(500)}));
+ assert(!authorCanSubmit({...teachingBasis,must_capture:'👁'.repeat(501)}));
+ for(const must_capture of [[], ['Product', 'Number'], ' ', 'X'.repeat(501)])assert(!authorCanSubmit({...teachingBasis,must_capture}));
+ assert(!authorCanSubmit({...teachingBasis,exemplar:'unknown'}));
+ assert(!authorCanSubmit({...teachingBasis,evidence_ids:[1,1]}));
+ assert(!authorCanSubmit({...teachingBasis,buying_concern:'belongs to the point'}));
+ assert(!authorCanSubmit({...teachingBasis,method:undefined}));
  assert(!validateAgentToolInvocation(modelSchema,{...closingWrite,record:{source_closing:{...closing,decision:'weak_candidate'}}},[modelSchema]).ok);
  assert(validateAgentToolInvocation(modelSchema,{...closingWrite,record:{source_closing:{...closing,status:'weak_candidate'}}},[modelSchema]).ok);
  const findOption=(kind:'evidence'|'frame'|'source',id:string)=>{

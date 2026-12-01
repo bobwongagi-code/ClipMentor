@@ -572,7 +572,11 @@ for (const executor of [executeTool]) {
     assert.deepEqual(denied.draft.getDoc(), bulkyDoc);
     assert.equal(denied.draft.takeActions().length, 0);
   }
-  for (const args of [{ copyPart: 'candidate' }, { copyPart: ['summary'], unitId: 'U1' },
+  const summary = await executor('read_clipmentor_analysis', { view: 'current_copy', copyPart: 'summary' }, local.ctx) as any;
+  assert.deepEqual(summary.analysis.current_copy.map((unit: {unit_id: string}) => unit.unit_id),
+    localDoc.clipMentorAnalysis!.blueprint.map(unit => unit.unit_id));
+  assert(summary.analysis.current_copy.every((unit: object) => !('candidate' in unit) && !('picture_plan' in unit)));
+  for (const args of [{ copyPart: 'candidate' }, { copyPart: 'picture_plan' }, { copyPart: ['summary'], unitId: 'U1' },
     { view: 'source_breakdown', copyPart: 'summary', unitId: 'U1' }]) {
     assert((await executor('read_clipmentor_analysis', { view: 'current_copy', ...args }, local.ctx) as any).error);
   }
@@ -708,10 +712,21 @@ for (const executor of [executeTool]) {
   assert.deepEqual(deniedConcern.issues,[{point_id:'P1',field:'teaching_basis.buying_concern',code:'conflicts_with_point_buying_concern'}]);
   assert.equal(concernDraft.draft.getDoc().clipMentorAnalysis!.revision,1);
   Object.assign(concernRecord.points[0].teaching_basis, {buying_concern:concern});
+  const captureIssue = {point_id:'P1',field:'teaching_basis.must_capture',code:'expected_nonempty_text_up_to_500_chars'};
+  for (const invalid of [[], [' '], ['Visible tool', ''], ['Target', 1], [['Target']], ['x'.repeat(499), 'y'], '👁'.repeat(501)]) {
+    Object.assign(concernRecord.points[0].teaching_basis, {must_capture:invalid});
+    const denied = await executor('revise_clipmentor_analysis', concernArgs, concernDraft.ctx) as {issues?: unknown};
+    assert.deepEqual(denied.issues, [captureIssue]);
+    assert.equal(concernDraft.draft.getDoc().clipMentorAnalysis!.revision,1);
+  }
+  const capture = ['👁'.repeat(498), '目'];
+  Object.assign(concernRecord.points[0].teaching_basis, {must_capture:capture});
   const acceptedConcern = await executor('revise_clipmentor_analysis', concernArgs, concernDraft.ctx) as { ok?: boolean };
   assert(acceptedConcern.ok,JSON.stringify(acceptedConcern));
   const savedConcern = concernDraft.draft.getDoc().clipMentorAnalysis!.source_breakdown!.points[0];
   assert.equal(savedConcern.buying_concern,concern);
+  assert.equal(savedConcern.teaching_basis!.must_capture, capture.join('；'));
+  assert.deepEqual(concernRecord.points[0].teaching_basis.must_capture, capture, 'keep the submitted list in the original receipt');
   assert(!Object.hasOwn(savedConcern.teaching_basis!,'buying_concern'));
   assert(Object.hasOwn(concernRecord.points[0].teaching_basis,'buying_concern'),'the input receipt remains untouched');
   const selectionDraft = context(base);

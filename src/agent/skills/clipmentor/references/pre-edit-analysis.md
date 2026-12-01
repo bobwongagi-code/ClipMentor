@@ -81,7 +81,7 @@ The request excludes historical observations and self-evaluation. Read its concr
 
 **冻结审核输入的有限回读。** 先按单元用 `read_clipmentor_analysis {view:"copy_review",reviewPart:"result",unitId}` 读原判和门禁，再用 `reviewPart:"packet"` 核对冻结输入，不拿当前替换稿冒充已审稿。小包保持原对象返回；大包自动返回 `packet_page`，其中 `json_text` 是冻结JSON原文的一页，`offset/end_offset/total_chars` 用UTF-16字符定位。继续用同一单元、`packetOffset:next_offset`、`packetDigest:digest` 读取，直到 `next_offset:null`；默认每页6000字符，也可显式指定256–6000的 `packetLimit`。按offset顺序拼接可恢复完整冻结输入，包括原画面方案和共享证据，不能只看preview或最后一页就称完整自核。摘要改变则从0重新读同一已保存结果，不请求新审核。`is_last_page`只表示该页到达末尾，`read_complete:false`不是通过或失败结论；原判、current/stale绑定与制作门禁始终分别保留。本入口只读，不修稿、不签发批准、不调用模型。
 
-**局部登记新稿不需要读整份历史蓝图。** 先用 `read_clipmentor_analysis {view:"current_copy",unitId:"实际单元ID",copyPart:"summary"}` 取当前指针/revision；再用同单元 `copyPart:"candidate"` 取口播、同文字幕、中文、重点及源范围。画面另用 `copyPart:"picture_plan"` 读取，避免和稿件一起堆大；默认all保留原行为。摘要不包含历史或画面大对象。不要把被限长的返回当完整记录来重建历史。
+**局部登记新稿不需要读整份历史蓝图。** 先用 `read_clipmentor_analysis {view:"current_copy",copyPart:"summary"}` 读回组号和当前指针，再用所选组的 `unitId` 和 `copyPart:"candidate"` 取口播、同文字幕、中文、重点及源范围。画面另用 `copyPart:"picture_plan"` 读取，避免和稿件一起堆大；默认all保留原行为。摘要不包含历史或画面大对象。不要把被限长的返回当完整记录来重建历史。
 
 登记新的文字版本时使用 `revise_clipmentor_analysis` 当前显示的写入说明。首轮按组写稿时选择登记的证据与画面，宿主绑定版本、候选和句子。改写或同步现行稿时保留未改句子，仅获准同步时沿用作者原句。字幕与口播同文，每句引用本单元已登记重点并落在证据范围内，保留本组选定的讲解任务。代码核对格式、引用、范围与同文，中文忠实度和教学表达由阅读实际稿件的人判断。供内部人审的原话中文可放在证据的 `meaning_zh`，短标中文可放在句子和交付段落的 `labels_zh`，与 `labels` 逐项等长；均为可选策划译文，不作为已听审原话，不进入独立审核投影。
 

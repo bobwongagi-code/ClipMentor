@@ -11,12 +11,15 @@ import {runtimeProfile} from '../runtime-profile';
 import {relative,isAbsolute} from 'node:path';
 import type {ProjectDoc} from '../../src/editor/types';
 import {parseProductionSourceCriteria,sourcePerformanceCriterion,sourceTeachingCriterion} from '../../shared/clipmentor-handoff';
+import {productionReferenceSelection} from './production-references';
+import {createTeachingRepairScope,writableTeachingUnits} from './production-teaching-repair-scope';
+import {sourceBreakdownFailures} from './production-analysis-recovery';
 import {planReviewBoards,requiredReviewViewIssues} from './blueprint-review-board';
 import {blueprintRepairStopped,repeatedPictureRepair} from './production-decisions';
 import {creatorExemplars} from './creator-exemplar-cards';
 import {captureCreatorReference,creatorBlueprintFacts,creatorNarrationRelationships,creatorOpeningMetricsValid,creatorRegressionGaps,creatorReviewIssues,creatorAuthorInstruction,creatorRubricFindings,
  creatorReviewWorksheet,creatorWorksheetGaps,readCreatorChecks,type CreatorConfirmedReference} from './production-creator-quality';
-import {teachingSourceEvidence} from './production-teaching-baseline';
+import {analogyEvidenceWriteFailure,teachingSourceEvidence} from './production-teaching-baseline';
 import {frozenTeachingTopics,sourceTeachingAdvice} from './production-source-policy';
 
 let providerCalls=0;
@@ -252,6 +255,40 @@ if(snapshot&&reusablePath){
   own.plan.creator_conclusion_line_id=own.candidate.lines[1].id;
  }
  assert.deepEqual(creatorWorksheetGaps(doc,ids,registeredEvidence(doc)),[]);
+ const missingAnalogy=structuredClone(doc);
+ const firstUnit=missingAnalogy.clipMentorAnalysis!.source_breakdown!.units[0];
+ Reflect.deleteProperty(firstUnit.teaching_selection!.creator_quality!,'analogy');
+ assert(creatorWorksheetGaps(missingAnalogy,ids,registeredEvidence(missingAnalogy)).includes(firstUnit.unit_id+':analogy'));
+ const referenceMenu=productionReferenceSelection(()=>doc,doc.clipMentorAnalysis!.source.asset_id,new AbortController());
+ const checkAnalogy=(proposed:typeof ledger,scope?:{editable:string[]})=>analogyEvidenceWriteFailure(doc,proposed,false,referenceMenu.evidenceChoices,scope);
+ assert.equal(checkAnalogy(ledger),undefined);
+ const crossed=structuredClone(ledger);
+ const affected=crossed.units[2], analogy=affected.teaching_selection!.creator_quality!.analogy;
+ const priorEvidence=[...analogy.evidence_ids];
+ const foreign=crossed.units[0].teaching_selection!.creator_quality!.analogy.evidence_ids[0];
+ analogy.evidence_ids.push(foreign);
+ const rejected=checkAnalogy(crossed)!;
+ assert.equal(rejected.blocking_issues.length,1);
+ const issue=rejected.blocking_issues[0];
+ assert.equal(issue.id,affected.unit_id);
+ assert.deepEqual(issue.rejected.map(choice=>choice.id),[foreign]);
+ assert(issue.choices.length>0&&issue.choices.every(choice=>choice.id!==foreign));
+ assert(priorEvidence.every(id=>issue.choices.some(choice=>choice.id===id)));
+ const scope=createTeachingRepairScope(doc,'frozen','rubric','blueprint',{feedback_scope:'baseline',units:[]},'isolated',[],
+  [{unitId:crossed.units[0].unit_id,reason:'只修第一组'}]);
+ const frozen=scope.groups.find(group=>group.id===affected.unit_id)!;
+ frozen.draft=undefined;
+ assert(writableTeachingUnits(scope).includes(frozen.id)&&!scope.editable.includes(frozen.id));
+ assert.equal(checkAnalogy(crossed,scope),undefined);
+ assert(checkAnalogy(crossed,{editable:[affected.unit_id]}));
+ const controller=new AbortController(),track=sourceBreakdownFailures(controller);
+ const attempt={action:'set_source_breakdown',expectedRevision:1};
+ track('revise_clipmentor_analysis',attempt,rejected);
+ assert.equal(controller.signal.aborted,false);
+ track('revise_clipmentor_analysis',attempt,rejected);
+ assert.equal(controller.signal.aborted,true);
+ analogy.evidence_ids=priorEvidence;
+ assert.equal(checkAnalogy(crossed),undefined);
  const oldView=requiredReviewViewIssues(planReviewBoards(shape(doc)).plans,teaching.reviewViews);
  assert.deepEqual(oldView.missing,['外颊']);
  // Add the already checked exterior cheek range only in the replay projection.

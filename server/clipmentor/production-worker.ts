@@ -26,7 +26,7 @@ import {confirmedCopyReviewScopeConflict,currentExecutionPreparation,currentRevi
 import {createHash} from 'node:crypto';
 import {digestValue} from '../agent-runs/store-values';
 import teachingPurpose from '../../src/agent/skills/clipmentor/references/teaching-purpose.json';
-import {approvedTeachingSelection,boundNarrationCriterion,checkTeachingBaseline,confirmedTeachingDigest,creatorPictureReview,interruptedClosingPlanUnit,newlyChangedTeaching,qualifiedTeachingDigest,retireTeachingDrafts,staleRebuiltTeaching,teachingBaselineSource,teachingDraftPointersDigest,
+import {analogyEvidenceWriteFailure,approvedTeachingSelection,boundNarrationCriterion,checkTeachingBaseline,confirmedTeachingDigest,creatorPictureReview,interruptedClosingPlanUnit,newlyChangedTeaching,qualifiedTeachingDigest,retireTeachingDrafts,staleRebuiltTeaching,teachingBaselineSource,teachingDraftPointersDigest,
  confirmedTeachingIssue,teachingPointGaps,teachingRebuild,unchangedRejectedTeaching,unchangedWholeFilmTeaching,wholeFilmIssue,type TeachingRebuild,teachingSourceEvidence} from './production-teaching-baseline';
 import {migrateProjectDoc} from '../../src/persist/projectStore';
 import {revisionOf} from '../../src/agent/external-edit-session';
@@ -420,9 +420,9 @@ async function runProductionExport(task:ProductionTask,editor:Awaited<ReturnType
  }
 }
 
-function productionAuthorToolExecutor({
+export function productionAuthorToolExecutor({
  task,editor,panelDraft,panelScope,pictureOnlyRepair,sourceObservationAllowed,source,hasQualifiedTeaching,
- executeWithRecovery,requestObservation,preparePanelAssets,
+ executeWithRecovery,requestObservation,preparePanelAssets,checkAnalysisEvidence,
 }:{
  task:ProductionTask;
  editor:Awaited<ReturnType<typeof openHeadlessEditor>>;
@@ -435,6 +435,7 @@ function productionAuthorToolExecutor({
  executeWithRecovery:(name:string,args:Record<string,unknown>,id:string)=>Promise<unknown>;
  requestObservation:(args:Record<string,unknown>,id:string)=>Promise<unknown>;
  preparePanelAssets:()=>Promise<{issue?:string}>;
+ checkAnalysisEvidence?:(record:unknown)=>ReturnType<typeof analogyEvidenceWriteFailure>;
 }){
  return async(name:string,args:Record<string,unknown>,id:string)=>{
   if(panelDraft&&task.stage==='analysis'&&name==='revise_clipmentor_analysis'
@@ -445,12 +446,13 @@ function productionAuthorToolExecutor({
    &&args.record&&typeof args.record==='object'&&!Array.isArray(args.record)){
    // This panel task is frozen to the complete original. Selected teaching
    // playback still belongs to the author and may use narrow source windows.
-   const record=args.record as Record<string,unknown>;
-   const scope=record.review_scope as {kind?:string}|undefined;
+   const submitted=args.record as Record<string,unknown>;
+   const scope=submitted.review_scope as {kind?:string}|undefined;
    if(scope!==undefined&&scope?.kind!=='full_source')
     return {error:'source_review_scope_must_cover_complete_panel_source'};
    const previous=editor.getDoc().clipMentorAnalysis?.source_breakdown?.review_scope;
    const frozenScope=previous?.kind==='full_source'?previous:{kind:'full_source',instruction:task.input.brief};
+   const record={...submitted,review_scope:frozenScope};
    const reference=task.stage==='analysis'?task.input.panelDelivery?.creatorReference:undefined;
    let registeredUnits;
    const compatible=reference&&task.input.blueprintGeneration?.revisitPolicy==='picture-phases-v1'
@@ -471,7 +473,10 @@ function productionAuthorToolExecutor({
      registeredUnits[index]={...unit,teaching_selection:{...rest,creator_quality:{...quality,confirmed_decision_id:registered.id}}};
     }
    }
-   args={...args,record:{...record,...(registeredUnits?{units:registeredUnits}:{}),review_scope:frozenScope}};
+   const toSave=registeredUnits?{...record,units:registeredUnits}:record;
+   const failure=checkAnalysisEvidence?.(toSave);
+   if(failure)return failure;
+   args={...args,record:toSave};
   }
   if(task.input.panelDelivery&&task.stage==='blueprint'&&name==='revise_clipmentor_analysis'
    &&['set_copy_candidate','select_copy_lines','set_picture_plan'].includes(String(args.action))){
@@ -1387,6 +1392,8 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
      ||['read_clipmentor_analysis','read_clipmentor_references','revise_clipmentor_analysis','load_skill','view_asset_frames'].includes(s.name));
   const executeTool=productionAuthorToolExecutor({task,editor,panelDraft,panelScope,pictureOnlyRepair,sourceObservationAllowed,
    source:a.source,hasQualifiedTeaching:()=>writingSelectionDigest(editor.getDoc(),!!creatorDecisions)===teachingDefinition,
+   checkAnalysisEvidence:teachingAnalysis&&creatorDecisions&&referenceSelection
+    ?record=>analogyEvidenceWriteFailure(editor.getDoc(),record,phaseOwnedRevisits,referenceSelection.evidenceChoices,repairScope):undefined,
    executeWithRecovery,requestObservation,preparePanelAssets});
   const writableUnits=repairScope&&writableTeachingUnits(repairScope,task.stage==='blueprint');
   const copyWrites=['set_copy_candidate','set_picture_plan','select_copy_lines'];
@@ -1406,7 +1413,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
     assetChoices:referenceSelection.assetChoices(),
     ...(inheritsDeclaration&&!hasNewFeedback?{readOnlyUploadFacts:referenceSelection.readOnlyUploadFacts()}:{}),
     referenceInstructions:'引用素材、证据、帧、观察和来源时，只选当前登记清单的数字 selection。用 read_clipmentor_references 按 kind 查询或翻页。填证据的 source_ids 时，查询 kind:"source" 并用 evidenceKind 选本条证据的类型。此规则覆盖技能示例中的字符串 ID。布局、拆解、逐句画面等嵌套字段也传编号，代码会写回完整 ID。visible_action 的 supporting_evidence_ids 和整份 Storyboard 的 source_frames 选择 frame，其他支持证据选 evidence。新证据省略 evidence_id，由工具登记；登记后再选择引用。收到 referenceRetry 时保留同一操作的其余参数，按候选补调一次。'}:scopedAuthorData;
-  const firstCopyInstruction='按 revise_clipmentor_analysis 当前工具说明逐组保存首稿。证据和画面从 firstCopyGroups 选择，片头铺底从第一组标为 opening_underlay 的窗口选择。original_playback_choices 按分析登记的播放顺序列出原声窗编号，讲解阶段选 explanation。画面要承担口播的判断时，先用 view_asset_frames 的 group 和 window_choice 看该窗实际入点。细节窗从主窗对应的 detail_choices 里选。口播和画面按实际播放顺序安排，交付段按所附交付要求登记。ID、版本、绑定和配音参数由宿主填写。';
+  const firstCopyInstruction='按 revise_clipmentor_analysis 当前工具说明逐组保存首稿。证据和画面从 firstCopyGroups 选择，片头铺底从第一组标为 opening_underlay 的窗口选择。本组只登记一个可用原声窗时，可只交讲解画面，宿主会在前面接上原声。有多个原声窗时，从 original_playback_choices 按登记顺序安排原声，讲解阶段选 explanation。画面要承担口播的判断时，先用 view_asset_frames 的 group 和 window_choice 看该窗实际入点。细节窗从主窗对应的 detail_choices 里选。口播和画面按实际播放顺序安排，交付段按所附交付要求登记。ID、版本、绑定和配音参数由宿主填写。';
   const authorInput=firstCopy?{...authorData,firstCopyGroups:firstCopy.choices,
    ...(taskData.deliveryRequirements?{deliveryRequirements:{...taskData.deliveryRequirements,
     instructions:'片头用同款成绩提问引出拍法。已有正式成绩图与证据时，成绩标题按确认项分行，图作前景、本片原片压暗铺底。无确认成绩时不报数字，用原片铺底和学习提问。新建联选已上传 CTA 原图和对应证据，整图等比显示；已合作选本片的商品与 Storyboard 同屏图及对应证据，另附同一份 PDF。邀请收到产品后按自己的风格拍摄，保持海报和素材支持的事实边界。需要时先保存 Storyboard，再用交付段菜单登记。'}}:{})}:authorData;

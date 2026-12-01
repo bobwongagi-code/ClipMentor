@@ -4618,7 +4618,7 @@
               "candidate",
               "picture_plan"
             ],
-            "description": "Only current_copy. Default all preserves legacy output. Other parts require unitId: summary returns pointers and line IDs; candidate returns current narration, caption_lines, zh, point_ids, source_seconds and labels without unrelated metadata; picture_plan returns only the current picture plan. Read parts separately; no historical blueprint read is required to register a new local candidate."
+            "description": "Only current_copy. Default all preserves legacy output. Summary lists unit IDs, pointers and line IDs, optionally filtered by unitId. Candidate and picture_plan require unitId. Candidate returns current narration, caption_lines, zh, point_ids, source_seconds and labels without unrelated metadata; picture_plan returns only the current picture plan. Read parts separately; no historical blueprint read is required to register a new local candidate."
           },
           "reviewPart": {
             "type": "string",
@@ -4661,7 +4661,7 @@
           },
           "unitId": {
             "type": "string",
-            "description": "With storyboard, copy the exact card.id from the saved board summary; do not use subject_id or guess from a raw unit/section ID. With current_copy, select one blueprint unit. With copy_review, optionally filter receipt judgments to one reviewed unit; required for reviewPart=packet. The receipt verdict remains the whole-review verdict, not a new per-unit approval."
+            "description": "With storyboard, copy the exact card.id from the saved board summary; do not use subject_id or guess from a raw unit/section ID. With current_copy, summary can list all units. Select one listed unit for candidate or picture_plan. With copy_review, optionally filter receipt judgments to one reviewed unit; required for reviewPart=packet. The receipt verdict remains the whole-review verdict, not a new per-unit approval."
           }
         },
         "additionalProperties": false
@@ -6633,7 +6633,7 @@
               "candidate",
               "picture_plan"
             ],
-            "description": "Only current_copy. Default all preserves legacy output. Other parts require unitId: summary returns pointers and line IDs; candidate returns current narration, caption_lines, zh, point_ids, source_seconds and labels without unrelated metadata; picture_plan returns only the current picture plan. Read parts separately; no historical blueprint read is required to register a new local candidate."
+            "description": "Only current_copy. Default all preserves legacy output. Summary lists unit IDs, pointers and line IDs, optionally filtered by unitId. Candidate and picture_plan require unitId. Candidate returns current narration, caption_lines, zh, point_ids, source_seconds and labels without unrelated metadata; picture_plan returns only the current picture plan. Read parts separately; no historical blueprint read is required to register a new local candidate."
           },
           "reviewPart": {
             "type": "string",
@@ -6676,7 +6676,7 @@
           },
           "unitId": {
             "type": "string",
-            "description": "With storyboard, copy the exact card.id from the saved board summary; do not use subject_id or guess from a raw unit/section ID. With current_copy, select one blueprint unit. With copy_review, optionally filter receipt judgments to one reviewed unit; required for reviewPart=packet. The receipt verdict remains the whole-review verdict, not a new per-unit approval."
+            "description": "With storyboard, copy the exact card.id from the saved board summary; do not use subject_id or guess from a raw unit/section ID. With current_copy, summary can list all units. Select one listed unit for candidate or picture_plan. With copy_review, optionally filter receipt judgments to one reviewed unit; required for reviewPart=packet. The receipt verdict remains the whole-review verdict, not a new per-unit approval."
           }
         },
         "additionalProperties": false

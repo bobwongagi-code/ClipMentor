@@ -59,7 +59,8 @@ const delivery = shape({
   evidence_ids: {...list(choice, 1), uniqueItems: true},
   picture: shape({asset_id: choice, description: nonempty, crop, layout: deliveryLayout}, ['asset_id', 'description']),
 });
-const record = shape({lines: list(line, 1), phases: list(phase, 2), original_cue: cue,
+const record = shape({lines: list(line, 1), phases: {...list(phase, 1),
+  description: 'List pictures in playback order. If this group has one registered original playback range, you may submit only the narrated pictures. The host inserts that original before them. For multiple original ranges, place the original pictures explicitly.'}, original_cue: cue,
   conclusion_sentence: describedChoice('Select the 1-based relationship sentence when needed.'),
   line_guidance: nonempty, delivery_sections: list(delivery, 1)},
   ['lines', 'phases', 'original_cue', 'line_guidance']);
@@ -164,6 +165,14 @@ function groupChoices(doc: ProjectDoc, required?: RequiredViews) {
 
 type Group = ReturnType<typeof groupChoices>[number];
 type Window = Group['windows'][number];
+
+function sameFirstCopyChoices(sent:Group,current:Group|undefined) {
+  return current?.unit.unit_id === sent.unit.unit_id
+    && isDeepStrictEqual(sent.unit.original_source_ranges,current.unit.original_source_ranges)
+    && isDeepStrictEqual(sent.originalChoices,current.originalChoices)
+    && isDeepStrictEqual(sent.points,current.points)
+    && isDeepStrictEqual(sent.windows,current.windows);
+}
 function detailChoices(group:Group,main:Window) {
   if(!main.explanation)return [];
   return group.windows.flatMap((window,index)=>window.explanation&&window.segments[0].segment_id===main.segments[0].segment_id
@@ -243,7 +252,8 @@ export function firstCopySchemaForModel(schema: AgentToolSchema): AgentToolSchem
 
 export function firstCopyAuthor(getDoc: () => ProjectDoc, required?:RequiredViews) {
   const doc = getDoc();
-  const groups = groupChoices(doc,required);
+  const groups = structuredClone(groupChoices(doc,required));
+  const source = structuredClone(doc.clipMentorAnalysis?.source);
   const groupId = (args: Row) => groups[Number(args.group) - 1]?.unit.unit_id
     ?? groups.find(({unit}) => unit.unit_id === args.id)?.unit.unit_id;
   return {
@@ -272,7 +282,18 @@ export function firstCopyAuthor(getDoc: () => ProjectDoc, required?:RequiredView
         __images:frames.map(frame=>({frame,base64:sample.pictures.get(frame)!.bytes.toString('base64')}))};
     },
     resolve(args: Row, id: string, actor: Row, voice?: {provider: string; voiceId: string}, references?: References) {
-      return resolveFirstCopy(getDoc(), groups, groupId(args), args, id, actor, voice, references);
+      const live = getDoc();
+      const index = Number(args.group) - 1;
+      if (args.action === copy && groups[index]) {
+        const current = groupChoices(live,required);
+        const sections = (args.record as Partial<Draft> | undefined)?.delivery_sections;
+        const usesOpening = Array.isArray(sections) && sections.some(section => section?.picture?.layout?.kind === 'original_underlay');
+        if (!isDeepStrictEqual(source, live.clipMentorAnalysis?.source) || !sameFirstCopyChoices(groups[index], current[index])
+            || (usesOpening && !sameFirstCopyChoices(groups[0], current[0]))) {
+          return failure(args, groups[index].unit.unit_id, 'first_copy_choices_changed', '本组使用的原片、证据或窗口已更新，请从现行分析重新取得写稿选项。');
+        }
+      }
+      return resolveFirstCopy(live, groups, groupId(args), args, id, actor, voice, references);
     },
   };
 }
@@ -355,8 +376,13 @@ function resolveFirstCopy(doc: ProjectDoc, groups: ReturnType<typeof groupChoice
     const window = group.windows[phase.window_choice - 1];
     const isOriginal = phase.sentence === undefined;
     const sentence = isOriginal ? undefined : content[phase.sentence! - 1];
-    if (!window || window.still || (isOriginal ? !window.original : !window.explanation))
-      return fail('first_copy_window', `第 ${index + 1} 个画面请选择本组该用途已登记的窗口。`);
+    if (!window || window.still || (isOriginal ? !window.original : !window.explanation)) {
+      const alternatives = isOriginal ? group.originalChoices : group.windows.flatMap((item, i) =>
+        item.explanation && !item.still ? [i + 1] : []);
+      const role = isOriginal ? '原声' : '讲解';
+      const hint = alternatives.length ? '可选编号：' + alternatives.join('、') : '本组尚无可用的' + role + '窗。';
+      return fail('first_copy_window', `第 ${index + 1} 个画面用于${role}，不能使用窗 ${phase.window_choice}。${hint}`);
+    }
     const source_range_seconds = window.seconds;
     const picture = {mode: isOriginal ? 'original' : 'explanation', source_range_seconds, segment_ids: window.segments.map(s => s.segment_id), picture: phase.picture};
     if (isOriginal) {
@@ -396,6 +422,19 @@ function resolveFirstCopy(doc: ProjectDoc, groups: ReturnType<typeof groupChoice
       ...(detailRanges.length ? {detail_source_ranges: detailRanges} : {})});
   }
   if (ranges.some(windows => !windows.length)) return fail('first_copy_sentence_window', '每句口播须选对应的讲解窗口。');
+  if (draft.phases.every(phase => phase.sentence !== undefined)) {
+    const [choice] = group.originalChoices;
+    if (group.unit.original_source_ranges?.length !== 1 || group.originalChoices.length !== 1) {
+      return fail('first_copy_original', '请在讲解前安排本组已登记的原声画面。可用原声窗见 original_playback_choices。');
+    }
+    const window = group.windows[choice - 1];
+    phases.unshift({mode: 'original', source_range_seconds: window.seconds,
+      segment_ids: window.segments.map(segment => segment.segment_id), picture: draft.original_cue.text});
+  }
+  const originalRanges = group.unit.original_source_ranges;
+  if (originalRanges?.length && !isDeepStrictEqual(phases.filter(p => p.mode === 'original').map(p => p.source_range_seconds), originalRanges)) {
+    return fail('first_copy_original', '请按分析登记的播放顺序保留各段原声，对应窗号为 ' + group.originalChoices.join('、') + '。');
+  }
   const conflicts=reviewFrameLabelConflicts(focusFrames);
   if(conflicts.length)return fail('first_copy_window_labels',`${conflicts.join('。')}。请为不同对象选择各自可见的窗口；同一结果帧要一起读时，使用一条能说明两个对象的短标。`);
   const shows=(frames:typeof focusFrames,view:SourceReviewView)=>frames.some(frame=>matchesRequiredReviewView(frame,view,analysis.source.fps));

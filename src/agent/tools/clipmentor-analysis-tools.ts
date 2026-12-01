@@ -70,7 +70,7 @@ export async function execClipMentorAnalysisTool(name: string, args: Args, ctx: 
     if (pagingRequested && (view !== 'copy_review' || args.reviewPart !== 'packet')) return { error: 'Packet paging requires copy_review with reviewPart=packet' };
     const copyPart = args.copyPart ?? 'all';
     if (view === 'current_copy' && (!(typeof copyPart === 'string' && ['all', 'summary', 'candidate', 'picture_plan'].includes(copyPart))
-      || (copyPart !== 'all' && typeof args.unitId !== 'string'))) return { error: 'A valid copyPart and unitId are required for a narrow current-copy read' };
+      || ((copyPart === 'candidate' || copyPart === 'picture_plan') && typeof args.unitId !== 'string'))) return { error: 'Select a valid copyPart. For candidate or picture_plan, choose a unitId from the summary.' };
     const part = args.reviewPart ?? 'result';
     if (view === 'copy_review') {
       if (part !== 'result' && part !== 'packet') return { error: 'Invalid reviewPart' };

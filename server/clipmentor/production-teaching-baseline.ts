@@ -1,10 +1,10 @@
 import {usesCreatorRubric} from './production-generation';
 import {supplementalWholeFilmFinding} from '../../shared/clipmentor-review-feedback';
-import {creatorBlueprintFacts,creatorNarrationRelationships,creatorRelationshipGaps,creatorRubricFindings,creatorReviewWorksheet,readCreatorChecks,creatorReviewIssues,hasBoundCreatorRejection,type CreatorChecks} from './production-creator-quality';
+import {creatorAnalogyEvidenceIssues,creatorBlueprintFacts,creatorNarrationRelationships,creatorRelationshipGaps,creatorRubricFindings,creatorReviewWorksheet,readCreatorChecks,creatorReviewIssues,hasBoundCreatorRejection,type CreatorChecks} from './production-creator-quality';
 import {productionWorkDeadline} from './production-shared-clock';
 import type { ProjectDoc } from '../../src/editor/types';
 import type { SourceBreakdown } from '../../src/clipmentor/source-breakdown';
-import { breakdownPointEvidence,contiguousPlaybackRuns,currentRevisitPlan,originalPlaybackRanges } from '../../src/clipmentor/source-breakdown';
+import { isSourceBreakdown,prepareSourceBreakdownWrite,breakdownPointEvidence,contiguousPlaybackRuns,currentRevisitPlan,originalPlaybackRanges } from '../../src/clipmentor/source-breakdown';
 import { deliverySectionsFromDoc } from '../../src/clipmentor/delivery-sections';
 import { readBlueprint, teachingReplayRisks } from '../../src/clipmentor/blueprint-lint';
 import { comparisonSelectionReview, firstGlanceWritingUnits, hasConciseFilmingChoice, teachingSelectionGaps } from '../../src/clipmentor/teaching-selection';
@@ -160,6 +160,21 @@ export function qualifiedTeachingDigest(doc:ProjectDoc){
 const teachingFeedback=(task:ProductionTask)=>task.blueprintFeedback?{text:task.blueprintFeedback,revision:task.blueprintFeedbackRevision,
  ...(task.blueprintFeedbackUnitIds?{rejectedUnitIds:task.blueprintFeedbackUnitIds}:{})}:null;
 const teachingReviewContext=(task:ProductionTask)=>({purpose:teachingPurpose,task:task.input.brief,feedback:teachingFeedback(task)});
+
+export function analogyEvidenceWriteFailure<T>(doc:ProjectDoc,record:unknown,requireRevisitPurpose:boolean,
+ evidenceChoices:(ids:readonly string[])=>T[],scope?:Pick<TeachingRepairScope,'editable'>) {
+  const analysis=doc.clipMentorAnalysis;
+  const proposed=prepareSourceBreakdownWrite(record,requireRevisitPurpose);
+  if(!analysis||proposed.issues.length||!isSourceBreakdown(proposed.record))return;
+  const evidence=new Set(teachingSourceEvidence(analysis).map(item=>item.id));
+  const issues=creatorAnalogyEvidenceIssues(proposed.record,evidence)
+   .filter(issue=>!scope||scope.editable.includes(issue.unit_id));
+  if(issues.length)return {error:'Resolve breakdown source/reference issues before saving',
+   blocking_issues:issues.map(issue=>({id:issue.unit_id,code:'analogy_evidence_outside_unit',
+    field:'teaching_selection.creator_quality.analogy.evidence_ids',
+    rejected:evidenceChoices(issue.rejected),choices:evidenceChoices(issue.allowed)})),
+   next_step:'从对应组的 choices 选择支持该组类比的可见或原话证据。若没有可选项，先核对该组覆盖点和片段的证据。'};
+ }
 
 export function teachingSourceEvidence(analysis:NonNullable<ProjectDoc['clipMentorAnalysis']>){
  const observations=new Map(analysis.observations?.map(observation=>[observation.observation_id,observation]));

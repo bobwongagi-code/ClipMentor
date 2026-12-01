@@ -620,15 +620,38 @@ try{
     {window_choice:explanation.choice,picture:'回看第一个镜头',sentence:1}]}};
   const resolved=firstCopyAuthor(()=>doc).resolve(input,'cross-segment-regression',{});
   assert(!resolved.failure);
-  assert.deepEqual((resolved.args.record as {plan:{phases:{segment_ids:string[]}[]}}).plan.phases[0].segment_ids,unit.original_segment_ids);
+  const explicitPhases=(resolved.args.record as {plan:{phases:{segment_ids:string[];picture:string}[]}}).plan.phases;
+  assert.deepEqual(explicitPhases[0].segment_ids,unit.original_segment_ids);
+  const narrationOnly={...input,record:{...input.record,phases:input.record.phases.slice(1)}};
+  const derive=()=>firstCopyAuthor(()=>doc).resolve(narrationOnly,'single-registered-original',{});
+  const priorMenu=firstCopyAuthor(()=>doc);
+  const inherited=derive();
+  assert(!inherited.failure);
+  assert.deepEqual((inherited.args.record as {plan:{phases:unknown[]}}).plan.phases,
+   [{...explicitPhases[0],picture:originalCue.text},...explicitPhases.slice(1)]);
+  const invalidExplicit={...input,record:{...input.record,phases:[
+   {...input.record.phases[0],window_choice:explanation.choice},...narrationOnly.record.phases]}};
+  const wrongOriginal=firstCopyAuthor(()=>doc).resolve(invalidExplicit,'explicit-wrong-original',{}).failure;
+  assert.equal(wrongOriginal?.code,'first_copy_window');
+  assert.match(String(wrongOriginal?.error),new RegExp('可选编号：'+full.choice+'$'));
+  delete unit.original_source_ranges;
+  assert.equal(derive().failure?.code,'first_copy_original');
   unit.original_source_ranges=[[0,3.5],[3.5,4.5]];
   // The second window fits the last segment and is offered before the combined window.
   const ordered=firstCopyAuthor(()=>doc).choices[0];
   assert(ordered.original_playback_choices[0]>ordered.original_playback_choices[1]);
   assert.deepEqual(ordered.original_playback_choices.map(choice=>ordered.windows[choice-1].seconds),unit.original_source_ranges);
+  assert.equal(derive().failure?.code,'first_copy_original');
+  assert.equal(priorMenu.resolve(narrationOnly,'replaced-registration',{}).failure?.code,'first_copy_choices_changed');
+  const multiOriginal=(choices:number[])=>firstCopyAuthor(()=>doc).resolve({...input,record:{...input.record,
+   phases:[...choices.map(window_choice=>({window_choice,picture:'原片示范'})),...narrationOnly.record.phases]}},'ordered-originals',{});
+  assert(!multiOriginal(ordered.original_playback_choices).failure);
+  assert.equal(multiOriginal(ordered.original_playback_choices.slice(0,1)).failure?.code,'first_copy_original');
+  assert.equal(multiOriginal([...ordered.original_playback_choices].reverse()).failure?.code,'first_copy_original');
   unit.original_source_ranges=[[0,4.5]];
   b.segments[1].source_range_seconds[0]=2.01;
   assert(!menu().some(w=>w.original),'original cannot jump across an evidence gap');
+  assert.equal(derive().failure?.code,'first_copy_original');
   b.segments[1].source_range_seconds=[2,4.5];
   unit.original_source_ranges=[[0,4.51]];
   assert(!menu().some(w=>w.original),'an original cannot extend past the source');

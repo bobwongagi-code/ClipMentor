@@ -3,7 +3,7 @@ import type {OpeningComparisonCriterion,SourceTeachingGuidance} from '../../shar
 import { deliverySectionsFromDoc } from '../../src/clipmentor/delivery-bindings';
 import { creatorAnswer, creatorFilmQuestions, creatorGroupQuestions, creatorQuestions } from '../../src/clipmentor/creator-teaching-quality';
 import { readBlueprint } from '../../src/clipmentor/blueprint-lint';
-import { originalPlaybackRanges } from '../../src/clipmentor/source-breakdown';
+import { originalPlaybackRanges, type SourceBreakdown } from '../../src/clipmentor/source-breakdown';
 import { hasConciseFilmingChoice } from '../../src/clipmentor/teaching-selection';
 import type { ProjectDoc } from '../../src/editor/types';
 import { creatorExemplarCards, creatorExemplars, creatorJudgment, legacyCreatorExamples } from './creator-exemplar-cards';
@@ -73,11 +73,29 @@ export function creatorAuthorInstruction(doc: ProjectDoc, decisions: readonly st
   };
 }
 
+export function creatorAnalogyEvidenceIssues(baseline: SourceBreakdown, evidence: ReadonlySet<string>) {
+  const segments = new Map(baseline.segments.map(segment => [segment.segment_id, segment]));
+  const points = new Map(baseline.points.map(point => [point.point_id, point]));
+  return baseline.units.flatMap(unit => {
+    const selected = unit.teaching_selection?.creator_quality?.analogy?.evidence_ids;
+    if (!selected?.length) return [];
+    const unitSegments = new Set([...unit.original_segment_ids,...unit.explanation_segment_ids]);
+    const associated = new Set(unit.coverage.filter(item => item.treatment !== 'omit').flatMap(item =>
+      (points.get(item.point_id)?.segment_ids ?? []).flatMap(id => {
+        const segment = segments.get(id);
+        if (!segment || !unitSegments.has(id)) return [];
+        const selectedPoint = points.get(item.point_id)?.teaching_basis?.evidence_ids;
+        return [...segment.visible_evidence_ids,...segment.claim_evidence_ids].filter(id => evidence.has(id) && (!selectedPoint || selectedPoint.includes(id)));
+      })));
+    const rejected = selected.filter(id => !associated.has(id));
+    return rejected.length ? [{unit_id: unit.unit_id, rejected, allowed: [...associated]}] : [];
+  });
+}
+
 export function creatorWorksheetGaps(doc: ProjectDoc, decisions: readonly string[], evidence: ReadonlySet<string>, rubric=false) {
   const analysis = doc.clipMentorAnalysis, baseline = analysis?.source_breakdown;
   if (!analysis || !baseline) return ['film:worksheet'];
-  const segments = new Map(baseline.segments.map(segment => [segment.segment_id, segment]));
-  const points = new Map(baseline.points.map(point => [point.point_id, point]));
+  const invalidEvidence = new Set(creatorAnalogyEvidenceIssues(baseline, evidence).map(issue => issue.unit_id));
   const gaps = creatorFilmQuestions.filter(question => !creatorAnswer(baseline.creator_quality?.[question])).map(question => 'film:' + question);
   const used = new Map<string, number>();
   const usedCards = new Set<string>();
@@ -94,16 +112,8 @@ export function creatorWorksheetGaps(doc: ProjectDoc, decisions: readonly string
     const exemplar = analogy && creatorExemplars.get(analogy.entry);
     const eligible = exemplar && (rubric || legacyCreatorExamples.has(exemplar.id));
     if (!rubric && eligible) usedCards.add(exemplar.anchor.basis);
-    const unitSegments = new Set([...unit.original_segment_ids,...unit.explanation_segment_ids]);
-    const associated = new Set(unit.coverage.filter(item => item.treatment !== 'omit').flatMap(item =>
-      (points.get(item.point_id)?.segment_ids ?? []).flatMap(id => {
-        const segment = segments.get(id);
-        if (!segment || !unitSegments.has(id)) return [];
-        const selectedPoint = points.get(item.point_id)?.teaching_basis?.evidence_ids;
-        return [...segment.visible_evidence_ids,...segment.claim_evidence_ids].filter(id => !selectedPoint || selectedPoint.includes(id));
-      })));
     if (!analogy || !eligible || normalize(analogy.application) === normalize(analogy.difference)
-      || analogy.evidence_ids.some(id => !evidence.has(id) || !associated.has(id))) add('analogy');
+      || invalidEvidence.has(unit.unit_id)) add('analogy');
     const decision = quality?.confirmed_decision_id;
     if (decision) {
       if (!decisions.includes(decision)) add('confirmed_decision_id');

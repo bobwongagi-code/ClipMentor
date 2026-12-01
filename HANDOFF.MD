@@ -130,6 +130,12 @@
 2. 第 04、06、12、18 轮的混合提交均先拒绝写入，按原操作去掉无权重写的上传事实后，分别读回 13、13、14、12 条新观察，经实际编辑器提交并重开，分组和证据范围与当轮暂存稿一致。[编辑器提交与分组读回](/Users/wangbo5/.openchatcut/clipmentor-judydoll-twenty.TWqfAN/补调与分组读回.json)。复核中发现单复数容器并传可忽略部分内容，已在执行前指出冲突。换正文、夹入新观察、重用已核销的补调均被拦。[四笔原请求回放](/Users/wangbo5/.openchatcut/clipmentor-judydoll-twenty.TWqfAN/二十轮修复-分析写入回放.json)
 3. 第 11 轮固定选题、无备选的预审原判保留三组通过，重开后判断一致。复核补查总评通过但收尾仍有缺口的情况，空备选仅在已确认范围且实际通过时有效。此次验证采用保存的素材、请求和回执，新的首稿成稿率和工作台端到端耗时仍待实跑。
 
+### JUDYDOLL 五十笔纯代码回放（2026-12-01）
+
+- 从 21 个既有任务取 50 笔不同首稿写入，按当时分析修订复原。另用 50 个隔离项目走真实上传和冷读，每次四份素材及确认稿 `v3-57b78e4e` 均命中。修前、修后成功写入并冷读的请求分别为 18 和 30 笔，原有 18 笔全数保留。新增的 12 笔均来自第 1 组，分布于 10 个任务，沿用登记的唯一原声 0–13 秒后，原来的口播与讲解画面都能保存。显式错窗 9 笔、同帧短标冲突 2 笔、只留宿主参数且确实缺原声 9 笔仍被拒。[50 例分母、改进与逐笔证据](/Users/wangbo5/.openchatcut/clipmentor-judydoll-fifty.m96OCupe/JUDYDOLL-50例纯代码复验.md)
+- 三轮复核从作者工具、冻结组、保存后的送审输入追到下游。第 05 轮分析的串组证据在真实写入处定位，去掉误选后保存到修订 8。第 06 轮既有拍摄要求清单兼容保存到修订 9。字符上限、宿主补齐整片指令、仅修改被点名组都有正反例。首稿会核对作者拿到的本组选项是否仍有效，保留明确登记的多窗顺序，其他组先完成写入不会挡住本组。[分析保存反证](/Users/wangbo5/.openchatcut/clipmentor-judydoll-fifty.m96OCupe/offline-50/cross-review-run05.json) · [原声登记与跨组写入十例](/Users/wangbo5/.openchatcut/clipmentor-judydoll-fifty.m96OCupe/offline-50/analysis-run05/review-first-copy-range-post.json)
+- 三组齐全的候选修前修后都是 6 份，其中 2 份达到本地独审准入，分别实际抽出 22 和 21 张图。其余 4 份有部位展示或片尾绑定缺口。修后 50 笔的写入、冷读与准入耗时 20.50 秒。此次未生成新口播、未请求独审，也未发布正式蓝图。切到纯代码前已启动的 7 个隔离任务与离线统计单列。正式工程 339 份文件哈希复验一致。[修后逐笔记录](/Users/wangbo5/.openchatcut/clipmentor-judydoll-fifty.m96OCupe/offline-50/writer-final/records.json) · [两个包的实际图片](/Users/wangbo5/.openchatcut/clipmentor-judydoll-fifty.m96OCupe/offline-50/最终送审准备实图.json)
+
 ## 维护入口
 
 - 工作台独审区按绑定到当前修订的已核原判展示整片主线、逐组结论和理由。原始技术回执、代码提交号和规则版本留在维护归档。用户页面上的暂停提示交代当前进度和可做的操作。详见[用户页面铁律](AGENTS.md#用户页面铁律)。

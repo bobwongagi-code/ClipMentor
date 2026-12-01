@@ -93,13 +93,15 @@ const range = (v: unknown): v is [number, number] => Array.isArray(v) && v.lengt
   && v.every((n) => typeof n === 'number' && Number.isFinite(n)) && v[0] >= 0 && v[1] > v[0];
 const unique = (ids: string[]) => new Set(ids).size === ids.length;
 
-const basisTextFields = ['selling_point', 'method', 'connection', 'must_capture', 'claim_limit', 'difference'];
+export const teachingBasisMaxTextLength = 500;
+export const basisTextFields = ['selling_point', 'method', 'connection', 'must_capture', 'claim_limit', 'difference'];
 const basisFields = [...basisTextFields, 'evidence_ids', 'exemplar'];
 
 function teachingBasisIssues(basis: Row, add: (field: string, code: string) => void) {
   for (const field of basisTextFields) {
     const entry = basis[field];
-    if (!text(entry) || entry.length > 500) add(field, 'expected_nonempty_text_up_to_500_chars');
+    // JSON Schema maxLength counts Unicode code points, including supplementary characters as one.
+    if (!text(entry) || [...entry].length > teachingBasisMaxTextLength) add(field, 'expected_nonempty_text_up_to_500_chars');
   }
   const ids = basis.evidence_ids;
   if (!strings(ids) || ids.length < 1 || ids.length > 8 || !unique(ids)) add('evidence_ids', 'expected_one_to_eight_unique_ids');
@@ -142,10 +144,14 @@ export function prepareSourceBreakdownWrite(value: unknown, requireRevisitPurpos
     const { buying_concern: duplicate, ...rest } = basis;
     const hasDuplicate = Object.hasOwn(basis, 'buying_concern');
     const redundant = hasDuplicate && text(duplicate) && duplicate === point.buying_concern;
-    const prepared = redundant ? rest : basis;
+    let prepared = redundant ? rest : basis;
+    // Older author tools emitted the ordered shot requirements as a list.
+    if (strings(prepared.must_capture) && prepared.must_capture.length) {
+      prepared = {...prepared, must_capture: prepared.must_capture.join('；')};
+    }
     const add = (field: string, code: string) => issues.push({ point_id, field: 'teaching_basis.' + field, code });
     teachingBasisIssues(prepared, add);
-    return redundant ? { ...point, teaching_basis: prepared } : point;
+    return prepared === basis ? point : { ...point, teaching_basis: prepared };
   });
   const units = Array.isArray(value.units) ? value.units.map((unit: unknown) => {
     if (!row(unit) || !text(unit.unit_id)) return unit;

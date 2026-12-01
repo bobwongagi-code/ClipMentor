@@ -1,6 +1,6 @@
 import type {ProjectDoc} from '../../src/editor/types';
 import type {AgentToolSchema} from '../../src/agent/tool-schema';
-import {segmentEvidenceKinds,sourceBreakdownUnitFields} from '../../src/clipmentor/source-breakdown';
+import {basisTextFields,segmentEvidenceKinds,sourceBreakdownUnitFields,teachingBasisMaxTextLength,teachingPrinciples} from '../../src/clipmentor/source-breakdown';
 import {analysisWriteDescription} from '../../src/agent/tools/schemas/clipmentor-analysis-tools';
 import {newEvidenceStatuses} from '../../src/clipmentor/append-findings';
 import {sourceClosingStatuses} from '../../shared/clipmentor-handoff';
@@ -144,6 +144,12 @@ export function productionReferenceSelection(getDoc:()=>ProjectDoc,sourceId:stri
   page.forEach(choice=>published.add(choice.selection));
   return {kind,choices:page,nextOffset:offset+pageSize<choices.length?offset+pageSize:null};
  }
+ function evidenceChoices(ids: readonly string[]) {
+  const wanted = new Set(ids);
+  const choices = catalogue('evidence').filter(choice => wanted.has(choice.id));
+  choices.forEach(choice => published.add(choice.selection));
+  return choices;
+ }
  function assetChoices(){
   const choices=catalogue('asset');
   choices.forEach(choice=>published.add(choice.selection));
@@ -190,15 +196,20 @@ export function productionReferenceSelection(getDoc:()=>ProjectDoc,sourceId:stri
    const references=Object.fromEntries([...keys.map(key=>[key,selectionSchema]),...arrayKeys.map(key=>[key,{type:'array',items:selectionSchema}])]);
    const record={type:'object',properties:references};
    const recordArray={type:'array',items:record};
-   const point={type:'object',properties:{...references,teaching_basis:{...record,properties:{...references,
-    evidence_ids:{...references.evidence_ids,description:registerInitialBreakdown
-     ?'Choose evidence already listed on the segments named in this point\'s segment_ids.'
+   const basisText={type:'string',pattern:'\\S',maxLength:teachingBasisMaxTextLength};
+   const basisProperties={
+    ...Object.fromEntries(basisTextFields.map(field=>[field,basisText])),
+    exemplar:{type:'string',enum:teachingPrinciples},
+    evidence_ids:{...references.evidence_ids,minItems:1,maxItems:8,uniqueItems:true,description:registerInitialBreakdown
+     ?'Choose evidence already listed on the segments named in this point’s segment_ids.'
      :'Choose registered evidence for this point.'},
-   }}}};
+   };
+   const point={type:'object',properties:{...references,teaching_basis:{type:'object',properties:basisProperties,
+    required:Object.keys(basisProperties),additionalProperties:false}}};
    const unitFields=sourceBreakdownUnitFields.filter(field=>!requireRevisitPurpose||field!=='revisits');
    const unit={type:'object',description:'Fields for a registered unit: '+unitFields.join(', ')
     +(requireRevisitPurpose?'. The host derives playback cuts from the saved picture plan.':''),properties:{...(requireRevisitPurpose?{revisit_purpose:{type:['string','null']}}:{}),teaching_selection:{type:'object',properties:{
-    creator_quality:{type:'object',properties:{analogy:{type:'object',properties:{evidence_ids:references.evidence_ids}}}},
+    creator_quality:{type:'object',properties:{analogy:{type:'object',properties:{evidence_ids:{...references.evidence_ids,description:'Select visible or spoken evidence from a segment used by this unit and a point covered by this unit.'}}}}},
    }}}};
    const {properties:recordsProperties,...records}=properties.records as {properties:Row}&Row;
    properties.record={...properties.record as Row,properties:{...references,segments:recordArray,points:{type:'array',items:point},units:{type:'array',items:unit},
@@ -406,5 +417,5 @@ export function productionReferenceSelection(getDoc:()=>ProjectDoc,sourceId:stri
   failures.set(raw,retry);
   return diagnostic(issue,operation,issue.code==='operator_evidence_requires_new_feedback'?undefined:retry);
  }
- return {assetChoices,readOnlyUploadFacts,list,modelSchema,resolveReferences};
+ return {assetChoices,evidenceChoices,readOnlyUploadFacts,list,modelSchema,resolveReferences};
 }
