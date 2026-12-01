@@ -399,6 +399,30 @@ try{
  let green=clone(c.green) as unknown as Record<string,unknown>;
  for(const asset of bindings[0].assets){const path=join(media,asset.src.split('/').at(-1)!);if(asset.kind==='video')await exec(ffmpegBin(),['-v','error','-y','-f','lavfi','-i','testsrc2=size=96x160:rate=30:duration=69.2','-c:v','libx264','-pix_fmt','yuv420p',path]);else await exec(ffmpegBin(),['-v','error','-y','-f','lavfi','-i',`testsrc=size=${asset.width}x${asset.height}:rate=1`,'-frames:v','1',path]);const original=asset.sourceContentHash!,replacement=hash(await readFile(path));green=JSON.parse(JSON.stringify(green).replaceAll(original,replacement));for(let k=0;k<bindings.length;k++)bindings[k]=JSON.parse(JSON.stringify(bindings[k]).replaceAll(original,replacement));}
  const source=bindings[0].assets.find(a=>a.kind==='video')!,sourceFile=join(media,source.src.split('/').at(-1)!);
+ await test('Conflicting short labels still send an unlabelled context frame without certifying the layout',async()=>{
+  const doc=clone(bindings[0]);
+  const unit=doc.clipMentorAnalysis!.blueprint.find(group=>group.unit_id==='GM-G2')!;
+  const review=unit.internal_review as Record<string,any>;
+  const line=review[review.current_script_candidate].lines[0];
+  const phase=review[review.current_picture_plan].phases.find((row:{line_id:string})=>row.line_id===line.id);
+  line.labels=['Buka','Bahagian luar'];line.labels_zh=['翻开','外观'];
+  const breakdown=doc.clipMentorAnalysis!.source_breakdown!;
+  const original=breakdown.segments.find(segment=>segment.segment_id==='GM-S02')!;
+  const context={...original,segment_id:'GM-S02-label-context'};
+  breakdown.segments.push(context);
+  breakdown.units.find(group=>group.unit_id===unit.unit_id)!.explanation_segment_ids.push(context.segment_id);
+  const frameSecond=346/30;
+  phase.context_source_ranges=[11.51,frameSecond].map((seconds,index)=>({
+   segment_id:context.segment_id,source_range_seconds:[seconds,seconds],purpose:line.labels[index],
+  }));
+  const {blueprintReviewPictures}=await import('./blueprint-review-board');
+  const neighbor=doc.clipMentorAnalysis!.blueprint.find(group=>group.unit_id!==unit.unit_id)!;
+  const pictures=await blueprintReviewPictures(doc,undefined,[unit.unit_id,neighbor.unit_id]);
+  const affected=pictures.filter(frame=>frame.unit===unit.unit_id);
+  assert.equal(affected.filter(frame=>frame.seconds===frameSecond).length,1,'send one frame where the two labels conflict');
+  assert(affected.every(frame=>frame.contextOnly&&!frame.shortLabel),'conflicted pictures are raw context only');
+  assert(pictures.some(frame=>frame.unit!==unit.unit_id&&!frame.contextOnly),'other groups remain eligible for review');
+ });
  await test('An overlapping registered range cannot precede the saved explanation entry',async()=>{
   const doc=clone(bindings[0]);
   const ledger=doc.clipMentorAnalysis!.source_breakdown!;

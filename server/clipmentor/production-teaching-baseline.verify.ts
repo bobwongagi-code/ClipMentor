@@ -1208,6 +1208,11 @@ try{
   });
   assert.deepEqual(creatorPictureReview(ledger.units,withNoIndex.review.creator_checks,[]),{pending:[frame.unit],unlocatedFixes:[]},
    'a judgment without actual images for the group stays pending');
+  const contextVerdict=structuredClone(withNoIndex.review.creator_checks!);
+  const contextCheck=contextVerdict.groups[0].checks.find(check=>check.question==='picture_support')!;
+  contextCheck.status='ok';contextCheck.frame_index=1;
+  assert.deepEqual(creatorPictureReview(ledger.units,contextVerdict,[{unit:frame.unit,contextOnly:true}]),
+   {pending:[frame.unit],unlocatedFixes:[]},'an unlabelled context frame never clears the pending picture review');
   visualEffect.result=completeResult;
   task.input.panelDelivery!.salesAssetHash='b'.repeat(64);
   task.input.panelDelivery!.creatorReference={revision:'v3-12345678',originalSha256:sourceHash,salesSha256:'b'.repeat(64),groups:[{
@@ -1230,6 +1235,27 @@ try{
   assert.deepEqual(calls,[],'a saved response is recovered from the original reserved operation without dispatch');
   assert.equal(recovered.digest,visual.digest);
   assert.deepEqual(recovered.review,visual.review);
+
+  const {firstGlanceReceiptError}=await import('./production-decisions');
+  const previousEffects=task.effects;
+  const failedSubmission={...visualReservation,status:'failed' as const,error:firstGlanceReceiptError,submission:{visualBinding,narrationSubject}};
+  task.effects={[visualKey]:failedSubmission};
+  task.repairs++;
+  task.technicalRecoveryEpochs=[task.repairs];
+  const wrongBinding=structuredClone(failedSubmission);
+  assert(wrongBinding.submission.visualBinding&&typeof wrongBinding.submission.visualBinding==='object');
+  Object.assign(wrongBinding.submission.visualBinding,{revision:'v3-different'});
+  task.effects[visualKey]=wrongBinding;
+  await assert.rejects(reviewed('must-not-reopen-another-subject',visuals),/teaching_baseline_recovery_subject_changed/);
+  assert.deepEqual(calls,[]);
+  task.effects[visualKey]=failedSubmission;
+  const retried=await reviewed('old-visual-format-recovery-with-confirmed-comparison',visuals);
+  assert.notEqual(retried.digest,visual.digest);
+  assert.deepEqual(calls,['baseline'],'one authorized format retry uses the current comparison request');
+  assert.deepEqual(task.effects[visualKey],failedSubmission);
+  task.effects=previousEffects;
+  task.repairs--;
+  delete task.technicalRecoveryEpochs;
   task.repairs++;
   const historicalEffects=task.effects;
   task.effects={};

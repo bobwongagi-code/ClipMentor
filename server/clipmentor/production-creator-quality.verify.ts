@@ -46,6 +46,15 @@ assert.equal(creatorRegressionGaps(creatorBlueprintFacts(strictDoc)).length,0);
 
 const before=captureCreatorReference(strictDoc,'v3-00000000','a'.repeat(64),{[unit.unit_id]:'fixture-decision'});
 assert(before.groups[0].pictures?.some(picture=>picture.stage==='explanation'&&picture.picture.trim()));
+const withDetail=structuredClone(strictDoc);
+const detailPhase=current(withDetail,unit.unit_id).plan.phases.find((phase:Row)=>phase.mode==='explanation');
+const detailWindow={segment_id:unit.explanation_segment_ids[0],source_range_seconds:detailPhase.source_range_seconds,
+ purpose:'当前部位的单独回看',short_label:null};
+detailPhase.detail_source_ranges=[detailWindow];
+const withDetailReference=captureCreatorReference(withDetail,'v3-00000000','a'.repeat(64),{[unit.unit_id]:'fixture-decision'});
+assert(withDetailReference.groups[0].pictures?.some(picture=>picture.selected?.some(selection=>
+ selection.purpose===detailWindow.purpose&&selection.short_label===null)),
+ 'the first-copy detail window and explicit lack of a label survive confirmation');
 const hostedFacts=creatorBlueprintFacts(strictDoc).map(group=>({...group,decision:'fixture-decision'}));
 assert.equal(creatorRegressionGaps(hostedFacts,before).length,0);
 const relationship={category:'teaching_decision',text:'Show both objects',source:{who:'Editor',reference:'Confirmed selection'},

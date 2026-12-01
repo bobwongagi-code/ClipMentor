@@ -361,15 +361,15 @@ export async function blueprintReviewPictures(doc:ProjectDoc,signal?:AbortSignal
   const file=isSafeUploadName(name)?resolveUploadFile(name):null;
   if(!file||await sha256File(file).catch(()=>undefined)!==source.sourceContentHash)
    throw new BlueprintReviewSourceError('审核画面的原片缺失或已变化');
-  const selected=new Map<string,{unit:string;lineIds:string[];row:string;window:[number,number];frame:ReviewBoardRow['frames'][number]}>();
+  const selected=new Map<string,{unit:string;lineIds:string[];row:string;window:[number,number];frame:ReviewBoardRow['frames'][number];contextOnly?:true}>();
   const units=new Map<string,ReviewBoardRow[]>();
   for(const row of rows){
    const group=units.get(row.unit_id);
    if(group)group.push(row);else units.set(row.unit_id,[row]);
   }
   const incomplete=new Set([...units].filter(([,group])=>group.some(row=>row.replayIncomplete
-    ||row.replayFrames&&row.replayFrames.length!==row.frames.length)
-   ||inspectReviewReplay(group,false).conflicts.length).map(([unit])=>unit));
+    ||row.replayFrames&&row.replayFrames.length!==row.frames.length)).map(([unit])=>unit));
+  const conflictingLabels=new Set([...units].filter(([,group])=>inspectReviewReplay(group,false).conflicts.length).map(([unit])=>unit));
   for(const row of rows){
    if(!row.range||incomplete.has(row.unit_id))continue;
    // An explicit replay selection defines the visible windows. Do not sample
@@ -377,6 +377,12 @@ export async function blueprintReviewPictures(doc:ProjectDoc,signal?:AbortSignal
    for(const frame of row.frames){
     const selection=frame.selection;
     const window:[number,number]=selection?.end!==undefined?[selection.start,selection.end]:row.range;
+    if(conflictingLabels.has(row.unit_id)){
+     // The original frame is still useful to read the narration. Neither conflicting label is verified.
+     const key=JSON.stringify([row.key,frame.key]);
+     if(!selected.has(key))selected.set(key,{unit:row.unit_id,lineIds:row.line_ids,row:row.key,window,frame,contextOnly:true});
+     continue;
+    }
     const selectionKey=JSON.stringify([row.key,window,frame.key]);
     selected.set(selectionKey,{unit:row.unit_id,lineIds:row.line_ids,row:row.key,window,frame});
     if(!selection||window[0]===window[1])continue;
@@ -392,18 +398,21 @@ export async function blueprintReviewPictures(doc:ProjectDoc,signal?:AbortSignal
     }
    }
   }
-  const candidates=[...selected.values()];
+  const required=[...selected.values()].filter(selection=>!selection.contextOnly);
   // A review that exceeds the current wire cap is explicitly left for human picture review.
-  if(!candidates.length||candidates.length>COPY_REVIEW_IMAGE_LIMIT)return [];
+  if(required.length>COPY_REVIEW_IMAGE_LIMIT)return [];
+  const context=[...selected.values()].filter(selection=>selection.contextOnly).slice(0,COPY_REVIEW_IMAGE_LIMIT-required.length);
   const pictures=[];
   let encodedBytes=0;
   const batch:FrameBatch=new Map();
   try{
-   for(const {frame,...selection} of candidates){
-    const bytes=await sourceFrameBytes(batch,frame.key,file,frame.seekSeconds??frame.seconds,temp,undefined,signal);
+   for(const {frame,...selection} of [...required,...context]){
+    let bytes:Buffer;
+    try{bytes=await sourceFrameBytes(batch,frame.key,file,frame.seekSeconds??frame.seconds,temp,undefined,signal);}
+    catch(error){if(!selection.contextOnly||signal?.aborted)throw error;continue;}
     encodedBytes+=4*Math.ceil(bytes.length/3);
     if(encodedBytes>8*1024*1024)break;
-    pictures.push({...selection,seconds:frame.seconds,shortLabel:frame.selection?.shortLabel,
+    pictures.push({...selection,seconds:frame.seconds,shortLabel:selection.contextOnly?undefined:frame.selection?.shortLabel,
      sha256:hash(bytes),base64:bytes.toString('base64')});
    }
   }finally{
@@ -411,7 +420,7 @@ export async function blueprintReviewPictures(doc:ProjectDoc,signal?:AbortSignal
     throw new BlueprintReviewSourceError('审核取帧期间原片已变化');
   }
   publishSourceFrames(batch);
-  return pictures.length===candidates.length?pictures:[];
+  return pictures.length>=required.length?pictures:[];
  }finally{await rm(temp,{recursive:true,force:true});}
 }
 

@@ -161,7 +161,7 @@ interface GroupReference {
   pictures?: Array<{
     stage: 'original'|'explanation';
     source_range_seconds: [number,number];
-    selected?: Array<{source_range_seconds:[number,number];purpose:string}>;
+    selected?: Array<{source_range_seconds:[number,number];purpose:string;short_label?:{ms:string;zh:string}|null}>;
     picture: string;
   }>;
 }
@@ -179,6 +179,8 @@ export function hasConfirmedPictureReferences(reference:CreatorConfirmedReferenc
 
 const referenceRange=(value:unknown):value is [number,number]=>Array.isArray(value)&&value.length===2
   &&value.every(n=>typeof n==='number'&&Number.isFinite(n)&&n>=0)&&value[0]<=value[1];
+const referenceLabel=(value:unknown):value is {ms:string;zh:string}|null=>value===null
+  ||row(value)&&creatorAnswer(value.ms)&&creatorAnswer(value.zh);
 
 export function isCreatorConfirmedReference(value: unknown): value is CreatorConfirmedReference {
   if (!row(value) || typeof value.revision !== 'string' || !/^v[0-9]+-[a-f0-9]{8,64}$/u.test(value.revision)
@@ -192,7 +194,8 @@ export function isCreatorConfirmedReference(value: unknown): value is CreatorCon
       &&(picture.stage==='original'||picture.stage==='explanation')&&referenceRange(picture.source_range_seconds)
       &&typeof picture.picture==='string'&&!!picture.picture.trim()
       &&(picture.selected===undefined||Array.isArray(picture.selected)&&picture.selected.every(selection=>row(selection)
-        &&referenceRange(selection.source_range_seconds)&&typeof selection.purpose==='string'&&!!selection.purpose.trim())))))
+        &&referenceRange(selection.source_range_seconds)&&typeof selection.purpose==='string'&&!!selection.purpose.trim()
+        &&(selection.short_label===undefined||referenceLabel(selection.short_label)))))))
     && new Set(value.groups.map(item => item.id)).size === value.groups.length;
 }
 
@@ -213,9 +216,12 @@ export function captureCreatorReference(doc: ProjectDoc, revision: string, sales
       const pictures=group.phases.flatMap((phase):NonNullable<GroupReference['pictures']>=>{
         const {mode,picture}=phase,range=phase.source_range_seconds??phase.source_seconds;
         if((mode!=='original'&&mode!=='explanation')||!referenceRange(range)||typeof picture!=='string'||!picture.trim())return [];
-        const selected=Array.isArray(phase.context_source_ranges)?phase.context_source_ranges.flatMap(entry=>
+        const contexts=Array.isArray(phase.context_source_ranges)?phase.context_source_ranges:[];
+        const details=Array.isArray(phase.detail_source_ranges)?phase.detail_source_ranges:[];
+        const selected=[...contexts,...details].flatMap(entry=>
           row(entry)&&referenceRange(entry.source_range_seconds)&&typeof entry.purpose==='string'&&entry.purpose.trim()
-            ?[{source_range_seconds:entry.source_range_seconds,purpose:entry.purpose}]:[]):[];
+            ?[{source_range_seconds:entry.source_range_seconds,purpose:entry.purpose,
+              ...(referenceLabel(entry.short_label)?{short_label:entry.short_label}:{})}]:[]);
         return [{stage:mode,source_range_seconds:range,picture,...(selected.length?{selected}:{})}];
       });
       return {id:units[group.unit_id],originalSeconds:group.originalSeconds,...creatorCopyMeasures(group.lines),

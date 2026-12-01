@@ -333,10 +333,12 @@ function narrationReviewSubject(task:ProductionTask,targets:NonNullable<Baseline
 }
 
 export function creatorPictureReview(units:readonly {unit_id:string}[],checks:CreatorChecks|undefined,
- frames:readonly {unit:string}[]=[]){
+ frames:readonly {unit:string;contextOnly?:true}[]=[]){
  const pending:string[]=[],unlocatedFixes:{unitId:string;reason:string}[]=[];
  const attached=new Set(frames.map(frame=>frame.unit));
+ const contextOnly=new Set(frames.filter(frame=>frame.contextOnly).map(frame=>frame.unit));
  for(const {unit_id:unitId} of units){
+  if(contextOnly.has(unitId)){pending.push(unitId);continue;}
   const verdict=checks?.groups.find(group=>group.unit_id===unitId)?.checks.find(check=>check.question==='picture_support');
   if(verdict&&verdict.status!=='unresolved'&&verdict.frame_index!==undefined
    &&frames[verdict.frame_index-1]?.unit===unitId)continue;
@@ -1164,8 +1166,9 @@ export async function checkTeachingBaseline(task:ProductionTask,stage:StageConte
  const narrationSubject=source.narrationTargets?narrationReviewSubject(task,source.narrationTargets,source.evidenceBinding,requirementsDigest,source,source.selection?.timingRisks,source.creatorWorksheet,source.revisitPlans):undefined;
  const priorReviews=Object.entries(task.effects).filter(([id,effect])=>effect.kind==='model'&&id.includes(':teaching-baseline:'));
  const epoch=`${task.stage}:${task.feedbackUsed?'feedback':'initial'}:${task.repairs}:teaching-baseline:`;
- const receiptRetry=task.stage==='copy_review'&&task.technicalRecoveryEpochs?.includes(task.repairs)
-  ? failedFirstGlanceReceipt(task,task.repairs-1)?.[0] : undefined;
+ const retryEffect=task.stage==='copy_review'&&task.technicalRecoveryEpochs?.includes(task.repairs)
+  ?failedFirstGlanceReceipt(task,task.repairs-1):undefined;
+ const receiptRetry=retryEffect?.[0];
  const creatorRetry=task.repairContext?.creator_receipt_retry as {effect?:string;revision?:string;epoch?:number}|undefined;
  const skipCreator=creatorRetry&&creatorRetry.revision===task.projectRevision&&creatorRetry.epoch===task.repairs-1
   &&creatorRetry.effect?.startsWith(`${task.stage}:`)?creatorRetry.effect:undefined;
@@ -1178,15 +1181,19 @@ export async function checkTeachingBaseline(task:ProductionTask,stage:StageConte
  const frameManifest=visuals?.frames.map(({base64:_,...frame},i)=>({...frame,index:i+1}));
  const currentVisualBinding=visuals?{revision:visuals.revision,frames:scope?scopedReviewFrames(scope.frames,frameManifest??[],scope):frameManifest,baselineDigest,
   ...(scope?{retainedOperation:scope.operationId,reviewedUnits:scope.reviewUnits}:{})}:undefined;
- const archivedVisual=visuals&&eligibleReviews.flatMap(([key,effect])=>{
-  if(effect.status!=='completed'&&!key.startsWith(epoch))return [];
+ const readArchivedVisual=([key,effect]:[string,ProductionTask['effects'][string]])=>{
   const saved=effect.status==='completed'?effect.result:effect.submission;
-  if(!row(saved)||!row(saved.visualBinding)||saved.visualBinding.revision!==visuals.revision
+  if(!visuals||!row(saved)||!row(saved.visualBinding)||saved.visualBinding.revision!==visuals.revision
    ||(saved.visualBinding.baselineDigest!==baselineDigest&&saved.visualBinding.baselineDigest!==previousBaselineDigest)
    ||typeof saved.visualBinding.baselineDigest!=='string'||saved.narrationSubject!==narrationSubject
    ||!Array.isArray(saved.visualBinding.frames)||effect.status==='completed'&&saved.runId!==effect.operationId
-   ||!key.endsWith(':teaching-baseline:'+digestValue({baselineDigest:saved.visualBinding.baselineDigest,narrationSubject,visualBinding:saved.visualBinding})))return [];
-  return [saved.visualBinding as unknown as NonNullable<typeof currentVisualBinding>];
+   ||!key.endsWith(':teaching-baseline:'+digestValue({baselineDigest:saved.visualBinding.baselineDigest,narrationSubject,visualBinding:saved.visualBinding})))return;
+  return saved.visualBinding as unknown as NonNullable<typeof currentVisualBinding>;
+ };
+ const archivedVisual=visuals&&eligibleReviews.flatMap(entry=>{
+  const [key,effect]=entry;
+  const binding=effect.status==='completed'||key.startsWith(epoch)?readArchivedVisual(entry):undefined;
+  return binding?[binding]:[];
  });
  const visualBinding=archivedVisual?.find(binding=>binding.baselineDigest===baselineDigest)??archivedVisual?.[0]??currentVisualBinding;
  const reviewDigest=(baselineDigest:string)=>narrationSubject||visualBinding
@@ -1201,7 +1208,8 @@ export async function checkTeachingBaseline(task:ProductionTask,stage:StageConte
  }):[];
  const previousDigest=!visuals&&previousBaselineDigest?reviewDigest(previousBaselineDigest):undefined;
  const versions=[current,...(previousDigest?[{digest:previousDigest,requireCriterion:true,effects:effectsFor(previousDigest)}]:[]),...legacy];
- if(receiptRetry&&!versions.some(version=>receiptRetry.endsWith(':teaching-baseline:'+version.digest)))
+ if(retryEffect&&!(visuals?readArchivedVisual(retryEffect):versions.some(version=>
+  retryEffect[0].endsWith(':teaching-baseline:'+version.digest))))
   throw Error('teaching_baseline_recovery_subject_changed');
  const {digest,requireCriterion,effects}=versions.find(version=>version.effects.some(([,effect])=>effect.status==='completed'))
   ??versions.find(version=>version.effects.length)??current;
@@ -1271,7 +1279,8 @@ export async function checkTeachingBaseline(task:ProductionTask,stage:StageConte
   })))+'。每张图片紧跟本图的编号、所属组和原片位置。引用时对照该图的可见对象。'},
   ...visuals.frames.flatMap((frame,index)=>[
    {type:'text' as const,text:JSON.stringify({frame_index:index+1,unit_id:frame.unit,line_ids:frame.lineIds,row:frame.row,
-    source_seconds:frame.seconds,window:frame.window,short_label:frame.shortLabel})},
+    source_seconds:frame.seconds,window:frame.window,short_label:frame.shortLabel,
+    ...(frame.contextOnly?{context_only:'同组短标冲突。原帧只帮助读口播，画面判据待核。'}:{})})},
    {type:'image' as const,image:new Uint8Array(Buffer.from(frame.base64,'base64')),mediaType:'image/jpeg'},
   ]),
   {type:'text',text:JSON.stringify(reviewInput)},
