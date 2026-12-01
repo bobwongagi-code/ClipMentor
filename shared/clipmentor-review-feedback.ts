@@ -1,5 +1,7 @@
 export type ReviewIssue={kind:'content'|'gate'|'binding';message:string}
-export type IntakeBlueprintConfirmation={status:'confirmed';revision:string}|{status:'none'|'unavailable'}
+export type IntakeBlueprintConfirmation={status:'confirmed';revision:string;pictureReferencesIncomplete?:true}|{status:'none'|'unavailable'}
+
+export const confirmedPicturesIncomplete='部分已确认的回看依据未随档案保留。';
 
 export const reviewMessages={
   analysisPaused:'原片分析已暂停，已上传素材仍在。',

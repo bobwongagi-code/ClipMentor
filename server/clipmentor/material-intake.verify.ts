@@ -565,7 +565,7 @@ try {
     const file=join(root,'clipmentor-source-requirements','same-materials',reference.originalSha256+'-'+reference.salesSha256+'.json');
     await register();
     const preflight=await state(webmId);
-    assert.deepEqual(preflight.confirmedBlueprint,{status:'confirmed',revision:reference.revision});
+    assert.deepEqual(preflight.confirmedBlueprint,{status:'confirmed',revision:reference.revision,pictureReferencesIncomplete:true});
     assert.equal(preflight.openingMetrics,undefined);
     assert.equal((await start(undefined,webmId,null)).status,409,'a stale no-reference preflight must be refreshed');
     assert.equal((await start(undefined,webmId,'v3-old')).status,409,'a different displayed reference cannot silently change at launch');

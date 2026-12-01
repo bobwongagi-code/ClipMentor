@@ -1,4 +1,4 @@
-import {creatorOpeningMetricsValid} from './production-creator-quality';
+import {creatorOpeningMetricsValid,hasConfirmedPictureReferences} from './production-creator-quality';
 import {productionWorkDeadline} from './production-shared-clock';
 import {loadedProductionGeneration} from './production-generation';
 import {canContinueTeachingAnalysis,failedInitialBreakdownWrite} from './production-analysis-recovery';
@@ -841,7 +841,8 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
         ...(canContinueAnalysis?{canContinueAnalysis:true}:{}),
         ...(!running&&canResumeFirstGlanceReview(task)?{canContinueBlueprintReview:true}:{}),
         hasBlueprintFeedback:!!task.blueprintFeedback,
-        ...(dualBlueprint&&delivery?.creatorReference?{inheritedBlueprintRevision:delivery.creatorReference.revision}:{}),
+        ...(dualBlueprint&&delivery?.creatorReference?{inheritedBlueprintRevision:delivery.creatorReference.revision,
+          ...(!hasConfirmedPictureReferences(delivery.creatorReference)?{inheritedPictureReferencesIncomplete:true}:{})}:{}),
         ...(task.blueprintOpinions?.differences?{blueprintOpinionDifferences:task.blueprintOpinions.differences}:{}),
         ...(task.blueprintApproval&&task.completed.copy_review?.artifact.productionDifferences
           ?{productionDifferences:task.completed.copy_review.artifact.productionDifferences}:{}),

@@ -374,7 +374,15 @@ try{
   assert.throws(()=>createTeachingRepairScope(old,'original','policy','copy_review',{...report,affected_unit_ids:[]},'unlocated',[],[]),/无法定位返修范围/u);
   const task={stage:'copy_review',input:{brief:'fixture'}} as import('./production-task').ProductionTask;
   const source=teachingBaselineSource(old,task,[]);
+  for(const unit of source.units){
+   unit.teaching_selection={...unit.teaching_selection,creator_quality:{confirmed_decision_id:unit.unit_id}} as typeof unit.teaching_selection;
+  }
+  source.approvedPictures={revision:'v3-12345678',sourceAssetId:'fixture-original',groups:source.units.map(unit=>({
+   confirmedDecisionId:unit.unit_id,phases:[{stage:'explanation',source_range_seconds:[0,1],picture:'Fixture picture context'}],
+  }))};
   const target=reviewTargetSource(source,scope);
+  assert.deepEqual(target.approvedPictures?.groups.map(group=>group.confirmedDecisionId),['U-02','U-03'],
+   'a scoped review never receives the frozen group’s comparison pictures, including with older verdicts');
   assert.throws(()=>mergeTargetReview({units:[],whole_film:{status:'fix',affected_unit_ids:['U-01']}},
    source,target,scope,0),/无法定位返修范围/u,'a scoped whole-film rejection cannot unlock an unreviewed group');
   const firstHop=createTeachingRepairScope(old,'edited','policy','copy_review',
@@ -834,6 +842,47 @@ try{
   signal:new AbortController().signal,
   effect:async<T>(_kind:unknown,_key:unknown,work:(id:string)=>Promise<T>)=>work(id),
  });
+ {
+  const draft=narrationDoc(actionable);
+  const task=await taskFor('teaching-observation-handoff',draft,0,'exemplar-v1');
+  task.stage='copy_review';
+  task.completed.blueprint={at:Date.now(),artifact:{revision:task.projectRevision}};
+  const beforeImport=structuredClone(task);
+  const analysis=draft.clipMentorAnalysis!,subject={revision:analysis.revision,
+   units:analysis.source_breakdown!.units.map(unit=>({unit_id:unit.unit_id}))};
+  const operationId='1d1e028c-2a74-4720-a99c-5ac759b484bd';
+  const receipt={status:'completed',projectId:task.projectId,subject,source_hash:sourceHash,result:{
+   operationId,subject,source_hash:sourceHash,validation:{status:'valid'},actual_handoff_verified:false,complete_film_accepted:false,
+   raw_observation:{windows:[{window_id:'fixture-group:0',evidence:[{start_seconds:0.5,end_seconds:0.7,
+    visible:'原片回执记录刷头靠近鼻侧。',audible:''}]}]},
+  }};
+  const {sourceVideoDependencies}=await import('./source-video');
+  const directory=sourceVideoDependencies().directory;
+  await mkdir(directory,{recursive:true});
+  await writeFile(join(directory,operationId+'.json'),JSON.stringify(receipt));
+  task.effects['blueprint:initial:0:'+operationId]={kind:'observation',status:'completed',operationId,result:{status:200}};
+  beforeImport.effects=structuredClone(task.effects);
+  let submitted=0;
+  const stop=Error('reached independent dispatch');
+  const stage={signal:AbortSignal.timeout(10_000),async effect(kind:string,key:string){
+   assert.equal(kind,'model');assert.match(key,/^teaching-baseline:/);submitted++;throw stop;
+  }};
+  await assert.rejects(productionStageWorker(task,stage),error=>error===stop);
+  assert.equal(submitted,1);
+  const imported=(await loadOfflineStoredProject(task.projectId))!;
+  assert.equal(imported.revision,task.projectRevision);
+  assert.equal(task.completed.blueprint?.artifact.revision,imported.revision);
+  assert.deepEqual(imported.doc.clipMentorAnalysis!.blueprint,draft.clipMentorAnalysis!.blueprint);
+  assert(imported.doc.clipMentorAnalysis!.evidence.some(e=>e.text==='原片回执记录刷头靠近鼻侧。'));
+  assert.equal(task.repairs,0);
+  await assert.rejects(productionStageWorker(beforeImport,stage),error=>error===stop);
+  assert.equal(beforeImport.projectRevision,imported.revision,'recover exactly the host evidence commit after a checkpoint interruption');
+  assert.equal((await loadOfflineStoredProject(task.projectId))!.revision,imported.revision,'replaying a receipt does not write again');
+  await setStoredEntry('project:'+task.projectId,{...imported.doc,assets:imported.doc.assets.map(asset=>({...asset,name:'Changed elsewhere'}))});
+  await assert.rejects(productionStageWorker(task,stage),/production_project_changed/);
+  assert.equal(submitted,2,'a different project revision never gets submitted');
+  console.log('PASS source observation continues to independent review, survives an uncheckpointed evidence commit, and refuses another project change');
+ }
  const description=narrationDoc(descriptive);
  const badNarrationTask=await taskFor('teaching-final-narration-description',description,0,'exemplar-v1');
  badNarrationTask.stage='copy_review';
@@ -1160,6 +1209,13 @@ try{
   assert.deepEqual(creatorPictureReview(ledger.units,withNoIndex.review.creator_checks,[]),{pending:[frame.unit],unlocatedFixes:[]},
    'a judgment without actual images for the group stays pending');
   visualEffect.result=completeResult;
+  task.input.panelDelivery!.salesAssetHash='b'.repeat(64);
+  task.input.panelDelivery!.creatorReference={revision:'v3-12345678',originalSha256:sourceHash,salesSha256:'b'.repeat(64),groups:[{
+   id:decision,originalSeconds:4.5,sentences:2,longestSentence:20,pictures:[{
+    stage:'explanation',source_range_seconds:[1,2],picture:'刷头离开，再留无遮挡近景给观众看实际色痕。',
+    selected:[{source_range_seconds:[1.2,1.8],purpose:'读真实色痕，不靠被遮住的动作。'}],
+   }],
+  }]};
   calls=[];
   const replayed=await reviewed('must-not-dispatch-during-frame-recovery',{revision:visuals.revision,frames:[]});
   assert.deepEqual(calls,[],'same-candidate recovery does not send another request when current frames are unavailable');
@@ -1174,6 +1230,25 @@ try{
   assert.deepEqual(calls,[],'a saved response is recovered from the original reserved operation without dispatch');
   assert.equal(recovered.digest,visual.digest);
   assert.deepEqual(recovered.review,visual.review);
+  task.repairs++;
+  const historicalEffects=task.effects;
+  task.effects={};
+  const compareSource=teachingBaselineSource(doc,task,[]);
+  assert.deepEqual(compareSource.approvedPictures?.groups.map(group=>group.confirmedDecisionId),[decision]);
+  const authorData=await productionAuthorTaskData({...task,stage:'blueprint'},doc,{policy:null,references:[]});
+  assert.deepEqual(authorData.selectionAdvice&&'approvedPictures' in authorData.selectionAdvice
+   ?authorData.selectionAdvice.approvedPictures:undefined,compareSource.approvedPictures);
+  calls=[];
+  await reviewed('creator-v3-confirmed-picture-comparison',visuals);
+  assert.deepEqual(calls,['baseline']);
+  const comparisonMessages=JSON.parse(independentPrompts.at(-1)!);
+  const comparisonInput=JSON.parse(comparisonMessages.find((message:{role:string})=>message.role==='user').content.at(-1).text);
+  assert.deepEqual(comparisonInput.approvedPictures,compareSource.approvedPictures);
+  assert.match(independentPrompts.at(-1)!,/实际色痕/);
+  assert.match(independentPrompts.at(-1)!,/本版保住或丢掉的是哪个可用选择/);
+  task.effects=historicalEffects;
+  task.repairs--;
+  delete task.input.panelDelivery!.creatorReference;
   task.repairs--;
   delete task.input.blueprintGeneration.visualReview;
   assert.equal(sent.groups[0].analogy.strength,'medium');

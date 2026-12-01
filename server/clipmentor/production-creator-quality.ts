@@ -173,6 +173,10 @@ export interface CreatorConfirmedReference {
   groups: GroupReference[];
 }
 
+export function hasConfirmedPictureReferences(reference:CreatorConfirmedReference){
+  return reference.groups.every(group=>group.pictures?.some(picture=>picture.stage==='explanation'));
+}
+
 const referenceRange=(value:unknown):value is [number,number]=>Array.isArray(value)&&value.length===2
   &&value.every(n=>typeof n==='number'&&Number.isFinite(n)&&n>=0)&&value[0]<=value[1];
 

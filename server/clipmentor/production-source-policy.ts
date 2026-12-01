@@ -46,18 +46,23 @@ export function frozenTeachingTopics(doc:ProjectDoc,task:{input:Pick<ProductionT
 }
 
 /** Intake registration cannot grant approval. The editor's blueprint approval binds the actual selected teaching. */
-export function sourceTeachingAdvice(topics:NonNullable<ReturnType<typeof frozenTeachingTopics>>,doc?:ProjectDoc,task?:Pick<ProductionTask,'input'>){
+export function approvedSourcePictures(doc?:ProjectDoc,task?:Pick<ProductionTask,'input'>){
  const reference=task?.input.panelDelivery?.creatorReference;
  const source=doc?.clipMentorAnalysis?.source;
- const approvedPictures=source&&reference?.originalSha256===source.sourceContentHash
-  &&reference.salesSha256===task?.input.panelDelivery?.salesAssetHash
-  ?reference.groups.flatMap(({id,pictures})=>{
-   const found=pictures?.filter(picture=>picture.source_range_seconds[1]<=source.duration_seconds
-    &&picture.selected?.some(selection=>selection.source_range_seconds[1]>source.duration_seconds)!==true);
-   return found?.length?[{confirmedDecisionId:id,phases:found}]:[];
-  }):[];
+ if(!source||source.asset_id!==task?.input.sourceAssetId||!reference||reference.originalSha256!==source.sourceContentHash
+  ||reference.salesSha256!==task.input.panelDelivery?.salesAssetHash)return;
+ const groups=reference.groups.flatMap(({id,pictures})=>{
+  const phases=pictures?.filter(picture=>picture.source_range_seconds[1]<=source.duration_seconds
+   &&picture.selected?.some(selection=>selection.source_range_seconds[1]>source.duration_seconds)!==true);
+  return phases?.length?[{confirmedDecisionId:id,phases}]:[];
+ });
+ if(groups.length)return {revision:reference.revision,sourceAssetId:source.asset_id,groups};
+}
+
+export function sourceTeachingAdvice(topics:NonNullable<ReturnType<typeof frozenTeachingTopics>>,doc?:ProjectDoc,task?:Pick<ProductionTask,'input'>){
+ const approvedPictures=approvedSourcePictures(doc,task);
  return 'guidance' in topics?{recordedRequest:topics.quote,advice:topics.guidance,
-  ...(approvedPictures.length?{approvedPictures:{revision:reference!.revision,sourceAssetId:source!.asset_id,groups:approvedPictures}}:{}),
+  ...(approvedPictures?{approvedPictures}:{}),
   ...(topics.reviewViews?{requiredReviewViews:topics.reviewViews}:{}),
   ...(topics.reviewViewsDecisionId?{reviewViewsDecisionId:topics.reviewViewsDecisionId}:{}),
   ...(topics.reviewGroupCount!==undefined?{reviewGroupCount:topics.reviewGroupCount}:{})}:{

@@ -4,7 +4,7 @@ import type {AnalysisEvidence,ClipMentorAnalysis} from '../../src/clipmentor/ana
 import {digestValue} from '../agent-runs/store-values';
 
 export function importProductionSourceEvidence(
- analysis:ClipMentorAnalysis, receipt:SourceVideoReceipt, projectId:string,
+ analysis:ClipMentorAnalysis, receipt:SourceVideoReceipt, projectId:string, at=Date.now(),
 ):ClipMentorAnalysis|null {
  const result=receipt.result, breakdown=analysis.source_breakdown;
  if(!breakdown||!result||receipt.projectId!==projectId||!analysis.source.sourceContentHash
@@ -58,7 +58,7 @@ export function importProductionSourceEvidence(
  next.revision++;
  next.audit.push({revision:next.revision,action:'import_source_video_evidence',target_id:receipt.operationId,
   actor:{operator:'task_operator',executor:'production_host',instruction:'reuse_saved_source_observation',identity:'local_declared_not_authenticated'},
-  at:Date.now(),reason:'Reuse exact source-bound model evidence; do not confer copy or film approval.'});
+  at,reason:'Reuse exact source-bound model evidence; do not confer copy or film approval.'});
  return next;
 }
 

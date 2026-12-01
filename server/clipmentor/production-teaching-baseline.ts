@@ -22,7 +22,7 @@ import type { blueprintReviewPictures } from './blueprint-review-board';
 import {assertTeachingDependencies,scopedReviewFrames,unlocatedTeachingRepair,type TeachingRepairScope} from './production-teaching-repair-scope';
 import {submittedTeachingEdits} from './production-teaching-edits';
 
-import {frozenTeachingTopics,sourceClosingPolicy} from './production-source-policy';
+import {approvedSourcePictures,frozenTeachingTopics,sourceClosingPolicy} from './production-source-policy';
 export {frozenTeachingTopics} from './production-source-policy';
 
 type Row = Record<string, unknown>;
@@ -202,6 +202,7 @@ export function teachingBaselineSource(doc: ProjectDoc, task: ProductionTask, re
   ?closingEvidenceSegments(baseline,closingUnit,analysis.source,topics.closingEvidenceRange):[];
  const closingSegment=topics&&closingTails.find(segment=>hasClosingNote(segment.unknowns,topics.closing));
  const reviewNarration=task.stage==='copy_review'&&task.input.panelDelivery?.editorialPolicy==='exemplar-v1';
+ const approvedPictures=reviewNarration&&confirmedDecisions?.length?approvedSourcePictures(doc,task):undefined;
  const requireFirstGlance=task.input.panelDelivery?.firstGlanceWriting===true;
  const strictQuality=task.input.panelDelivery?.blueprintQuality==='v1';
  const revisitPlans=reviewNarration?baseline.units.flatMap(unit=>{
@@ -218,6 +219,7 @@ export function teachingBaselineSource(doc: ProjectDoc, task: ProductionTask, re
   ...(task.input.sourceClosingRegistration?{sourceClosingRegistration:true as const}:{}),
   scope:baseline.review_scope, units:baseline.units.map(unit => unitDefinition(baseline,unit)),
   ...(confirmedDecisions?.length?{confirmedDecisions}:{}),
+  ...(approvedPictures?{approvedPictures}:{}),
   ...(topics&&'reviewGroupCount' in topics&&topics.reviewGroupCount!==undefined?{reviewGroupCount:topics.reviewGroupCount}:{}),
   ...(task.blueprintApproval?.teachingBrief?.confirmedGroups?.length
    ?{confirmedGroups:task.blueprintApproval.teachingBrief.confirmedGroups}:{}),
@@ -1078,10 +1080,15 @@ export function approvedTeachingSelection(task:ProductionTask,source:BaselineSou
 
 export function reviewTargetSource(source:BaselineSource,scope:TeachingRepairScope){
  const belongs=(unit:{unit_id:string})=>scope.reviewUnits.includes(unit.unit_id);
+ const units=source.units.filter(belongs);
  const retainedDecisions=scope.review.confirmed_teaching_checks?.filter(check=>check.status==='covered'
   &&check.unit_id&&!scope.reviewUnits.includes(check.unit_id))??[];
- return {...source,units:source.units.filter(belongs),confirmedDecisions:source.confirmedDecisions?.filter(decision=>
-  !retainedDecisions.some(check=>check.id===decision.confirmedDecisionId)),
+ const confirmedDecisions=source.confirmedDecisions?.filter(decision=>
+  !retainedDecisions.some(check=>check.id===decision.confirmedDecisionId));
+ const approvedGroups=source.approvedPictures?.groups.filter(group=>units.some(
+  unit=>unit.teaching_selection?.creator_quality?.confirmed_decision_id===group.confirmedDecisionId));
+ return {...source,units,confirmedDecisions,
+  approvedPictures:approvedGroups?.length&&source.approvedPictures?{...source.approvedPictures,groups:approvedGroups}:undefined,
   narrationTargets:source.narrationTargets?.filter(belongs),firstGlanceWriting:source.firstGlanceWriting?.filter(belongs),
   revisitPlans:source.revisitPlans?.filter(belongs),selectionRationale:source.selectionRationale?.filter(belongs),
   selection:source.selection&&{...source.selection,timingRisks:source.selection.timingRisks?.filter(belongs)},
@@ -1164,8 +1171,10 @@ export async function checkTeachingBaseline(task:ProductionTask,stage:StageConte
   &&creatorRetry.effect?.startsWith(`${task.stage}:`)?creatorRetry.effect:undefined;
  const eligibleReviews=priorReviews.filter(([id,effect])=>id!==receiptRetry
   &&!(id===skipCreator&&effect.status==='failed'&&effect.error==='Error: creator_review_criteria_invalid'));
- const base=teachingBaselineDigest(source);
- const baselineDigest=scope?digestValue({base,reviewUnits:scope.reviewUnits,retainedOperation:scope.operationId}):base;
+ const scopeDigest=(base:string)=>scope?digestValue({base,reviewUnits:scope.reviewUnits,retainedOperation:scope.operationId}):base;
+ const baselineDigest=scopeDigest(teachingBaselineDigest(source));
+ const {approvedPictures,...beforePictureComparison}=source;
+ const previousBaselineDigest=approvedPictures?scopeDigest(teachingBaselineDigest(beforePictureComparison)):undefined;
  const frameManifest=visuals?.frames.map(({base64:_,...frame},i)=>({...frame,index:i+1}));
  const currentVisualBinding=visuals?{revision:visuals.revision,frames:scope?scopedReviewFrames(scope.frames,frameManifest??[],scope):frameManifest,baselineDigest,
   ...(scope?{retainedOperation:scope.operationId,reviewedUnits:scope.reviewUnits}:{})}:undefined;
@@ -1173,15 +1182,16 @@ export async function checkTeachingBaseline(task:ProductionTask,stage:StageConte
   if(effect.status!=='completed'&&!key.startsWith(epoch))return [];
   const saved=effect.status==='completed'?effect.result:effect.submission;
   if(!row(saved)||!row(saved.visualBinding)||saved.visualBinding.revision!==visuals.revision
-   ||saved.visualBinding.baselineDigest!==baselineDigest||saved.narrationSubject!==narrationSubject
+   ||(saved.visualBinding.baselineDigest!==baselineDigest&&saved.visualBinding.baselineDigest!==previousBaselineDigest)
+   ||typeof saved.visualBinding.baselineDigest!=='string'||saved.narrationSubject!==narrationSubject
    ||!Array.isArray(saved.visualBinding.frames)||effect.status==='completed'&&saved.runId!==effect.operationId
-   ||!key.endsWith(':teaching-baseline:'+digestValue({baselineDigest,narrationSubject,visualBinding:saved.visualBinding})))return [];
+   ||!key.endsWith(':teaching-baseline:'+digestValue({baselineDigest:saved.visualBinding.baselineDigest,narrationSubject,visualBinding:saved.visualBinding})))return [];
   return [saved.visualBinding as unknown as NonNullable<typeof currentVisualBinding>];
  });
- const visualBinding=archivedVisual&&archivedVisual.length?archivedVisual[0]:currentVisualBinding;
+ const visualBinding=archivedVisual?.find(binding=>binding.baselineDigest===baselineDigest)??archivedVisual?.[0]??currentVisualBinding;
  const reviewDigest=(baselineDigest:string)=>narrationSubject||visualBinding
   ?digestValue({baselineDigest,narrationSubject,...(visualBinding?{visualBinding}:{})}):baselineDigest;
- const currentDigest=reviewDigest(baselineDigest);
+ const currentDigest=reviewDigest(visualBinding?.baselineDigest??baselineDigest);
  const effectsFor=(digest:string)=>eligibleReviews.filter(([id])=>id.endsWith(':teaching-baseline:'+digest));
  const current={digest:currentDigest,requireCriterion:true,effects:effectsFor(currentDigest)};
  // Keep each previously submitted review on its original digest and response contract.
@@ -1189,7 +1199,8 @@ export async function checkTeachingBaseline(task:ProductionTask,stage:StageConte
   const digest=reviewDigest(teachingBaselineDigest(source,feedbackScope,false));
   return digest===currentDigest?[]:[{digest,requireCriterion:false,effects:effectsFor(digest)}];
  }):[];
- const versions=[current,...legacy];
+ const previousDigest=!visuals&&previousBaselineDigest?reviewDigest(previousBaselineDigest):undefined;
+ const versions=[current,...(previousDigest?[{digest:previousDigest,requireCriterion:true,effects:effectsFor(previousDigest)}]:[]),...legacy];
  if(receiptRetry&&!versions.some(version=>receiptRetry.endsWith(':teaching-baseline:'+version.digest)))
   throw Error('teaching_baseline_recovery_subject_changed');
  const {digest,requireCriterion,effects}=versions.find(version=>version.effects.some(([,effect])=>effect.status==='completed'))
@@ -1281,6 +1292,7 @@ export async function checkTeachingBaseline(task:ProductionTask,stage:StageConte
     +(source.creatorWorksheet?' creatorWorksheet 是作者计划和匿名范例判断，二者均非证据。独立以达人视角答同一份问题。顶层 creator_checks={film:[{question,status,answer}],groups:[{unit_id,checks:[{question,status,answer}],analogy:{status,answer,evidence_id?},conclusion_line_id?}],suggestions?:string[]}。film 答 opening、balance，逐组答 decision、first_glance、omission_loss、next_decision、narration_why、still_focus。若 questions 有 stage_visual 则增入 film；有 evidence_boundary、copy_form、picture_support 则增入逐组。退回只可挂本表列出的条目，按现行稿或画面举例。弱锚点只供参考，差异本身不可作为退回理由。仅有参考区间提示时也不得退回。画面题按 picture_evidence 的阶段条与定格短标判读，术语和证据边界以现行马来语及原片为准。每题恰好一次，status 为 ok/fix/unresolved，answer 写当前材料中实际能学到什么或该题具体落空处，简短，不复述作者表。先看实际马来语及画面，报动作或缺可用取舍判 fix。本表本组所有必判项通过的口播组须选 creatorWorksheet.copy 的 conclusion 所对应的主讲句；只有该句真的解释拍法与作用才给通过。弱锚点或写稿对照的类比状态不影响结论句的选择。纯画面组在 copy_form 答不适用并说明原因，还是要检查该组的真实画面。类比通过须选本组 worksheet.analogy.evidence_ids 里的编号，用本片证据独立核对迁移与差异。分析预审还没有 copy，按本片证据检验选题与类比应用、按已登记成绩核对片头计划，实际分行和口播留到成稿阶段。现行路线之外的新方向只放 suggestions，最多三条。已有确认范围另填原有字段。':'')
     +(source.creatorWorksheet?.copy?.some(group=>group.required_relationship)
      ?' 对 copy 中有 required_relationship 的组，先读 conclusion 对应的马来语原句。可用同组相邻的马来语口播确定这句承接的镜头或指代。判断原句是否交代登记的关系。只提到了两样东西、只报动作，或者关系只见于回译、字幕、标题、画面说明或作者的答案，均将 creator_checks 的 narration_why 判 fix，并指出缺失的联系。无法核对判 unresolved。现有教学基线判据也有同一缺口时，在对应 narration_checks 引用那个判据；关系要求可以比教学基线更具体，不得为它编造基线引文。已有组、教学点和原片证据仍支持该决定时，保留已确认选题。允许不同句式。实际原片与证据边界照原规则核对。':'')
+    +(modelSource.approvedPictures?' approvedPictures 是同一原片的人工确认稿，按 confirmedDecisionId 对照。先用本版马来语口播和附图复述达人下条会怎么拍，再核对旧稿每组的读图用途；说清本版保住或丢掉的是哪个可用选择。只保住主题名称或关系关键词时，若买家少了原来能据此做的判断，在 next_decision 或 narration_why 定位到现行句子；画面和时机的问题写 picture_support，只引本版真实附图。没有该组附图，画面判 unresolved。允许有证据的不同措辞、镜头和节奏；建议项本身不作为退回理由。':'')
     +(source.confirmedDecisions?' confirmedDecisions 是本次编辑确认的教学决定。顶层 confirmed_teaching_checks 每项返回 {id:confirmedDecisionId,status:covered/missing,reason,unit_id?,point_id?,evidence_id?}。covered 要选择实际讲到该决定的现行点和本点的原片证据。只出现相关画面、属于同一商品，或者藏在备注中时标 missing。missing 说明切实漏掉的教学决定，不要求特定用词或旧窗口。':'')
     +' 引用协议 selection-v1：输出 reference_protocol:"selection-v1"。选已有 point_id、source_evidence_id、evidence_id、line_id 和 baseline_criterion.field。不要输出 question_quote、source_quote、quote 或 baseline_criterion.quote，宿主从本版材料按编号还原。判断和理由仍按以上要求。没有可引落点的实质遗漏仍可只说明缺失和相应判据。'
     +(visuals?' 先看对应附图与本版马来语，自己说明这组教哪一个拍摄决定、下条会改什么，再用作者说明核对证据。picture_support 的 ok 或 fix 都要同时填 JSON 字段 frame_index，选一张本组直接支持或反证的附图编号，使用整数。该条的结构为 {question:"picture_support",status:"ok"|"fix",answer:具体可见对象,frame_index:整数}。frame_index 与 answer 同级。注意入点是否已出现口播所讲的对象，示范镜头不能充当结果画面。缺图、静帧不足以确认切点时判 unresolved，依据只到实际能看到的画面。句数和措辞属于随稿表达意见，只在 copy_form 说明，不据此更改教学和画面判决。':'')

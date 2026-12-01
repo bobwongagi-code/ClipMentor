@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { Check, Download, Play } from 'lucide-react'
 import { BLUEPRINT_OPINION_MAX_LENGTH, BLUEPRINT_OPINION_TOTAL_MAX_LENGTH, type BlueprintOpinion, type BlueprintOpinionConfirmation, type BlueprintOpinionDifference, type BlueprintOpinionPlacement } from '../../../shared/clipmentor-blueprint-opinions'
-import { blueprintNotices, readReviewIssue, reviewMessages, type IntakeBlueprintConfirmation, type ReviewIssue } from '../../../shared/clipmentor-review-feedback'
+import { blueprintNotices, confirmedPicturesIncomplete, readReviewIssue, reviewMessages, type IntakeBlueprintConfirmation, type ReviewIssue } from '../../../shared/clipmentor-review-feedback'
 
 import { ProgressNode } from '../components/processing/ProgressNode'
 import { hasPlayablePreview, previewActions, previewStatus, previewSummary, productionProgress, productionActivity, productionPageTitle, reviewableBlueprintRevision, showSharedBlueprint } from './productionPanelState'
@@ -17,6 +17,7 @@ export type Task = {
   visualCriteria?: { digest: string }; downloadName?:string
   attachments?: {assetId:string;fileName:string}[]; deliveryUnavailable?:boolean
   inheritedBlueprintRevision?:string
+  inheritedPictureReferencesIncomplete?:true
   boardIdentity?:string; boardPresentation?:string; blueprintRevision?: string; canApproveBlueprint?: boolean; blueprintMessage?: string
   canSubmitBlueprintOpinions?: boolean
   blueprintOpinionDifferences?:{overall?:BlueprintOpinionDifference;groups:BlueprintOpinionDifference[]}
@@ -826,7 +827,7 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
         <ul className="cm-saved-assets">{assets.map(asset => <li key={asset.id}>
           <Check size={17} aria-hidden="true" /> <strong>{asset.title}</strong><span>{asset.name}</span>
         </li>)}</ul>
-        {confirmedBlueprint?.status==='confirmed'&&<p role="status">沿用 {confirmedBlueprint.revision} 确认。</p>}
+        {confirmedBlueprint?.status==='confirmed'&&<p role="status">沿用 {confirmedBlueprint.revision} 确认。{confirmedBlueprint.pictureReferencesIncomplete&&confirmedPicturesIncomplete}</p>}
         {confirmedBlueprint?.status==='none'&&<p role="status">这支原片暂无已确认蓝图。</p>}
         {metrics?.status==='ready'&&<div className="cm-opening-metrics" role="group" aria-label="核对成绩图">
           {openingMetricFields.map(field=><figure key={field}>
@@ -852,7 +853,7 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
         <header className="cm-blueprint-heading">
           <Title>审蓝图</Title>
           <p>给想拍同类产品的达人看的拆解。有意见就写，没意见可不填。</p>
-          {task?.inheritedBlueprintRevision&&<p>沿用 {task.inheritedBlueprintRevision} 确认，可提交修改意见。</p>}
+          {task?.inheritedBlueprintRevision&&<p>沿用 {task.inheritedBlueprintRevision} 确认，可提交修改意见。{task.inheritedPictureReferencesIncomplete&&confirmedPicturesIncomplete}</p>}
           <div className="cm-blueprint-legend"><span>蓝条 原片</span><span>金条 讲解</span></div>
         </header>
         <nav className="cm-blueprint-opinion-nav" aria-label="蓝图意见">

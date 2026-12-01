@@ -1,7 +1,7 @@
 import {digestValue} from '../agent-runs/store-values';
 import {sourceTeachingCriterion} from '../../shared/clipmentor-handoff';
 import type {IntakeBlueprintConfirmation} from '../../shared/clipmentor-review-feedback';
-import {isCreatorConfirmedReference,type CreatorConfirmedReference} from './production-creator-quality';
+import {hasConfirmedPictureReferences,isCreatorConfirmedReference,type CreatorConfirmedReference} from './production-creator-quality';
 import {readFile,mkdir,readdir} from 'node:fs/promises';
 import {dirname,join} from 'node:path';
 import {runtimeProfile} from '../runtime-profile';
@@ -89,7 +89,11 @@ export async function readPanelSourceIntake(projectId:string,source:MaterialBind
  Promise<{confirmation:IntakeBlueprintConfirmation;registration?:IntakeRegistration}>{
  try{
   const registration=await readPanelSourceRegistration(projectId,source,sales);
-  if(registration?.creatorReference)return {confirmation:{status:'confirmed',revision:registration.creatorReference.revision},registration};
+  if(registration?.creatorReference){
+   const reference=registration.creatorReference;
+   return {confirmation:{status:'confirmed',revision:reference.revision,
+    ...(!hasConfirmedPictureReferences(reference)?{pictureReferencesIncomplete:true}:{})},registration};
+  }
   if(await expectsCreatorReference(source,registration))return {confirmation:{status:'unavailable'}};
   return {confirmation:{status:'none'},registration};
  }catch(error){
