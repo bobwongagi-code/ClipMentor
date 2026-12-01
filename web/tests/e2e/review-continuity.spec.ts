@@ -41,10 +41,10 @@ test('a fixed-project board restores both drafts and keeps confirm blocked on re
         });
       </script>`})
     return route.fulfill({json:{task:{...base,taskId:'board-task',status:'awaiting_blueprint',stage:'copy_review',blueprintRevision:revision,
-      boardIdentity:revision,inheritedBlueprintRevision:'v3-57b78e4e',canConfirmBlueprint:true,dualBlueprint:true,reviewGroups:groups}}})
+      boardIdentity:revision,inheritedBlueprint:{revision:'v3-57b78e4e',fields:['口播原句与对应画面','事实边界']},canConfirmBlueprint:true,dualBlueprint:true,reviewGroups:groups}}})
   })
   await page.goto('/')
-  await expect(page.getByText('沿用 v3-57b78e4e 确认，可提交修改意见。',{exact:true})).toBeVisible()
+  await expect(page.getByText('沿用 v3-57b78e4e 确认。已带入 口播原句与对应画面、事实边界。',{exact:true})).toBeVisible()
   const board=page.frameLocator('iframe[title="人审版蓝图"]')
   const group=board.getByRole('textbox',{name:'第 2 组意见'})
   const overall=page.getByLabel('整体意见',{exact:true})

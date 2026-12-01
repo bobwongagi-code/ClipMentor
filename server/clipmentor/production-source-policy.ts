@@ -2,6 +2,7 @@ import type {ProjectDoc} from '../../src/editor/types';
 import type {ProductionTask} from './production-task';
 import type {SourceBreakdown} from '../../src/clipmentor/source-breakdown';
 import {digestValue} from '../agent-runs/store-values';
+import {confirmedPicturePhases} from './production-creator-quality';
 
 import {parseProductionSourceCriteria,sourceTeachingCriterion,type SourceAssetBinding,type SourceClosingStatus} from '../../shared/clipmentor-handoff';
 
@@ -51,10 +52,9 @@ export function approvedSourcePictures(doc?:ProjectDoc,task?:Pick<ProductionTask
  const source=doc?.clipMentorAnalysis?.source;
  if(!source||source.asset_id!==task?.input.sourceAssetId||!reference||reference.originalSha256!==source.sourceContentHash
   ||reference.salesSha256!==task.input.panelDelivery?.salesAssetHash)return;
- const groups=reference.groups.flatMap(({id,pictures})=>{
-  const phases=pictures?.filter(picture=>picture.source_range_seconds[1]<=source.duration_seconds
-   &&picture.selected?.some(selection=>selection.source_range_seconds[1]>source.duration_seconds)!==true);
-  return phases?.length?[{confirmedDecisionId:id,phases}]:[];
+ const groups=reference.groups.flatMap(({id,pictures,claimLimits})=>{
+  const phases=confirmedPicturePhases(pictures,source.duration_seconds);
+  return phases.length||claimLimits?.length?[{confirmedDecisionId:id,phases,...(claimLimits?.length?{claimLimits}:{})}]:[];
  });
  if(groups.length)return {revision:reference.revision,sourceAssetId:source.asset_id,groups};
 }

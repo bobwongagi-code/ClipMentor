@@ -12,6 +12,7 @@ export const creatorQualityVersion = 'creator-teaching-v1';
 const copyGroupQuestions = [...creatorGroupQuestions,'evidence_boundary','copy_form','picture_support'] as const;
 const copyFilmQuestions = [...creatorFilmQuestions,'stage_visual'] as const;
 type GroupQuestion = typeof copyGroupQuestions[number];
+const readbackQuestion='teaching_readback' as const;
 type FilmQuestion = typeof copyFilmQuestions[number];
 type Row = Record<string, unknown>;
 const row = (value: unknown): value is Row => !!value && typeof value === 'object' && !Array.isArray(value);
@@ -20,10 +21,11 @@ function worksheetQuestions(expanded: boolean) {
   return {group:expanded?copyGroupQuestions:creatorGroupQuestions,film:expanded?copyFilmQuestions:creatorFilmQuestions};
 }
 
-function questionText(expanded: boolean, copy: boolean) {
+function questionText(expanded: boolean, copy: boolean,compareConfirmedTeaching=false) {
   const {group,film}=worksheetQuestions(expanded);
   const questions: Record<string,string>=Object.fromEntries([...group,...film].map(key=>[key,creatorQuestions[key]]));
   if(!copy)questions.opening='计划给观众什么继续看的理由？如何用当前已登记的三项成绩提问？';
+  if(compareConfirmedTeaching)questions.teaching_readback=creatorQuestions.teaching_readback;
   return questions;
 }
 const selected = (doc: ProjectDoc) => new Map(readBlueprint(doc).selectedPlans.map(plan => [plan.unit.unit_id, plan]));
@@ -158,10 +160,12 @@ interface GroupReference {
   originalSeconds: number;
   sentences: number;
   longestSentence: number;
+  claimLimits?: string[];
   pictures?: Array<{
     stage: 'original'|'explanation';
     source_range_seconds: [number,number];
     selected?: Array<{source_range_seconds:[number,number];purpose:string;short_label?:{ms:string;zh:string}|null}>;
+    narration?: {text:string;takeaway?:string};
     picture: string;
   }>;
 }
@@ -173,14 +177,34 @@ export interface CreatorConfirmedReference {
   groups: GroupReference[];
 }
 
-export function hasConfirmedPictureReferences(reference:CreatorConfirmedReference){
-  return reference.groups.every(group=>group.pictures?.some(picture=>picture.stage==='explanation'));
+export function confirmedPicturePhases(pictures:GroupReference['pictures'],duration=Infinity){
+  return (pictures??[]).filter(picture=>picture.source_range_seconds[1]<=duration
+    &&!picture.selected?.some(selection=>selection.source_range_seconds[1]>duration));
+}
+
+export function hasConfirmedPictureReferences(reference:CreatorConfirmedReference,duration?:number){
+  return reference.groups.every(group=>{
+    const explanation=group.pictures?.filter(picture=>picture.stage==='explanation')??[];
+    const available=confirmedPicturePhases(explanation,duration);
+    return available.length>0&&available.length===explanation.length&&available.every(picture=>picture.narration)&&!!group.claimLimits?.length;
+  });
+}
+
+export function confirmedBlueprintFields(reference:CreatorConfirmedReference,guidance:readonly SourceTeachingGuidance[]=[],duration?:number){
+  const phases=reference.groups.flatMap(group=>confirmedPicturePhases(group.pictures,duration));
+  return [
+    ...(guidance.some(item=>item.category==='teaching_decision')?['教学决定与顺序']:[]),
+    ...(phases.some(picture=>picture.stage==='explanation')?['回看窗口与选镜理由']:[]),
+    ...(phases.some(picture=>picture.narration)?['口播原句与对应画面']:[]),
+    ...(guidance.some(item=>item.category==='fact_boundary')||reference.groups.some(group=>group.claimLimits?.length)?['事实边界']:[]),
+  ];
 }
 
 const referenceRange=(value:unknown):value is [number,number]=>Array.isArray(value)&&value.length===2
   &&value.every(n=>typeof n==='number'&&Number.isFinite(n)&&n>=0)&&value[0]<=value[1];
 const referenceLabel=(value:unknown):value is {ms:string;zh:string}|null=>value===null
   ||row(value)&&creatorAnswer(value.ms)&&creatorAnswer(value.zh);
+const referenceText=(value:unknown):value is string=>typeof value==='string'&&value.trim().length>0;
 
 export function isCreatorConfirmedReference(value: unknown): value is CreatorConfirmedReference {
   if (!row(value) || typeof value.revision !== 'string' || !/^v[0-9]+-[a-f0-9]{8,64}$/u.test(value.revision)
@@ -190,9 +214,12 @@ export function isCreatorConfirmedReference(value: unknown): value is CreatorCon
     && typeof item.originalSeconds === 'number' && item.originalSeconds > 0 && Number.isFinite(item.originalSeconds)
     && [item.sentences,item.longestSentence].every(count => Number.isSafeInteger(count) && Number(count) >= 0)
     && (item.sentences === 0) === (item.longestSentence === 0)
+    && (item.claimLimits===undefined||Array.isArray(item.claimLimits)&&item.claimLimits.length>0&&item.claimLimits.every(referenceText))
     && (item.pictures===undefined||Array.isArray(item.pictures)&&item.pictures.every(picture=>row(picture)
       &&(picture.stage==='original'||picture.stage==='explanation')&&referenceRange(picture.source_range_seconds)
-      &&typeof picture.picture==='string'&&!!picture.picture.trim()
+      &&referenceText(picture.picture)
+      &&(picture.narration===undefined||picture.stage==='explanation'&&row(picture.narration)&&referenceText(picture.narration.text)
+        &&(picture.narration.takeaway===undefined||referenceText(picture.narration.takeaway)))
       &&(picture.selected===undefined||Array.isArray(picture.selected)&&picture.selected.every(selection=>row(selection)
         &&referenceRange(selection.source_range_seconds)&&typeof selection.purpose==='string'&&!!selection.purpose.trim()
         &&(selection.short_label===undefined||referenceLabel(selection.short_label)))))))
@@ -207,12 +234,23 @@ export function creatorCopyMeasures(lines: readonly { narration: string }[]) {
 
 export function captureCreatorReference(doc: ProjectDoc, revision: string, salesSha256: string, units: Record<string,string>) {
   const facts = creatorBlueprintFacts(doc);
+  const ledger=doc.clipMentorAnalysis?.source_breakdown;
+  const blueprint=doc.clipMentorAnalysis?.blueprint;
   const names = Object.keys(units);
   if (!facts.length || names.length !== facts.length || facts.some(group => !Object.hasOwn(units,group.unit_id)))
     throw Error('creator_reference_group_mapping_invalid');
   const reference = {
     revision, originalSha256: doc.clipMentorAnalysis?.source.sourceContentHash, salesSha256,
     groups: facts.map(group => {
+      const blueprintUnit=blueprint?.find(unit=>unit.unit_id===group.unit_id) as {internal_review?:unknown}|undefined;
+      const internal=blueprintUnit?.internal_review;
+      const pointer=row(internal)?internal.current_script_candidate:undefined;
+      const candidate=row(internal)&&typeof pointer==='string'?internal[pointer]:undefined;
+      const lines=row(candidate)&&Array.isArray(candidate.lines)?candidate.lines.filter(row):[];
+      const ledgerUnit=ledger?.units.find(unit=>unit.unit_id===group.unit_id);
+      const claimLimits=[...new Set(ledger?.points.flatMap(point=>
+        ledgerUnit?.coverage.some(item=>item.point_id===point.point_id&&item.treatment!=='omit')
+        &&referenceText(point.teaching_basis?.claim_limit)?[point.teaching_basis.claim_limit]:[])??[])];
       const pictures=group.phases.flatMap((phase):NonNullable<GroupReference['pictures']>=>{
         const {mode,picture}=phase,range=phase.source_range_seconds??phase.source_seconds;
         if((mode!=='original'&&mode!=='explanation')||!referenceRange(range)||typeof picture!=='string'||!picture.trim())return [];
@@ -222,10 +260,13 @@ export function captureCreatorReference(doc: ProjectDoc, revision: string, sales
           row(entry)&&referenceRange(entry.source_range_seconds)&&typeof entry.purpose==='string'&&entry.purpose.trim()
             ?[{source_range_seconds:entry.source_range_seconds,purpose:entry.purpose,
               ...(referenceLabel(entry.short_label)?{short_label:entry.short_label}:{})}]:[]);
-        return [{stage:mode,source_range_seconds:range,picture,...(selected.length?{selected}:{})}];
+        const line=mode==='explanation'&&group.lines.find(line=>line.id===phase.line_id);
+        const previous=lines.find(entry=>entry.id===phase.line_id);
+        const narration=line?{text:line.narration,...(referenceText(previous?.zh)?{takeaway:previous.zh}:{})}:undefined;
+        return [{stage:mode,source_range_seconds:range,picture,...(selected.length?{selected}:{}),...(narration?{narration}:{})}];
       });
       return {id:units[group.unit_id],originalSeconds:group.originalSeconds,...creatorCopyMeasures(group.lines),
-        ...(pictures.length?{pictures}:{})};
+        ...(pictures.length?{pictures}:{}),...(claimLimits.length?{claimLimits}:{})};
     }),
   };
   if (!isCreatorConfirmedReference(reference)) throw Error('creator_reference_projection_invalid');
@@ -273,7 +314,8 @@ export function creatorRubricFindings(doc:ProjectDoc, facts=creatorBlueprintFact
 }
 
 export function creatorReviewWorksheet(doc: ProjectDoc, copy: boolean, evidence: ReadonlySet<string>,
-  performance?: OpeningComparisonCriterion['results'], relationships: ReadonlyMap<string,string> = new Map(), rubric=false, sameMaterial=false) {
+  performance?: OpeningComparisonCriterion['results'], relationships: ReadonlyMap<string,string> = new Map(), rubric=false, sameMaterial=false,
+  compareConfirmedTeaching=false) {
   const baseline = doc.clipMentorAnalysis?.source_breakdown;
   if (!baseline) throw Error('creator_worksheet_missing');
   const facts = copy ? creatorBlueprintFacts(doc) : [];
@@ -282,7 +324,7 @@ export function creatorReviewWorksheet(doc: ProjectDoc, copy: boolean, evidence:
   const opening = copy ? deliverySectionsFromDoc(doc).find(section => section.kind === 'performance_opening') : undefined;
   return {
     version: rubric?'creator-teaching-v3':creatorQualityVersion, judgment: creatorJudgment,
-    questions: questionText(copy && rubric, copy),
+    questions: questionText(copy && rubric,copy,compareConfirmedTeaching),
     ...(advisory.length?{editing_advisories:advisory}:{}),
     ...(editing?{picture_evidence:editing.groups}:{}),
     ...(performance ? { performance } : {}),
@@ -309,7 +351,7 @@ export function creatorReviewWorksheet(doc: ProjectDoc, copy: boolean, evidence:
 type Criterion<Q> = { question: Q; status: 'ok' | 'fix' | 'unresolved'; answer: string; frame_index?:number };
 export type CreatorChecks = {
   film: Criterion<FilmQuestion>[];
-  groups: { unit_id: string; checks: Criterion<GroupQuestion>[]; analogy: Omit<Criterion<'analogy'>,'question'> & { evidence_id?: string; reference_only?: true }; conclusion_line_id?: string }[];
+  groups: { unit_id: string; checks: Criterion<GroupQuestion|typeof readbackQuestion>[]; analogy: Omit<Criterion<'analogy'>,'question'> & { evidence_id?: string; reference_only?: true }; conclusion_line_id?: string }[];
   suggestions?: string[];
 };
 
@@ -330,7 +372,7 @@ export function readCreatorChecks(value: unknown, input: ReturnType<typeof creat
   const invalid = () => Error('creator_review_criteria_invalid');
   if (!row(value) || !Array.isArray(value.groups) || value.groups.length !== input.groups.length) throw invalid();
   const groups = value.groups;
-  const questions=worksheetQuestions(input.version==='creator-teaching-v3' && !!input.copy);
+  const questions=reviewWorksheetQuestions(input);
   const suggestions = value.suggestions;
   if (suggestions !== undefined && (!Array.isArray(suggestions) || suggestions.length > 3 || !suggestions.every(creatorAnswer))) throw invalid();
   return {
@@ -362,13 +404,18 @@ export function readCreatorChecks(value: unknown, input: ReturnType<typeof creat
   };
 }
 
+function reviewWorksheetQuestions(input:ReturnType<typeof creatorReviewWorksheet>){
+  const {group,film}=worksheetQuestions(input.version==='creator-teaching-v3'&&!!input.copy);
+  return {group:input.questions.teaching_readback?[...group,readbackQuestion]:group,film};
+}
+
 export function hasBoundCreatorRejection(value: unknown, input: ReturnType<typeof creatorReviewWorksheet>) {
   if (!row(value)) return false;
   const rejected = (item: unknown): item is Row => row(item)
     && (item.status === 'fix' || item.status === 'unresolved') && creatorAnswer(item.answer);
   const namedRejection = (entries: unknown, questions: readonly string[]) => Array.isArray(entries)
     && entries.some(item => rejected(item) && typeof item.question === 'string' && questions.includes(item.question));
-  const questions=worksheetQuestions(input.version==='creator-teaching-v3' && !!input.copy);
+  const questions=reviewWorksheetQuestions(input);
   return namedRejection(value.film,questions.film) || (Array.isArray(value.groups) && value.groups.some(item =>
     row(item) && input.groups.some(group => group.unit_id === item.unit_id)
     && (namedRejection(item.checks,questions.group) || (rejected(item.analogy)

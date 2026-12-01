@@ -1,7 +1,7 @@
 import {digestValue} from '../agent-runs/store-values';
 import {sourceTeachingCriterion} from '../../shared/clipmentor-handoff';
-import type {IntakeBlueprintConfirmation} from '../../shared/clipmentor-review-feedback';
-import {hasConfirmedPictureReferences,isCreatorConfirmedReference,type CreatorConfirmedReference} from './production-creator-quality';
+import type {ConfirmedBlueprintUse,IntakeBlueprintConfirmation} from '../../shared/clipmentor-review-feedback';
+import {confirmedBlueprintFields,hasConfirmedPictureReferences,isCreatorConfirmedReference,type CreatorConfirmedReference} from './production-creator-quality';
 import {readFile,mkdir,readdir} from 'node:fs/promises';
 import {dirname,join} from 'node:path';
 import {runtimeProfile} from '../runtime-profile';
@@ -62,6 +62,13 @@ export async function readPanelSourceCriteria(projectId:string,source:MaterialBi
 
 type IntakeRegistration=Awaited<ReturnType<typeof readPanelSourceRegistration>>;
 
+export function panelBlueprintConfirmation(reference:CreatorConfirmedReference,criteria:readonly unknown[],duration?:number):ConfirmedBlueprintUse{
+ const teaching=sourceTeachingCriterion(criteria);
+ const fields=confirmedBlueprintFields(reference,teaching&&'guidance' in teaching?teaching.guidance:undefined,duration);
+ return {revision:reference.revision,fields,
+  ...(!hasConfirmedPictureReferences(reference,duration)?{pictureReferencesIncomplete:true}:{})};
+}
+
 /** The source expectation persists separately from the exact materials binding.
  * Older registrations can still establish that expectation by their file contents.
  */
@@ -91,8 +98,7 @@ export async function readPanelSourceIntake(projectId:string,source:MaterialBind
   const registration=await readPanelSourceRegistration(projectId,source,sales);
   if(registration?.creatorReference){
    const reference=registration.creatorReference;
-   return {confirmation:{status:'confirmed',revision:reference.revision,
-    ...(!hasConfirmedPictureReferences(reference)?{pictureReferencesIncomplete:true}:{})},registration};
+   return {confirmation:{status:'confirmed',...panelBlueprintConfirmation(reference,registration.doneCriteria)},registration};
   }
   if(await expectsCreatorReference(source,registration))return {confirmation:{status:'unavailable'}};
   return {confirmation:{status:'none'},registration};

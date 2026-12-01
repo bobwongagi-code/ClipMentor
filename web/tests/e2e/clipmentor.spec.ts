@@ -808,7 +808,7 @@ test('confirmed blueprint is visible before start and a missing expected bluepri
     receipt:{projectId:'fixture',assets:['source.mp4','product.png','sales.png','cta.png'].map((name,id)=>({id:String(id),name}))},
   }}))
   const posts:unknown[]=[]
-  let confirmation:{status:string;revision?:string;pictureReferencesIncomplete?:true}={status:'unavailable'}
+  let confirmation:{status:string;revision?:string;fields?:string[];pictureReferencesIncomplete?:true}={status:'unavailable'}
   await page.route('**/api/clipmentor/production*',route=>{
     if(route.request().method()==='GET')return route.fulfill({json:{task:null,confirmedBlueprint:confirmation}})
     posts.push(route.request().postDataJSON())
@@ -825,10 +825,14 @@ test('confirmed blueprint is visible before start and a missing expected bluepri
   await expect(start).toBeEnabled()
   confirmation={status:'confirmed',revision:'v3-57b78e4e'}
   await page.reload()
-  await expect(page.getByText('沿用 v3-57b78e4e 确认。')).toBeVisible()
-  confirmation={...confirmation,pictureReferencesIncomplete:true}
+  await expect(page.getByText('档案中的逐句画面依据或事实边界不完整。')).toBeVisible()
+  await expect(page.getByText(/沿用 v3-57b78e4e/)).toHaveCount(0)
+  confirmation={...confirmation,fields:['教学决定与顺序','回看窗口与选镜理由','口播原句与对应画面','事实边界']}
   await page.reload()
-  await expect(page.getByText('沿用 v3-57b78e4e 确认。部分已确认的回看依据未随档案保留。')).toBeVisible()
+  await expect(page.getByText('沿用 v3-57b78e4e 确认。已带入 教学决定与顺序、回看窗口与选镜理由、口播原句与对应画面、事实边界。')).toBeVisible()
+  confirmation={...confirmation,fields:['教学决定与顺序'],pictureReferencesIncomplete:true}
+  await page.reload()
+  await expect(page.getByText('沿用 v3-57b78e4e 确认。已带入 教学决定与顺序。档案中的逐句画面依据或事实边界不完整。')).toBeVisible()
   await start.click()
   await expect.poll(()=>posts).toEqual([{action:'start',expectedCreatorReference:'v3-57b78e4e'}])
 })

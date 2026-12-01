@@ -1,4 +1,4 @@
-import {creatorOpeningMetricsValid,hasConfirmedPictureReferences} from './production-creator-quality';
+import {creatorOpeningMetricsValid} from './production-creator-quality';
 import {productionWorkDeadline} from './production-shared-clock';
 import {loadedProductionGeneration} from './production-generation';
 import {canContinueTeachingAnalysis,failedInitialBreakdownWrite} from './production-analysis-recovery';
@@ -45,7 +45,7 @@ import {deliveryFileName,attachmentDisposition} from './delivery-filename';
 import {currentCreatorDocument} from './creator-storyboard-document';
 import { copyReviewDependencies } from './copy-review';
 import {frozenTeachingTopics} from './production-source-policy';
-import {readPanelSourceCriteria,readPanelSourceIntake} from './production-panel-source-requirements';
+import {panelBlueprintConfirmation,readPanelSourceCriteria,readPanelSourceIntake} from './production-panel-source-requirements';
 import {canResumeFirstGlanceReview,resumeFirstGlanceReview} from './production-blueprint-recovery';
 import {readableSourceObservationDraft} from './production-observation-continuation';
 import {openingMetricImageLimit,readOpeningMetrics,type OpeningMetricsRead} from './production-opening-metrics';
@@ -841,8 +841,10 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
         ...(canContinueAnalysis?{canContinueAnalysis:true}:{}),
         ...(!running&&canResumeFirstGlanceReview(task)?{canContinueBlueprintReview:true}:{}),
         hasBlueprintFeedback:!!task.blueprintFeedback,
-        ...(dualBlueprint&&delivery?.creatorReference?{inheritedBlueprintRevision:delivery.creatorReference.revision,
-          ...(!hasConfirmedPictureReferences(delivery.creatorReference)?{inheritedPictureReferencesIncomplete:true}:{})}:{}),
+        ...(dualBlueprint&&draft&&delivery?.creatorReference
+          &&draft.doc.clipMentorAnalysis?.source.sourceContentHash===delivery.creatorReference.originalSha256
+          &&delivery.salesAssetHash===delivery.creatorReference.salesSha256
+          ?{inheritedBlueprint:panelBlueprintConfirmation(delivery.creatorReference,task.input.doneCriteria??[],draft.doc.clipMentorAnalysis.source.duration_seconds)}:{}),
         ...(task.blueprintOpinions?.differences?{blueprintOpinionDifferences:task.blueprintOpinions.differences}:{}),
         ...(task.blueprintApproval&&task.completed.copy_review?.artifact.productionDifferences
           ?{productionDifferences:task.completed.copy_review.artifact.productionDifferences}:{}),

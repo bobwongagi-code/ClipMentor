@@ -9,6 +9,7 @@ export const creatorQuestions = {
   evidence_boundary: '现行马来语的说法、素材与证据窗口对得上吗？指出核实不了或越界的说法。',
   copy_form: '现行马来语是否用两句以内的第三人称讲解取舍，并用 pembeli 指买家？',
   picture_support: '对应句的回看能承载读图任务吗？有定格时，哪条短标指出观众当时要看的对象？',
+  teaching_readback: '只看本版，能具体复述她怎么拍、哪个画面让观众看懂什么、达人下一条会改什么吗？再与本组人审确认稿的具体程度对照。',
   stage_visual: '原片和讲解的阶段可否从各自的顶部阶段条区分？按提交画面计划核对。',
   balance: '原片保留什么才能看懂，讲解把什么教清？',
 } as const;

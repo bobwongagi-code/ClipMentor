@@ -6,7 +6,7 @@ import {creatorFilmQuestions,creatorGroupQuestions} from '../../src/clipmentor/c
 import {deliverySectionsFromDoc,openingPerformanceHeadlines} from '../../src/clipmentor/delivery-bindings';
 import {confirmedOpeningResultsMatch} from '../../src/clipmentor/delivery-sections';
 import {revisionOf} from '../../src/agent/external-edit-session';
-import {readPanelSourceRegistration} from './production-panel-source-requirements';
+import {panelBlueprintConfirmation,readPanelSourceRegistration} from './production-panel-source-requirements';
 import {runtimeProfile} from '../runtime-profile';
 import {relative,isAbsolute} from 'node:path';
 import type {ProjectDoc} from '../../src/editor/types';
@@ -51,6 +51,8 @@ const detailPhase=current(withDetail,unit.unit_id).plan.phases.find((phase:Row)=
 const detailWindow={segment_id:unit.explanation_segment_ids[0],source_range_seconds:detailPhase.source_range_seconds,
  purpose:'当前部位的单独回看',short_label:null};
 detailPhase.detail_source_ranges=[detailWindow];
+const detailPoint=withDetail.clipMentorAnalysis!.source_breakdown!.points[0];
+Reflect.set(detailPoint,'teaching_basis',{...detailPoint.teaching_basis,claim_limit:'只确认画面可见的位置。'});
 const withDetailReference=captureCreatorReference(withDetail,'v3-00000000','a'.repeat(64),{[unit.unit_id]:'fixture-decision'});
 assert(withDetailReference.groups[0].pictures?.some(picture=>picture.selected?.some(selection=>
  selection.purpose===detailWindow.purpose&&selection.short_label===null)),
@@ -69,6 +71,13 @@ const panelInput={sourceAssetId:original.asset_id,doneCriteria:[matchingCriterio
 const topics=frozenTeachingTopics(strictDoc,{input:panelInput as never})!;
 const localAdvice=(doc:ProjectDoc,input=panelInput)=>sourceTeachingAdvice(topics,doc,{input:input as never});
 assert('approvedPictures' in localAdvice(strictDoc));
+const boundPhase=before.groups[0].pictures?.find(picture=>picture.narration);
+assert(boundPhase?.narration&&candidate.lines.some((line:Row)=>line.narration_ms===boundPhase.narration?.text));
+assert.deepEqual(withDetailReference.groups[0].claimLimits,['只确认画面可见的位置。']);
+assert.deepEqual(panelBlueprintConfirmation(withDetailReference,[matchingCriterion]).fields,
+ ['教学决定与顺序','回看窗口与选镜理由','口播原句与对应画面','事实边界']);
+assert.deepEqual(panelBlueprintConfirmation(withDetailReference,[matchingCriterion],0).fields,['教学决定与顺序','事实边界'],
+ 'the workbench must not list unusable source windows or the narration bound to them');
 assert(!('approvedPictures' in localAdvice(strictDoc,{...panelInput,panelDelivery:{...panelInput.panelDelivery,salesAssetHash:'b'.repeat(64)}})));
 const otherOriginal=structuredClone(strictDoc);
 otherOriginal.clipMentorAnalysis!.source.sourceContentHash='b'.repeat(64);
@@ -183,6 +192,13 @@ assert(blueprintRepairStopped({status:'blocked',error:'Error: creator_opening_me
    conclusion_line_id:line.id,analogy:{status:'fix',answer:'只看到和弱范例的做法不同。'}}],
  };
  assert.deepEqual(creatorReviewIssues(readCreatorChecks(verdict,worksheet)),[]);
+ const withReadback=creatorReviewWorksheet(known,true,registeredEvidence(known),undefined,new Map(),true,true,true);
+ assert.throws(()=>readCreatorChecks(verdict,withReadback),/creator_review_criteria_invalid/,
+  'an old all-pass response cannot clear the new review without the independent readback');
+ const generic=structuredClone(verdict);
+ generic.groups[0].checks.push({question:'teaching_readback',status:'fix',answer:'有购买参照却漏讲哪一刻应保留两件对象同框。'});
+ assert.deepEqual(creatorReviewIssues(readCreatorChecks(generic,withReadback)),
+  [{key:unit.unit_id+':teaching_readback',reason:generic.groups[0].checks.at(-1)!.answer}]);
  const broken=structuredClone(verdict);
  broken.groups[0].checks.at(-1)!.status='fix';
  assert.deepEqual(creatorReviewIssues(readCreatorChecks(broken,worksheet)).map(item=>item.key),[unit.unit_id+':picture_support']);

@@ -105,7 +105,7 @@ export async function verifyFrozenTopics(draft:ProjectDoc,strictTask:ProductionT
  assert.deepEqual(withRelationship?.doneCriteria[0],{...confirmedDeclaration,source:{...source,assetId:incomingSource.id},guidance:[relationship]});
  await registerPanelSourceCriteria('equivalent-project',[{...confirmedDeclaration,guidance:[relationship]},performance],incomingSource,incomingSales);
  assert.deepEqual((await readPanelSourceIntake('equivalent-project',incomingSource,incomingSales)).confirmation,
-  {status:'confirmed',revision:creatorReference.revision,pictureReferencesIncomplete:true});
+  {status:'confirmed',revision:creatorReference.revision,fields:['教学决定与顺序'],pictureReferencesIncomplete:true});
  await registerPanelSourceCriteria('missing-relationship',[confirmedDeclaration,performance],incomingSource,incomingSales);
  assert.deepEqual((await readPanelSourceIntake('missing-relationship',incomingSource,incomingSales)).confirmation,
   {status:'unavailable'},'an override cannot claim inheritance while dropping a confirmed relationship');

@@ -1,5 +1,15 @@
 # Internal blueprint review boards
 
+## 蓝图交付验收
+
+| 已交付 | 已验证的中间步骤 | 未验证 |
+| --- | --- | --- |
+| 给出用户可打开的工作台地址、页面实际打开的修订号及同一修订通过独立复审的原判。 | 按实际位置列出确认稿读回、送图、保存、原判回读或可打开的补救件。 | 明列还缺的环节。停机时写「停机，蓝图未交付」，附原因和已保存修订。 |
+
+静态板或离线导出标为「补救件，供人看稿，蓝图未交付」。独审未开始或未通过时照实写。每次列出用户现在可打开的地址、实际送审版本和原判。局部复审保留其余已审组和回执，同一缺口第二次原样返回就停止，由维护侧处理。调整验收口径须先得到用户确认，并在验收记录中单列改动和原因。
+
+同一原片的确认稿对照需要能读回选镜理由、口播句与对应画面、事实边界。独立读者先看现行稿和实际附图，答出拍法、可见画面给了什么判断、达人下条会改什么，再核对确认稿的具体程度。用户可抽查读者复述。
+
 Use the saved blueprint as the source of truth. The human view places source speech, planner Chinese translations, narration, caption cards, labels and bound delivery pictures together. The planner view retains technical diagnostics. Neither is the Storyboard sent to creators.
 
 ```sh
