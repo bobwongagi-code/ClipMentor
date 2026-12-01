@@ -260,6 +260,7 @@ export function deliveryTimeline(doc:ProjectDoc,sections=deliverySectionsFromDoc
  }
  return{offset,issues};
 }
+export const newContactNarrationPurpose='新建联口播邀请达人联系合作。佣金等商业条件按要求在海报中展示；只有制作任务明确要求口播报出时，才写进旁白及同文字幕。';
 export const DELIVERY_REVIEW_CRITERIA=`材料如有delivery_sections，是成绩片头或对达人的行动邀请，不是原片教学点。审数字口径与用户事实/截图一致、商品和行动清楚、马来语自然、计划画面可承载。不要要求邀请句新增教学知识，不把消费者促单和达人邀请混算。成绩开场可提问、对比或普通报数，不强制句式。对比或“很多人在卖”等前提必须有给定证据支持，无证据记claims_supported:uncertain，不能因使用问句而省略核实。不得暗示其他视频表现差或拆解能证明成交原因；有此暗示记needs_revision，并在reason引用具体措辞与依据。邀请看拍法不等于承诺解释成交原因。evidence为用户提供的业务事实，不当成外部独立验证或当前佣金承诺。另在JSON顶层返回delivery_checks，逐section恰好一次：{section_id,verdict:pass/needs_revision/insufficient_evidence,claims_supported:supported/uncertain/contradicted,purpose_clear:boolean,evidence_ids:[本段所用证据ID],reason:具体依据,narration_checks:[{line_id,necessity:necessary/redundant/uncertain,omission_loss:删去后损失的成绩背景或行动信息,naturalness:natural/awkward/uncertain,reason:具体依据}]}。必须看给定素材图片及裁切，不签发成片验收，不改稿。`;
 /** Criteria are part of the existing review digest; changed criteria invalidate prior delivery approvals. */
 export function deliveryReviewCriteria(sections: readonly DeliverySection[]): string {

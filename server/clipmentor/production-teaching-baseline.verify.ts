@@ -98,6 +98,8 @@ const host=createServer(async(req,res)=>{
    let tool:{name:string;args:Record<string,unknown>}|undefined;
    if(draftAttempt.projected){
     assert.equal(data.firstCopyGroups[0].group,1);
+    assert.match(data.goal,/短镜头按什么选/);
+    assert.match(data.deliveryRequirements.instructions,/只有制作任务明确要求口播报出时/);
     const saveTool=body.tools?.find(tool=>tool.function.name==='revise_clipmentor_analysis');
     assert.match(saveTool?.function.description??'',/label_choice: For a named demonstration.*chosen sentence/);
     assert.doesNotMatch(JSON.stringify([data.goal,data.revisitPlanning,data.teachingPresentation,data.creatorEditRubric,

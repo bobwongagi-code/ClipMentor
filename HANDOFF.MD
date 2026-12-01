@@ -2,6 +2,8 @@
 
 ## 当前入口
 
+- 2026-12-02 用户复看后指出第 2、3 组讲解和新建联片尾退步。核对人工稿 `v3-57b78e4e`、现行任务声明及旧候选：人工片尾只邀请联系，海报上的 11% 被首稿另加进口播，并随三个保存计划沿用。原独审的表达附项已点出第 2 组祈使句；主项通过不足以说明听者能复述选镜取舍。用三个实际反例补充已有 Skill，首稿和局部改稿聚焦按什么条件留镜，独审区分措辞问题和丢失教学，片尾作者与自检共用“展示/口播”用途说明。旧原判继续按原版保存。在隔离副本修第 2、3 组马来语和同文字幕、新建联口播及对应中文，正常保存、重新打开并核对送审包，修订 `v3-0de7d203`。三组画面计划、素材与商业海报保留；新稿没有独审或实配。[反例与检查表](src/agent/skills/clipmentor/references/reproduction-lessons.md#讲解文稿反例与送审前的三个问题) · [本次口播](/Users/wangbo5/.openchatcut/clipmentor-jd-editorial-copy.N8EEjBLb/本次口播.md) · [落盘读回](/Users/wangbo5/.openchatcut/clipmentor-jd-editorial-copy.N8EEjBLb/读回.json)
+
 - 2026-12-02 隔离候选 `v3-f297d47b` 复用原独审，只提交一次本机 Codex 发布前自检，自动返修和格式补调均为 0。脚本首次误要求旧独审经过 effect 入口，核对计数未增后纠正；同修订的独审可直接从保存结果读回。自检 S1/S3/S4/S6/S7 通过，S2 要求收窄观众好奇与略转脸的事实断言。S5 原文要求缩短第 2 组短标时窗并重分第 2、3 组字幕；选了 29 条引用（上限 24），该项未获有效回执。工作台进入待审，可看稿；内置浏览器实见“确认蓝图，开始制作”禁用，未点击，正式任务继续暂停。[本次自检原判](/Users/wangbo5/.openchatcut/clipmentor-jd-publication-text.8ipYS5TK/发布前自检原判.txt) · [接续绑定](/Users/wangbo5/.openchatcut/clipmentor-jd-publication-text.8ipYS5TK/发布前自检绑定.json)
 
 - 2026-12-02 隔离稿 `v3-f297d47b` 在 `21c0e912` 从现行修订送本机 Codex 独审一次，随稿 25 图。整片、三组教学及口播主项通过。附表第 2 组表达需修（祈使句、penonton），第 3 组声画绑定待核（56.5 秒仍有手和刷，60.5/61.3 秒才可看妆色和轮廓）。单轮结束，返修 0，未运行发布前自检。内置浏览器打开该隔离稿，页面可看片尾新短标及本次审核意见，确认按钮禁用。正式任务继续暂停。[审核原判](/Users/wangbo5/.openchatcut/clipmentor-jd-publication-text.8ipYS5TK/独审原判.txt) · [修订与调用绑定](/Users/wangbo5/.openchatcut/clipmentor-jd-publication-text.8ipYS5TK/独审绑定.json) · [工作台验收](/Users/wangbo5/.openchatcut/clipmentor-jd-publication-text.8ipYS5TK/工作台验收.json)
