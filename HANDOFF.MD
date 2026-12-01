@@ -2,6 +2,8 @@
 
 ## 当前入口
 
+- 2026-12-02 在隔离副本从实际送审稿 `v3-1fbd1678` 做一次获准的定点返修。第 2 组第一句加入刷尖或粉扑尖与脸部参照同框的取景判断，以眼下为例；落盘 `v3-65ed1261`。其他组、其他句、画面及交付段不变。局部独审实际看本组 12 图，第 2 组口播和片级平衡项均通过。发布前自检另外退回新建联片尾的字幕意群断卡及海报功效表述来源。工作台实际打开复审稿，确认按钮禁用，蓝图未交付。本轮只核对局部返修，两个片尾意见留在原判。[局部复审原文](/Users/wangbo5/.openchatcut/clipmentor-u-use-recheck.j64bzmy_/独立复审原判.txt) · [发布前自检](/Users/wangbo5/.openchatcut/clipmentor-u-use-recheck.j64bzmy_/发布前自检.json) · [工作台读回](/Users/wangbo5/.openchatcut/clipmentor-u-use-recheck.j64bzmy_/工作台验收.json)
+
 - 2026-12-02 用上条隔离任务的真实原判修复成稿独审到局部返修的交接。片级平衡项明确引用唯一被退回的现行口播句时，可与该句一同进入局部返修；无定位的片级退回仍停机。该平衡项随原判进入复审，复审须对照现行全片口播和本组画面单独重判。以四份素材从空库复现，同一 `v3-1fbd1678`、25 图、同一独审原判，现行写入范围只有 `U-use-L1`。对其余两组和本组另一句的写入均被拒。首轮预算 0 在定位成功后照常停机。没有新模型调用或新复审结论。[修后核对](/Users/wangbo5/.openchatcut/clipmentor-balance-replay.EEBqUm9n/回放核对.json)
 
 - 2026-12-02 在 `dc84d631` 用 JUDYDOLL 四份原素材新建隔离任务。三组首稿均保存，Gemini 连续观察后，候选 `v3-1fbd1678` 与 25 张图到达本机 Codex 独审。整片选题通过，第 2 组第一句缺少“用脸部参照找到下手区域”的教学依据。审核同时在片级平衡项记录同一问题。生成返修范围时，`film:balance` 映射为空组号，连同已定位的 `U-use-L1` 一起被拒。独立空库回放从四份素材重建相同工程、复用同一审核原判并复现相同停机点，外部请求为零。单独将有组号的意见交给现有范围计算，只有 U-use 可编辑。这是诊断对照，实际返修 0 次。[独审原文](/Users/wangbo5/.openchatcut/clipmentor-new-sample.6q_lx3z1/独审原判.txt) · [离线读回与定位对照](/Users/wangbo5/.openchatcut/clipmentor-new-sample.6q_lx3z1/复现结果.json)
