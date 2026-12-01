@@ -1,4 +1,3 @@
-import type {ProductionGeneration} from './production-generation';
 /** Internal, read-only review artifact. Phases remain the saved plan, never a timeline. */
 import {createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
@@ -132,10 +131,7 @@ export interface BoardInput {
  teachingExcerptUnit?:string;
  narrationDecisions?:readonly PublishedNarrationDecision[];
  qualityRules?:'v1';
- generationCommit?:string;
- generationTrackedChanges?:boolean;
- executionGeneration?:ProductionGeneration;
- independentReview?:{original?:string;notice?:string;judgment?:unknown;pendingPictures?:readonly unknown[]};
+ independentReview?:{notice?:string;judgment?:unknown;pendingPictures?:readonly unknown[]};
 }
 export async function loadReviewBoardInput(input:string,options:{bindings?:string[];mediaDir?:string}={}):Promise<BoardInput>{
  let value:unknown,sha256:string,hashMode:'file'|'project',assertUnchanged:()=>Promise<void>,projectRevision:string|undefined;

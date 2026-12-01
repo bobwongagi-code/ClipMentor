@@ -1401,8 +1401,8 @@ try{
   assert.equal(activeBoard.status,200);
   const activeHtml=await activeBoard.text();
   assert.match(activeHtml,/<h3>第 1 组 · 通过<\/h3>/u,'render a readable status from the bound review');
-  assert.match(activeHtml,/<details class="picture-note"><summary>本版审核原判（技术记录）<\/summary><pre>[\s\S]*narration_checks/u,
-   'same-revision publication displays the actual settled verdict even if an older repair context is still retained');
+  assert.doesNotMatch(activeHtml,/本版审核原判|narration_checks|reference_protocol|启动提交/u,
+   'raw audit data stays on the host even when the same-revision verdict is verified');
   await productionTaskStore.save(task);
   const {openHeadlessEditor}=await import('./headless-editor');
   const editor=await openHeadlessEditor({projectId,runId:task.taskId,origin});

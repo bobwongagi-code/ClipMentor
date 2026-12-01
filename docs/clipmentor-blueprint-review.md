@@ -8,6 +8,8 @@
 
 静态板或离线导出标为「补救件，供人看稿，蓝图未交付」。独审未开始或未通过时照实写。每次列出用户现在可打开的地址、实际送审版本和原判。局部复审保留其余已审组和回执，同一缺口第二次原样返回就停止，由维护侧处理。调整验收口径须先得到用户确认，并在验收记录中单列改动和原因。
 
+工作台显示这版的独审结论、用户能理解的理由和后续操作。原判留在维护归档并随验收记录核对。用户页面的折叠区和页面响应同样适用[用户页面铁律](../AGENTS.md#用户页面铁律)。
+
 同一原片的确认稿对照需要能读回选镜理由、口播句与对应画面、事实边界。独立读者先看现行稿和实际附图，答出拍法、可见画面给了什么判断、达人下条会改什么，再核对确认稿的具体程度。用户可抽查读者复述。
 
 Use the saved blueprint as the source of truth. The human view places source speech, planner Chinese translations, narration, caption cards, labels and bound delivery pictures together. The planner view retains technical diagnostics. Neither is the Storyboard sent to creators.

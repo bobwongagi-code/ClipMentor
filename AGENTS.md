@@ -2,6 +2,10 @@
 
 适用于 ClipMentor 仓库。开工先读 [HANDOFF.MD](HANDOFF.MD) 的当前交接。GitHub 主线是 `bobwongagi-code/ClipMentor` 的 `main`。本机通过 `rootify` 连接该仓库，`origin` 指向 OpenChatCut 上游。
 
+## 用户页面铁律
+
+用户页面只显示用户看得懂的内容、结论、原因和可做的操作。内部回执、原始 JSON、模型提示词、日志、调用额度、规则版本、代码提交号和原始错误不得进入页面，包括折叠区、弹窗和页面源码。只传展示或交互所需的数据，技术编号不作页面文案。原始材料留在维护归档，可按需单独核对。变更页面时验收实际渲染和页面响应。
+
 ## 开工前对齐
 
 1. 用 `git worktree list --porcelain` 找到实际检出 `main` 的目录。日常修改和工作台从这个目录进行。需要隔离验证或并行修改时才创建临时 worktree。

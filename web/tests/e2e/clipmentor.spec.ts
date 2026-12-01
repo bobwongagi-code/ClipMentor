@@ -759,12 +759,12 @@ test('the saved blueprint is readable after an observation 502', async ({ page }
       taskId:'fixture-task',status:'blocked',stage:'blueprint',revision:'older-checkpoint',sequence:13,dualBlueprint:true,
       blueprintRevision:'saved-candidate',boardIdentity:'saved-board',active:false,stopReason:'maintenance',
       automaticRepairLimit:0,canConfirmBlueprint:false,canApproveBlueprint:false,canSubmitBlueprintOpinions:false,
-      blueprintMessage:'原片连续观察遇到网关错误（502）。可查看已保存的蓝图，独立审核尚未开始。',
+      blueprintMessage:'原片核对暂停了。可查看已保存的蓝图，独立审核尚未开始。',
     }}})
   })
   await page.goto('/')
   await expect(page.frameLocator('iframe[title="人审版蓝图"]').getByRole('heading',{name:'已保存的蓝图'})).toBeVisible()
-  await expect(page.getByText(/网关错误（502）.*独立审核尚未开始/u)).toBeVisible()
+  await expect(page.getByText(/原片核对暂停了.*独立审核尚未开始/u)).toBeVisible()
   await page.getByText('查看原因',{exact:true}).click()
   await expect(page.locator('.cm-stop-reason')).toContainText('已暂停，进度已保存，无需重新上传。')
   await expect(page.locator('body')).not.toContainText('自动返修')

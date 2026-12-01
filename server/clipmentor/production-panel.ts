@@ -70,7 +70,7 @@ function needsSourceRequirementsMaintenance(task:ProductionTask){
 type PanelSettings = { unavailable: string } | { provider:'openai'; model:string; apiMode:'chat'|'responses'; backend:'api'|'codex' };
 
 export const panelServiceUnavailable = '制作服务暂时不可用。';
-const boardPresentationVersion='panel-opinions-v14';
+const boardPresentationVersion='panel-opinions-v15';
 function boardPresentation(doc:import('../../src/editor/types').ProjectDoc){
   return doc.clipMentorAnalysis?.source_breakdown?.units?.some(unit=>unit.teaching_selection?.first_glance?.trim())
     ?boardPresentationVersion:undefined;
@@ -610,26 +610,22 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
             input.embedded=true;
             input.narrationDecisions=narrationDecisions;
             if(independentReview||notice){
-              let original:string|undefined;
+              let verifiedOriginal=false;
               if(independentReview)try{
                 const {runs}=await loadAgentRuntimeSidecar(projectId);
                 const run=selectAuthorSelfCheckReceipt(runs,task,independentReview.operationId,independentReview.digest,task.createdAt,false)?.run;
                 if(run){
                   const receipt=authorSelfCheckReceiptText(run);
-                  if(receipt.verified&&receipt.text.trim())original=receipt.text;
+                  verifiedOriginal=receipt.verified&&!!receipt.text.trim();
                 }
               }catch{/* A damaged original does not hide the saved board. */}
               const board=task.completed.blueprint?.artifact;
               const pendingPictures=board?.revision===revision&&Array.isArray(board.blueprint_picture_review_pending)
                 ?board.blueprint_picture_review_pending:undefined;
-              input.independentReview={original,judgment:original?independentReview?.judgment:undefined,pendingPictures,
-                notice:notice??(!original?'独立审核原文待核。':undefined)};
+              input.independentReview={judgment:verifiedOriginal?independentReview?.judgment:undefined,pendingPictures,
+                notice:notice??(!verifiedOriginal?'独立审核结果待核。':undefined)};
             }
             input.qualityRules=task.input.panelDelivery?.blueprintQuality;
-            input.generationCommit=task.input.blueprintGeneration?.commit;
-            input.generationTrackedChanges=task.input.blueprintGeneration?.trackedChanges;
-            const artifact=task.completed.blueprint?.artifact;
-            if(artifact?.revision===revision)input.executionGeneration=artifact.executionGeneration as typeof input.executionGeneration;
             if(isPanelBlueprintDraft(task))input.teachingExcerptUnit=representativeTeachingExcerpt(saved.doc)?.unitId;
             const result = await renderReviewBoards(input, join(reviewBoardArtifactRoot(projectId), boardPresentationVersion, artifactIdentity), undefined, 'human');
             if ((await snapshot()).revision !== revision || (await boardSubject(revision,task,await readRequirements(),access.notice)).identity!==identity || !result.artifacts[0]) throw new Error('审片板生成后蓝图已变化');

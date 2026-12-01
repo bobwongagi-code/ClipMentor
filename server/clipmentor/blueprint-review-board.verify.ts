@@ -49,16 +49,18 @@ try{
   assert.deepEqual(requiredReviewViewIssues([partial],requirements).missing,['外颊'],'a still cannot take the place of the agreed moving evidence');
   assert.match(humanReviewBoardPage(partial,data,lint,[],[],true),/原片 2 秒（定格）/u);
   const structure=humanReviewBoardPage(projected,data,lint,[],[],true,undefined,[],{
-   qualityRules:'v1',generationCommit:'7'.repeat(40),generationTrackedChanges:true});
+   qualityRules:'v1'});
   for(const area of parts)assert.match(structure,new RegExp('data-show="[0-3]" aria-pressed="(?:false|true)">'+area));
-  assert.match(structure,/蓝图规则 v1 · 启动提交 777777777777 · 启动时有未提交改动/u);
+  assert.doesNotMatch(structure,/蓝图规则|启动提交|未提交改动/u);
   const review={units:[{unit_id:unit.unit_id,status:'ok',takeaway:'看清工具落在哪一带。'}],
    creator_checks:{groups:[{unit_id:unit.unit_id,checks:[{question:'teaching_readback',status:'fix',answer:'少了看哪个部位的判断。'}]}]}};
   const reviewPage=(judgment:unknown,pendingPictures:string[]=[])=>humanReviewBoardPage(projected,data,lint,[],[],true,undefined,[],{
-   independentReview:{judgment,pendingPictures,original:'{"internal_field":"<example>"}'}});
+   independentReview:{judgment,pendingPictures}});
   assert.match(reviewPage(review),/<h3>第 1 组 · 需修改<\/h3><p>少了看哪个部位的判断。<\/p>/u);
   assert.match(reviewPage({units:review.units},[unit.unit_id]),/<h3>第 1 组 · 待核<\/h3><p>本组有画面待核。<\/p>/u);
-  assert.match(reviewPage(undefined),/<details class="picture-note"><summary>本版审核原判（技术记录）<\/summary><pre>\{&quot;internal_field&quot;:&quot;&lt;example&gt;&quot;\}/u);
+  const technical={units:[{unit_id:unit.unit_id,status:'fix',reason:'reference_protocol: selection-v1'}]};
+  assert.match(reviewPage(technical),/<h3>第 1 组 · 需修改<\/h3>/u);
+  assert.doesNotMatch(reviewPage(technical),/reference_protocol|selection-v1|本版审核原判/u);
   assert.doesNotMatch(reviewPage(undefined),/<h3>第 1 组 · 通过<\/h3>/u);
   assert.deepEqual(reviewReplayViews(rows).map(({frame})=>frame.key),['context','step-0','step-1','step-2','step-3']);
   assert.deepEqual(reviewReplayViews([{...rows[0],frames:samples.slice(0,3)}]),[],'limited frames cannot appear as a complete recap');
@@ -69,7 +71,10 @@ try{
   for(const embedded of [false,true]){
    const html=humanReviewBoardPage(conflictingBoard,data,lint,[],[],embedded);
    assert.match(html,/画面短标待核/u);
-   assert.match(html,/segment-0.*短标冲突：一 \/ 错位/u);
+   if(embedded){
+    assert.match(html,/同一画面有不同的标注，请核对。/u);
+    assert.doesNotMatch(html,/segment-0.*短标冲突/u);
+   }else assert.match(html,/segment-0.*短标冲突：一 \/ 错位/u);
    assert.doesNotMatch(html,/data-recap-frame=/);
   }
   assert.deepEqual(reviewReplayViews(rows.map(row=>({...row,frames:row.frames.map(frame=>({...frame,selection:{...frame.selection,shortLabel:undefined}}))}))),[],'registration order does not supply names');
@@ -1069,7 +1074,7 @@ try{
    assert.equal(result.canSubmitBlueprintOpinions,false);
    const html=await board();
    assert.equal(html.status,200);
-   assert.match(await html.text(),/原片连续观察遇到网关错误（502）/u);
+   assert.match(await html.text(),/原片核对暂停了。/u);
    await writeFile(path,JSON.stringify({...stored,subject:{...subject,digest:'f'.repeat(64)}}));
    assert.equal((await info()).blueprintRevision,undefined,'a mismatched stored receipt cannot bind this candidate');
    assert.equal((await board()).status,409,'a cached board cannot bypass the bound receipt');

@@ -20,15 +20,27 @@ const selectedFrameTime=(frame:ReviewBoardRow['frames'][number])=>
  `原片 ${n(frame.seconds)}秒${frame.selection?.start===frame.selection?.end&&frame.selection?.end!==undefined?'（定格）':''}`;
 const questionKey=(r:ReviewBoardRow)=>r.stage==='opening'||r.stage==='closing'?r.key:r.unit_id;
 
-function independentReviewSummary(judgment:unknown,unitIds:readonly string[],pendingPictures:readonly unknown[]=[]){
+function independentReviewSummary(judgment:unknown,rows:readonly ReviewBoardRow[],unitIds:readonly string[],pendingPictures:readonly unknown[]=[]){
  const review=obj(judgment);
  const whole=obj(review.whole_film),worksheet=obj(review.creator_checks);
  const verdict=(status:unknown)=>status==='ok'?'通过':status==='fix'?'需修改':'待核';
+ const labels=new Map<string,string>();
+ unitIds.forEach((id,index)=>{
+  const group=`第 ${index+1} 组`;
+  labels.set(id,group);
+  const lines=new Set(rows.filter(row=>row.unit_id===id).flatMap(row=>row.line_ids));
+  [...lines].forEach((line,number)=>labels.set(line,`${group}第 ${number+1} 句`));
+ });
+ const publicCopy=(value:unknown)=>{
+  const copy=text(value).trim();
+  if(/^[{\[]|```|(?:^|\W)(?:[a-z]+_[a-z_]+|selection-v\d+|author-evidence-[\w-]+|[a-f0-9]{16,})(?![\w-])|\/(?:Users|home|var)\//iu.test(copy))return '';
+  return copy.replace(/(?<![\w-])[\w]+(?:-[\w]+)+(?![\w-])/gu,id=>labels.get(id)??(/^(?:U|P|L)-?\d+(?:-L\d+)?$/iu.test(id)?'对应片段':id));
+ };
  const concerns=(checks:Record<string,unknown>[])=>[...new Set(checks.filter(check=>
   check.status==='fix'||check.status==='unresolved'||check.status==='missing')
-  .map(check=>text(check.answer??check.reason).trim()).filter(Boolean))];
+  .map(check=>publicCopy(check.answer??check.reason)).filter(Boolean))];
  const overall=concerns([...arr(worksheet.film),...arr(review.confirmed_teaching_checks)].map(obj));
- const focus=whole.status==='ok'?text(whole.focus):text(whole.reason);
+ const focus=publicCopy(whole.status==='ok'?whole.focus:whole.reason);
  const groups=unitIds.flatMap((id,index)=>{
   const unit=arr(review.units).map(obj).find(unit=>unit.unit_id===id);
   if(!unit)return [];
@@ -41,8 +53,8 @@ function independentReviewSummary(judgment:unknown,unitIds:readonly string[],pen
   const status=outcomes.some(check=>check.status==='fix'&&!(picturePending&&check.question==='picture_support'))?'fix'
    :picturePending||outcomes.some(check=>check.status!=='ok')?'unresolved':'ok';
   const notes=concerns(outcomes);
-  const takeaway=text(checks.find(check=>check.question==='teaching_readback')?.answer)||text(unit.takeaway)||text(unit.reason);
-  return `<li><h3>第 ${index+1} 组 · ${verdict(status)}</h3>${picturePending?'<p>本组有画面待核。</p>':''}${(notes.length?notes:[takeaway]).filter(Boolean).map(note=>`<p>${esc(note)}</p>`).join('')}</li>`;
+  const takeaway=publicCopy(checks.find(check=>check.question==='teaching_readback')?.answer)||publicCopy(unit.takeaway)||publicCopy(unit.reason);
+  return `<li><h3>第 ${index+1} 组 · ${verdict(status)}</h3>${picturePending?'<p>本组有画面待核。</p>':''}${(notes.length?notes:status==='ok'?[takeaway]:[]).filter(Boolean).map(note=>`<p>${esc(note)}</p>`).join('')}</li>`;
  });
  if(!focus&&!overall.length&&!groups.length)return '';
  return `<div class="review-summary">${focus?`<h3>整片主线 · ${verdict(whole.status)}</h3><p>${esc(focus)}</p>`:''}
@@ -69,7 +81,7 @@ export function humanBoardQuestions(board:ReviewBoardPlan){
  return byUnit;
 }
 export function humanReviewBoardPage(board:ReviewBoardPlan,data:Data,lint:Lint,_materials:ProjectDoc[]=[],references:VisualReferenceFrame[]=[],embedded=false,teachingExcerptUnit?:string,narrationDecisions:readonly PublishedNarrationDecision[]=[],generation?:Pick<import('./blueprint-review-board').BoardInput,
- 'qualityRules'|'generationCommit'|'generationTrackedChanges'|'executionGeneration'|'independentReview'>){
+ 'qualityRules'|'independentReview'>){
  const body=board.rows.filter(r=>r.stage==='original'||r.stage==='explanation'),unitIds=[...new Set(body.map(r=>r.unit_id))],questions=humanBoardQuestions(board);
  const productName=text(obj(data.analysis.product).name).trim();
  const title=embedded||!productName||/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu.test(productName)?'剪辑蓝图':productName;
@@ -294,7 +306,8 @@ export function humanReviewBoardPage(board:ReviewBoardPlan,data:Data,lint:Lint,_
     return `<div class="focused-explanation"><h3>讲解</h3>${replayGallery(views)}<div class="focused-copy">${[...copyById.values()].map(({l})=>`<div class="focused-line"><p class="meaning">${esc(l.zh)}</p><p class="narration" lang="ms">${esc(l.ms)}</p></div>`).join('')}<details class="picture-note"><summary>${embedded?'审核依据':'字幕与来源'}</summary>${stageList(run)}${[...copyById.values()].map(({r,l})=>`${sourceLink(r,index,originals)}${copy(r,[l])}`).join('')}</details>${pictureNotes(run)}</div></div>`;
    }
    const unresolved=run.filter(row=>row.replayIncomplete).map(row=>`原片 ${row.range?.join('–')} 秒的选段未取得全部画面。`);
-   const diagnostics=[...unresolved,...(position===reviewedRuns.findIndex(entry=>entry.run[0].stage==='explanation')?groupConflicts:[])];
+   const conflicts=position===reviewedRuns.findIndex(entry=>entry.run[0].stage==='explanation')?groupConflicts:[];
+   const diagnostics=[...unresolved,...(embedded&&conflicts.length?['同一画面有不同的标注，请核对。']:conflicts)];
    const conflictNote=diagnostics.length?`<aside class="questions"><h3>画面短标待核</h3>${diagnostics.map(conflict=>`<p>${esc(conflict)}</p>`).join('')}</aside>`:'';
    if(embedded)return conflictNote+run.map(r=>`<div class="explanation"><div><h3>讲解</h3>${strip(r,'explanation-strip',!groupConflicts.length)}</div><div class="explanation-copy">${r.lines.map(l=>`<div class="line-copy"><p class="meaning">${esc(l.zh)}</p><p class="narration" lang="ms">${esc(l.ms)}</p></div>`).join('')}<details class="picture-note"><summary>审核依据</summary>${sourceLink(r,index,originals)}${stageList([r])}${copy(r)}</details></div></div>`).join('');
    return conflictNote+run.flatMap(r=>r.lines.map(l=>`<div class="explanation"><div>${mock(r,l,!groupConflicts.length)}</div><div class="explanation-copy"><h3>讲解</h3>${sourceLink(r,index,originals)}${stageList([r])}${copy(r,[l])}${pictureNotes([r])}</div></div>`)).join('');
@@ -331,7 +344,7 @@ export function humanReviewBoardPage(board:ReviewBoardPlan,data:Data,lint:Lint,_
  const endingsHtml=endings.length?`<section class="delivery" data-card="endings"><h2>片尾</h2>${!embedded&&sharedCrop?'<aside class="questions"><p>两个达人结尾使用同一张原图与同一裁切。请分别核对合作条件与开拍参考是否已经体现。</p></aside>':''}<div class="ending-grid">${endingCards}</div></section>`:'';
  const durationSummary=lint.durations.map((d,i)=>`${audiences.get(d.variant)??endingLabel('',i)}约${d.estimated_total_seconds===null?'未知':Math.round(d.estimated_total_seconds)+'秒'}`).join('；');
  const review=generation?.independentReview;
- const reviewHtml=review?`<section class="delivery" data-card="independent-review"><h2>独立审核</h2>${review.notice?`<p>${esc(review.notice)}</p>`:''}${independentReviewSummary(review.judgment,unitIds,review.pendingPictures)}${review.original?`<details class="picture-note"><summary>本版审核原判（技术记录）</summary><pre>${esc(review.original)}</pre></details>`:''}</section>`:'';
+ const reviewHtml=review?`<section class="delivery" data-card="independent-review"><h2>独立审核</h2>${review.notice?`<p>${esc(review.notice)}</p>`:''}${independentReviewSummary(review.judgment,body,unitIds,review.pendingPictures)}</section>`:'';
  const payload=json({hash:board.candidate_sha256,mode:board.hash_mode}),pictures=json(board.rows.map(r=>r.frames.map((f,i)=>({jpeg:f.jpeg,label:frameLabel(r,i)}))));
  return`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; ${excerptUnit?'media-src blob:; ':''}script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'"><title>${embedded?`审核蓝图 · ${esc(title)}`:`人审版 · ${esc(title)} · ${revision}`}</title><style>
 .source-speech{margin:0 0 30px;padding:22px 24px;background:#f5f6f0;border-left:3px solid #a1ae95}.provenance-note{font-size:12px;color:#72806c}.speech-record{scroll-margin-top:24px;padding:14px 0;border-top:1px solid #dde3d5}.speech-time{font-size:12px;color:#64745e;margin-bottom:7px}.speech-meaning{font-size:18px;line-height:1.8;margin-bottom:8px}.source-ms{font-size:13px;color:#64745e}.source-ms p{margin:10px 0 0;white-space:pre-wrap}.source-link,.stage-translations{font-size:13px;color:#687565}.source-link a{color:#3f6d54;text-underline-offset:4px}.stage-translations{margin-bottom:14px}.label-copy h4{font-size:12px;font-weight:500;margin:0 0 6px}.label-copy ul{list-style:none;padding:0;margin:0}.label-copy li{margin:4px 0}.input-notice,.missing-translation{color:#8b591d;font-size:13px}.evidence-boundaries{font-size:13px;border-top:1px solid #e1e5da;padding-top:14px;margin-top:22px;color:#687565}.evidence-boundaries ul{padding-left:20px}.delivery-check{display:grid;grid-template-columns:1fr 1fr;gap:24px;border-top:1px solid #e1e5da;padding-top:20px;margin-top:20px;font-size:14px;overflow-wrap:anywhere}.delivery-check blockquote{margin:0;padding:0}.delivery-check blockquote>span{font-size:11px;color:#75826e}.delivery-check p{white-space:pre-wrap}.ending .delivery-check{grid-template-columns:1fr;gap:12px}.thumb-strip figure{margin:0;min-width:0}.thumb-strip figcaption{font-size:11px;color:#718069;margin-top:5px;text-align:center}.speech-record:target{background:#fff8e8;outline:2px solid #d5aa3e;outline-offset:6px}
@@ -389,5 +402,5 @@ h2{font-size:20px;font-weight:700;line-height:1.65;margin:2px 0 4px}h2>span{font
 .group-opinion{border:1px solid #e8e2d6;border-radius:12px;margin-top:14px;padding:9px 14px;font-size:13px}
 @media(max-width:700px){.ending-grid{grid-template-columns:1fr;gap:12px}.ending+.ending{padding-left:0;border:0}}
 `:''}
-</style></head><body><header>${embedded?'':'<p class="kicker">剪辑蓝图 · 人审版</p>'}<h1>${esc(title)}</h1><p class="overview">${unitIds.length}组教学 · ${new Set(body.flatMap(r=>r.line_ids)).size}句讲解${revisionLabel}${!embedded&&durationSummary?' · '+esc(durationSummary)+'（估算）':''}</p>${embedded?'':`<p class="version-note">这块板对应${revision}；稿子改过就要重新生成。示意图不代表实际成片或声音对位。</p><div class="identity"><label>核对现行稿件 <input id="candidate-file" type="file" accept=".json,application/json"></label><span id="freshness" role="status">未核对现行版本</span></div>`}</header><main>${openingHtml}${groups}${endingsHtml}${reviewHtml}${generation?.qualityRules?`<p class="version-note">蓝图规则 ${esc(generation.qualityRules)} · 启动提交 ${esc(generation.generationCommit?.slice(0,12)??'未记录')}${generation.generationTrackedChanges?' · 启动时有未提交改动':''}${generation.executionGeneration?.creatorRules?` · 达人教学规则 ${esc(generation.executionGeneration.creatorRules)} · 本版审核提交 ${esc(generation.executionGeneration.commit?.slice(0,12)??'未记录')}${generation.executionGeneration.trackedChanges?'（有未提交改动）':''}`:''}</p>`:''}</main>${embedded?'':'<footer><p>内部审稿使用，不发给达人。截图依照登记范围抽取，动作连续性与实际字幕可读性仍需看成片。</p></footer>'}<dialog id="zoom"><button id="close">关闭</button><div id="zoom-body" class="zoom-frames"></div></dialog>${reviewBoardInteractions(payload,pictures,!embedded,true)}${sourceLinksScript}${replayScript}${excerptUnit?excerptScript:''}${embedded?opinionsScript:''}</body></html>`;
+</style></head><body><header>${embedded?'':'<p class="kicker">剪辑蓝图 · 人审版</p>'}<h1>${esc(title)}</h1><p class="overview">${unitIds.length}组教学 · ${new Set(body.flatMap(r=>r.line_ids)).size}句讲解${revisionLabel}${!embedded&&durationSummary?' · '+esc(durationSummary)+'（估算）':''}</p>${embedded?'':`<p class="version-note">这块板对应${revision}；稿子改过就要重新生成。示意图不代表实际成片或声音对位。</p><div class="identity"><label>核对现行稿件 <input id="candidate-file" type="file" accept=".json,application/json"></label><span id="freshness" role="status">未核对现行版本</span></div>`}</header><main>${openingHtml}${groups}${endingsHtml}${reviewHtml}</main>${embedded?'':'<footer><p>内部审稿使用，不发给达人。截图依照登记范围抽取，动作连续性与实际字幕可读性仍需看成片。</p></footer>'}<dialog id="zoom"><button id="close">关闭</button><div id="zoom-body" class="zoom-frames"></div></dialog>${reviewBoardInteractions(payload,pictures,!embedded,true)}${sourceLinksScript}${replayScript}${excerptUnit?excerptScript:''}${embedded?opinionsScript:''}</body></html>`;
 }
