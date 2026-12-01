@@ -26,6 +26,7 @@ test('a fixed-project board restores both drafts and keeps confirm blocked on re
   const context=page.context()
   await context.route('**/api/clipmentor/intake',route=>route.fulfill({json:{receipt:{projectId:'review-fixture',assets}}}))
   let revision='board-one'
+  let businessCheck=false
   await context.route(production,route=>{
     if(route.request().method()==='POST')return route.fulfill({json:{opinionPlacements:[{index:0,unitId:'two',label:'第 2 组'}]}})
     const view=new URL(route.request().url()).searchParams.get('view')
@@ -41,10 +42,17 @@ test('a fixed-project board restores both drafts and keeps confirm blocked on re
         });
       </script>`})
     return route.fulfill({json:{task:{...base,taskId:'board-task',status:'awaiting_blueprint',stage:'copy_review',blueprintRevision:revision,
-      boardIdentity:revision,inheritedBlueprint:{revision:'v3-57b78e4e',fields:['口播原句与对应画面','事实边界']},canConfirmBlueprint:true,dualBlueprint:true,reviewGroups:groups}}})
+      boardIdentity:revision,inheritedBlueprint:{revision:'v3-57b78e4e',fields:['口播原句与对应画面','事实边界']},
+      canConfirmBlueprint:!businessCheck,blueprintMessage:businessCheck?'请核对片尾的佣金等合作数字。':undefined,dualBlueprint:true,reviewGroups:groups}}})
   })
   await page.goto('/')
   await expect(page.getByText('沿用 v3-57b78e4e 确认。已带入 口播原句与对应画面、事实边界。',{exact:true})).toBeVisible()
+  businessCheck=true
+  await page.reload()
+  await expect(page.getByText('请核对片尾的佣金等合作数字是否正确。',{exact:true})).toBeVisible()
+  await expect(page.getByRole('button',{name:'确认蓝图，开始制作'})).toBeDisabled()
+  businessCheck=false
+  await page.reload()
   const board=page.frameLocator('iframe[title="人审版蓝图"]')
   const group=board.getByRole('textbox',{name:'第 2 组意见'})
   const overall=page.getByLabel('整体意见',{exact:true})

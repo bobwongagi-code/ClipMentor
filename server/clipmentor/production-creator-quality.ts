@@ -7,6 +7,7 @@ import { originalPlaybackRanges } from '../../src/clipmentor/source-breakdown';
 import { hasConciseFilmingChoice } from '../../src/clipmentor/teaching-selection';
 import type { ProjectDoc } from '../../src/editor/types';
 import { creatorExemplarCards, creatorExemplars, creatorJudgment, legacyCreatorExamples } from './creator-exemplar-cards';
+import { confirmedPicturePhases } from './production-source-policy';
 
 export const creatorQualityVersion = 'creator-teaching-v1';
 const copyGroupQuestions = [...creatorGroupQuestions,'evidence_boundary','copy_form','picture_support'] as const;
@@ -175,11 +176,6 @@ export interface CreatorConfirmedReference {
   originalSha256: string;
   salesSha256: string;
   groups: GroupReference[];
-}
-
-export function confirmedPicturePhases(pictures:GroupReference['pictures'],duration=Infinity){
-  return (pictures??[]).filter(picture=>picture.source_range_seconds[1]<=duration
-    &&!picture.selected?.some(selection=>selection.source_range_seconds[1]>duration));
 }
 
 export function hasConfirmedPictureReferences(reference:CreatorConfirmedReference,duration?:number){

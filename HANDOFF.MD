@@ -97,6 +97,14 @@
 - 检查点 17 原回执在旧代码复现导入 86 条观察后退回整稿。修后同一段回放保留全部口播、画面计划与片尾，进入绑定同一修订的独审发送入口，模型调用和返修为 0。中断复验可从已写入的证据精确恢复检查点，拒绝认领别处的工程改动。新版工作台实显候选、片头三项及第 2 组四图总览，第 3 组短标冲突仍待核。此次未重跑正式任务，修后的首稿质量待一次实际送审验证。[修前回放](/Users/wangbo5/.openchatcut/clipmentor-jd-handoff.Yyj2dhtY/red-replay.json) · [修后回放](/Users/wangbo5/.openchatcut/clipmentor-jd-handoff.Yyj2dhtY/green-replay.json) · [新版审片页读回](/Users/wangbo5/.openchatcut/clipmentor-jd-handoff.Yyj2dhtY/browser-readback.json)
 - 再做三轮复审。新格式的确认稿登记保留 `detail_source_ranges` 的实际窗、用途和短标，也保留明确无标的选择。旧独审格式补审可凭原版本和送图摘要接回一次，新请求带当前确认稿对照，串稿仍拒绝。短标冲突的组发送无标原图供口播对照，画面维持待核。用 `v3-9ba7a5ed` 零调用复验，第 1、2 组的 21 张图及摘要一致，第 3 组补入 57.4 秒和 59 秒两张无标原图，59 秒只发送一次，即使审核把这张图标为通过，系统仍保留画面待核。正式任务、已确认稿与原判保留。[确认稿登记反例](/Users/wangbo5/.openchatcut/clipmentor-three-reviews.1B41prxE/round1-red.log) · [旧补审反例](/Users/wangbo5/.openchatcut/clipmentor-three-reviews.1B41prxE/round2-red.log) · [JUDYDOLL 送图复验](/Users/wangbo5/.openchatcut/clipmentor-three-reviews.1B41prxE/judydoll-replay.json)
 
+### JUDYDOLL 隔离蓝图交付验收
+
+| 已交付 | 已验证的中间步骤 | 未验证 |
+| --- | --- | --- |
+| `v3-877603a8` 在隔离工作台显示三组教学和同一版独审原判。以 `a5f014a6` 实际独审一次，29 张图，三组原判通过，自动返修 0。页面原判与已核验文件逐字一致。 | 作者入口与独审均读到 `v3-57b78e4e` 原句、画面和事实边界。第 1 组举盒认品与双盘同框理由、第 3 组示范后换到无遮挡斜侧的依据可按原文核对。工作台显示实际继承的四项。 | 合作海报佣金及条件需人工核对。维护抽查发现原判给的细节有一部分来自画面，第 1 组口播明说棕色对盘号，未直接说比较深浅，第 2 组口播讲工具和脸部同框，未交代分部位挑短镜头。已明确后续独审区分口播教到的取舍和附图可见细节，该提示尚未再跑。 |
+
+- 三轮对抗复审覆盖登记与异源隔离、原判及无图反例、实际工作台交付。修复了继承字段展示可误报、关系通过可掩盖教学具体度缺项、已进入人工核对的商业提示在后台和前端被显示成蓝图检查暂停。原稿和独审原判照存，正式工作台 337 份项目与任务文件复核一致。验收口径沿用本节的工作台和同版原判要求。[隔离工作台](http://127.0.0.1:5188/) · [实际独审原判](/Users/wangbo5/.openchatcut/clipmentor-delivery-closeout.nGNSQtfW/JUDYDOLL-v3-877603a8-本轮独审原判.txt) · [作者与审核输入](/Users/wangbo5/.openchatcut/clipmentor-delivery-closeout.nGNSQtfW/作者实际入口与独审输入.json) · [工作台回读](/Users/wangbo5/.openchatcut/clipmentor-delivery-closeout.nGNSQtfW/工作台修后.json)
+
 ## 维护入口
 
 - [蓝图验收与阅片指南](docs/clipmentor-blueprint-review.md)

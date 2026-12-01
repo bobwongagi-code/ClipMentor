@@ -70,7 +70,7 @@ const sameDraft=(first:unknown,second:unknown)=>JSON.stringify(first)===JSON.str
 const serviceUnavailable = '制作暂时不可用，已保存的内容不受影响。'
 const materialsUnavailable = '请确认四份素材都齐全，并且能打开。'
 const boardRequestTimeout = 30_000
-const publicBlueprintNotices=new Set<string>(Object.values(blueprintNotices))
+const publicBlueprintNotices=new Set<string>([...Object.values(blueprintNotices),reviewMessages.commission])
 const reviewCopy:Record<string,string>={
   [reviewMessages.analysisPaused]:'原片分析暂停了，素材都在，无需重传。',
   [reviewMessages.paused]:'已暂停，进度已保存，无需重新上传。',

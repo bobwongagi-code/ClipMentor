@@ -763,9 +763,9 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
         :undefined;
       const blueprintMessage=subject?.notice??(!blueprintRevision||canConfirmBlueprint||!dualBlueprint&&canApproveBlueprint?undefined
         :task?.repairContext?.pending_blueprint_feedback?(running||queued?blueprintNotices.saved:blueprintNotices.paused)
+        :needsHuman?reviewMessages.commission
         :atLimit||dualBlueprint&&!canConfirmBlueprint&&!!task&&task.attempts.model>=task.input.budget.model?blueprintNotices.checkStopped
         :!previewReviewAvailable?blueprintNotices.service
-        :needsHuman?undefined
         :stopReason||task&&needsSourceRequirementsMaintenance(task)?blueprintNotices.checkStopped
         :blueprintNotices.checking);
       let attachments:Array<{assetId:string;fileName:string}>=[],deliveryUnavailable=false;

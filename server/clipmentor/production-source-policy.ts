@@ -2,7 +2,7 @@ import type {ProjectDoc} from '../../src/editor/types';
 import type {ProductionTask} from './production-task';
 import type {SourceBreakdown} from '../../src/clipmentor/source-breakdown';
 import {digestValue} from '../agent-runs/store-values';
-import {confirmedPicturePhases} from './production-creator-quality';
+import type {CreatorConfirmedReference} from './production-creator-quality';
 
 import {parseProductionSourceCriteria,sourceTeachingCriterion,type SourceAssetBinding,type SourceClosingStatus} from '../../shared/clipmentor-handoff';
 
@@ -44,6 +44,11 @@ export function frozenTeachingTopics(doc:ProjectDoc,task:{input:Pick<ProductionT
    ...(declaration.reviewGroupCount!==undefined?{reviewGroupCount:declaration.reviewGroupCount}:{})}:{
    main:declaration.main,background:declaration.background,mainRanges:declaration.mainRanges,backgroundRanges:declaration.backgroundRanges}),
   closingStatus:declaration.closing.status,closing:declaration.closing.note,closingEvidenceRange:declaration.closing.evidenceRange};
+}
+
+export function confirmedPicturePhases(pictures:CreatorConfirmedReference['groups'][number]['pictures'],duration=Infinity){
+ return (pictures??[]).filter(picture=>picture.source_range_seconds[1]<=duration
+  &&!picture.selected?.some(selection=>selection.source_range_seconds[1]>duration));
 }
 
 /** Intake registration cannot grant approval. The editor's blueprint approval binds the actual selected teaching. */
