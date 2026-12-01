@@ -262,9 +262,11 @@ export function planReviewBoards(input:BoardInput,variant?:string):{plans:Review
    const picks=binding&&useScopedRanges?selectedRanges.flatMap(value=>{
     const entry=obj(value),slice=window(entry.source_range_seconds);
     if(!slice||slice[1]>duration)return [];
-    // A short label is only a locator when the saved selection names it.
-    // Order or equal counts cannot bind a label to a different shot.
-    const shortLabel=matchingContextLabel(labels,entry.purpose);
+    // Historical windows predate explicit label bindings. New unlabeled windows store null.
+    const selectedLabel=obj(entry.short_label);
+    const shortLabel=Object.hasOwn(entry,'short_label')
+     ?labels.find(label=>label.zh&&label.ms===selectedLabel.ms&&label.zh===selectedLabel.zh)
+     :matchingContextLabel(labels,entry.purpose);
     const frame=contextReviewFrame(slice,fps,duration,!!shortLabel);
     if(frame===undefined)return [];
     const sample={...samples([frame])[0],...(slice[0]===slice[1]?{seekSeconds:slice[0]}:{})};

@@ -1811,7 +1811,7 @@ export async function productionAuthorTaskData(task:ProductionTask,doc:ProjectDo
     +'若给出 approvedPictures，使用当前 sourceAssetId 回看对应窗，先看旧稿让观众看哪里、为什么能看懂，再决定本版画面。可以换同源片段；在现有画面计划里交代替代窗怎样保住读图任务。档案说明是取舍参考，不能替代对当前画面的核对。'
     +('reviewViews' in frozenTopics&&frozenTopics.reviewViews?.length?
      '同一组正式画面须覆盖 requiredReviewViews。给每处选所登记证据内的实际窗，用 labels、labels_zh 保存同一对短标。'
-      +(checked?.firstCopy?'在对应讲解画面的细节用途写该短标。':'在该句对应 phase.context_source_ranges 的 purpose 明确写该短标。')
+      +(checked?.firstCopy?'在对应讲解画面的 detail 中用 window_choice 选窗，用 label_choice 选本句短标序号。':'在该句对应 phase.context_source_ranges 的 purpose 明确写该短标。')
       +'不同部位分别登记。不能把动作照片写成连续播放。':'')}:{}),
   ...(task.sharedProduction?.prepared?{sharedBody:{end_frame:task.sharedProduction.endFrame,
    instruction:'片头和教学主体已从同批另一版本复用，实际时间线中此前的画面、音频、字幕和样式全部保持。只为本版本补齐片尾，不能重新剪主体、重复配同文音频或改动前段。'}}:{}),

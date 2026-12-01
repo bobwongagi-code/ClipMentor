@@ -429,7 +429,8 @@ function rangesCover(ranges: Array<[number, number]>, target: [number, number], 
 
 export interface CopySourceBinding {
   evidence_source_ranges: Array<{ segment_id: string; source_range_seconds: [number, number] }>;
-  context_source_ranges: Array<{ segment_id: string; source_range_seconds: [number, number]; purpose: string }>;
+  context_source_ranges: Array<{ segment_id: string; source_range_seconds: [number, number]; purpose: string;
+    short_label?: {ms: string; zh: string} | null }>;
 }
 
 /** Native clips can split a reviewed choice and use extra context. Each
@@ -463,16 +464,20 @@ export function copyLineSourceBinding(b: SourceBreakdown, unit: SourceBreakdown[
     if ((split && phase?.mode !== 'explanation') || !range(phaseRange)
       || phaseRange[0] < window[0] || phaseRange[1] > window[1]) return null;
     const selectedIds = new Set<string>();
-    const readRange = (c: unknown) => {
-      if (!row(c) || Object.keys(c).some(key => !['segment_id', 'source_range_seconds', 'purpose'].includes(key))
+    const readRange = (c: unknown): CopySourceBinding['context_source_ranges'][number] | null => {
+      if (!row(c) || Object.keys(c).some(key => !['segment_id', 'source_range_seconds', 'purpose', 'short_label'].includes(key))
         || !text(c.segment_id) || !text(c.purpose) || !Array.isArray(c.source_range_seconds) || c.source_range_seconds.length !== 2
         || !c.source_range_seconds.every(n => typeof n === 'number' && Number.isFinite(n))) return null;
+      const label = row(c.short_label) && text(c.short_label.ms) && text(c.short_label.zh)
+        ? {ms: c.short_label.ms, zh: c.short_label.zh} : null;
+      if (c.short_label != null && !label) return null;
       const segment = b.segments.find(s => s.segment_id === c.segment_id);
       const [start, end] = c.source_range_seconds as [number, number];
       if (!segment || !unit.explanation_segment_ids.includes(segment.segment_id) || end < start
         || start < segment.source_range_seconds[0] || start >= segment.source_range_seconds[1] || end > segment.source_range_seconds[1]
         || start < phaseRange[0] || end > phaseRange[1]) return null;
-      return {segment_id: segment.segment_id, source_range_seconds: [start, end] as [number, number], purpose: c.purpose};
+      return {segment_id: segment.segment_id, source_range_seconds: [start, end], purpose: c.purpose,
+        ...(c.short_label === undefined ? {} : {short_label: label})};
     };
     const declared = phase?.context_source_ranges;
     if (declared !== undefined && !Array.isArray(declared)) return null;

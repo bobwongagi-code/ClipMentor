@@ -129,13 +129,22 @@ try{
    assert.match(board,/data-show="recap" aria-pressed="false">总览/u);
   }
   // First-copy details keep the main phase and must surface the same named views.
-  phase.detail_source_ranges=phase.context_source_ranges;
+  phase.detail_source_ranges=phase.context_source_ranges.map((entry:Record<string,unknown>,index:number)=>({
+   ...entry,purpose:'翻开后看外观，不提前显示另一处短标',short_label:{ms:labels[index],zh:line.labels_zh[index]},
+  }));
   delete phase.context_source_ranges;
   const directPlans=planReviewBoards(input(doc)).plans;
   assert.deepEqual(requiredReviewViewIssues(directPlans,[
    {labelZh:'翻开',labelMs:labels[0],range:[11.5,14],kind:'moving'},
    {labelZh:'外观',labelMs:labels[1],range:[20,23.5],kind:'moving'},
   ]),{unitIds:[unit.unit_id],missing:[]});
+  phase.detail_source_ranges[0].short_label=null;
+  phase.detail_source_ranges[0].purpose=labels[0];
+  phase.detail_source_ranges[1].short_label={ms:labels[0],zh:line.labels_zh[1]};
+  phase.detail_source_ranges[1].purpose=labels[1];
+  const unlabeled=planReviewBoards(input(doc)).plans[0].rows.find(row=>row.line_ids.includes(line.id))!;
+  assert.deepEqual(unlabeled.replayFrames?.map(frame=>frame.selection?.shortLabel).filter(Boolean),[],
+   'an intentional omission or stale pair does not fall back to prose');
   delete phase.detail_source_ranges;
   const {inspectReviewReplay}=await import('./blueprint-review-board-human-context');
   const second=346/30;

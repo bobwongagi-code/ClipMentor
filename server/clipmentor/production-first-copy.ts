@@ -3,6 +3,7 @@ import {isDeepStrictEqual} from 'node:util';
 import Ajv from 'ajv';
 import type {AgentToolSchema} from '../../src/agent/tool-schema';
 import type {ProjectDoc} from '../../src/editor/types';
+import {labelTranslationsShape} from '../../src/clipmentor/author-translations';
 import {teachingCaptionLines} from './production-teaching-edits';
 import {blueprintSourceSample} from './blueprint-review-board';
 import {movingWindowFrameBounds} from './blueprint-review-board-human-context';
@@ -25,9 +26,12 @@ const cue = shape({text: nonempty, enter: nonempty, exit: nonempty, zh: nonempty
 const line = shape({narration_ms: nonempty, zh: nonempty, point_choices: {...list(choice, 1), uniqueItems: true,
   description: 'Select registered evidence points in this group.'},
   cue, caption_lines: list(nonempty, 1), ...labels}, ['narration_ms', 'zh', 'point_choices', 'cue']);
+const detail = shape({window_choice: choice, purpose: nonempty,
+  label_choice: describedChoice('For a named demonstration, select the 1-based index in the chosen sentence’s labels and labels_zh. Omit for an unlabeled window. Purpose is prose, never a label selector.')},
+  ['window_choice', 'purpose']);
 const phase = shape({window_choice: describedChoice('Select the main registered window.'), picture: nonempty,
   sentence: describedChoice('Omit for original sound. For explanation, select the 1-based index in lines.'),
-  detail: {...list(shape({window_choice: choice, purpose: nonempty})),
+  detail: {...list(detail),
     description: 'Optional focus within the selected explanation window. The main window stays in place.'}}, ['window_choice', 'picture']);
 const assetRef = shape({asset_id: choice});
 const fraction = {type: 'number', minimum: 0, maximum: 1};
@@ -64,7 +68,8 @@ const validate = new Ajv({allErrors: true, strict: false}).compile(firstCopySche
 
 type DraftLine = {narration_ms: string; zh: string; point_choices: number[]; cue: Cue; caption_lines?: string[];
   labels?: string[]; labels_zh?: string[]};
-type Picture = {window_choice: number; picture: string; sentence?: number; detail?: {window_choice: number; purpose: string}[]};
+type Picture = {window_choice: number; picture: string; sentence?: number;
+  detail?: {window_choice: number; purpose: string; label_choice?: number}[]};
 type DraftDelivery = {section_id: string; line: Omit<DraftLine, 'zh'|'point_choices'|'cue'> & {meaning_zh: string};
   evidence_ids: string[]; picture: {asset_id: string; description: string; crop?: Row; layout?: Row}};
 type Draft = {lines: DraftLine[]; phases: Picture[]; original_cue: Cue; conclusion_sentence?: number;
@@ -155,7 +160,7 @@ function describeFirstCopyFields(schema: Row): string {
 const firstCopyModelDescription = [
   firstCopyDescription,
   'set_copy_candidate input ' + describeFirstCopyFields(firstCopySchema),
-  ...[line, phase, record, firstCopySchema].flatMap(schema =>
+  ...[line, phase, detail, record, firstCopySchema].flatMap(schema =>
     Object.entries(schema.properties as Record<string, Row>).flatMap(([name, field]) =>
       typeof field.description === 'string' ? [name + ': ' + field.description] : [])),
   'List phases in playback order.',
@@ -302,11 +307,20 @@ function resolveFirstCopy(doc: ProjectDoc, groups: ReturnType<typeof groupChoice
     const outside = details.find(({window_choice}) => !options.includes(window_choice));
     if (outside)
       return fail('first_copy_window_detail', `第 ${phase.sentence} 句的画面 ${index + 1} 中，细节窗请选择讲解窗 ${phase.window_choice} 清单中的编号 ${options.join('、')}。`);
+    const detailRanges = [];
+    for (const {window, window_choice, purpose, label_choice} of details) {
+      let short_label = null;
+      if (label_choice !== undefined) {
+        const ms = sentence.labels?.[label_choice - 1], zh = sentence.labels_zh?.[label_choice - 1];
+        if (!ms?.trim() || !zh?.trim() || !labelTranslationsShape(sentence.labels_zh, sentence.labels))
+          return fail('first_copy_window_label', `第 ${phase.sentence} 句的细节窗 ${window_choice} 请选择本句已有的一对马来语和中文短标编号。`);
+        short_label = {ms, zh: zh.trim()};
+      }
+      detailRanges.push({segment_id: window.segment.segment_id, source_range_seconds: window.seconds, purpose, short_label});
+    }
     ranges[phase.sentence! - 1].push(source_range_seconds);
     phases.push({...picture, line_id: sentence.id, point_ids: sentence.point_ids,
-      ...(details.length ? {detail_source_ranges: details.map(({window, purpose}) => ({
-        segment_id: window.segment.segment_id, source_range_seconds: window.seconds, purpose,
-      }))} : {})});
+      ...(detailRanges.length ? {detail_source_ranges: detailRanges} : {})});
   }
   if (ranges.some(windows => !windows.length)) return fail('first_copy_sentence_window', '每句口播须选对应的讲解窗口。');
   const conclusion = draft.conclusion_sentence === undefined ? undefined : content[draft.conclusion_sentence - 1];

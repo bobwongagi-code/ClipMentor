@@ -13,7 +13,7 @@ import type { AgentContext } from '../agent/context';
 import type { ProjectDoc } from '../editor/types';
 import regression from './fixtures/copy-review-blind-20261019.json';
 import teachingRegression from './fixtures/copy-teaching-blind-v2-20261019.json';
-import { checkSourceBreakdown, copyLineSourceBinding, breakdownPointEvidence, originalPlaybackRanges, groupedPlaybackRelations, PicturePlanIssue, plannedRevisits, registeredRevisitRanges, type PlannedRevisits, type SourceBreakdown } from './source-breakdown';
+import { checkSourceBreakdown, copyLineSourceBinding, breakdownPointEvidence, originalPlaybackRanges, groupedPlaybackRelations, PicturePlanIssue, plannedRevisits, registeredRevisitRanges, type CopySourceBinding, type PlannedRevisits, type SourceBreakdown } from './source-breakdown';
 
 export const COPY_REVIEW_PROTOCOL = 'creator-copy-v2';
 // Included in the subject digest: old approvals cannot silently certify changed review criteria.
@@ -552,7 +552,7 @@ export interface TeachingPicturePlan {
   explanation_source_ranges: Array<[number, number]>;
   line_source_ranges: Array<{ line_id: string; source_range_seconds: [number, number];
     evidence_source_ranges?: Array<{ segment_id: string; source_range_seconds: [number, number] }>;
-    context_source_ranges?: Array<{ segment_id: string; source_range_seconds: [number, number]; purpose: string }>;
+    context_source_ranges?: CopySourceBinding['context_source_ranges'];
   }>;
   registered_revisits: Array<{ from_source_range: [number, number]; to_source_range: [number, number] }>;
   revisit_plan?: PlannedRevisits;
@@ -569,7 +569,8 @@ const PLAN_FIELDS = {
   composition: ['canvas', 'detail', 'caption_policy', 'comparison_detail'],
   phases: ['line_id', 'point_ids', 'source_seconds', 'source_range_seconds', 'segment_ids', 'picture', 'purpose', 'mode',
     'audio_seconds', 'duration_seconds', 'duration_frames', 'capacity', 'constraints', 'context_source_ranges', 'detail_source_ranges'],
-  context_source_ranges: ['segment_id', 'source_range_seconds', 'purpose'],
+  context_source_ranges: ['segment_id', 'source_range_seconds', 'purpose', 'short_label'],
+  short_label: ['ms', 'zh'],
   viewer_stage_cues: ['scope', 'layout', 'original', 'revisit', 'handoff'],
   layout: ['original', 'revisit', 'safe_area', 'placement', 'height_fraction'],
   original: ['text', 'zh', 'enter', 'exit'],
@@ -586,6 +587,7 @@ const PLAN_CHILDREN: Partial<Record<PlanContainer, Record<string, { container: P
     original_playback: { container: 'original_playback' }, visual_only_points: { container: 'visual_only_points', many: true } },
   phases: { context_source_ranges: { container: 'context_source_ranges', many: true },
     detail_source_ranges: { container: 'context_source_ranges', many: true } },
+  context_source_ranges: { short_label: { container: 'short_label' } },
   viewer_stage_cues: { layout: { container: 'layout' }, original: { container: 'original' }, revisit: { container: 'revisit', many: true } },
   original_playback: { person_visual_only: { container: 'person_visual_only' } },
 };
@@ -610,6 +612,7 @@ function reviewablePlan(value: unknown, container: PlanContainer = 'root', curre
     }
     if(container==='composition'&&(key==='caption_policy'||key==='comparison_detail'))
       return text(entry)?[[key,entry]]:[];
+    if (container === 'context_source_ranges' && key === 'short_label' && entry === null) return [[key, entry]];
     const child = PLAN_CHILDREN[container]?.[key];
     if (child) {
       if (child.many) {
@@ -790,6 +793,7 @@ function picturePlanShape(v: unknown) {
     && Array.isArray(v.line_source_ranges) && v.line_source_ranges.every((l) => row(l) && text(l.line_id) && sourceRangeShape(l.source_range_seconds)
       && (l.evidence_source_ranges === undefined || (Array.isArray(l.evidence_source_ranges) && l.evidence_source_ranges.length > 0 && l.evidence_source_ranges.every((r) => row(r) && text(r.segment_id) && sourceRangeShape(r.source_range_seconds))))
       && (l.context_source_ranges === undefined || (Array.isArray(l.context_source_ranges) && l.context_source_ranges.every((r) => row(r) && text(r.segment_id) && text(r.purpose)
+        && (r.short_label == null || row(r.short_label) && text(r.short_label.ms) && text(r.short_label.zh))
         && Array.isArray(r.source_range_seconds) && r.source_range_seconds.length === 2 && r.source_range_seconds.every((n) => typeof n === 'number' && Number.isFinite(n))
         && r.source_range_seconds[0] >= 0 && r.source_range_seconds[0] <= r.source_range_seconds[1]))))
     && Array.isArray(v.registered_revisits) && v.registered_revisits.every((r) => row(r) && sourceRangeShape(r.from_source_range) && sourceRangeShape(r.to_source_range))
@@ -1026,7 +1030,8 @@ export function buildCopyTeachingReviewRequest(cases: Array<{ case_id: string; p
         explanation_source_ranges: u.picture_plan.explanation_source_ranges.map((r) => [...r] as [number, number]),
         line_source_ranges: u.picture_plan.line_source_ranges.map((l) => ({ line_id: l.line_id, source_range_seconds: [...l.source_range_seconds] as [number, number],
           ...(l.evidence_source_ranges ? { evidence_source_ranges: l.evidence_source_ranges.map((r) => ({ segment_id: r.segment_id, source_range_seconds: [...r.source_range_seconds] as [number, number] })) } : {}),
-          ...(l.context_source_ranges ? { context_source_ranges: l.context_source_ranges.map((r) => ({ segment_id: r.segment_id, source_range_seconds: [...r.source_range_seconds] as [number, number], purpose: r.purpose })) } : {}),
+          ...(l.context_source_ranges ? { context_source_ranges: l.context_source_ranges.map((r) => ({ segment_id: r.segment_id, source_range_seconds: [...r.source_range_seconds] as [number, number], purpose: r.purpose,
+            ...(r.short_label === undefined ? {} : {short_label: r.short_label && {ms: r.short_label.ms, zh: r.short_label.zh}}) })) } : {}),
         })),
         registered_revisits: u.picture_plan.registered_revisits.map((r) => ({ from_source_range: [...r.from_source_range] as [number, number], to_source_range: [...r.to_source_range] as [number, number] })),
         ...(u.picture_plan.revisit_plan ? { revisit_plan: structuredClone(u.picture_plan.revisit_plan) } : {}),

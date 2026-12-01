@@ -66,7 +66,8 @@ const host=createServer(async(req,res)=>{
  }
  const chunks:Buffer[]=[];
  for await(const chunk of req)chunks.push(Buffer.from(chunk));
- const body=JSON.parse(Buffer.concat(chunks).toString()) as {messages:Array<{role:string;content:string}>};
+ const body=JSON.parse(Buffer.concat(chunks).toString()) as {messages:Array<{role:string;content:string}>;
+  tools?:Array<{function:{name:string;description:string}}>};
  const user=body.messages.find(message=>message.role==='user')!;
  const data=JSON.parse(typeof user.content==='string'?user.content:
   (user.content as Array<{type:string;text:string}>).filter(part=>part.type==='text').at(-1)!.text);
@@ -88,6 +89,8 @@ const host=createServer(async(req,res)=>{
    let tool:{name:string;args:Record<string,unknown>}|undefined;
    if(draftAttempt.projected){
     assert.equal(data.firstCopyGroups[0].group,1);
+    const saveTool=body.tools?.find(tool=>tool.function.name==='revise_clipmentor_analysis');
+    assert.match(saveTool?.function.description??'',/label_choice: For a named demonstration.*chosen sentence/);
     assert.doesNotMatch(JSON.stringify([data.goal,data.revisitPlanning,data.teachingPresentation,data.creatorEditRubric,
       data.sourceObservationPlan,data.narrationBrief?.instruction,data.selectionAdviceInstruction,
       data.creatorQuality?.instruction,data.creatorQuality?.narration_relationships?.instruction]),
@@ -97,10 +100,11 @@ const host=createServer(async(req,res)=>{
     const cue={text:'Ulasan',enter:'切入时显示',exit:'讲解结束时收起'};
     const choice=group.windows.find((item:{original:boolean;explanation:boolean})=>item.original&&item.explanation).choice;
     const detail=group.windows.find((item:{seconds:number[]})=>item.seconds[0]===0&&item.seconds[1]===3.5).choice;
-    const record={lines:[{narration_ms:draftLine.narration_ms,zh:draftLine.zh,point_choices:[1],cue}],
+    const record={lines:[{narration_ms:draftLine.narration_ms,zh:draftLine.zh,point_choices:[1],cue,
+     labels:['Sisi hidung','Pipi'],labels_zh:['鼻侧','脸颊']}],
      phases:[{window_choice:choice,picture:'保留原片'},
       {window_choice:choice,picture:'回看同框中的鼻侧和刷子',sentence:1,
-       detail:[{window_choice:detail,purpose:'刷子和鼻侧同框的局部'}]}],
+       detail:[{window_choice:detail,purpose:'刷子和鼻侧同框，别提前覆盖脸颊',label_choice:1}]}],
      original_cue:{...cue,text:'Video asal'},conclusion_sentence:1,line_guidance:firstDraft.line_guidance};
     if(previous)draftAttempt.receipts.push(JSON.parse(previous.content));
     if(draftAttempt.projected==='save'&&returned.length===0){
@@ -719,7 +723,8 @@ try{
    assert.equal(plan.creator_conclusion_line_id,candidate.lines[0].id);
    assert.equal(plan.phases[1].line_id,candidate.lines[0].id);
    assert.deepEqual(plan.phases[1].detail_source_ranges,
-    [{segment_id:'fixture-segment',source_range_seconds:[0,3.5],purpose:'刷子和鼻侧同框的局部'}]);
+    [{segment_id:'fixture-segment',source_range_seconds:[0,3.5],purpose:'刷子和鼻侧同框，别提前覆盖脸颊',
+     short_label:{ms:'Sisi hidung',zh:'鼻侧'}}]);
    const projectedPlan=(await copyTeachingPacketFromDoc(saved!.doc)).units[0].picture_plan!;
    assert.deepEqual(projectedPlan.line_source_ranges[0].evidence_source_ranges,
     [{segment_id:'fixture-segment',source_range_seconds:[0,4.5]}]);
