@@ -85,6 +85,12 @@
 - 真实 worker 回归先复现首稿已保存、后续作者请求中断时检查点仍指向旧版。复用已有确认当前编辑器提交的读回逻辑，修后工作台读回已保存版本和原停机。尚未完成的蓝图继续显示停机。模拟另一份更新的工程保存，检查点仍保留原归属。[修前失败](/Users/wangbo5/.openchatcut/clipmentor-first-handoff.yjwv3Q3e/checkpoint-red.log) · [工作台读回复验](/Users/wangbo5/.openchatcut/clipmentor-first-handoff.yjwv3Q3e/panel-checkpoint.log)
 - Green Makes 原判和实际第 16 张图的哈希一致，图像识别误判与口播遗漏分别保留。窗口局部复审原判只点名 U03 画面入点，其余三组和口播维持原判。复放已有测试确认跨组图索引不能开出返修权限。[档案交接复核](/Users/wangbo5/.openchatcut/clipmentor-first-handoff.yjwv3Q3e/Green-Makes-三个交接点复核.json)
 
+### JUDYDOLL 从素材复验（2026-12-01）
+
+- 常规工作台用四份相同素材新建任务，加载 `298b3b08`，继承 `v3-57b78e4e`。162 秒进入蓝图，三组口播和画面、分镜 13 行、第 2 组四处短标均已保存。首次分镜构建误拒第 491 帧，登记 `16.3666666667` 秒与原帧 `491/30` 仅差小数舍入。原样副本复现，仅对齐该证据时刻后全部 13 行通过分镜来源校验。
+- 自动返修 1 次后停在检查点 14，当前保存候选 `v3-bcd0ddd4`，工作台检查点与工程版本相符，三组稿沿用首次写入。已合作片尾仍缺绑定，未进入完整候选独审。还需单独解决分镜或片尾返修回到旧整组口播提交格式、同类拒绝重复八次的问题。既有任务的 314 份状态文件保持一致，任务列表只新增本项目。[实际终态](/Users/wangbo5/.openchatcut/clipmentor-jd-from-materials.SEKdelHJ/执行验收.json) · [精度复现](/Users/wangbo5/.openchatcut/clipmentor-jd-from-materials.SEKdelHJ/分镜时间精度复现.json)
+- 本地修复将已绑定帧与登记窗口按帧坐标比较，只吸收小数舍入。来源哈希、帧与抽帧回执绑定及真实越界继续核验。旧失败稿和最终保存稿的 13 行均通过，已生成 5 页 PDF 和合作片尾合成素材。原任务保留停机状态，未接续派发。[下游零调用复验](/Users/wangbo5/.openchatcut/clipmentor-jd-from-materials.SEKdelHJ/时间精度修复-下游复验.json)
+
 ## 维护入口
 
 - [蓝图验收与阅片指南](docs/clipmentor-blueprint-review.md)

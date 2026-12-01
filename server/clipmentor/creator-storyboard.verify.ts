@@ -60,6 +60,7 @@ try{
  silent.clipMentorAnalysis!.evidence=silent.clipMentorAnalysis!.evidence.filter(e=>e.kind!=='original_claim');assert.equal((await creatorStoryboard(silent)).pages,1,'no speech is required for a visible-only source segment');
  {
  const local=structuredClone(silent),analysis=local.clipMentorAnalysis!;
+ analysis.source.fps=30;
  const localRow=(local.assets[0].props!.clipmentorCreatorStoryboard as CreatorStoryboardDocument).rows[0];
  localRow.source_frames=[1];
  const frame=localRow.source_frames[0],seconds=frame/analysis.source.fps,observationId='observation:test-frame';
@@ -71,6 +72,10 @@ try{
  Object.assign(visible,{source_ids:[],supporting_evidence_ids:[fid],observation_id:observationId,source_range_seconds:[seconds,seconds],
   observation_method:'main_agent_direct_image_read_not_independently_verified',status:'agent_observed_candidate',call_status:'unknown'});
  const {verifyCreatorStoryboardEvidence}=await import('./creator-storyboard');
+ await verifyCreatorStoryboardEvidence(local);
+ const rounded=Number(seconds.toFixed(10));
+ assert(rounded<seconds);
+ visible.source_range_seconds=[rounded,rounded];
  await verifyCreatorStoryboardEvidence(local);
  const {storyboardRowInputFailure,storyboardRowMenu,storyboardRowSchema,storyboardRowWrite}=await import('./production-storyboard-rows');
  const {EDIT_ASSET_TOOL_SCHEMAS}=await import('../../src/agent/tools/schemas/edit-asset-tools');
@@ -125,6 +130,8 @@ try{
   (record:ProjectDoc)=>{record.clipMentorAnalysis!.observations![0].source_hash='b'.repeat(64);},
   (record:ProjectDoc)=>{record.clipMentorAnalysis!.evidence.at(-1)!.source_frame=999;},
   (record:ProjectDoc)=>{record.clipMentorAnalysis!.observations![0].frame_evidence_ids=[];},
+  (record:ProjectDoc)=>{const point=record.clipMentorAnalysis!.evidence.find(e=>e.evidence_id===visible.evidence_id)!;
+   point.source_range_seconds=[2/analysis.source.fps,2/analysis.source.fps];},
   (record:ProjectDoc)=>{const a=record.clipMentorAnalysis!;const e={...a.evidence.find(x=>x.evidence_id===visible.evidence_id)!,kind:'original_claim' as const,evidence_id:'fake-local-speech'};a.evidence.push(e);
    const row=(record.assets[0].props!.clipmentorCreatorStoryboard as CreatorStoryboardDocument).rows[0];
    row.claim_evidence_ids=[e.evidence_id];},

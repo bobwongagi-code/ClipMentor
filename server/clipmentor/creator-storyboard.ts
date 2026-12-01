@@ -34,14 +34,17 @@ function visibleStoryboardFrameBound(analysis:ClipMentorAnalysis,evidence:Analys
  const observation=analysis.observations?.find(record=>record.observation_id===evidence.observation_id);
  if(observation?.status!=='images_returned'||observation.source_hash!==analysis.source.sourceContentHash)return false;
  const [start,end]=evidence.source_range_seconds;
+ const fps=analysis.source.fps;
+ // A saved decimal can differ from the exact time of the same bound frame.
+ const boundaryRoundoff=1e-8;
  const frames=evidence.supporting_evidence_ids.map(id=>{
   const frame=analysis.evidence.find(entry=>entry.evidence_id===id);
   const n=frame?.source_frame;
   if(!frame||n===undefined||!Number.isSafeInteger(n)||n<0||frame.kind!=='source_frame'||frame.call_status!=='succeeded'
    ||frame.observation_method!=='local_frame_extraction_only'||frame.observation_id!==observation.observation_id
    ||!observation.frame_evidence_ids.includes(id)||id!==observation.observation_id+':f'+n)return;
-  const seconds=n/analysis.source.fps;
-  if(seconds<start||seconds>end||seconds>=analysis.source.duration_seconds||frame.time_seconds!==seconds
+  const seconds=n/fps;
+  if(n<start*fps-boundaryRoundoff||n>end*fps+boundaryRoundoff||seconds>=analysis.source.duration_seconds||frame.time_seconds!==seconds
    ||!observation.requested_times_seconds.includes(seconds))return;
   return n;
  });
