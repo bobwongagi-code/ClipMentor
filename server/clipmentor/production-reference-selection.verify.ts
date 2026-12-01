@@ -173,6 +173,12 @@ try{
  const modelSchema=initialSelection.modelSchema(analysisSchema);
  const closingWrite={action:'set_source_breakdown',expectedRevision:9,reason:'replay',
   actor:{operator:'fixture',executor:'fixture',instruction:'fixture',identity:'local_declared_not_authenticated'}};
+ const acceptsSequence=(selection:Record<string,unknown>)=>validateAgentToolInvocation(modelSchema,
+  {...closingWrite,record:{units:[{teaching_selection:selection}]}},[modelSchema]).ok;
+ assert(acceptsSequence({}));
+ assert(acceptsSequence({sequence_segment_ids:['first','second']}));
+ assert(!acceptsSequence({sequence_segment_ids:['first']}));
+ assert(!acceptsSequence({sequence_segment_ids:['first','first']}));
  const closing={segment_id:'closing',note:'Keep the result unconfirmed.'};
  const teachingBasis={selling_point:'Visible choice',method:'Keep the product in frame',connection:'Recognize the product',
   must_capture:'Product and number',claim_limit:'Visible only',difference:'Two products are compared',

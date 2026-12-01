@@ -112,6 +112,29 @@ const filtered=productionAuthorSelfCheckSource(failedSourceDoc,failedSourcePacke
 assert(!filtered.blueprint.source_evidence.some(e=>e.evidence_id===failedEvidenceId));
 assert(filtered.blueprint.units.every(u=>!u.source_context?.evidence_ids.includes(failedEvidenceId)));
 assert(!filtered.sourceEvidence?.some(e=>e.evidence_id===failedEvidenceId));
+{
+ const preparation=await createProductionPreparation(checkDoc);
+ const untouched=structuredClone(preparation.rawPacket.units[0]);
+ untouched.unit_id='locked-first-group';
+ preparation.rawPacket={...preparation.rawPacket,units:[untouched,...preparation.rawPacket.units]};
+ const selected=preparation.rawPacket.units.at(-1)!.unit_id;
+ const source=productionAuthorSelfCheckSource(checkDoc,preparation,[],true,[selected]);
+ assert.deepEqual(source.blueprint.units.map(unit=>unit.unit_id),[selected]);
+ assert.deepEqual(source.reportBinding.loaded_unit_ids,preparation.rawPacket.units.map(unit=>unit.unit_id));
+ const frozen=preparation.rawPacket.units.filter(unit=>unit.unit_id!==selected);
+ assert(frozen.length>0);
+ for(const unit of frozen){
+  const context=source.reportBinding.frozen_context?.find(entry=>entry.unit_id===unit.unit_id);
+  assert.deepEqual(context?.lines,unit.lines.map(({line_id,narration_ms})=>({line_id,narration_ms})));
+  assert.deepEqual(context?.phases,unit.picture_plan?.execution_plan?.content.phases);
+ }
+ const {teachingCaptionLines}=await import('./production-teaching-edits');
+ const opening='Produk yang sama pun ada videonya. Kenapa video ini dapat 339.32k tontonan, 135 unit terjual dan Revenue RM5.31k? Jom tengok cara dia rakam.';
+ const captions=teachingCaptionLines(opening);
+ assert.equal(captions.join(' '),opening);
+ assert(captions.some(line=>line.includes('135 unit')));
+ assert(captions.some(line=>line.includes('339.32k tontonan')));
+}
 const {buildCopyTeachingReviewRequest}=await import('../../src/clipmentor/production-gate');
 const reviewInput=JSON.stringify(buildCopyTeachingReviewRequest([{case_id:'isolation',packet:checkSource.blueprint}]));
 assert(!reviewInput.includes('originalRequirements'),'author-check material cannot leak through the independent review projection');

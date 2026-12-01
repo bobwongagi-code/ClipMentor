@@ -60,6 +60,16 @@ try{
  const info=JSON.parse(execFileSync('ffprobe',['-v','error','-show_entries','stream=width,height,nb_frames','-of','json',join(root,'headless.mp4')],{encoding:'utf8'}));
  assert.equal(info.streams[0].width,320);assert.equal(info.streams[0].nb_frames,'30','existing renderer keeps a one-second minimum; the full 15-frame clip remains');
  const pictures=await renderTimelineStills({state:saved.timelines[0],project:saved,timelineId:saved.activeTimelineId,frames:[5]});
+ const graphic=structuredClone(saved);
+ const layer=graphic.timelines[0].items[0];
+ layer.kind='motion-graphic';
+ layer.props={cup:'/media/uploads/missing cup.jpg'};
+ layer.code='const Component = ({item}) => <Img src={item.props.cup}/>';
+ const renderGraphic=()=>renderTimelineStills({state:graphic.timelines[0],project:graphic,timelineId:graphic.activeTimelineId,
+  frames:[5],signal:AbortSignal.timeout(45_000)});
+ await assert.rejects(renderGraphic(),/Error loading image.*missing(?:%20| )cup\.jpg/);
+ layer.code='const Component = ({item}) => <div>{item.props.cup}</div>';
+ assert.equal((await renderGraphic()).length,1,'a path shown as text has no image dependency');
  const oldPictures=await renderTimelineStills({state:d.getDoc().timelines[0],project:d.getDoc(),timelineId:d.getDoc().activeTimelineId,frames:[5]});
  assert.notEqual(pictures[0].base64,oldPictures[0].base64,'persisted AFTER text must actually change rendered pixels from BEFORE');
  assert(pictures[0].base64.length>1000,'saved composition produces visible rendered pixels');

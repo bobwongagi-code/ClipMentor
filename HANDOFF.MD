@@ -2,6 +2,9 @@
 
 ## 当前入口
 
+- 2026-12-02 完成六处交接的 120 个离线用例。8 次空工作台启动均停在分析，JUDYDOLL 的单片段顺序输入两次被拒，Green Makes 四组任务缺原作者操作。另以成功原操作重建 JUDYDOLL 实际送审稿，23 图和历史整片选题退回原判可复核；现行 22 图另计。Green Makes r20、NIUMO V7 两个已认可原生工程重新导出 MP4 并完整下载。缺失杯缘图曾使导出在第 2842 帧后等待约十分钟；仅显示文字的路径和实际需要图片的路径必须用真渲染区分。局部自检现可只读其他组及新建联片尾图，旧回执按原输入恢复。[实验范围、逐项结果与未验证项](docs/clipmentor-offline-robustness-20261202.md)
+
+
 - 依照 [主线工作规则](AGENTS.md) 找实际检出 `main` 的目录。GitHub 主线为 `bobwongagi-code/ClipMentor` 的 `main`，本地遥控名 `rootify`。实跑前回读进程实际提交、工作目录和有效规则。
 - 工作台 **审蓝图** 显示已保存的候选版本、实际画面和对应独审结论。原判由后台核对并归档。以[蓝图交付验收](docs/clipmentor-blueprint-review.md#蓝图交付验收)为准，汇报分已交付、已验证的中间步骤、未验证三栏。
 - 正式 JUDYDOLL 停在检查点 19，实际送审候选为修订 18（`v3-eadcc232`）。人工确认稿为 `v3-57b78e4e`。修订 17 和原始 502 保留为对照。
@@ -135,6 +138,12 @@
 - 从 21 个既有任务取 50 笔不同首稿写入，按当时分析修订复原。另用 50 个隔离项目走真实上传和冷读，每次四份素材及确认稿 `v3-57b78e4e` 均命中。修前、修后成功写入并冷读的请求分别为 18 和 30 笔，原有 18 笔全数保留。新增的 12 笔均来自第 1 组，分布于 10 个任务，沿用登记的唯一原声 0–13 秒后，原来的口播与讲解画面都能保存。显式错窗 9 笔、同帧短标冲突 2 笔、只留宿主参数且确实缺原声 9 笔仍被拒。[50 例分母、改进与逐笔证据](/Users/wangbo5/.openchatcut/clipmentor-judydoll-fifty.m96OCupe/JUDYDOLL-50例纯代码复验.md)
 - 三轮复核从作者工具、冻结组、保存后的送审输入追到下游。第 05 轮分析的串组证据在真实写入处定位，去掉误选后保存到修订 8。第 06 轮既有拍摄要求清单兼容保存到修订 9。字符上限、宿主补齐整片指令、仅修改被点名组都有正反例。首稿会核对作者拿到的本组选项是否仍有效，保留明确登记的多窗顺序，其他组先完成写入不会挡住本组。[分析保存反证](/Users/wangbo5/.openchatcut/clipmentor-judydoll-fifty.m96OCupe/offline-50/cross-review-run05.json) · [原声登记与跨组写入十例](/Users/wangbo5/.openchatcut/clipmentor-judydoll-fifty.m96OCupe/offline-50/analysis-run05/review-first-copy-range-post.json)
 - 三组齐全的候选修前修后都是 6 份，其中 2 份达到本地独审准入，分别实际抽出 22 和 21 张图。其余 4 份有部位展示或片尾绑定缺口。修后 50 笔的写入、冷读与准入耗时 20.50 秒。此次未生成新口播、未请求独审，也未发布正式蓝图。切到纯代码前已启动的 7 个隔离任务与离线统计单列。正式工程 339 份文件哈希复验一致。[修后逐笔记录](/Users/wangbo5/.openchatcut/clipmentor-judydoll-fifty.m96OCupe/offline-50/writer-final/records.json) · [两个包的实际图片](/Users/wangbo5/.openchatcut/clipmentor-judydoll-fifty.m96OCupe/offline-50/最终送审准备实图.json)
+
+### JUDYDOLL 已保存候选的实际独审与工作台读回（2026-12-01）
+
+- 从五十笔历史写入回放中选用 `v3-76f14308`。宿主接入原任务已保存的连续观察后，以 `v3-7fa9b59f` 和 22 张图做本机 Codex 独审。第 1、2 组通过，第 3 组只附了 58.93 秒的上下文帧，不能证明实际讲解入点。原片 59.5 秒手在颊旁，60.5 秒起可读无遮挡的颊色和轮廓。[首轮原判](/Users/wangbo5/.openchatcut/clipmentor-jd-one-delivery.lrf09hoa/JUDYDOLL-独立审核原判.txt)
+- 只修第 3 组讲解窗和其中两个短标的取帧窗。局部复审版本 `v3-e76d91da` 随组送 7 张图，60.5 秒入点、60.7 秒妆色、61.3 秒轮廓获认。原口播、其他组、片头成绩、两版片尾以及既有独审回执均保留。首轮独审 110 秒，局部复审和随后的发布自检合计 102 秒。自动返修 0。[局部复审原判](/Users/wangbo5/.openchatcut/clipmentor-jd-one-delivery.lrf09hoa/JUDYDOLL-第3组独立复审原判.txt)
+- 内置浏览器已打开实际隔离工作台蓝图，读回版本与局部复审一致，四部位与总览入口、片头三项成绩均可见。状态为暂停，确认按钮禁用。发布自检指出片头数量与单位、收尾意群被字幕分页拆开；自检仅收到局部正文，缺前两组全片核对依据和可核对的 CTA 海报文字。维护侧读到海报列有 11% 佣金和 RM21,000 广告预算，不能把这些文字当成已确认的合作承诺。工作台未给这组跨片头、片尾的意见定位局部返修范围。保留自检原判及证据，正式任务保持暂停。[发布自检原判](/Users/wangbo5/.openchatcut/clipmentor-jd-one-delivery.lrf09hoa/发布前自检原判.json) · [工作台核对](/Users/wangbo5/.openchatcut/clipmentor-jd-one-delivery.lrf09hoa/工作台读回验收.json)
 
 ## 维护入口
 

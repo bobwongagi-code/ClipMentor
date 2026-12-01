@@ -201,7 +201,9 @@ function withoutCopyText(line:RecordFields){
 }
 
 export function teachingCaptionLines(narration:string){
- const words=narration.trim().split(/\s+/u);
+ // Keep spoken counts and their Malay units together when the host paginates a draft.
+ const words=narration.trim().replace(/\s+/gu,' ').match(/(?<!\S)\d[\d.,]*[kKmM]?\s+(?:unit|tontonan|ringgit)\b[^\s]*|\S+/giu)??[];
+ if(!words.length)return [];
  const starts=segmentWords(words.map(text=>({text})),{maxCharsPerLine:CAPTION_MAX_CHARS_PER_LINE*2,wordsPerPage:10});
  return starts.map((start,index)=>words.slice(start,starts[index+1]).join(' '));
 }

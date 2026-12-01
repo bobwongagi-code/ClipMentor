@@ -1,3 +1,6 @@
+import {resolveUploadFile} from '../media-dir';
+import {sha256File} from '../../shared/node-content-hash';
+import {renderDeliveryLayoutFrames} from './delivery-layout-frames';
 import {productionWorkDeadline} from './production-shared-clock';
 import { createRun, flushRunPersistence } from '../agent-runs/store';
 import { executeRun } from '../agent-runs/executor';
@@ -387,9 +390,11 @@ export function productionAuthorSelfCheckSource(doc:ProjectDoc,prepared:{rawPack
  const { rawPacket, reviewed }=prepared;
  const evidence=doc.clipMentorAnalysis?.evidence;
  const failed=new Set(panelDraft?evidence?.filter(item=>item.call_status==='failed').map(item=>item.evidence_id):[]);
- const blueprint=failed.size?{...rawPacket,source_evidence:rawPacket.source_evidence.filter(item=>!failed.has(item.evidence_id)),
+ const material=failed.size?{...rawPacket,source_evidence:rawPacket.source_evidence.filter(item=>!failed.has(item.evidence_id)),
   units:rawPacket.units.map(unit=>unit.source_context?{...unit,source_context:{...unit.source_context,
    evidence_ids:unit.source_context.evidence_ids.filter(id=>!failed.has(id))}}:unit)}:rawPacket;
+ const blueprint=reviewUnits?{...material,units:material.units.filter(unit=>reviewUnits.includes(unit.unit_id))}:material;
+ const frozenUnits=reviewUnits?material.units.filter(unit=>!reviewUnits.includes(unit.unit_id)): [];
  const {lines,groups,deliveryIds}=readBlueprint(doc);
  const omitted=reviewUnits?groups.filter(group=>!reviewUnits.includes(group.id)):[];
  const omittedLines=new Set(omitted.flatMap(group=>group.line_ids));
@@ -403,6 +408,11 @@ export function productionAuthorSelfCheckSource(doc:ProjectDoc,prepared:{rawPack
   originalRequirements:structuredClone(originalRequirements),
   blueprint,lint,
   reportBinding:{blueprint_digest:reviewed.subject.digest,loaded_unit_ids:rawPacket.units.map(unit=>unit.unit_id),
+   ...(frozenUnits.length?{frozen_context:frozenUnits.map(({unit_id,lines,picture_plan})=>({
+    unit_id,lines:lines.map(({line_id,narration_ms})=>({line_id,narration_ms})),
+    original_source_ranges:picture_plan?.original_source_ranges,line_source_ranges:picture_plan?.line_source_ranges,
+    phases:picture_plan?.execution_plan?.content.phases,
+   })),scope_note:'S6 核对全片所用的现行口播与画面。S1 与定点返修只评 blueprint.units。'}:{}),
    delivery_ids:rawPacket.delivery_sections?.map(section=>section.section_id)??[],scope:'现行候选与登记画面的只读检查。未生成审核通过或成片验收。'},
   sourceEvidence:evidence?.filter(item=>item.call_status!=='failed').map(({evidence_id,kind,status,text,meaning_zh,source_range_seconds,time_seconds})=>({
    evidence_id,kind,status,text,meaning_zh,source_range_seconds,time_seconds,
@@ -437,6 +447,21 @@ export function unchangedReviewedDelivery(task:Pick<ProductionTask,'repairContex
  });
 }
 
+// S7 reads the same planned invitation image used for independent review.
+function authorInvitationPicture(packet:TeachingPacket,scope:ProductionTask['input']['panelDelivery']){
+ const picture=packet.delivery_sections?.find(section=>section.section_id==='new_contact')?.picture;
+ if(!scope||scope.audience==='existing_partner'||!picture||picture.asset_id!==scope.ctaAssetId||
+  picture.sha256!==scope.ctaAssetHash||!['product_commission','recruitment_card'].includes(picture.layout?.kind??''))return;
+ return picture;
+}
+
+export async function authorSelfCheckMessage(payload:string,picture?:NonNullable<ReturnType<typeof authorInvitationPicture>>,signal?:AbortSignal){
+ if(!picture)return {role:'user' as const,content:payload};
+ const [bytes]=await renderDeliveryLayoutFrames(picture,{resolve:resolveUploadFile,hash:sha256File,signal});
+ return {role:'user' as const,content:[{type:'text' as const,text:payload},
+  {type:'image' as const,image:new Uint8Array(bytes),mediaType:'image/jpeg'}]};
+}
+
 /** Fresh context, read-only and bound to the exact candidate. Its record stays outside reviewer input. */
 export async function checkProductionAuthorBlueprint(
  task:ProductionTask,stage:StageContext,doc:ProjectDoc,prepared:Awaited<ReturnType<typeof createProductionPreparation>>,guide:string,
@@ -445,15 +470,35 @@ export async function checkProductionAuthorBlueprint(
  const {reviewed}=prepared;
  const requirements=[task.input.brief,...originalRequirements,...(task.blueprintFeedback?[task.blueprintFeedback]:[])];
  const exemplarPolicy=task.input.panelDelivery?.editorialPolicy==='exemplar-v1';
- const source={...productionAuthorSelfCheckSource(doc,prepared,requirements,panelDraft,reviewUnits),
-  ...(hostDeliveryEvidence?{hostDeliveryEvidence}:{}),
-  ...(panelDraft?{panelTeachingReview:true as const}:{}),
-  ...(exemplarPolicy?{editorialPolicy:'exemplar-v1' as const,...(panelDraft?{teachingPurpose}:{})}:{}),
-  repairReview:productionRepairTargets(task,prepared.rawPacket),
-  unchangedReviewedDelivery:unchangedReviewedDelivery(task,prepared.rawPacket)};
- const advisoryReceipt=panelDraft&&exemplarPolicy;
+ const invitation=panelDraft?authorInvitationPicture(prepared.rawPacket,task.input.panelDelivery):undefined;
  const legacyName='blueprint-author-self-check';
  const effectKey=(name:string)=>`copy_review:${task.feedbackUsed?'feedback':'initial'}:${task.repairs}:${name}`;
+ const advisoryReceipt=panelDraft&&exemplarPolicy;
+ function makeSource(packet:TeachingPacket,withPicture:boolean){
+  const context=productionAuthorSelfCheckSource(doc,{rawPacket:packet,reviewed},requirements,panelDraft,reviewUnits);
+  return {...context,...(hostDeliveryEvidence?{hostDeliveryEvidence}:{}),
+   ...(withPicture&&invitation?{invitationPicture:{section_id:'new_contact',asset_id:invitation.asset_id,
+    source_sha256:invitation.sha256,view:'planned_composition',note:'S7 对照随附的新建联片尾画面，核对将展示的合作条件。'}}:{}),
+   ...(panelDraft?{panelTeachingReview:true as const}:{}),
+   ...(exemplarPolicy?{editorialPolicy:'exemplar-v1' as const,...(panelDraft?{teachingPurpose}:{})}:{}),
+   repairReview:productionRepairTargets(task,reviewUnits?{units:packet.units.filter(unit=>reviewUnits.includes(unit.unit_id))}:packet),
+   unchangedReviewedDelivery:unchangedReviewedDelivery(task,packet)};
+ }
+ let source=makeSource(prepared.rawPacket,true);
+ // Recover an operation opened under the previous projection with its original input.
+ // A changed subject, requirement or repair instruction still gives a different digest.
+ const roundPrefix=effectKey(legacyName+':');
+ const oldOperations=new Set(Object.keys(task.effects??{}).filter(key=>key.startsWith(roundPrefix))
+  .map(key=>key.slice(roundPrefix.length).replace(/:format-retry$/u,'')));
+ if(oldOperations.size&&(reviewUnits||invitation)){
+  const hasOperation=(input:typeof source)=>oldOperations.has(digestValue({source:input,guide}))||
+   oldOperations.has(digestValue({source:input,guide,referenceProtocol:'numbered-v1'}));
+  if(!hasOperation(source)){
+   const oldPacket=reviewUnits?{...prepared.rawPacket,units:prepared.rawPacket.units.filter(unit=>reviewUnits.includes(unit.unit_id))}:prepared.rawPacket;
+   const oldSource=makeSource(oldPacket,false);
+   if(hasOperation(oldSource))source=oldSource;
+  }
+ }
  const legacyDigest=digestValue({source,guide});
  const legacyCurrentName=legacyName+':'+legacyDigest;
  const numbered=advisoryReceipt&&task.input.panelDelivery?.blueprintQuality==='v1'
@@ -523,12 +568,16 @@ export async function checkProductionAuthorBlueprint(
   &&[sourceDigest,legacyDigest].includes(String(task.repairContext?.author_self_check_source_digest))
   &&!stage.hasEffect?.('model',effectBase)&&!stage.hasEffect?.('model',currentName+':format-retry'))
   throw new Error('蓝图返修未改变送审内容');
+ const payload=JSON.stringify(referenceChoices?{...source,referenceChoices,...selectionInput}:source);
+ let preparedMessage:Awaited<ReturnType<typeof authorSelfCheckMessage>>|undefined;
  const attempt=async(formatError?:string,resumeRetry=false)=>{
  const isRetry=resumeRetry||formatError!==undefined;
  const effectName=effectBase+(isRetry?':format-retry':'');
  const saved=task.effects?.[effectKey(effectName)];
+ if(!saved&&!resumeRetry&&!useLegacy)
+  preparedMessage??=await authorSelfCheckMessage(payload,source.invitationPicture?invitation:undefined,stage.signal);
  const result=await stage.effect<AuthorCheckResult>('model',effectName,async operationId=>{
-  if(resumeRetry||useLegacy)throw new Error('blueprint_author_self_check_recovery_binding_mismatch');
+  if(!preparedMessage||resumeRetry||useLegacy)throw new Error('blueprint_author_self_check_recovery_binding_mismatch');
   const author=task.input.author;
   const backend=task.input.authorBackend??'api';
   const run=createRun({id:operationId,userInputDigest:sourceDigest,projectId:task.projectId,sessionGeneration:await currentAgentSessionGeneration(task.projectId),
@@ -539,7 +588,7 @@ export async function checkProductionAuthorBlueprint(
    maxOutputTokens:4096,autonomousAcceptance:false,maxAcceptanceIterations:1,tools:[],
    ...(backend==='codex'?{localProductionCodex:true as const}:{}),
    instructions:`${guide}\n本次只执行只读作者自检。输出 JSON 数组，按 S1–S7 各一条 {id,status,${referenceField},reason}。status 只能是 ok、fix、unresolved。${referenceRule}reason 写具体判断或最小修法。S6 的版本绑定由服务端核验：用 reportBinding 核本次单元覆盖和报告未读项，不要求你复算摘要，不要求配音、成片或人审板。后续阶段才能检查的事项，标清归属即可，不作为本阶段未通过。S2 只检查现行稿实际说出的断言能否回源，候选引语可以作为有明确边界的原作者转述证据；整句听审、精确同步和已明示未确认的边界属于后续检查，不能单独判未通过。S5 逐句对照已声明的实际子窗和字幕分卡，组级回看外窗可比子窗宽。若输入有 hostDeliveryEvidence，用其像素矩形核裁窗。引用裁切证据时，${advisoryReceipt?'只选 referenceText 的编号':'只逐字引用 referenceText 的文字'}，不引用 JSON 结构；left/top/right/bottom 是各边去掉的比例，不是坐标端点。已合作版的 attachment 可能是绑定原片文档的索引，不能只按索引后缀判断独立附件格式。若宿主已读到独立 PDF 字节，下载入口放行和最终接收仍属交付阶段。S6 非阻断拼写或标点提示引用报告原文即可；未显示的历史字段不能据此判现行报告漏读。S7 审现行计划要上屏的文字，不要求已经制卡、渲染或完成终审。正常且说明了未知边界的缺失可以保留。如有unchangedReviewedDelivery，它仅指与原审核逐字段相同的片头片尾计划：复用其原判，不因本次输入未重复图片文字转录而要求重审；不代表成片批准，现行可见文字与事实有实际冲突仍须列出。如输入有repairReview，S2必须增加repair_resolutions数组，逐条按finding_id给出{finding_id,status:"resolved"或"unresolved",${referenceField}:[${advisoryReceipt?'本组现行材料编号':'现行材料逐字引文'}],reason}。对照原问题，核当前口播、教学重点、实际画面计划和证据边界是否一起修正；只改备注、换版本或收窄正文但重点仍保留旧断言，不算解决。${referenceField} 只指向本组口播、字幕、短标、画面描述，或时间记录完整落在本组原片及逐句选段内的原话或动作原文。全片上下文、标识符、策划译文和历史判词不能单独结案。补证解决时说明新证据的支持关系。仍不确定就unresolved，不能为进入审核而填resolved。禁止改稿、调用工具或给出生产批准。${panelDraft?` 网页蓝图交审前，在 S1 增加 teaching_units 数组，现行每组恰好一条 {unit_id,status,source_role,source_evidence_ids,takeaway,reason,delivered?}。先用 source_evidence 中原片原话、带时间的听写或具体可见动作和全片顺序写 source_role，说明这一段怎样把观看带到下一步。WHY、只记录已提取的帧、作者点评都不是来源。${exemplarPolicy?'按 teachingPurpose 先只读现行马来语口播，再核本组原片依据。':'再看口播、字幕、短标和计划画面。'}takeaway 写拿掉本组讲解后达人会少学的具体拍法。只复述动作、只在备注解释，或遗漏原片承担的主要作用，判 fix。ok 必须引用本组原片范围里的证据并附 delivered：实际马来语口播${exemplarPolicy?'':'、字幕或短标'}用 ${advisoryReceipt?'{line_id} 选择句子':'{line_id,quote} 逐字引用'}；纯画面用现行 visual_only 绑定的 {evidence_id,source_seconds}。证据不足写 unresolved，可省 delivered 或暂留空 source_evidence_ids。画面或听写仅支持各自能确认的含义，不需要虚构原话，也不把抽帧当整段听审。`:''}${task.input.panelDelivery?.editorialPolicy==='exemplar-v1'?' 严格网页稿的 S1 只作作者自评。口播主讲定位现行马来语句子，答达人会改哪个拍摄决定、观众多能判断什么。用同组已登记的原片依据核对，纯画面沿用已绑定的可见证据。机器听写候选须标明未听审；缺少中文译文时仍读马来语原话和可见动作。若只能从作者备注读出作用，判 fix。S6 已可见的选材或对象缺项现在修；实测声长留到配音。':''}`,
-   messages:[{role:'user',content:JSON.stringify(referenceChoices?{...source,referenceChoices,...selectionInput}:source)},...(formatError?[{role:'user' as const,content:`上次返回未满足自检回执格式（${formatError}）。请基于同一材料重新完成七项，按 ${referenceField} 的格式引用材料，并按实际判断填写状态。`}]:[])],
+   messages:[preparedMessage,...(formatError?[{role:'user' as const,content:`上次返回未满足自检回执格式（${formatError}）。请基于同一材料重新完成七项，按 ${referenceField} 的格式引用材料，并按实际判断填写状态。`}]:[])],
    host:{signal:stage.signal,maxTurns:1,deadlineAt:productionWorkDeadline(task),
     async beforeRequest(){if(requests++!==0)throw new Error('作者自检单轮额度已用完');},
     async execute(){throw new Error('作者自检只读，不允许调用工具');}},

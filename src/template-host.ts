@@ -19,7 +19,7 @@
 import * as React from 'react';
 import {
   useCurrentFrame, useVideoConfig, interpolate, interpolateColors,
-  spring, Easing, random, Img as RemotionImg, Video, Audio, Sequence, AbsoluteFill, staticFile,
+  spring, Easing, random, getRemotionEnvironment, Img as RemotionImg, Video, Audio, Sequence, AbsoluteFill, staticFile,
 } from 'remotion';
 
 export type MgItem = { props: Record<string, unknown>; width: number; height: number };
@@ -30,7 +30,7 @@ export type MgComponent = React.FC<{ item: MgItem }>;
 // under headless render Remotion's <Img> waits on delayRender() until it times // impeccable-disable-line broken-image -- Remotion <Img> mentioned in comments, not a real tag
 // out (fatal). So: only render an <Img> when the src is a genuinely loadable URL
 // (http/https/data/blob or a root path); otherwise render nothing. For a real
-// URL that still fails, onError makes Remotion swallow it instead of throwing.
+// uploaded image in a render, leave the built-in load error active so the job can report the missing file.
 const isLoadableSrc = (src: unknown): boolean =>
   typeof src === 'string' && /^(https?:|data:|blob:|\/)/.test(src.trim());
 
@@ -38,7 +38,8 @@ const Img: React.FC<Record<string, unknown>> = (props) =>
   isLoadableSrc(props.src)
     ? React.createElement(RemotionImg, {
         ...props,
-        onError: props.onError ?? (() => undefined),
+        onError: props.onError ?? (getRemotionEnvironment().isRendering && String(props.src).trim().startsWith('/media/uploads/')
+          ? undefined : () => undefined),
       } as React.ComponentProps<typeof RemotionImg>)
     : null;
 

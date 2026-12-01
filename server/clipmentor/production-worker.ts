@@ -308,11 +308,7 @@ async function runProductionCopyReview({
     inputDigest:pdf.inputDigest,status:'complete_pdf_bytes_verified_for_this_source',
     note:'交付布局的 attachment 素材字段标识绑定的原片 Storyboard。独立 PDF 已由宿主读取，成片确认时经随片附件入口交付。'};
   }
-  const authorPrepared=reviewScope?{...prepared,rawPacket:{...prepared.rawPacket,
-   units:prepared.rawPacket.units.filter(unit=>reviewScope.reviewUnits.includes(unit.unit_id))},
-   reviewed:{...prepared.reviewed,packet:{...prepared.reviewed.packet,
-    units:prepared.reviewed.packet.units.filter(unit=>reviewScope.reviewUnits.includes(unit.unit_id))}}}:prepared;
-  const check=await checkProductionAuthorBlueprint(task,stage,doc,authorPrepared,await editor.loadSkill('clipmentor','references/blueprint-self-check.md'),authorCriteria,hostDeliveryEvidence,panelDraft,reviewScope?.reviewUnits);
+  const check=await checkProductionAuthorBlueprint(task,stage,doc,prepared,await editor.loadSkill('clipmentor','references/blueprint-self-check.md'),authorCriteria,hostDeliveryEvidence,panelDraft,reviewScope?.reviewUnits);
   if(check.digest!==digest)throw new Error('blueprint_author_self_check_stale');
   const issues=blockingAuthorBlueprintChecks(check.checks,panelDraft&&strictEditorial);
   const incompleteAttachment=panelDraft&&strictEditorial&&!!check.referenceIssues?.length;
