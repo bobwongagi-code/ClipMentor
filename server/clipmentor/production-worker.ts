@@ -27,7 +27,7 @@ import {createHash} from 'node:crypto';
 import {digestValue} from '../agent-runs/store-values';
 import teachingPurpose from '../../src/agent/skills/clipmentor/references/teaching-purpose.json';
 import {analogyEvidenceWriteFailure,approvedTeachingSelection,boundNarrationCriterion,checkTeachingBaseline,confirmedTeachingDigest,creatorPictureReview,interruptedClosingPlanUnit,newlyChangedTeaching,qualifiedTeachingDigest,retireTeachingDrafts,staleRebuiltTeaching,teachingBaselineSource,teachingDraftPointersDigest,
- confirmedTeachingIssue,teachingPointGaps,teachingRebuild,unchangedRejectedTeaching,unchangedWholeFilmTeaching,wholeFilmIssue,type TeachingRebuild,teachingSourceEvidence} from './production-teaching-baseline';
+ locatedBalanceFinding,confirmedTeachingIssue,teachingPointGaps,teachingRebuild,unchangedRejectedTeaching,unchangedWholeFilmTeaching,wholeFilmIssue,type TeachingRebuild,teachingSourceEvidence} from './production-teaching-baseline';
 import {migrateProjectDoc} from '../../src/persist/projectStore';
 import {revisionOf} from '../../src/agent/external-edit-session';
 import {createRun,flushRunPersistence} from '../agent-runs/store';
@@ -1079,8 +1079,12 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
       Object.assign(result.artifact,narrationRepairArtifact(narrationIssues));
      const returningToSelection=task.stage==='copy_review'&&result.repair==='analysis';
      const relevantIssues=returningToSelection?blockingIssues.filter(issue=>issue.key.endsWith(':analogy')||issue.key.startsWith('film:')):blockingIssues;
+     const balance=task.stage==='copy_review'&&!returningToSelection?locatedBalanceFinding(checked.review):undefined;
      return scopedRepair(result,[
-      ...relevantIssues.map(issue=>({unitId:source.units.find(unit=>issue.key.startsWith(unit.unit_id+':'))?.unit_id??'',reason:issue.reason})),
+      ...relevantIssues.map(issue=>({
+       unitId:issue.key==='film:balance'?balance?.unitId??'':source.units.find(unit=>issue.key.startsWith(unit.unit_id+':'))?.unit_id??'',
+       reason:issue.reason,
+      })),
       ...(returningToSelection?[]:narrationIssues.map(issue=>({unitId:issue.unit_id,reason:issue.reason}))),
      ]);
     }

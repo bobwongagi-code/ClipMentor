@@ -325,7 +325,7 @@ try{
  const {revisionOf}=await import('../../src/agent/external-edit-session');
  const {digestValue}=await import('../agent-runs/store-values');
  const {checkTeachingBaseline,creatorPictureReview,panelNarrationPublication,teachingBaselineSource,validateTeachingBaselineReview,teachingRebuild,staleRebuiltTeaching,
-  mergeTargetReview,reviewTargetSource,
+  locatedBalanceFinding,mergeTargetReview,reviewTargetSource,
   unchangedRejectedTeaching,unchangedWholeFilmTeaching,teachingDraftPointersDigest,teachingBaselineDigest,retireTeachingDrafts,newlyChangedTeaching,teachingPointGaps,
   confirmedTeachingDigest,teachingDefinitionDigest,qualifiedTeachingDigest,rejectsTeachingDirection}=await import('./production-teaching-baseline');
  const {copyPreparationReady,checkSourceBreakdown,breakdownPointEvidence}=await import('../../src/clipmentor/source-breakdown');
@@ -384,6 +384,31 @@ try{
    confirmedDecisionId:unit.unit_id,phases:[{stage:'explanation',source_range_seconds:[0,1],picture:'Fixture picture context'}],
   }))};
   const target=reviewTargetSource(source,scope);
+  {
+   // A film-level observation may cite one specific line already rejected by the reader.
+   const balance={question:'balance',status:'fix',answer:'U-03-L1 没讲清定位参照。'} as const;
+   const opening={question:'opening',status:'ok',answer:'成绩可读。'} as const;
+   const rejectedLine={unit_id:'U-03',point_id:'P3',line_id:'U-03-L1',quote:'nampak alat',
+    reason:'缺定位参照',status:'fix',baseline_criterion:{field:'connection',quote:'脸部参照'}} as const;
+   const review={...report,narration_checks:[rejectedLine],creator_checks:{groups:[],film:[opening,balance]}};
+   assert.equal(locatedBalanceFinding(review)?.unitId,'U-03');
+   for(const answer of ['全片前后失衡。','U-03-L10 是另一个句子。']){
+    assert.equal(locatedBalanceFinding({...review,creator_checks:{groups:[],film:[{...balance,answer}]}}),undefined);
+   }
+   assert.equal(locatedBalanceFinding({...review,narration_checks:[{...rejectedLine,status:'ok'}]}),undefined);
+   assert.equal(locatedBalanceFinding({...review,creator_checks:{groups:[],film:[{...balance,status:'unresolved'}]}}),undefined);
+   const withWorksheet={...source,creatorWorksheet:{...source.creatorWorksheet!,questions:{opening:'片头',balance:'分配'}}} as typeof source;
+   const mergeFilm=(film:unknown)=>mergeTargetReview({units:[],creator_checks:{groups:[],film}},
+    withWorksheet,target,{...scope,review},0);
+   assert.throws(()=>mergeFilm(undefined),/creator_review_criteria_invalid/);
+   assert.throws(()=>mergeFilm([opening,balance]),/creator_review_criteria_invalid/);
+   for(const status of ['fix','ok','unresolved']){
+    const fresh={...balance,status,answer:'复审对现行稿的判断'};
+    const merged=mergeFilm([fresh]);
+    assert.deepEqual((merged.creator_checks as typeof review.creator_checks).film,[opening,fresh]);
+   }
+  }
+
   assert.deepEqual(target.approvedPictures?.groups.map(group=>group.confirmedDecisionId),['U-02','U-03'],
    'a scoped review never receives the frozen group’s comparison pictures, including with older verdicts');
   assert.throws(()=>mergeTargetReview({units:[],whole_film:{status:'fix',affected_unit_ids:['U-01']}},
