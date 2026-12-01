@@ -2,6 +2,8 @@
 
 ## 当前入口
 
+- 2026-12-02 隔离候选 `v3-f297d47b` 复用原独审，只提交一次本机 Codex 发布前自检，自动返修和格式补调均为 0。脚本首次误要求旧独审经过 effect 入口，核对计数未增后纠正；同修订的独审可直接从保存结果读回。自检 S1/S3/S4/S6/S7 通过，S2 要求收窄观众好奇与略转脸的事实断言。S5 原文要求缩短第 2 组短标时窗并重分第 2、3 组字幕；选了 29 条引用（上限 24），该项未获有效回执。工作台进入待审，可看稿；内置浏览器实见“确认蓝图，开始制作”禁用，未点击，正式任务继续暂停。[本次自检原判](/Users/wangbo5/.openchatcut/clipmentor-jd-publication-text.8ipYS5TK/发布前自检原判.txt) · [接续绑定](/Users/wangbo5/.openchatcut/clipmentor-jd-publication-text.8ipYS5TK/发布前自检绑定.json)
+
 - 2026-12-02 隔离稿 `v3-f297d47b` 在 `21c0e912` 从现行修订送本机 Codex 独审一次，随稿 25 图。整片、三组教学及口播主项通过。附表第 2 组表达需修（祈使句、penonton），第 3 组声画绑定待核（56.5 秒仍有手和刷，60.5/61.3 秒才可看妆色和轮廓）。单轮结束，返修 0，未运行发布前自检。内置浏览器打开该隔离稿，页面可看片尾新短标及本次审核意见，确认按钮禁用。正式任务继续暂停。[审核原判](/Users/wangbo5/.openchatcut/clipmentor-jd-publication-text.8ipYS5TK/独审原判.txt) · [修订与调用绑定](/Users/wangbo5/.openchatcut/clipmentor-jd-publication-text.8ipYS5TK/独审绑定.json) · [工作台验收](/Users/wangbo5/.openchatcut/clipmentor-jd-publication-text.8ipYS5TK/工作台验收.json)
 
 - 2026-12-02 隔离候选 `v3-9e0dd1e9` 的受控自检退回同时引用了正确的对照材料。引用不能直接变成可写位置。编号自检现可选填具体退回的交付段中文短标（S3）或组内字幕卡（S5）；宿主只记录本项实际引用且能绑定本版字段的位置，用于维护定位，不触发自动改稿。旧回执保留原判。用保存的补调在受控副本注明位置，发布判定只定位到新建联首条中文短标和第 1 组两句字幕。维护侧在隔离副本用正常保存入口改三处，重新打开 `v3-f297d47b`，现行送审包读到了新文字；原口播、画面和其他组保留。新稿停在需要独审，无新模型调用、无新原判或正式蓝图。[文字对照](/Users/wangbo5/.openchatcut/clipmentor-jd-publication-text.8ipYS5TK/两处修改对照.md) · [改稿读回](/Users/wangbo5/.openchatcut/clipmentor-jd-publication-text.8ipYS5TK/核对.json) · [受控定位](/Users/wangbo5/.openchatcut/clipmentor-jd-publication-text.8ipYS5TK/定位对照-controlled.json)
