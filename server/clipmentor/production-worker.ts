@@ -319,8 +319,11 @@ async function runProductionCopyReview({
   const businessNotice=pendingBusinessClaim?.reason;
   if(issues.length&&!pendingBusinessClaim&&!incompleteAttachment){
    const artifact={revision:editor.revision,blueprint_digest:digest,author_self_check_source_digest:check.sourceDigest,author_self_check:issues};
-   return panelDraft&&task.input.blueprintGeneration?.visualReview==='candidate-frames-v1'
-    ?{artifact,pause:unlocatedTeachingRepair}:{artifact,repair:'blueprint'};
+   if(panelDraft&&task.input.blueprintGeneration?.visualReview==='candidate-frames-v1'){
+    const located=issues.every(issue=>issue.text_locations?.length);
+    return {artifact,pause:located?'字幕或短标需要修改，已标出本版中对应的位置。':unlocatedTeachingRepair};
+   }
+   return {artifact,repair:'blueprint'};
   }
   if(panelDraft){
    const currentPolicy=await productionReviewRequirements(task.projectId);

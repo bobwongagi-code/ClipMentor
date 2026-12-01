@@ -558,6 +558,19 @@ try{
    assert.match(result.referenceIssues![0].value!,new RegExp('已选 '+count+' 项，允许 1–24 项'));
   }
  }
+ const locationSource={blueprint:{units:[{unit_id:'U1',lines:[{line_id:'L1',caption_lines:['Same words']}]}],
+  delivery_sections:[{section_id:'ending',line:{line_id:'end',labels_zh:['Same words']}}]}};
+ const locationRows=authorRows.map(row=>({...row,status:'fix',reference_ids:[1,2],fix_reference_ids:[row.id==='S3'?1:2]}));
+ const locationReceipt=(rows:unknown)=>readAuthorCheckAttachment(JSON.stringify(rows),locationSource,'numbered');
+ const locations=locationReceipt(locationRows).checks;
+ assert.deepEqual(locations.find(c=>c.id==='S3')?.text_locations?.map(l=>l.line_id),['end']);
+ assert.deepEqual(locations.find(c=>c.id==='S5')?.text_locations?.map(l=>l.line_id),['L1']);
+ for(const selected of [[1],[2,3],[],['2']]){
+  const r=locationReceipt(locationRows.map(row=>row.id==='S5'?{...row,fix_reference_ids:selected}:row));
+  assert.equal(r.checks.find(c=>c.id==='S5')?.text_locations,undefined,'unsupported targets never grant edit scope');
+  assert.equal(r.checks.find(c=>c.id==='S5')?.status,'fix','retains the content verdict');
+ }
+ assert.equal(locationReceipt(locationRows.map(row=>({...row,reference_ids:[1]}))).checks.find(c=>c.id==='S5')?.text_locations,undefined);
  const ordered=readAuthorCheckAttachment(JSON.stringify(authorRows),{description:'Registered description.',text:'Registered text.'},'numbered');
  const reordered=readAuthorCheckAttachment(JSON.stringify(authorRows),{text:'Registered text.',description:'Registered description.'},'numbered');
  assert.deepEqual(reordered,ordered,'numbered replay must keep quote identity across equivalent object ordering');

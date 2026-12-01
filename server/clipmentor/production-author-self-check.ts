@@ -27,7 +27,8 @@ type TeachingCheck={
  unit_id:string;status:CheckStatus;source_role:string;source_evidence_ids:string[];takeaway:string;reason:string;
  delivered?:{line_id:string;quote:string}|{evidence_id:string;source_seconds:number};
 };
-type Check = { id:string; status:CheckStatus; reference:string|string[]; reason:string;repair_resolutions?:RepairResolution[];teaching_units?:TeachingCheck[] };
+type TextLocation = {path:string;line_id:string;owner:string;field:'labels_zh'|'caption_lines';index:number;text:string};
+type Check = { text_locations?:TextLocation[];id:string; status:CheckStatus; reference:string|string[]; reason:string;repair_resolutions?:RepairResolution[];teaching_units?:TeachingCheck[] };
 const shortReference=(value:string)=>/^[\p{L}\p{N}]{2,3}$/u.test(value);
 export const blockingAuthorBlueprintChecks=(checks:readonly Check[],independentTeaching:boolean)=>
  checks.filter(check=>check.status!=='ok'&&(!independentTeaching||check.id!=='S1'));
@@ -154,6 +155,25 @@ function numberedAuthorChoices(source:unknown) {
  return [...authorReferenceChoices(source)].sort(([a],[b])=>a<b?-1:a>b?1:0)
   .map(([path,text],index)=>({choice:index+1,path,text}));
 }
+// A cited example may be correct. Keep explicit edit locations separate from supporting references.
+function publicationTextLocation(check:string,path:string,source:unknown):TextLocation|undefined {
+ const packet=(source as {blueprint?:TeachingPacket})?.blueprint;
+ if(check==='S3'){
+  const m=/^blueprint\.delivery_sections\.(\d+)\.line\.labels_zh\.(\d+)$/u.exec(path);
+  if(!m)return;
+  const section=packet?.delivery_sections?.[Number(m[1])],index=Number(m[2]);
+  const text=section?.line.labels_zh?.[index];
+  if(section&&text)return {path,line_id:section.line.line_id,owner:section.section_id,field:'labels_zh',index,text};
+ }
+ if(check==='S5'){
+  const m=/^blueprint\.units\.(\d+)\.lines\.(\d+)\.caption_lines\.(\d+)$/u.exec(path);
+  if(!m)return;
+  const unit=packet?.units?.[Number(m[1])],line=unit?.lines[Number(m[2])],index=Number(m[3]);
+  const text=line?.caption_lines[index];
+  if(unit&&line&&text)return {path,line_id:line.line_id,owner:unit.unit_id,field:'caption_lines',index,text};
+ }
+}
+
 function selectedAuthorReferences(value:unknown,source:unknown,numbered=false) {
  const resolver=reviewReferenceResolver();
  const choices=authorReferenceChoices(source);
@@ -215,12 +235,17 @@ function selectedAuthorReferences(value:unknown,source:unknown,numbered=false) {
     resolver.missing(path+'.teaching_units.'+String(unit.unit_id)+'.delivered.line_id','current_unit_narration',line_id);
    return {...linked,delivered:{...unit.delivered,line_id:line?.line_id,quote:line?.narration_ms}};
   }):row.teaching_units;
-  return {...row,reference:quote(row,path,choices),repair_resolutions,teaching_units};
+  const ids=row.fix_reference_ids;
+  const locations=numbered&&row.status==='fix'&&Array.isArray(ids)&&ids.length<=maxReferences
+   ?ids.map(id=>Number.isSafeInteger(id)&&Array.isArray(row.reference_ids)&&row.reference_ids.includes(id)
+    ?numbers[Number(id)-1]:undefined):[];
+  return {...row,reference:quote(row,path,choices),repair_resolutions,teaching_units,
+   text_locations:locations};
  }):value;
  return {rows,issues:resolver.issues};
 }
 
-function parseAuthorSelfCheck(text:string, source:unknown, useSelections:boolean|'numbered', retryQuestions?:readonly string[]) {
+function parseAuthorSelfCheck(text:string, source:unknown, useSelections:boolean|'numbered', retryQuestions?:readonly string[],saved=false) {
   let rows:unknown;
   try{rows=JSON.parse(text.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/,'$1'));}catch{throw new InvalidAuthorCheckResponse('blueprint_author_self_check_invalid_json');}
   // Older retries returned the full checklist. Only the requested rows can contribute.
@@ -273,6 +298,12 @@ function parseAuthorSelfCheck(text:string, source:unknown, useSelections:boolean
     }
     const trimmed=references.map(quote=>quote.trim());
     const check:Check={id,status:row.status,reference:Array.isArray(row.reference)?trimmed:trimmed[0],reason:row.reason.trim()};
+    if((useSelections||saved)&&row.status==='fix'&&Array.isArray(row.text_locations)&&row.text_locations.length){
+     const locations=row.text_locations.map((entry:unknown)=>reviewRecord(entry)&&typeof entry.path==='string'
+      ?publicationTextLocation(id,entry.path,source):undefined);
+     if(locations.every((entry:TextLocation|undefined)=>entry&&trimmed.includes(entry.text.trim())))
+      check.text_locations=locations;
+    }
     if(id==='S1'&&panelSource?.panelTeachingReview){
      if(!panelSource.blueprint)throw new InvalidAuthorCheckResponse('blueprint_author_self_check_invalid:S1');
      try{check.teaching_units=validateTeachingUnits(row.teaching_units,panelSource.blueprint,teachingAppendix);}
@@ -519,7 +550,7 @@ export async function checkProductionAuthorBlueprint(
   :advisoryReceipt?[...authorReferenceChoices(source).keys()]:undefined;
  const referenceField=advisoryReceipt?'reference_ids':'reference';
  const referenceRule=numbered
-  ?`reference_ids 只能填 referenceChoices 的整数 choice（1–${maxReferences} 个选项），由宿主取原文。S1 的 source_evidence_ids 和 delivered.evidence_id 只填 evidenceChoices 的整数 choice；delivered.line_id 只填该组 lineChoices 的整数 choice。各字段禁止填标识字符串或自行引文。`
+  ?`reference_ids 只能填 referenceChoices 的整数 choice（1–${maxReferences} 个选项），由宿主取原文。S1 的 source_evidence_ids 和 delivered.evidence_id 只填 evidenceChoices 的整数 choice；delivered.line_id 只填该组 lineChoices 的整数 choice。各字段禁止填标识字符串或自行引文。S3 退回交付段中文短标或 S5 退回组内字幕分卡时，可用 fix_reference_ids 从该项已引的整数中只选需要改的短标或字幕卡。选择 blueprint.delivery_sections 下的 labels_zh 或 blueprint.units 下的 caption_lines。用作对照的正确材料留在 reference_ids。`
   :advisoryReceipt?`reference_ids 是包含 1–${maxReferences} 个编号的数组，只选输入 referenceChoices 中的编号（路径下标从 0 起），不输出逐字引文。`:`reference 可填一个逐字引文字符串，或由多个逐字引文组成的数组（最多${maxReferences}条）；每条必须能单独在收到的当前材料中找回。`;
  const sourceDigest=numbered?digestValue({source,guide,referenceProtocol:'numbered-v1'}):legacyDigest;
  const currentName=legacyName+':'+sourceDigest;
@@ -541,7 +572,7 @@ export async function checkProductionAuthorBlueprint(
    const effect=earlier[1],result=effect.result as AuthorCheckResult|undefined;
    if(result?.digest!==reviewed.subject.digest||result.sourceDigest!==sourceDigest||result.runId!==effect.operationId)
     throw Error('blueprint_author_self_check_recovery_binding_mismatch');
-   return {...result,checks:validateAuthorSelfCheck(JSON.stringify(result.checks),source)};
+   return {...result,checks:parseAuthorSelfCheck(JSON.stringify(result.checks),source,false,undefined,true)};
   }
  }
  const legacy=task.effects?.[effectKey(legacyName)];
@@ -650,7 +681,7 @@ export async function checkProductionAuthorBlueprint(
    ||((isRetry||panelDraft||source.repairReview.length>0)&&saved&&result.runId!==saved.operationId))
    throw new Error('blueprint_author_self_check_recovery_binding_mismatch');
   if(advisoryReceipt&&result.referenceIssues?.length)return result;
-  try{return {...result,checks:parseAuthorSelfCheck(JSON.stringify(result.checks),source,false,retryQuestions)};}
+  try{return {...result,checks:parseAuthorSelfCheck(JSON.stringify(result.checks),source,false,retryQuestions,true)};}
   catch(error){
    // A persisted completed result can lose admissibility under a stricter
    // evidence check. Preserve it and do not treat it as a fresh format error.
