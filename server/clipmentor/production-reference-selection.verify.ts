@@ -544,6 +544,20 @@ try{
  assert.deepEqual(receipt(authorRows).checks.map(check=>check.reference),authorRows.map(()=>['Only this exact quote is registered.']));
  assert.equal(receipt(authorRows.map(row=>({...row,reference_ids:['sourceEvidence.0.text']}))).referenceIssues?.length,7);
  assert.equal(receipt(authorRows.map(row=>({...row,reference_ids:[2]}))).referenceIssues?.length,7);
+ const pending=['S3','S5'];
+ const partial=(rows:typeof authorRows)=>readAuthorCheckAttachment(JSON.stringify(rows),authorInput,'numbered',pending);
+ const submitted=authorRows.filter(row=>pending.includes(row.id));
+ assert.deepEqual(partial(submitted).checks.map(check=>check.id),pending);
+ assert.deepEqual(partial(authorRows),partial(submitted),'older full retries only contribute requested rows');
+ assert.deepEqual(partial(submitted.slice(0,1)).referenceIssues?.map(issue=>issue.field),['S5.reference[0]']);
+ for(const count of [24,25,27,32]){
+  const result=partial(submitted.map(row=>row.id==='S5'?{...row,reference_ids:Array(count).fill(1)}:row));
+  if(count===24)assert.equal(result.referenceIssues,undefined);
+  else{
+   assert.deepEqual(result.checks.map(check=>check.id),['S3']);
+   assert.match(result.referenceIssues![0].value!,new RegExp('已选 '+count+' 项，允许 1–24 项'));
+  }
+ }
  const ordered=readAuthorCheckAttachment(JSON.stringify(authorRows),{description:'Registered description.',text:'Registered text.'},'numbered');
  const reordered=readAuthorCheckAttachment(JSON.stringify(authorRows),{text:'Registered text.',description:'Registered description.'},'numbered');
  assert.deepEqual(reordered,ordered,'numbered replay must keep quote identity across equivalent object ordering');
@@ -565,6 +579,16 @@ try{
  assert.equal(stages.length,2);
  assert.equal(merged.checks.find(c=>c.id==='S2')?.status,'fix','a reference correction cannot overwrite a validated finding');
  assert.equal(merged.checks.find(c=>c.id==='S5')?.status,'ok','the originally invalid row can be corrected');
+ const overLimitCounts:number[]=[];
+ const overLimitContext={...context,async effect<T>(_kind:unknown,name:string):Promise<T>{
+  const count=name.endsWith(':format-retry')?25:27;
+  overLimitCounts.push(count);
+  return {digest:'same-packet',sourceDigest:name.split(':')[1],runId:'receipt',checks:remainingCheck,
+   referenceIssues:[{field:'S5.reference_ids',material:'current_author_check_source',value:'已选 '+count+' 项，允许 1–24 项。'}]} as T;
+ }};
+ await assert.rejects(checkProductionAuthorBlueprint(reviewTask,overLimitContext,projectDoc(),prep,'guide',[],undefined,true),
+  /production_reference_retry_no_progress/);
+ assert.deepEqual(overLimitCounts,[27,25]);
  const {productionAuthorSelfCheckSource}=await import('./production-author-self-check');
  const legacySource={...productionAuthorSelfCheckSource(projectDoc(),prep,['same guide text'],true),panelTeachingReview:true,
   editorialPolicy:'exemplar-v1',teachingPurpose:(await import('../../src/agent/skills/clipmentor/references/teaching-purpose.json')).default,

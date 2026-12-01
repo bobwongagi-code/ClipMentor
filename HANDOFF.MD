@@ -2,6 +2,8 @@
 
 ## 当前入口
 
+- 2026-12-02 用隔离稿 `v3-9e0dd1e9` 的两份原始自检回执复验发布判定。原先合并时已保留有效判断，但补调仍索要整份七项，也没告诉作者超出几项。现在仅索要未通过格式校验的项，逐项报实选数与上限，旧整份回执仍可读。原始回放 S3/S5 首次 32/27 条，补调为 19/25 条，S5 再次超出 24 条后停机。另在一次性副本模拟仅提交 S3/S5、S5 改选 24 条，保留原判文字，五项有效判断原样继承。发布前返回 S3 新建联片尾“产品特点/功效”译义差异、S5 第 1 组选盘两句字幕意群断开，暂停待定位。两个回放均无模型请求；没有新增审核原判或蓝图交付。[原始回放](/Users/wangbo5/.openchatcut/clipmentor-reference-replay.fKd5TfEF/original.json) · [受控对照](/Users/wangbo5/.openchatcut/clipmentor-reference-replay.fKd5TfEF/controlled.json)
+
 - 2026-12-02 隔离稿从 `v3-65ed1261` 到 `v3-9e0dd1e9` 只改新建联片尾。联系动作完整同卡，海报原图与口播保留，增加双语来源短标。25 张教学审核图逐张不变，新稿独审通过。发布前自检认可商业来源，首次 S3/S5 选了 32/27 个引用；验证脚本误拦格式补调后，复用原回执，仅恢复既有格式补调。补调 S3/S5 选了 19/25 个，上限 24，S5 同类问题第二次即停。补调另指出短标中“产品特点/功效”的译义差异、观众好奇与转脸动作的证据边界和第 1 组断卡。已从内置浏览器打开该修订，确认按钮禁用，蓝图未交付。[独审](/Users/wangbo5/.openchatcut/clipmentor-ending-review.m04i4jjc/独审原判.txt) · [自检补调原文](/Users/wangbo5/.openchatcut/clipmentor-ending-review.m04i4jjc/发布前自检补调原判.txt)
 
 - 2026-12-02 在隔离副本从实际送审稿 `v3-1fbd1678` 做一次获准的定点返修。第 2 组第一句加入刷尖或粉扑尖与脸部参照同框的取景判断，以眼下为例；落盘 `v3-65ed1261`。其他组、其他句、画面及交付段不变。局部独审实际看本组 12 图，第 2 组口播和片级平衡项均通过。发布前自检另外退回新建联片尾的字幕意群断卡及海报功效表述来源。工作台实际打开复审稿，确认按钮禁用，蓝图未交付。本轮只核对局部返修，两个片尾意见留在原判。[局部复审原文](/Users/wangbo5/.openchatcut/clipmentor-u-use-recheck.j64bzmy_/独立复审原判.txt) · [发布前自检](/Users/wangbo5/.openchatcut/clipmentor-u-use-recheck.j64bzmy_/发布前自检.json) · [工作台读回](/Users/wangbo5/.openchatcut/clipmentor-u-use-recheck.j64bzmy_/工作台验收.json)
