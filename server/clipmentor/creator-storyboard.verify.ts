@@ -77,6 +77,10 @@ try{
  assert(rounded<seconds);
  visible.source_range_seconds=[rounded,rounded];
  await verifyCreatorStoryboardEvidence(local);
+ const milliseconds=Number(seconds.toFixed(3));
+ assert(milliseconds<seconds);
+ visible.source_range_seconds=[milliseconds,milliseconds];
+ await verifyCreatorStoryboardEvidence(local);
  const {storyboardRowInputFailure,storyboardRowMenu,storyboardRowSchema,storyboardRowWrite}=await import('./production-storyboard-rows');
  const {EDIT_ASSET_TOOL_SCHEMAS}=await import('../../src/agent/tools/schemas/edit-asset-tools');
  const {codexModelInputSchema}=await import('../codex/turn-manager');

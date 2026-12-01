@@ -76,6 +76,19 @@ const deps:SourceVideoDependencies={directory:root,key,resolve:()=>'/synthetic',
   return {status:200,body:{modelVersion:'mock-returned-model',candidates:[{finishReason:'STOP',content:{parts:[{text:JSON.stringify(good())}]}}]}};
  }};
 try {
+ const truncatedRequest={...request,operationId:randomUUID()};
+ let truncatedPosts=0;
+ await assert.rejects(observeSourceVideo(truncatedRequest,{...deps,post:async body=>{
+  truncatedPosts++;
+  assert.match(JSON.parse(body).contents[0].parts[1].text,/逐窗只保留/u);
+  return {status:200,body:{candidates:[{finishReason:'MAX_TOKENS',content:{parts:[{text:'{"windows":['}]}}]}};
+ }}),/source_observation_output_truncated/);
+ const truncated=await readSourceVideoReceipt(truncatedRequest.operationId,'project',deps);
+ assert.equal(truncated.error,'source_observation_output_truncated');
+ assert.equal(truncated.result,undefined);
+ assert.equal(truncated.raw_observation,undefined);
+ assert.equal(truncated.requestsSent,0);
+ assert.equal(truncatedPosts,1);
  // A second storage failure must not erase already captured transport facts.
  const persistDirectory=join(root,'blocked-persist'),persistBackup=persistDirectory+'.reserved';await mkdir(persistDirectory);
  const persistRequest={...request,operationId:randomUUID()};let persistPosts=0,persistFailure:any;

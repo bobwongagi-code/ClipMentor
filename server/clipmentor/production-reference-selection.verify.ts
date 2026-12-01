@@ -242,10 +242,11 @@ try{
  assert.deepEqual(readOnly.list('source',0,undefined,undefined,'operator_supplied').choices,[]);
  const imageChoice=readOnly.list('source').choices.find(choice=>choice.id===image.id)!;
  const duplicate=readOnly.resolveReferences('revise_clipmentor_analysis',{action:'append',records:{evidence:[
-  {kind:'operator_supplied',source_ids:[imageChoice.selection]}]}},'duplicate-declaration');
+  {kind:'operator_supplied',source_ids:[99999]}]}},'duplicate-declaration');
  assert.equal(duplicate.failure?.error,'operator_evidence_requires_new_feedback');
  assert.equal(duplicate.failure?.referenceRetry,undefined);
- const duplicateAgain=readOnly.resolveReferences('revise_clipmentor_analysis',duplicate.args,'duplicate-again');
+ const duplicateAgain=readOnly.resolveReferences('revise_clipmentor_analysis',{action:'append',records:{evidence:[
+  {kind:'operator_supplied',source_ids:[imageChoice.selection]}]}},'duplicate-again');
  assert.equal(duplicateAgain.operation,'duplicate-declaration');
  assert(duplicateAgain.stop);
  const unregistered=typedEvidence.resolveReferences('revise_clipmentor_analysis',{action:'append',records:{evidence:[

@@ -4,6 +4,7 @@ import type {ReviewBoardRow} from './blueprint-review-board';
 import type {ProjectDoc} from '../../src/editor/types';
 import {labelTranslationsShape} from '../../src/clipmentor/author-translations';
 import {sourceFrameSeekMs} from '../../shared/source-frame-seek';
+import type {SourceReviewView} from '../../shared/clipmentor-handoff';
 type Data=ReturnType<typeof readBlueprint>;
 export const object=(v:unknown):Record<string,unknown>=>v!==null&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:{};
 export const array=(v:unknown):unknown[]=>Array.isArray(v)?v:[];
@@ -45,17 +46,24 @@ export function contextReviewFrame([from,to]:[number,number],fps:number,duration
  const frame=Math.min(Math.max(0,frameFloor(duration*fps-1)),hasLabel?Math.max(first,middle):first);
  return frame/fps<from-1e-8||frame/fps>=to?undefined:frame;
 }
+export function matchesRequiredReviewView(frame:Pick<ReviewBoardRow['frames'][number],'selection'|'seconds'>,view:SourceReviewView,fps:number){
+ const selected=frame.selection;
+ if(selected?.shortLabel?.zh!==view.labelZh||selected.shortLabel.ms!==view.labelMs||selected.end===undefined)return false;
+ const [start,end]=view.range;
+ if(selected.start<start||selected.end>end||frame.seconds<start||frame.seconds>=end)return false;
+ return view.kind==='still'?selected.start===selected.end:selected.end-selected.start>=2/fps-1e-6;
+}
 export function matchingContextLabel(labels:readonly {ms:string;zh:string}[],purpose:unknown){
  const text=string(purpose);
  const matches=labels.filter(({zh,ms})=>(zh&&text.includes(zh))||text.includes(ms));
  return matches.length===1?matches[0]:undefined;
 }
-export function inspectReviewReplay(rows:readonly ReviewBoardRow[],requireImages=true){
- type View={row:ReviewBoardRow;index:number;frame:ReviewBoardRow['frames'][number]};
+type ReviewFrame=ReviewBoardRow['frames'][number];
+export function reviewFrameLabelConflicts(frames:readonly Pick<ReviewFrame,'key'|'seconds'|'selection'>[]){
  const conflicts=new Set<string>();
- const byFrame=new Map<string,View['frame']>();
- const bySelection=new Map<string,View['frame']>();
- for(const row of rows)for(const frame of row.replayFrames??row.frames){
+ const byFrame=new Map<string,typeof frames[number]>();
+ const bySelection=new Map<string,typeof frames[number]>();
+ for(const frame of frames){
   const selection=frame.selection, label=selection?.shortLabel;
   if(!selection||!label)continue;
   const key=JSON.stringify([selection.segmentId,selection.start]);
@@ -67,9 +75,15 @@ export function inspectReviewReplay(rows:readonly ReviewBoardRow[],requireImages
   byFrame.set(frame.key,frame);
   bySelection.set(key,frame);
  }
+ return [...conflicts];
+}
+
+export function inspectReviewReplay(rows:readonly ReviewBoardRow[],requireImages=true){
+ type View={row:ReviewBoardRow;index:number;frame:ReviewFrame};
+ const conflicts=reviewFrameLabelConflicts(rows.flatMap(row=>row.replayFrames??row.frames));
  const first=rows[0];
- if(conflicts.size||!first||!rows.every(row=>row.stage_text===first.stage_text&&row.colors.join()===first.colors.join()
-  &&!row.replayIncomplete&&(!row.replayFrames||row.frames.length===row.replayFrames.length)))return {views:[] as View[],conflicts:[...conflicts]};
+ if(conflicts.length||!first||!rows.every(row=>row.stage_text===first.stage_text&&row.colors.join()===first.colors.join()
+  &&!row.replayIncomplete&&(!row.replayFrames||row.frames.length===row.replayFrames.length)))return {views:[] as View[],conflicts};
  const views=new Map<string,View>();
  for(const row of rows)for(const [index,frame] of row.frames.entries()){
   const selection=frame.selection;
@@ -84,7 +98,8 @@ export function inspectReviewReplay(rows:readonly ReviewBoardRow[],requireImages
   const a=prior?.frame.selection?.shortLabel,b=view.frame.selection?.shortLabel;
   if(!prior||!a&&b)distinct.set(view.frame.key,view);
  }
- const result=[...distinct.values()];
+ const candidates=[...distinct.values()];
+ const result=candidates.length<=8?candidates:candidates.filter(({frame})=>frame.selection?.shortLabel);
  const labels=result.flatMap(({frame})=>frame.selection?.shortLabel?[frame.selection.shortLabel.ms]:[]);
  return {views:new Set(labels).size>=2&&result.length<=8?result:[],conflicts:[] as string[]};
 }

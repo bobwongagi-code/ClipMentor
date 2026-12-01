@@ -19,7 +19,7 @@ import {loadOfflineStoredProject} from '../external-agent/offline-project-store'
 import {revisionOf} from '../../src/agent/external-edit-session';
 import {blueprintReviewBoardPage} from './blueprint-review-board-page';
 import {humanReviewBoardPage} from './blueprint-review-board-human';
-import {contextReviewFrame,frameFloor,matchingContextLabel,inspectReviewReplay,movingWindowFrameBounds,translatedLabels} from './blueprint-review-board-human-context';
+import {contextReviewFrame,frameFloor,matchingContextLabel,inspectReviewReplay,matchesRequiredReviewView,movingWindowFrameBounds,translatedLabels} from './blueprint-review-board-human-context';
 import {deliveryLayoutStages,renderDeliveryLayoutFrames} from './delivery-layout-frames';
 import type {VisualReferenceFrame} from './visual-done-criteria';
 import type {PublishedNarrationDecision} from './production-teaching-baseline';
@@ -243,14 +243,15 @@ export function planReviewBoards(input:BoardInput,variant?:string):{plans:Review
     const from=Math.max(start,range[0]),to=Math.min(end,range[1]);
     return from<to?[{segment_id,source_range_seconds:[from,to]}]:[];
    })??[];
-   const implicitRanges=boundRanges.filter(bound=>!explicitRanges.some(value=>{
+   const specifiedRanges=[...explicitRanges,...detailRanges];
+   const implicitRanges=boundRanges.filter(bound=>!specifiedRanges.some(value=>{
     const entry=obj(value),slice=window(entry.source_range_seconds);
     return entry.segment_id===bound.segment_id&&slice?.[0]===bound.source_range_seconds[0]
      &&slice[1]===bound.source_range_seconds[1];
    }));
    // Derived evidence follows the source, regardless of segment registration order.
    if(!explicitRanges.length)implicitRanges.sort((a,b)=>a.source_range_seconds[0]-b.source_range_seconds[0]);
-   const selectedRanges=[...explicitRanges,...detailRanges,...implicitRanges];
+   const selectedRanges=[...specifiedRanges,...implicitRanges];
    const useScopedRanges=!!(explicitRanges.length||detailRanges.length)||selectedRanges.some(value=>{
     const slice=window(obj(value).source_range_seconds);
     return slice?.[0]!==range[0]||slice?.[1]!==range[1];
@@ -330,15 +331,7 @@ export function requiredReviewViewIssues(plans:ReviewBoardPlan[],views:SourceRev
  const candidates=runs.filter(run=>run[0].stage==='explanation')
   .map(run=>({unitId:run[0].unit_id,frames:inspectReviewReplay(run,false).views.map(view=>view.frame)}));
  const fps=plans[0].source.fps;
- function shows(frames:ReviewBoardRow['frames'],view:SourceReviewView){
-  return frames.some(frame=>{
-   const selected=frame.selection;
-   if(selected?.shortLabel?.zh!==view.labelZh||selected.shortLabel.ms!==view.labelMs||selected.end===undefined)return false;
-   const [start,end]=view.range;
-   if(selected.start<start||selected.end>end||frame.seconds<start||frame.seconds>=end)return false;
-   return view.kind==='still'?selected.start===selected.end:selected.end-selected.start>=2/fps-1e-6;
-  });
- }
+ const shows=(frames:ReviewBoardRow['frames'],view:SourceReviewView)=>frames.some(frame=>matchesRequiredReviewView(frame,view,fps));
  const unitIds=candidates.filter(({frames})=>views.every(view=>shows(frames,view))).map(candidate=>candidate.unitId);
  if(unitIds.length)return {unitIds,missing:[]};
  const missing=views.filter(view=>!candidates.some(({frames})=>shows(frames,view))).map(view=>view.labelZh);

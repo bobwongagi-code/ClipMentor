@@ -1,4 +1,5 @@
 import {BLUEPRINT_OPINION_MAX_LENGTH} from '../../shared/clipmentor-blueprint-opinions';
+import {supplementalWholeFilmFinding} from '../../shared/clipmentor-review-feedback';
 /** Human presentation of the same saved plan. No new source selection or judgment. */
 import type {ReviewBoardPlan,ReviewBoardRow} from './blueprint-review-board';
 import type {ProjectDoc} from '../../src/editor/types';
@@ -40,7 +41,9 @@ function independentReviewSummary(judgment:unknown,rows:readonly ReviewBoardRow[
   check.status==='fix'||check.status==='unresolved'||check.status==='missing')
   .map(check=>publicCopy(check.answer??check.reason)).filter(Boolean))];
  const overall=concerns([...arr(worksheet.film),...arr(review.confirmed_teaching_checks)].map(obj));
- const focus=publicCopy(whole.status==='ok'?whole.focus:whole.reason);
+ const suggestionOnly=supplementalWholeFilmFinding(whole);
+ const status=suggestionOnly?'ok':whole.status;
+ const focus=suggestionOnly?'已保留本次确认的主线。':publicCopy(status==='ok'?whole.focus:whole.reason);
  const groups=unitIds.flatMap((id,index)=>{
   const unit=arr(review.units).map(obj).find(unit=>unit.unit_id===id);
   if(!unit)return [];
@@ -57,7 +60,7 @@ function independentReviewSummary(judgment:unknown,rows:readonly ReviewBoardRow[
   return `<li><h3>第 ${index+1} 组 · ${verdict(status)}</h3>${picturePending?'<p>本组有画面待核。</p>':''}${(notes.length?notes:status==='ok'?[takeaway]:[]).filter(Boolean).map(note=>`<p>${esc(note)}</p>`).join('')}</li>`;
  });
  if(!focus&&!overall.length&&!groups.length)return '';
- return `<div class="review-summary">${focus?`<h3>整片主线 · ${verdict(whole.status)}</h3><p>${esc(focus)}</p>`:''}
+ return `<div class="review-summary">${focus?`<h3>整片主线 · ${verdict(status)}</h3><p>${esc(focus)}</p>`:''}
   ${overall.map(note=>`<p>${esc(note)}</p>`).join('')}${groups.length?`<ul>${groups.join('')}</ul>`:''}</div>`;
 }
 export function endingLabel(variant:string,index=0){

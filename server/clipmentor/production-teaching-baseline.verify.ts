@@ -109,11 +109,14 @@ const host=createServer(async(req,res)=>{
     const cue={text:'Ulasan',enter:'切入时显示',exit:'讲解结束时收起'};
     const choice=group.windows.find((item:{original:boolean;explanation:boolean})=>item.original&&item.explanation).choice;
     const detail=group.windows.find((item:{seconds:number[]})=>item.seconds[0]===0&&item.seconds[1]===3.5).choice;
+    const still=group.windows.find((item:{seconds:number[];detail_only?:string})=>item.detail_only==='still'&&item.seconds[0]===.5);
+    if(draftAttempt.projected!=='repeat')assert(still,'offer the actual registered frame as a numbered still');
     const record={lines:[{narration_ms:draftLine.narration_ms,zh:draftLine.zh,point_choices:[1],cue,
      labels:['Sisi hidung','Pipi'],labels_zh:['鼻侧','脸颊']}],
      phases:[{window_choice:choice,picture:'保留原片'},
       {window_choice:choice,picture:'回看同框中的鼻侧和刷子',sentence:1,
-       detail:[{window_choice:detail,purpose:'刷子和鼻侧同框，别提前覆盖脸颊',label_choice:1}]}],
+       detail:[{window_choice:detail,purpose:'刷子和鼻侧同框，别提前覆盖脸颊',label_choice:1},
+        ...(still?[{window_choice:still.choice,purpose:'定格看脸颊区域',label_choice:2}]:[])]}],
      original_cue:{...cue,text:'Video asal'},conclusion_sentence:1,line_guidance:firstDraft.line_guidance};
     if(previous)draftAttempt.receipts.push(JSON.parse(previous.content));
     if(draftAttempt.projected!=='repeat'&&returned.length===0){
@@ -750,7 +753,8 @@ try{
    assert.equal(plan.phases[1].line_id,candidate.lines[0].id);
    assert.deepEqual(plan.phases[1].detail_source_ranges,
     [{segment_id:'fixture-segment',source_range_seconds:[0,3.5],purpose:'刷子和鼻侧同框，别提前覆盖脸颊',
-     short_label:{ms:'Sisi hidung',zh:'鼻侧'}}]);
+     short_label:{ms:'Sisi hidung',zh:'鼻侧'}},
+     {segment_id:'fixture-segment',source_range_seconds:[.5,.5],purpose:'定格看脸颊区域',short_label:{ms:'Pipi',zh:'脸颊'}}]);
    const projectedPlan=(await copyTeachingPacketFromDoc(saved!.doc)).units[0].picture_plan!;
    assert.deepEqual(projectedPlan.line_source_ranges[0].evidence_source_ranges,
     [{segment_id:'fixture-segment',source_range_seconds:[0,4.5]}]);
@@ -1906,6 +1910,15 @@ try{
  const scopedDecision={...strictPositive,confirmedDecisions:[requiredDecision]};
  assert.throws(()=>validateTeachingBaselineReview(selectedReceipt,scopedDecision),/confirmed_teaching_checks_missing/);
  const missingDecision={id:requiredDecision.confirmedDecisionId,status:'missing',reason:'The editor-confirmed decision is not in the draft.'};
+ {
+  const formal={...selectedReceipt,confirmed_teaching_checks:[missingDecision],whole_film:{...selectedReceipt.whole_film,
+   status:'fix',affected_unit_ids:['green-0']}};
+  assert.throws(()=>validateTeachingBaselineReview(formal,scopedDecision,true,false,true),/confirmed_criterion_invalid/);
+  const advisory={...formal,whole_film:{...formal.whole_film,finding_kind:'new_topic'}};
+  const accepted=validateTeachingBaselineReview(advisory,scopedDecision,true,false,true);
+  assert.equal(accepted.whole_film?.status,'fix');
+  assert.equal(wholeFilmIssue(accepted.whole_film),undefined);
+ }
  for(const status of ['ok','unresolved'] as const){
   const inputWhole=status==='ok'?selectedReceipt.whole_film:{...selectedReceipt.whole_film,status,
    evidence_id:null,affected_unit_ids:['green-0']};

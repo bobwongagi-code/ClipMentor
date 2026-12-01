@@ -131,14 +131,23 @@ export function productionSourceObservationAllowed(task:Pick<import('./productio
   &&task.attempts.observation>=0&&task.attempts.observation<task.input.budget.observation;
 }
 
-/** Treat a submitted, unanswered gateway request as unavailable only after durable readback. */
-export function verifiedUnansweredSourceObservation(observed:SourceVideoReceipt,stored:SourceVideoReceipt|null,
+/** A submitted request without usable evidence can continue locally after durable readback. */
+export function verifiedUnavailableSourceObservation(observed:SourceVideoReceipt,stored:SourceVideoReceipt|null,
  subject:{projectId:string;sourceHash:string|null|undefined;revision:number}){
- const unanswered=(receipt:SourceVideoReceipt)=>receipt.projectId===subject.projectId
-  &&receipt.source_hash===subject.sourceHash&&!!subject.sourceHash&&receipt.subject?.revision<=subject.revision
-  &&receipt.status==='failed'&&receipt.receipt_persisted===true&&receipt.phase==='gateway_request'
-  &&receipt.requestsAttempted===1&&receipt.upstream_http_status==null&&!receipt.raw_response_available&&receipt.result===undefined;
- return !!stored&&unanswered(observed)&&unanswered(stored)&&observed.operationId===stored.operationId
+ const failureKind=(receipt:SourceVideoReceipt)=>{
+  if(receipt.projectId!==subject.projectId||!subject.sourceHash||receipt.source_hash!==subject.sourceHash
+   ||!Number.isSafeInteger(receipt.subject?.revision)||receipt.subject.revision>subject.revision
+   ||receipt.status!=='failed'||receipt.receipt_persisted!==true||receipt.requestsAttempted!==1||receipt.result!==undefined)return;
+  if(receipt.phase==='gateway_request'&&receipt.upstream_http_status==null&&!receipt.raw_response_available)return 'unanswered';
+  if(receipt.phase==='validate_response'&&receipt.upstream_http_status===200&&receipt.raw_response_available&&!receipt.validation){
+   if(receipt.error==='source_observation_output_truncated')return 'truncated';
+   if(receipt.error==='source_observation_failed_or_unknown')return 'legacy_validation_failure';
+  }
+ };
+ const kind=failureKind(observed);
+ const persistedKind=stored&&failureKind(stored);
+ return !!stored&&(persistedKind==='unanswered'&&kind==='unanswered'
+  ||persistedKind==='truncated'&&(kind==='truncated'||kind==='legacy_validation_failure'))&&observed.operationId===stored.operationId
   &&digestValue(observed.subject)===digestValue(stored.subject);
 }
 

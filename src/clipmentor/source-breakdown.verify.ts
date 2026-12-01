@@ -714,6 +714,21 @@ for (const executor of [executeTool]) {
   assert.equal(savedConcern.buying_concern,concern);
   assert(!Object.hasOwn(savedConcern.teaching_basis!,'buying_concern'));
   assert(Object.hasOwn(concernRecord.points[0].teaching_basis,'buying_concern'),'the input receipt remains untouched');
+  const selectionDraft = context(base);
+  const selectedRecord = structuredClone(b);
+  selectedRecord.units[0].teaching_selection = {decision:'Keep the original entry',omission_loss:'Lose the positioning cue',
+    buyer_roles:['interest'],basis:'observed',sequence_segment_ids:[b.segments[0].segment_id]};
+  const selectionArgs={...concernArgs,record:selectedRecord};
+  const invalidSelection=await executor('revise_clipmentor_analysis',selectionArgs,selectionDraft.ctx) as {issues?:unknown};
+  assert.deepEqual(invalidSelection.issues,[{point_id:'U1',field:'teaching_selection.sequence_segment_ids',code:'expected_at_least_two_distinct_segment_ids_or_omit'}]);
+  delete selectedRecord.units[0].teaching_selection.sequence_segment_ids;
+  Object.assign(selectedRecord.units[0],{hook_curiosity:{point_id:'P1',question:'What happened?'}});
+  const misplacedHook=await executor('revise_clipmentor_analysis',selectionArgs,selectionDraft.ctx) as {issues?:unknown};
+  assert.deepEqual(misplacedHook.issues,[{point_id:'U1',field:'teaching_selection.hook_curiosity',code:'hook_curiosity_wrong_location'}]);
+  assert.equal(selectionDraft.draft.getDoc().clipMentorAnalysis!.revision,1);
+  delete (selectedRecord.units[0] as {hook_curiosity?:unknown}).hook_curiosity;
+  const fixedSelection=await executor('revise_clipmentor_analysis',selectionArgs,selectionDraft.ctx) as {ok?:boolean};
+  assert(fixedSelection.ok,JSON.stringify(fixedSelection));
   const unknownDraft = context(base);
   const unknownWrite = await executor('revise_clipmentor_analysis', { action: 'set_source_breakdown', expectedRevision: 1,
     record: ignoredEntry.clipMentorAnalysis!.source_breakdown, actor, reason: 'Unknown playback field must be rejected' }, unknownDraft.ctx) as { error?: string };

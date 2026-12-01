@@ -5,7 +5,7 @@ import {isSourceClosingStatus, type SourceClosingStatus} from '../../shared/clip
 import type { ProjectDoc } from '../editor/types';
 import { sourceWindowForTimelineRange } from '../editor/sourceLimit';
 import {trackKind} from '../editor/timelineTypes';
-import {isSourceInventory, isTeachingSelection, isUnselectedBuyerRoles, type BuyerRole, type SourceInventory, type TeachingSelection} from './teaching-selection';
+import {invalidTeachingSelectionField, isSourceInventory, isTeachingSelection, isUnselectedBuyerRoles, type BuyerRole, type SourceInventory, type TeachingSelection} from './teaching-selection';
 
 export const teachingPrinciples=['buyer-first','complete-demo','same-frame','purchase-invitation'] as const;
 export const sourceBreakdownUnitFields = ['unit_id', 'original_segment_ids', 'original_source_ranges',
@@ -149,6 +149,14 @@ export function prepareSourceBreakdownWrite(value: unknown, requireRevisitPurpos
   });
   const units = Array.isArray(value.units) ? value.units.map((unit: unknown) => {
     if (!row(unit) || !text(unit.unit_id)) return unit;
+    if (Object.hasOwn(unit, 'hook_curiosity')) {
+      issues.push({ point_id: unit.unit_id, field: 'teaching_selection.hook_curiosity', code: 'hook_curiosity_wrong_location' });
+    }
+    if (unit.teaching_selection !== undefined) {
+      const field = invalidTeachingSelectionField(unit.teaching_selection);
+      if (field) issues.push({ point_id: unit.unit_id, field, code: field.endsWith('sequence_segment_ids')
+        ? 'expected_at_least_two_distinct_segment_ids_or_omit' : 'invalid_teaching_selection_field' });
+    }
     if (requireRevisitPurpose || unit.revisit_purpose !== undefined) {
       if (unit.revisit_purpose !== null && !text(unit.revisit_purpose)) {
         issues.push({ point_id: unit.unit_id, field: 'revisit_purpose', code: 'revisit_purpose_missing' });
@@ -510,7 +518,10 @@ export function copyLineSourceBinding(b: SourceBreakdown, unit: SourceBreakdown[
         if (!detail) return null;
         const [start, end] = detail.source_range_seconds;
         const sameSegment = bound.filter(entry => entry.segment_id === detail.segment_id).map(entry => entry.source_range_seconds);
-        if (start === end || start < main[0] || end > main[1] || !rangesCover(sameSegment, [start, end], 0)) return null;
+        const supported = start === end
+          ? sameSegment.some(([from, to]) => from <= start && start < to)
+          : rangesCover(sameSegment, [start, end], 0);
+        if (start < main[0] || end > main[1] || !supported) return null;
         details.push(detail);
       }
     }

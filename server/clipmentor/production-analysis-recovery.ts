@@ -87,7 +87,7 @@ export function sourceBreakdownFailures(stop: AbortController) {
           ? failure.issues.map(entry => {
             const { point_id, field, code } = record(entry);
             return JSON.stringify([point_id, field, code]);
-          }) : args.record;
+          }) : 'invalid_structure_without_field';
         break;
       case 'breakdown_point_evidence_unbound':
         if (typeof failure.point_id !== 'string') return;
@@ -105,10 +105,10 @@ export function sourceBreakdownFailures(stop: AbortController) {
       default:
         return;
     }
-    if (Array.isArray(failedFields)) failedFields = [...new Set(failedFields)].sort();
-    const identity = digestValue([args.expectedRevision, failure.error, failedFields]);
-    if (seen.has(identity)) stop.abort(new Error(noBreakdownProgress));
-    else seen.add(identity);
+    const identities=(Array.isArray(failedFields)?failedFields:[failedFields])
+      .map(field=>digestValue([args.expectedRevision,failure.error,field]));
+    if(identities.some(identity=>seen.has(identity)))stop.abort(new Error(noBreakdownProgress));
+    else identities.forEach(identity=>seen.add(identity));
   };
 }
 

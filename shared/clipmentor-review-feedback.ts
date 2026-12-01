@@ -2,6 +2,12 @@ export type ReviewIssue={kind:'content'|'gate'|'binding';message:string}
 export type ConfirmedBlueprintUse={revision:string;fields:string[];pictureReferencesIncomplete?:true}
 export type IntakeBlueprintConfirmation=({status:'confirmed'}&ConfirmedBlueprintUse)|{status:'none'|'unavailable'}
 
+export function supplementalWholeFilmFinding(value:{status?:unknown;finding_kind?:unknown;frozen_topic_checks?:unknown}|undefined){
+  const closing=value?.frozen_topic_checks;
+  return value?.status==='fix'&&value.finding_kind==='new_topic'
+    &&!(closing&&typeof closing==='object'&&'closing_status' in closing&&closing.closing_status==='fail');
+}
+
 export const confirmedPicturesIncomplete='档案中的逐句画面依据或事实边界不完整。';
 
 export const reviewMessages={

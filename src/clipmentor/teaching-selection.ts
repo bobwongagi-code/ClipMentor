@@ -42,18 +42,26 @@ export function isSourceInventory(value: unknown): value is SourceInventory {
     && notes(value.emphasis);
 }
 
+export function invalidTeachingSelectionField(value: unknown) {
+  if (!row(value)) return 'teaching_selection';
+  if (!note(value.decision)) return 'teaching_selection.decision';
+  if (!note(value.omission_loss)) return 'teaching_selection.omission_loss';
+  if (value.creator_quality !== undefined && !isCreatorGroupWorksheet(value.creator_quality)) return 'teaching_selection.creator_quality';
+  if (value.first_glance !== undefined && !note(value.first_glance)) return 'teaching_selection.first_glance';
+  if (value.hook_curiosity !== undefined && (!note(value.first_glance) || !row(value.hook_curiosity)
+      || !note(value.hook_curiosity.point_id) || !note(value.hook_curiosity.question))) return 'teaching_selection.hook_curiosity';
+  if (!notes(value.buyer_roles) || !value.buyer_roles.length || !value.buyer_roles.every(role => buyerRoles.some(item => item === role)))
+    return 'teaching_selection.buyer_roles';
+  if (value.basis !== 'observed' && value.basis !== 'inferred') return 'teaching_selection.basis';
+  if (value.alternative !== undefined && (!row(value.alternative) || !note(value.alternative.decision)
+      || !note(value.alternative.reason) || !notes(value.alternative.segment_ids) || !value.alternative.segment_ids.length))
+    return 'teaching_selection.alternative';
+  if (value.sequence_segment_ids !== undefined && (!notes(value.sequence_segment_ids) || value.sequence_segment_ids.length < 2))
+    return 'teaching_selection.sequence_segment_ids';
+}
+
 export function isTeachingSelection(value: unknown): value is TeachingSelection {
-  return row(value) && note(value.decision) && note(value.omission_loss)
-    && (value.creator_quality === undefined || isCreatorGroupWorksheet(value.creator_quality))
-    && (value.first_glance === undefined || note(value.first_glance))
-    && (value.hook_curiosity === undefined || note(value.first_glance) && row(value.hook_curiosity)
-      && note(value.hook_curiosity.point_id) && note(value.hook_curiosity.question))
-    && notes(value.buyer_roles) && value.buyer_roles.length > 0
-    && value.buyer_roles.every(role => buyerRoles.some(item => item === role))
-    && (value.basis === 'observed' || value.basis === 'inferred')
-    && (value.alternative === undefined || row(value.alternative) && note(value.alternative.decision)
-      && note(value.alternative.reason) && notes(value.alternative.segment_ids) && value.alternative.segment_ids.length > 0)
-    && (value.sequence_segment_ids === undefined || notes(value.sequence_segment_ids) && value.sequence_segment_ids.length >= 2);
+  return invalidTeachingSelectionField(value) === undefined;
 }
 
 export function isUnselectedBuyerRoles(value: unknown): value is Partial<Record<BuyerRole, string>> {

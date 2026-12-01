@@ -3,7 +3,7 @@ import {deliverySectionsFromDoc} from '../../src/clipmentor/delivery-bindings';
 import {digestValue} from '../agent-runs/store-values';
 import type {BaselineReview} from './production-teaching-baseline';
 import {creatorReviewIssues} from './production-creator-quality';
-import {reviewMessages} from '../../shared/clipmentor-review-feedback';
+import {reviewMessages,supplementalWholeFilmFinding} from '../../shared/clipmentor-review-feedback';
 
 export const unlocatedTeachingRepair=reviewMessages.repairScopeUnlocated;
 type Finding={unitId:string;reason:string};
@@ -100,7 +100,8 @@ export function createTeachingRepairScope(doc:ProjectDoc,revision:string,require
  const groups=currentGroupMaterial(doc,review);
  const ids=groups.map(group=>group.id);
  const affected=review.affected_unit_ids??[];
- const whole=review.whole_film?.status!=='ok'?review.whole_film?.affected_unit_ids??[]:[];
+ const finding=review.whole_film;
+ const whole=finding&&finding.status!=='ok'&&!supplementalWholeFilmFinding(finding)?finding.affected_unit_ids:[];
  if(whole.length)findings=[...findings,...whole.map(unitId=>({unitId,reason:review.whole_film!.reason}))];
  if((!findings.length&&(!reviewOnly||!affected.length))||findings.some(finding=>!ids.includes(finding.unitId))||affected.some(id=>!ids.includes(id)))
   throw Error(unlocatedTeachingRepair);

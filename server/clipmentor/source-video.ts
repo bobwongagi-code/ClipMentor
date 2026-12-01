@@ -26,6 +26,11 @@ const MATERIAL_VERSION = 'source-continuous-observation-v2';
 const hash = (v: string | Uint8Array) => createHash('sha256').update(v).digest('hex');
 const object = (v: unknown): v is Record<string, any> => !!v && typeof v === 'object' && !Array.isArray(v);
 const text = (v: unknown): v is string => typeof v === 'string' && !!v.trim();
+
+function observationOutputTruncated(phase:unknown,httpStatus:unknown,response:unknown) {
+  return phase==='validate_response'&&httpStatus===200&&object(response)
+    &&Array.isArray(response.candidates)&&response.candidates.length===1&&response.candidates[0]?.finishReason==='MAX_TOKENS';
+}
 export function sourceVideoInput(request: SourceVideoRequest, legacyAllUnits = false) {
   if (!object(request) || Object.keys(request).some(k => !['operationId','maxRequests','projectId','authorRunId','source','subject','packet','observationTask'].includes(k))
     || !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(request.operationId)
@@ -116,7 +121,7 @@ export function sourceObservationToSourceClock(value: unknown, material?: Observ
       ? x+material.source_seconds_at_submitted_zero : convert(x)])):v;
   return convert(value);
 }
-export function buildSourceVideoRequest(video: VideoInput, request: SourceVideoRequest, material?: ObservationMaterial, legacyAllUnits = false) {
+export function buildSourceVideoRequest(video: VideoInput, request: SourceVideoRequest, material?: ObservationMaterial, legacyAllUnits = false, legacyPrompt = false) {
   const input = sourceVideoInput(request,legacyAllUnits);
   const mimeType = videoFileFormat(request.source.src)!.mimeType;
   const media = videoInput(video,mimeType);
@@ -146,7 +151,8 @@ export function buildSourceVideoRequest(video: VideoInput, request: SourceVideoR
   const taskInstruction=input.observation_task ? `\n本次另有observation_task：这些是仅供观察的上下文，不是新增或批准的制作范围。原windows继续只写其窗口内证据。另在同一JSON增加task_observation，按照观察上下文独立返回：
 {"boundaries":[{"context_id":"输入ID","boundary_seconds":0,"status":"sentence_boundary或inside_speech或uncertain","before":{"status":"heard或unclear或silence","quote":"可听原话或null"},"after":{"status":"heard或unclear或silence","quote":"可听原话或null"},"start_seconds":0,"end_seconds":1,"reason":"边界前后听证及是否跨边界延续","time_uncertainty":"时间定位的不确定性"}],"contexts":[{"context_id":"输入ID","sequence":[{"start_seconds":0,"end_seconds":1,"visible":"连续动作","audible":"原话片段或听不清"}],"material_ranges":[{"start_seconds":0,"end_seconds":1,"role":"use_process或closeup或same_frame_comparison或person_handoff或other或uncertain","basis":"可见关系，不是计划复述","limitations":["限制"]}],"limitations":["缺口"]}]}。
 每个boundary_seconds各返回一次。只对goals包含material_continuity的context各返回一个contexts记录。各项证据必须落在所属观察上下文范围；句界证据须覆盖指定时刻的前后。heard必须附真正听辨的原语言短片段，不翻译冒充原话；unclear/silence的quote用null。无法根据原话判断完整句时选uncertain，不能凭静默、嘴形或动作结束断言句子结束；没有任何可听原话时不得判sentence_boundary/inside_speech。time_uncertainty如实说明，不编造逐帧精度。若上下文仍不够或听不清，记录未知及缺口，不延展或猜句界。material_ranges仅是证据支持的候选范围，不是自动可用/可剪；区分单手、托触和真实同时双手背同框，区分过程、人物与拿盒。允许sequence/material_ranges为空，但须说明证据不足。不要声称已经听过拟配旁白、验证成片承接或批准文稿。\n` : '';
-  const body = {contents:[{role:'user',parts:[media.part,{text:instruction+taskInstruction}]}],
+  const concise=legacyPrompt||input.observation_task?'':'\n逐窗只保留支持该出入点或口播判断的一项关键证据。若同窗确有变化影响判断，再留一项。observed_sequence、endpoint 和逐句 reason 各用一个短句，不抄计划、长段听写或重复其他窗已说过的依据。没有足够证据用未知，保留全部窗口 ID。';
+  const body = {contents:[{role:'user',parts:[media.part,{text:instruction+taskInstruction+concise}]}],
     generationConfig:{maxOutputTokens:PREVIEW_REVIEW_MAX_OUTPUT_TOKENS,temperature:0,responseMimeType:'application/json'}};
   if (Buffer.byteLength(JSON.stringify(body)) > INLINE_REQUEST_MAX_BYTES) throw new Error('Source exceeds inline bound; no implicit encoding or split');
   return {body:JSON.stringify(body), input, input_sha256:hash(JSON.stringify(input)), logical_request_sha256:videoRequestDigest(body,media,mimeType), media_transfer:media.receipt};
@@ -261,17 +267,19 @@ async function runSourceObservation(request:SourceVideoRequest,deps:SourceVideoD
   } catch (error) {
     if(error instanceof SourceVideoTransportError){transportDiagnostic=safeSourceTransportDiagnostic(error.diagnostic,deps.key,request.operationId);httpStatus=transportDiagnostic?.http_status??httpStatus;}
     const validation = error instanceof SourceObservationValidationError ? error.validation : undefined;
+    const failureCode=phase==='save_result'?'source_receipt_persist_failed':validation?'source_observation_validation_failed'
+      :observationOutputTruncated(phase,httpStatus,safeResponse)?'source_observation_output_truncated':'source_observation_failed_or_unknown';
     let receiptPersisted=true;
     try {await atomicWriteFile(ledger,JSON.stringify({fingerprint,status:'failed',requests_attempted:attempts,model_retry_policy:retryPolicy,projectId:request.projectId,
       subject:request.subject,source_hash:request.source.hash,source_src:request.source.src,input:frozenInput,request_sha256:requestHash,video_bytes:videoBytes,
-      phase,http_status:httpStatus,logical_request_sha256:logicalRequestHash,media_transfer:mediaTransfer,observation_material:observationMaterial,...(error instanceof VideoMediaError?{media_failure:{stage:error.stage,code:error.code,metrics:error.metrics}}:{}),raw_response:safeResponse,validation,...(transportDiagnostic?{transport_diagnostic:transportDiagnostic}:{}),error:validation ? 'source_observation_validation_failed' : phase==='save_result'?'source_receipt_persist_failed':'source_observation_failed_or_unknown'}));} catch {receiptPersisted=false;}
+      phase,http_status:httpStatus,logical_request_sha256:logicalRequestHash,media_transfer:mediaTransfer,observation_material:observationMaterial,...(error instanceof VideoMediaError?{media_failure:{stage:error.stage,code:error.code,metrics:error.metrics}}:{}),raw_response:safeResponse,validation,...(transportDiagnostic?{transport_diagnostic:transportDiagnostic}:{}),error:failureCode}));} catch {receiptPersisted=false;}
     throw new SourceVideoOperationError({ operationId:request.operationId, status:'failed', requestsAttempted:attempts, requestsSent:httpStatus === null && attempts > 0 ? 'unknown' : attempts > 0 ? 1 : 0,
       projectId:request.projectId, subject:request.subject,source_hash:request.source.hash,phase,model_retry_policy:retryPolicy,upstream_http_status:httpStatus,
       ...(transportDiagnostic?{transport_diagnostic:transportDiagnostic}:{}),
       receipt_persisted:receiptPersisted,
       ...(error instanceof VideoMediaError?{preparation_stage:error.stage}:{}),
       ...(observationMaterial?{observation_material:observationMaterial}:{}),
-      validation, error:!receiptPersisted || phase==='save_result'?'source_receipt_persist_failed':validation ? 'source_observation_validation_failed' : 'source_observation_failed_or_unknown',
+      validation, error:!receiptPersisted?'source_receipt_persist_failed':failureCode,
       ...(request.observationTask===undefined?{}:{observation_task:request.observationTask}),
       raw_response_available:!!safeResponse,receipt_reference:request.operationId,actual_handoff_verified:false,complete_film_accepted:false });
   }
@@ -380,7 +388,8 @@ export async function readSourceVideoReceipt(operationId: string, projectId: str
   const transportDiagnostic=safeSourceTransportDiagnostic(original.transport_diagnostic,'',operationId);
   return { operationId,projectId,status:original.status,subject:original.subject,source_hash:original.source_hash,
     requestsAttempted:original.requests_attempted,model_retry_policy:original.model_retry_policy,requestsSent:0,receipt_persisted:true,phase:original.phase,upstream_http_status:original.http_status??transportDiagnostic?.http_status,
-    error:original.error,validation:original.validation,raw_observation:observed,
+    error:original.status==='failed'&&!original.result&&observationOutputTruncated(original.phase,original.http_status,original.raw_response)
+      ?'source_observation_output_truncated':original.error,validation:original.validation,raw_observation:observed,
     ...(original.phase==='prepare'&&['local_read','r2_upload','r2_readback','r2_sign'].includes(original.media_failure?.stage)
       ?{preparation_stage:original.media_failure.stage}:{}),
     ...(original.observation_material?{observation_material:original.observation_material}:{}),
@@ -430,7 +439,10 @@ export async function recoverSourceVideoReceipt(request: SourceVideoRequest, res
   }
   const video = await deps.read(submittedFile),submittedHash=material?.submitted_sha256??request.source.hash;
   if (hash(video) !== submittedHash) throw new Error('Recovery source changed');
-  const prepared = buildSourceVideoRequest(video, request, material, legacyAllUnits);
+  const requestMatches=(prepared:ReturnType<typeof buildSourceVideoRequest>)=>original.media_transfer?.mode==='r2'
+    ?original.logical_request_sha256===prepared.logical_request_sha256:hash(prepared.body)===original.request_sha256;
+  let prepared=buildSourceVideoRequest(video,request,material,legacyAllUnits);
+  if(!requestMatches(prepared))prepared=buildSourceVideoRequest(video,request,material,legacyAllUnits,true);
   if(original.media_transfer?.mode==='r2') {
     const media=original.media_transfer;
     if(media.scope!=='full_original_bytes'||media.verified_to!=='object_store'||media.sha256!==submittedHash||media.bytes!==video.length

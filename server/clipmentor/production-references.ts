@@ -286,8 +286,8 @@ export function productionReferenceSelection(getDoc:()=>ProjectDoc,sourceId:stri
     &&args.records.evidence.some(entry=>row(entry)&&entry.kind==='operator_supplied')
    ||args.action==='revise'&&args.collection==='evidence'&&(row(args.record)&&args.record.kind==='operator_supplied'
     ||doc.clipMentorAnalysis?.evidence.some(entry=>entry.evidence_id===normalized.id&&entry.kind==='operator_supplied')));
-  if(writesOperatorEvidence&&!issues.length)
-   issues.push({code:'operator_evidence_requires_new_feedback',field:'evidence',kind:'source',choices:[]});
+  if(writesOperatorEvidence)
+   issues.splice(0,issues.length,{code:'operator_evidence_requires_new_feedback',field:'evidence',kind:'source',choices:[]});
   const missingAsset=name==='view_asset_frames'&&args.assetId===undefined&&args.itemId===undefined;
   if(missingAsset){
    issues.push({field:'assetId',code:'reference_selection_required',value:undefined,
@@ -340,7 +340,7 @@ export function productionReferenceSelection(getDoc:()=>ProjectDoc,sourceId:stri
    return {args:normalized,operation:issued.operation};
   }
   const issue=issues[0];
-  const raw=digestValue([name,args,issue.field,issue.code]);
+  const raw=digestValue(writesOperatorEvidence?[name,args.action,args.collection,issue.code]:[name,args,issue.field,issue.code]);
   const previous=failures.get(raw);
   if(previous!==undefined)return diagnostic(issue,pending.get(previous)!.operation,undefined,true);
   const retry=nextRetry++;

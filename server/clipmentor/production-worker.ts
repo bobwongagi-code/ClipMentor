@@ -42,7 +42,7 @@ import {confirmedOpeningResultsMatch,deliveryPictureBindings} from '../../src/cl
 import {deliverySectionsFromDoc,openingMaxLineCharacters,openingPerformanceHeadlines} from '../../src/clipmentor/delivery-bindings';
 import {currentPicturePhases,picturePhaseIssueCode,picturePhaseLineIds} from '../../src/clipmentor/blueprint-picture-notices';
 import {copyPreparationReady,checkSourceBreakdown,isSourceBreakdown,prepareSourceBreakdownWrite} from '../../src/clipmentor/source-breakdown';
-import {completedSourceEvidenceOperations,importProductionSourceEvidence,productionEvidenceInspection,productionSourceObservationAllowed,productionReviewObservation,verifiedUnansweredSourceObservation} from './production-source-evidence';
+import {completedSourceEvidenceOperations,importProductionSourceEvidence,productionEvidenceInspection,productionSourceObservationAllowed,productionReviewObservation,verifiedUnavailableSourceObservation} from './production-source-evidence';
 import {invalidateChangedReviews,isClipMentorAnalysis} from '../../src/clipmentor/analysis';
 import {isExternalReadTool,isExternalServerDirectTool} from '../../src/agent/external-tool-policy';
 import {resolveUploadFile} from '../media-dir';
@@ -864,7 +864,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
    const receipt=(value as {receipt?:SourceVideoReceipt}|undefined)?.receipt;
    if(!panelDraft||!receipt||receipt.operationId!==expectedOperation||receipt.status!=='failed')return;
    const saved=await readSourceVideoReceipt(receipt.operationId,task.projectId,sourceVideoDependencies()).catch(()=>null);
-   if(!verifiedUnansweredSourceObservation(receipt,saved,{projectId:task.projectId,sourceHash:a.source.sourceContentHash,revision:editor.getDoc().clipMentorAnalysis!.revision}))return;
+   if(!verifiedUnavailableSourceObservation(receipt,saved,{projectId:task.projectId,sourceHash:a.source.sourceContentHash,revision:editor.getDoc().clipMentorAnalysis!.revision}))return;
    task.sourceObservationUnavailableOperation=receipt.operationId;
    return receipt.operationId;
   }
@@ -1309,8 +1309,11 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
      ||registered?.explanation_segment_ids.includes(segment.segment_id)).map(({segment_id,source_range_seconds})=>({segment_id,source_range_seconds}))}];
   }):[];
   const picturePairing=task.stage==='blueprint'&&task.input.authorPicturePairing;
-  const firstCopy=panelDraft&&task.stage==='blueprint'&&phaseOwnedRevisits&&!repairScope&&!picturePairing&&!task.feedbackUsed&&task.repairs===0
-   ?firstCopyAuthor(editor.getDoc):undefined;
+  const writingFirstCopy=panelDraft&&task.stage==='blueprint'&&phaseOwnedRevisits&&!repairScope&&!picturePairing&&!task.feedbackUsed&&task.repairs===0;
+  const registeredTopics=writingFirstCopy?frozenTeachingTopics(editor.getDoc(),task):undefined;
+  const requiredViews=registeredTopics&&'reviewViews' in registeredTopics&&registeredTopics.reviewViews&&registeredTopics.reviewViewsDecisionId
+   ?{decisionId:registeredTopics.reviewViewsDecisionId,views:registeredTopics.reviewViews}:undefined;
+  const firstCopy=writingFirstCopy?firstCopyAuthor(editor.getDoc,requiredViews):undefined;
   let storyboardMenu=panelDraft&&task.stage==='blueprint'&&!repairScope&&!editTargets&&!pictureOnlyRepair
    &&panelScope?.audience!=='new_contact'&&!await currentCreatorDocument(editor.getDoc())
    ?storyboardRowMenu(editor.getDoc()):undefined;
@@ -1821,14 +1824,14 @@ export async function productionAuthorTaskData(task:ProductionTask,doc:ProjectDo
     ?task.stage==='analysis'
       ?(task.input.blueprintGeneration?.visualReview==='candidate-frames-v1'
        ?'用本组主讲点的 teaching_basis.connection 写 first_glance。多个画面承担不同任务时，分别说清看哪里、用来判断什么。若开场先给结果、后面才认出商品或比较不同选项，沿原片先后找到引出问题、揭晓商品和建立选项参照的画面。只保留整条判断实际依赖的窗；后面的试色或使用结果不能顶替前面的认品或选项参照。对照时区分被比较的对象与共同参照。原片只能让人尝试观察时，保留这个限度。'
-       :'先按原片为每组选定拍法、效果和删去的损失。')+'拆解原片钩子时登记 hook_curiosity:{point_id,question} 指向本组主讲。'
+       :'先按原片为每组选定拍法、效果和删去的损失。')+'拆解原片钩子时，在本组 teaching_selection.hook_curiosity 写 {point_id,question} 指向本组主讲。sequence_segment_ids 仅用于至少两个不同片段的先后关系。'
       :'先从本组原片选能兑现 decision 和 first_glance 的画面，再写本组口播。先确认在所选窗里观众该看哪里、具体能看懂什么；把示范、过渡与结果分开判断。'
        +(task.input.blueprintGeneration?.visualReview==='candidate-frames-v1'
         ?'把本组 buying_concerns 带到实际马来语句子中，让观众知道为什么看这些对象、可以判断什么。原片只支持查看时保留这个边界。若一句讲两个镜头各自让人看懂什么，讲解回看要分别给出这两个对象；只在原声段出现不算已经对上本句。用原片核对每个窗口进出点，已切到下一对象的帧留给对应的句或组。':'')
        +(checked?.firstCopy?'按首稿工具提交画面和短标。':'用现有 picture、context_source_ranges 和短标交接。')
        +'选题变更走现有独立核验。'
     :task.stage==='analysis'
-    ?'在各有主讲口播的组选题 teaching_selection.first_glance 写一条白话，讲她怎么拍、达人一眼得到什么。确实拆解原片钩子时，另填 hook_curiosity:{point_id,question}，指到本组负责钩子的主讲点，写清观众具体想弄明白什么。'
+    ?'在各有主讲口播的组选题 teaching_selection.first_glance 写一条白话，讲她怎么拍、达人一眼得到什么。确实拆解原片钩子时，在 teaching_selection.hook_curiosity 写 {point_id,question}，指到本组负责钩子的主讲点。'
     :'直接从已核 first_glance 写马来语。hook_curiosity 只负责留下这个具体问题，讲解兑现拍法和效果。返修用审核定位哪句话漏了这个意思，先替换弱句，避免把审核备注、部位或动作清单写进口播。改选题走现有分析和独立核验，写稿时不改卡迁就返修。'
   }}:{}),
   ...(task.input.panelDelivery?.selectionPolicy==='v1'&&['analysis','blueprint'].includes(task.stage)
@@ -1838,7 +1841,7 @@ export async function productionAuthorTaskData(task:ProductionTask,doc:ProjectDo
     +'若给出 approvedPictures，使用当前 sourceAssetId 回看对应窗，先看旧稿让观众看哪里、为什么能看懂，再决定本版画面。可以换同源片段；在现有画面计划里交代替代窗怎样保住读图任务。档案说明是取舍参考，不能替代对当前画面的核对。'
     +('reviewViews' in frozenTopics&&frozenTopics.reviewViews?.length?
      '同一组正式画面须覆盖 requiredReviewViews。给每处选所登记证据内的实际窗，用 labels、labels_zh 保存同一对短标。'
-      +(checked?.firstCopy?'在对应讲解画面的 detail 中用 window_choice 选窗，用 label_choice 选本句短标序号。':'在该句对应 phase.context_source_ranges 的 purpose 明确写该短标。')
+      +(checked?.firstCopy?'动态示范直接选用本组 required_views 给出的窄窗作为讲解主窗，同时用同一编号在 detail 绑定本句短标。需要定格时从 detail_only:still 选择实际原帧。':'在该句对应 phase.context_source_ranges 的 purpose 明确写该短标。')
       +'不同部位分别登记。不能把动作照片写成连续播放。':'')}:{}),
   ...(task.sharedProduction?.prepared?{sharedBody:{end_frame:task.sharedProduction.endFrame,
    instruction:'片头和教学主体已从同批另一版本复用，实际时间线中此前的画面、音频、字幕和样式全部保持。只为本版本补齐片尾，不能重新剪主体、重复配同文音频或改动前段。'}}:{}),

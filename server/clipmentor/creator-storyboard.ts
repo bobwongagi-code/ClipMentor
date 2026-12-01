@@ -44,7 +44,10 @@ function visibleStoryboardFrameBound(analysis:ClipMentorAnalysis,evidence:Analys
    ||frame.observation_method!=='local_frame_extraction_only'||frame.observation_id!==observation.observation_id
    ||!observation.frame_evidence_ids.includes(id)||id!==observation.observation_id+':f'+n)return;
   const seconds=n/fps;
-  if(n<start*fps-boundaryRoundoff||n>end*fps+boundaryRoundoff||seconds>=analysis.source.duration_seconds||frame.time_seconds!==seconds
+  // A persisted endpoint can be the display milliseconds of this exact, receipt-bound frame.
+  const displayedSeconds=Number(seconds.toFixed(3));
+  if((n<start*fps-boundaryRoundoff&&displayedSeconds!==start)||(n>end*fps+boundaryRoundoff&&displayedSeconds!==end)
+   ||seconds>=analysis.source.duration_seconds||frame.time_seconds!==seconds
    ||!observation.requested_times_seconds.includes(seconds))return;
   return n;
  });

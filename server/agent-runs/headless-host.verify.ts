@@ -123,6 +123,11 @@ try{
  for(const point_id of ['P1','P2'])recordFailure(writeSchema.name,{action:'set_source_breakdown',expectedRevision:8},{...breakdownFailures[1],point_id});
  recordFailure(writeSchema.name,{action:'set_source_breakdown',expectedRevision:9},breakdownFailures[1]);
  assert(!progress.signal.aborted,'changing point or saving a new revision counts as progress');
+ const unlocated=new AbortController(),rejectStructure=sourceBreakdownFailures(unlocated);
+ for(const prose of ['before','after'])rejectStructure(writeSchema.name,
+  {action:'set_source_breakdown',expectedRevision:9,record:{prose}},
+  {error:'Invalid source breakdown; nothing changed'});
+ assert(unlocated.signal.aborted,'rewriting unrelated prose cannot reset a repeated structure failure');
  repeatBreakdown=false;
  fail=true;requests=0;const failed=run();await executeRun(failed,input);assert.equal(failed.status,'failed');assert.equal(requests,1,'no automatic retry or desktop fallback');
  requests=0;const zero=run();await executeRun(zero,{...input,host:{...input.host,async beforeRequest(){throw Error('model budget exhausted');}}});assert.equal(zero.status,'failed');assert.equal(requests,0);

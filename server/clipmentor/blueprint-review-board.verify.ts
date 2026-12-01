@@ -62,6 +62,14 @@ try{
   assert.match(reviewPage(technical),/<h3>第 1 组 · 需修改<\/h3>/u);
   assert.doesNotMatch(reviewPage(technical),/reference_protocol|selection-v1|本版审核原判/u);
   assert.doesNotMatch(reviewPage(undefined),/<h3>第 1 组 · 通过<\/h3>/u);
+  const newTopic={status:'fix',finding_kind:'new_topic',focus:'另讲上脸选色',reason:'可补手背试色'};
+  assert.match(reviewPage({whole_film:newTopic,units:review.units}),/整片主线 · 通过<\/h3><p>已保留本次确认的主线。/u);
+  assert.doesNotMatch(reviewPage({whole_film:newTopic,units:review.units}),/另讲上脸选色|可补手背试色/u);
+  assert.match(reviewPage({whole_film:{...newTopic,finding_kind:'confirmed_gap'}}),/整片主线 · 需修改/u);
+  const withMoreContext=[...named,...Array.from({length:5},(_,index)=>({key:'extra-'+index,frame:100+index,
+   seconds:7+index,label:'context',selection:{segmentId:'extra',start:7+index,end:8+index}}))];
+  assert.deepEqual(requiredReviewViewIssues([{...projected,rows:[{...unit,frames:withMoreContext,replayFrames:withMoreContext}]}],requirements),
+   {unitIds:[unit.unit_id],missing:[]},'unlabeled context cannot make a complete four-view gallery disappear');
   assert.deepEqual(reviewReplayViews(rows).map(({frame})=>frame.key),['context','step-0','step-1','step-2','step-3']);
   assert.deepEqual(reviewReplayViews([{...rows[0],frames:samples.slice(0,3)}]),[],'limited frames cannot appear as a complete recap');
   assert.deepEqual(reviewReplayViews([...rows,{...rows[0],stage_text:'another cue'}]),[],'never flatten two different stage cues');
@@ -1095,6 +1103,21 @@ try{
    assert.equal(retried.canConfirmBlueprint,false);
    assert.equal(retried.canSubmitBlueprintOpinions,false);
    assert.deepEqual(await productionTaskStore.load(projectId,task.taskId),task);
+   delete task.sourceObservationContinuation;
+   delete task.effects['blueprint:initial:0:'+retryId];
+   task.attempts.observation=1;
+   task.error='Error: source_observation_failed_or_unknown';
+   const truncatedCandidate={finishReason:'MAX_TOKENS',content:{parts:[{text:'{"windows":['}]}};
+   const cut={...stored,phase:'validate_response',http_status:200,
+    raw_response:{candidates:[truncatedCandidate]},error:'source_observation_failed_or_unknown'};
+   const observedCut={...receipt,phase:'validate_response',upstream_http_status:200,raw_response_available:true,error:cut.error};
+   task.effects['blueprint:initial:0:'+operationId]={kind:'observation',status:'completed',operationId,result:{body:{receipt:observedCut}}};
+   await writeFile(path,JSON.stringify(cut));
+   await productionTaskStore.save(task);
+   const truncated=await info();
+   assert.equal(truncated.blueprintRevision,saved.revision);
+   assert.equal(truncated.canConfirmBlueprint,false);
+   assert.equal((await realFetch(url({view:'panel_board',revision:saved.revision,boardIdentity:truncated.boardIdentity}),{headers})).status,200);
    assert.equal(launches,0);assert.equal(networks,0);
   }finally{await new Promise<void>(r=>server.close(()=>r()));}
  });

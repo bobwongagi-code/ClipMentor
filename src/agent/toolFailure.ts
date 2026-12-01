@@ -34,7 +34,7 @@ interface SourceObservationToolFailure {
   requestsSent?: 0 | 1 | 'unknown';
   receipt_persisted?: boolean;
   source_phase?: 'prepare' | 'gateway_request' | 'validate_response' | 'save_result';
-  source_error_code?: 'source_observation_failed_or_unknown' | 'source_observation_validation_failed' | 'source_receipt_persist_failed';
+  source_error_code?: 'source_observation_failed_or_unknown' | 'source_observation_validation_failed' | 'source_observation_output_truncated' | 'source_receipt_persist_failed';
   diagnostic?: never;
   requestsAttempted: 1;
   production_approved: false;
@@ -61,7 +61,7 @@ export function structuredToolFailure(value: unknown): StructuredToolFailure | u
       ...([0,1,'unknown'].includes(sent as any)?{requestsSent:sent as 0|1|'unknown'}:{}),
       ...(typeof persisted==='boolean'?{receipt_persisted:persisted}:{}),
       ...(['prepare','gateway_request','validate_response','save_result'].includes(phase as any)?{source_phase:phase as SourceObservationToolFailure['source_phase']}:{}),
-      ...(['source_observation_failed_or_unknown','source_observation_validation_failed','source_receipt_persist_failed'].includes(code as any)?{source_error_code:code as SourceObservationToolFailure['source_error_code']}:{})};
+      ...(['source_observation_failed_or_unknown','source_observation_validation_failed','source_observation_output_truncated','source_receipt_persist_failed'].includes(code as any)?{source_error_code:code as SourceObservationToolFailure['source_error_code']}:{})};
   }
   if (!item || !isFailedToolResult(item) || typeof item.error !== 'string'
     || item.production_approved !== false || !isCopyReviewFailure(item.diagnostic)

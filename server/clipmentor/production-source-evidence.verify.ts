@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import saved from '../../src/clipmentor/fixtures/production-saved-projects-20261028.json';
 import type {ProjectDoc} from '../../src/editor/types';
 import type {ProductionTask} from './production-task';
-import {importProductionSourceEvidence,productionEvidenceInspection,productionReviewObservation,verifiedUnansweredSourceObservation} from './production-source-evidence';
+import {importProductionSourceEvidence,productionEvidenceInspection,productionReviewObservation,verifiedUnavailableSourceObservation} from './production-source-evidence';
 import {checkSourceBreakdown,copyPreparationReady} from '../../src/clipmentor/source-breakdown';
 import {registerProductionLocalSpeech} from './production-local-speech';
 const base=structuredClone(saved.cases[0].doc) as unknown as ProjectDoc;
@@ -33,14 +33,20 @@ const task={stage:'blueprint',input:{sourceAssetId:a.source.asset_id,brief:'Insp
   status:'failed',phase:'gateway_request',requestsAttempted:1,receipt_persisted:true,
   raw_response_available:false,subject:{revision:4,digest:'same-digest',units:[]}} as import('../../shared/clipmentor-source-video').SourceVideoReceipt;
  const subject={projectId:'same-project',sourceHash:a.source.sourceContentHash,revision:5};
- assert(verifiedUnansweredSourceObservation(observed,structuredClone(observed),subject));
+ assert(verifiedUnavailableSourceObservation(observed,structuredClone(observed),subject));
  for(const wrong of [{operationId:'other'},{projectId:'other'},{source_hash:'other'},{requestsAttempted:0},
   {receipt_persisted:false},{upstream_http_status:503},{raw_response_available:true},{status:'reserved'},
   {phase:'prepare'},{subject:{...observed.subject,digest:'other'}},{subject:{...observed.subject,revision:6}}]){
-  assert(!verifiedUnansweredSourceObservation(observed,{...observed,...wrong} as typeof observed,subject),JSON.stringify(wrong));
+  assert(!verifiedUnavailableSourceObservation(observed,{...observed,...wrong} as typeof observed,subject),JSON.stringify(wrong));
  }
- assert(!verifiedUnansweredSourceObservation(observed,null,subject));
- assert(!verifiedUnansweredSourceObservation(observed,observed,{...subject,revision:3}));
+ assert(!verifiedUnavailableSourceObservation(observed,null,subject));
+ assert(!verifiedUnavailableSourceObservation(observed,observed,{...subject,revision:3}));
+ const oldTruncation={...observed,phase:'validate_response',upstream_http_status:200,raw_response_available:true,
+  error:'source_observation_failed_or_unknown'};
+ const durableTruncation={...oldTruncation,error:'source_observation_output_truncated'};
+ assert(verifiedUnavailableSourceObservation(oldTruncation,durableTruncation,subject),'old checkpoint and original cutoff can be read together');
+ assert(!verifiedUnavailableSourceObservation(oldTruncation,oldTruncation,subject),'HTTP 200 with an arbitrary invalid response is insufficient');
+ assert(!verifiedUnavailableSourceObservation(durableTruncation,{...durableTruncation,operationId:'other'},subject));
 }
 {
  const doc=structuredClone(base),analysis=doc.clipMentorAnalysis!,unit=analysis.blueprint[0],review=unit.internal_review as Record<string,any>;
