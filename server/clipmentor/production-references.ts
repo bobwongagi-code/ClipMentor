@@ -209,6 +209,8 @@ export function productionReferenceSelection(getDoc:()=>ProjectDoc,sourceId:stri
    const unitFields=sourceBreakdownUnitFields.filter(field=>!requireRevisitPurpose||field!=='revisits');
    const unit={type:'object',description:'Fields for a registered unit: '+unitFields.join(', ')
     +(requireRevisitPurpose?'. The host derives playback cuts from the saved picture plan.':''),properties:{...(requireRevisitPurpose?{revisit_purpose:{type:['string','null']}}:{}),teaching_selection:{type:'object',properties:{
+    sequence_segment_ids:{type:'array',items:{type:'string',pattern:'\\S'},minItems:2,uniqueItems:true,
+     description:'Optional. Select two or more distinct segments from this unit, in original playback order, only when the teaching decision depends on their sequence. Omit for a single segment.'},
     creator_quality:{type:'object',properties:{analogy:{type:'object',properties:{evidence_ids:{...references.evidence_ids,description:'Select visible or spoken evidence from a segment used by this unit and a point covered by this unit.'}}}}},
    }}}};
    const {properties:recordsProperties,...records}=properties.records as {properties:Row}&Row;

@@ -32,7 +32,7 @@ const reviseSchema = CLIPMENTOR_ANALYSIS_TOOL_SCHEMAS.find((tool) => tool.name =
 const codexFirstCopy = firstCopySchemaForModel(reviseSchema);
 assert(Array.isArray(codexModelInputSchema(codexFirstCopy.input_schema).allOf));
 assert.match(codexFirstCopy.description ?? '', /record: \{lines: Array<\{narration_ms: string, zh: string, point_choices: Array<integer>/);
-assert.match(codexFirstCopy.description ?? '', /phases: Array<\{window_choice: integer, picture: string, sentence\?: integer, detail\?: Array<\{window_choice: integer, purpose: string\}>/);
+assert.match(codexFirstCopy.description ?? '', /phases: Array<\{window_choice: integer, picture: string, sentence\?: integer, detail\?: Array<\{window_choice: integer, purpose: string, label_choice\?: integer\}>/);
 assert.doesNotMatch(codexFirstCopy.description ?? '', /expectedRevision|source_candidate_id|candidate_id|plan_id/);
 
 seedKeystore({
