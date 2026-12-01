@@ -1462,7 +1462,8 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
      }
      if(storyboardRows&&name==='edit_asset'&&args.action==='update'&&Object.hasOwn(args,'props')&&!Object.hasOwn(args,'assetId')){
       const resolved=referenceSelection?.resolveReferences(name,args,id)??{args};
-      return resolved.failure?resolved:{...resolved,args:{...resolved.args,assetId:task.input.sourceAssetId}};
+      if('failure' in resolved&&resolved.failure)return resolved;
+      return {...resolved,args:{...resolved.args,assetId:task.input.sourceAssetId}};
      }
      if(storyboardRows&&name==='read_clipmentor_analysis'&&args.view==='storyboard'&&args.boardPart==='draft_rows'){
       if(Object.keys(args).some(field=>!['view','boardPart'].includes(field)))
