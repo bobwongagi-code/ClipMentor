@@ -89,6 +89,12 @@
 .cm-preview-chapters { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 10px; }
 .cm-preview-chapters button { border-radius: 8px; border: 1px solid #e8e2d6; padding: 6px 9px; color: #2f261a; background: #fff; }
 .cm-preview-chapters button:hover:not(:disabled) { background: #f7ecd0; }
+.cm-preview-cues { margin-top: 12px; }
+.cm-preview-cues > summary { cursor: pointer; }
+.cm-preview-cues > section { margin-top: 12px; }
+.cm-preview-cue { margin: 8px 0 12px; }
+.cm-preview-cue p { margin: 0; overflow-wrap: anywhere; }
+.cm-preview-cue .cm-preview-chapters { justify-content: start; margin-top: 4px; }
 .cm-preview-actions { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
 .cm-preview-actions { justify-content: flex-end; }
 .cm-preview-actions > p { margin-inline-end: auto; }

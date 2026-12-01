@@ -1,6 +1,7 @@
 import type {ProjectDoc} from '../../src/editor/types';
 import {deliveryAudio,deliverySectionsFromDoc} from '../../src/clipmentor/delivery-bindings';
 import {nativeExecutionMapping} from '../../src/clipmentor/source-breakdown';
+import {productionTeachingPresentation} from './production-teaching-presentation';
 
 /** Use output frames on the verified edit. Source-video seconds do not locate
  * a chapter after cutting. Partial or ambiguous plans simply have fewer links. */
@@ -35,4 +36,35 @@ export function productionPreviewChapters(doc:ProjectDoc,duration:number|undefin
   add(units[index].unit_id,`第 ${index+1} 组`,frame);
  });
  return chapters.sort((a,b)=>a.seconds-b.seconds);
+}
+
+/** Locators from the verified output project. Appearance still comes from the video. */
+export function productionPreviewCues(doc:ProjectDoc,duration:number|undefined){
+ const timeline=doc.timelines.find(t=>t.id===doc.activeTimelineId);
+ if(!timeline||!Number.isFinite(timeline.fps)||timeline.fps<=0||!duration||!Number.isFinite(duration))return;
+ const {units}=productionTeachingPresentation(doc,{previewReadback:true});
+ const teachingUnits=doc.clipMentorAnalysis?.source_breakdown?.units??[];
+ const groups=units.flatMap(unit=>{
+  const index=teachingUnits.findIndex(row=>row.unit_id===unit.unitId);
+  const lines=(unit.lineReadback??[]).flatMap(({lineId,narration,window:[seconds,end]})=>{
+   if(!Number.isFinite(seconds)||seconds<0||seconds>=duration||end<=seconds||end>duration+1e-3)return [];
+   const locations=unit.labelReadback.flatMap(label=>label.lineId===lineId
+    ?label.textWindows.filter(([start])=>start>=0&&start<duration).map(([seconds])=>({text:label.text,seconds})):[]
+   );
+   const cues=[...new Map(locations.map(item=>[JSON.stringify([item.text,item.seconds]),item])).values()];
+   return [{id:lineId,narration,seconds,end:Math.min(end,duration),cues}];
+  });
+  return lines.length?[{id:unit.unitId,label:`第 ${index+1} 组`,lines}]:[];
+ });
+ const listed=new Set(groups.flatMap(group=>group.lines.flatMap(line=>line.cues.map(cue=>JSON.stringify([cue.text,cue.seconds])))));
+ const overlayLocations=timeline.items.flatMap(item=>{
+  const seconds=item.startFrame/timeline.fps;
+  if(item.kind!=='motion-graphic'||item.transform?.opacity===0||timeline.tracks?.[item.track]?.hidden
+    ||typeof item.name!=='string'||!item.name.trim()||seconds<0||seconds>=duration
+    ||listed.has(JSON.stringify([item.props?.text??item.name,seconds])))return [];
+  return [{id:item.id,text:item.name,seconds}];
+ });
+ const overlays=[...new Map(overlayLocations.map(item=>[JSON.stringify([item.text,item.seconds]),item])).values()]
+  .sort((a,b)=>a.seconds-b.seconds);
+ return {fps:timeline.fps,groups,overlays};
 }

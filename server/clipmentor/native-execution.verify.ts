@@ -3,7 +3,7 @@ import {nativeExecutionMapping,checkSourceBreakdown,registerGroupedPlayback} fro
 import {deliveryTimeline,deliverySectionsFromDoc} from '../../src/clipmentor/delivery-sections';
 import {productionPreviewFacts,productionPreviewReviewInput} from './production-preview-facts';
 import {productionTeachingPresentation} from './production-teaching-presentation';
-import {productionPreviewChapters} from './production-preview-chapters';
+import {productionPreviewChapters,productionPreviewCues} from './production-preview-chapters';
 import {stageCuePalette,stageCueTopStripProps} from '../../src/clipmentor/blueprint-picture-notices';
 import {makeDraft} from '../../src/editor/store';
 import type {ProjectDoc} from '../../src/editor/types';
@@ -66,6 +66,26 @@ assert.equal(checkSourceBreakdown(project,true).status,'structurally_ready',JSON
   {lineId:'L1',text:'Hidden cue',voiceWindow:[4,7],textWindows:[],timing:'native_text_unlocated'},
   {lineId:'L1',text:'Crossing cue',voiceWindow:[4,7],textWindows:[[4,130/30]],timing:'overlaps_voice'},
  ]);
+ const actual=productionPreviewCues(scheduled,9)!;
+ assert.deepEqual(actual.groups[0].lines[0],{id:'L1',narration:'Line 1',seconds:4,end:7,
+  cues:[{text:'Contact position',seconds:125/30},{text:'Detail recap',seconds:220/30},{text:'Crossing cue',seconds:4}]});
+ const archived=structuredClone(scheduled);
+ const archivePlan=(archived.clipMentorAnalysis!.blueprint[0] as any).internal_review.plan;
+ archivePlan.composition.detail=JSON.stringify({measured_audio_bindings:[{
+  lineId:'L1',text:'Line 1',assetId:'a1',src:'/media/uploads/a1.mp3',audioSha256:'b'.repeat(64),
+  playback_rate:1,full_file_untrimmed:true,durationSeconds:3,
+ }]});
+ delete archived.assets.find(asset=>asset.id==='a1')!.props!.generation;
+ archived.timelines[0].items.push({...label('archived-focus','Connector underline',150),kind:'motion-graphic',props:{}});
+ const archiveCues=productionPreviewCues(archived,9)!;
+ assert.equal(archiveCues.groups[0].lines[0].narration,'Line 1','legacy measured audio locates the saved line');
+ assert(archiveCues.overlays.some(cue=>cue.text==='Connector underline'&&cue.seconds===5),
+  'native motion graphics remain inspectable alongside a recognized narration line');
+ delete archived.clipMentorAnalysis!.source_breakdown!.units[0].placement;
+ archived.timelines[0].items=archived.timelines[0].items.filter(item=>item.kind!=='video');
+ assert.deepEqual(nativeExecutionMapping(archived).teachingPhases,{});
+ assert.equal(productionPreviewCues(archived,9)!.groups[0].lines[0].seconds,4,
+  'without an archived picture placement, the existing bound sound locates the output time');
  assert.deepEqual(first.sourceStills,[{sourceSeconds:1,startsAt:6,seconds:1}],
   'actual source holds stay inspectable even when the plan did not describe a hold');
  t.captionsHidden=true;
@@ -74,6 +94,10 @@ assert.equal(checkSourceBreakdown(project,true).status,'structurally_ready',JSON
  t.captionsHidden=false;
  t.tracks!.A1.muted=true;
  assert.equal(productionTeachingPresentation(scheduled).units[0].labelReadback[0].timing,'voice_unbound');
+ t.tracks!.A1.muted=false;
+ t.items.find(item=>item.id==='line1')!.srcInFrame=15;
+ assert(!productionPreviewCues(scheduled,9)!.groups.some(group=>group.lines.some(line=>line.id==='L1')),
+  'a shortened soundtrack cannot locate the complete approved line');
 }
 {
  const compact=structuredClone(project);

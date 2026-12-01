@@ -23,6 +23,9 @@ export type Task = {
   productionDifferences?:Task['blueprintOpinionDifferences']
   reviewGroups?:Array<{id:string;label:string}>
   previewChapters?:Array<{id:string;label:string;seconds:number}>
+  previewCues?:{fps:number;groups:Array<{id:string;label:string;lines:Array<{
+    id:string;narration:string;seconds:number;end:number;cues:Array<{text:string;seconds:number}>
+  }>}>,overlays:Array<{id:string;text:string;seconds:number}>}
   previewDuration?:number; previewReviewed?:boolean
   canAcceptPreview?:boolean; previewPending?:boolean; previewNeedsChanges?:boolean; previewFeedbackUnavailable?:boolean; deliveryHeld?:boolean; reviewIssue?:ReviewIssue
   canConfirmBlueprint?: boolean; audience?: 'new_contact' | 'existing_partner';blueprintConfirmed?:boolean
@@ -174,7 +177,15 @@ export async function readPanelState(response: Response): Promise<State | undefi
       return true
     }):undefined
     const notice=data.task.blueprintMessage
-    data.task={...data.task,previewDuration:duration,previewChapters:chapters,reviewIssue:readReviewIssue(data.task.reviewIssue),
+    const cues=data.task.previewCues
+    const time=(seconds:unknown):seconds is number=>typeof seconds==='number'&&Number.isFinite(seconds)&&seconds>=0&&(duration===undefined||seconds<duration)
+    const previewCues=cues&&Number.isFinite(cues.fps)&&cues.fps>0&&Array.isArray(cues.groups)
+      &&Array.isArray(cues.overlays)&&cues.overlays.every(cue=>cue&&typeof cue.id==='string'&&typeof cue.text==='string'&&time(cue.seconds))
+      &&cues.groups.every(group=>group&&typeof group.id==='string'&&typeof group.label==='string'&&Array.isArray(group.lines)
+        &&group.lines.every(line=>line&&typeof line.id==='string'&&typeof line.narration==='string'&&time(line.seconds)
+          &&Number.isFinite(line.end)&&line.end>line.seconds&&(duration===undefined||line.end<=duration)
+          &&Array.isArray(line.cues)&&line.cues.every(cue=>cue&&typeof cue.text==='string'&&time(cue.seconds))))?cues:undefined
+    data.task={...data.task,previewDuration:duration,previewChapters:chapters,previewCues,reviewIssue:readReviewIssue(data.task.reviewIssue),
       blueprintMessage:typeof notice==='string'?(publicBlueprintNotices.has(notice)?notice:blueprintNotices.checking):undefined}
   }
   return data
@@ -196,6 +207,7 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
   const mediaColumn=useRef<HTMLDivElement>(null)
   const playback=useRef<{key:string;time:number}>()
   const queuedSeek=useRef<{key:string;time:number}>()
+  const localPlayback=useRef<{key:string;end:number}>()
   const [videoFailure,setVideoFailure]=useState<string>()
   const [videoReload,setVideoReload]=useState(0)
   const [visibleTime,setVisibleTime]=useState<{key:string;second:number}>()
@@ -648,6 +660,7 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
   }
 
   function seek(seconds:number){
+    localPlayback.current=undefined
     const player=video.current
     if(!player||!Number.isFinite(seconds)||seconds<0)return
     if(player.readyState&&Number.isFinite(player.duration)&&seconds>=player.duration)return
@@ -656,6 +669,25 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
     if(!player.readyState||!Number.isFinite(player.duration))return
     if(!player.seeking&&player.currentTime===seconds)queuedSeek.current=undefined
     else player.currentTime=seconds
+  }
+
+  function compareFrame(direction:number,fps:number){
+    const player=video.current
+    if(!player?.readyState||!Number.isFinite(player.duration))return
+    player.pause()
+    const frame=Math.max(0,Math.min(Math.ceil(player.duration*fps)-1,
+      Math.floor(player.currentTime*fps+1e-6)+direction))
+    seek(Math.min((frame+0.5)/fps,Math.max(0,player.duration-0.001)))
+  }
+
+  function playNear(seconds:number,end:number){
+    const player=video.current
+    if(!player?.readyState||!Number.isFinite(player.duration)||seconds>=player.duration)return
+    seek(Math.max(0,seconds-0.5))
+    const segment={key:videoKey,end:Math.min(player.duration,end+0.5)}
+    localPlayback.current=segment
+    player.playbackRate=1
+    void player.play().catch(()=>{if(localPlayback.current===segment)localPlayback.current=undefined})
   }
 
   function showPlaybackSecond(time:number){
@@ -890,12 +922,19 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
               onError={()=>setVideoFailure(videoKey)}
               onTimeUpdate={({currentTarget:player})=>{
                 if(player===video.current&&!player.seeking&&queuedSeek.current?.key!==feedbackKey){
+                  if(localPlayback.current?.key===videoKey&&player.currentTime>=localPlayback.current.end){
+                    localPlayback.current=undefined
+                    player.pause()
+                  }
                   playback.current={key:feedbackKey,time:player.currentTime}
                   showPlaybackSecond(player.currentTime)
                 }
               }}
               onSeeking={({currentTarget:player})=>{
                 if(player!==video.current||!player.seeking||!Number.isFinite(player.currentTime))return
+                const requested=queuedSeek.current
+                if(requested?.key!==feedbackKey||Math.abs(requested.time-player.currentTime)>0.002)
+                  localPlayback.current=undefined
                 // A native scrub takes over from an earlier requested chapter.
                 playback.current={key:feedbackKey,time:player.currentTime}
                 queuedSeek.current=playback.current
@@ -908,6 +947,7 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
                 playback.current={key:feedbackKey,time:player.currentTime}
                 showPlaybackSecond(player.currentTime)
               }}
+              onPause={({currentTarget:player})=>{if(player===video.current)localPlayback.current=undefined}}
               onLoadedMetadata={event=>{
                 const player=event.currentTarget
                 if(player!==video.current)return
@@ -923,6 +963,32 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
               {task.previewChapters.map(chapter=><button type="button" key={chapter.id} disabled={videoFailure===videoKey}
                 onClick={()=>seek(chapter.seconds)} title={playbackTime(chapter.seconds)}>{chapter.label}</button>)}
             </nav>}
+            {task.previewCues&&<details className="cm-preview-cues">
+              <summary>逐句核对</summary>
+              <nav className="cm-preview-chapters" aria-label="逐帧定位">
+                <button type="button" disabled={loadedVideo!==videoKey||videoFailure===videoKey} onClick={()=>compareFrame(-1,task.previewCues!.fps)}>上一帧</button>
+                <button type="button" disabled={loadedVideo!==videoKey||videoFailure===videoKey} onClick={()=>compareFrame(1,task.previewCues!.fps)}>下一帧</button>
+              </nav>
+              {!!task.previewCues.overlays.length&&<nav className="cm-preview-chapters" aria-label="画面标注">
+                {task.previewCues.overlays.map(cue=><button type="button" key={cue.id}
+                  disabled={loadedVideo!==videoKey||videoFailure===videoKey}
+                  onClick={()=>{video.current?.pause();seek(cue.seconds)}} title={playbackTime(cue.seconds)}>{cue.text}</button>)}
+              </nav>}
+              {task.previewCues.groups.map(group=><section key={group.id} aria-label={group.label}>
+                <strong>{group.label}</strong>
+                {group.lines.map(line=><div className="cm-preview-cue" key={line.id}>
+                  <p lang="ms">{line.narration}</p>
+                  <div className="cm-preview-chapters">
+                    <button type="button" disabled={loadedVideo!==videoKey||videoFailure===videoKey}
+                      onClick={()=>playNear(line.seconds,line.end)}>看片段 {playbackTime(line.seconds)}</button>
+                    {line.cues.map(cue=><button type="button" key={cue.text+'/'+cue.seconds}
+                      disabled={loadedVideo!==videoKey||videoFailure===videoKey}
+                      onClick={()=>{video.current?.pause();seek(cue.seconds)}} lang="ms"
+                      title={playbackTime(cue.seconds)}>{cue.text}</button>)}
+                  </div>
+                </div>)}
+              </section>)}
+            </details>}
             {canWritePreviewOpinion&&<button type="button" className="cm-button secondary cm-on-video-opinion" disabled={pending||loadedVideo!==videoKey||videoFailure===videoKey}
                   aria-label="在这里提意见"
                   onClick={()=>{

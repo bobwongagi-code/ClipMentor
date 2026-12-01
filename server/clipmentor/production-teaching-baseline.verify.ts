@@ -56,7 +56,8 @@ let draftAttempt:{
  creator?:boolean;
  projected?:'save'|'repeat';
  change?:Record<string,unknown>;
- receipts:Array<{ok?:boolean;revision?:number;error?:string}>;
+ receipts:Array<{ok?:boolean;saved?:boolean;revision?:number;error?:string;
+  rows?:Array<{state:string;shot_ms?:string}>;storyboardComplete?:boolean}>;
  skillText?:string;
 }|undefined;
 const host=createServer(async(req,res)=>{
@@ -102,7 +103,13 @@ const host=createServer(async(req,res)=>{
        detail:[{window_choice:detail,purpose:'刷子和鼻侧同框的局部'}]}],
      original_cue:{...cue,text:'Video asal'},conclusion_sentence:1,line_guidance:firstDraft.line_guidance};
     if(previous)draftAttempt.receipts.push(JSON.parse(previous.content));
-    if(!previous||draftAttempt.projected==='repeat'&&returned.length===1){
+    if(draftAttempt.projected==='save'&&returned.length===0){
+     assert.match(data.deliveryRequirements.storyboardDocument.instruction,/storyboard_row/);
+     tool={name:'read_clipmentor_analysis',args:{view:'storyboard',boardPart:'draft_rows'}};
+    }else if(draftAttempt.projected==='save'&&returned.length===1){
+     assert.equal(draftAttempt.receipts[0].rows?.[0]?.state,'needs_copy');
+     tool={name:'edit_asset',args:{action:'update',storyboard_row:{row:1,shot_ms:'Berus dekat hidung.'}}};
+    }else if(draftAttempt.projected==='save'&&returned.length===2||!previous||draftAttempt.projected==='repeat'&&returned.length===1){
      const alias=returned.length===0?'script_candidate_id':'picture_plan_id';
      tool={name:'revise_clipmentor_analysis',args:{action:'set_copy_candidate',group:1,
       record:draftAttempt.projected==='repeat'?{...record,[alias]:'untrusted'}:record}};
@@ -670,6 +677,17 @@ try{
  }
  for(const projected of ['save','repeat'] as const){
   const doc=structuredClone(firstCopyDoc);
+  if(projected==='save'){
+   const analysis=doc.clipMentorAnalysis!;
+   const observationId='observation:source-preview';
+   const frameId=observationId+':f15';
+   analysis.observations=[{observation_id:observationId,source_hash:analysis.source.sourceContentHash!,requested_times_seconds:[.5],
+    frame_evidence_ids:[frameId],status:'images_returned',method:'source_frames_for_main_agent',at:1}];
+   Object.assign(analysis.evidence[0],{supporting_evidence_ids:[frameId],observation_id:observationId});
+   analysis.evidence.push({evidence_id:frameId,kind:'source_frame',text:'Registered frame',
+    status:'frame_extracted_not_interpreted',source_frame:15,time_seconds:.5,call_status:'succeeded',
+    observation_id:observationId,observation_method:'local_frame_extraction_only',supporting_evidence_ids:[],source_ids:[]});
+  }
   const unit=doc.clipMentorAnalysis!.source_breakdown!.units[0];
   unit.revisits=[];
   unit.revisit_purpose='让买家看清刷子在鼻侧的位置。';
@@ -680,11 +698,15 @@ try{
   await advanceProductionTask(task,productionStageWorker);
   const attempt=draftAttempt;
   draftAttempt=undefined;
-  assert.deepEqual(calls,['baseline','draft','draft']);
+  assert.deepEqual(calls,['baseline',...Array(projected==='save'?4:2).fill('draft')]);
   const saved=await loadOfflineStoredProject(task.projectId);
   const internal=(saved?.doc.clipMentorAnalysis?.blueprint[0] as {internal_review?:Record<string,any>}).internal_review;
   if(projected==='save'){
-   assert.equal(attempt.receipts[0].ok,true,JSON.stringify(attempt.receipts));
+   assert.equal(attempt.receipts[1].saved,true,JSON.stringify(attempt.receipts));
+   assert.equal(attempt.receipts[1].storyboardComplete,false);
+   assert.equal(attempt.receipts[2].ok,true,JSON.stringify(attempt.receipts));
+   const {storyboardRowMenu}=await import('./production-storyboard-rows');
+   assert.equal(storyboardRowMenu(saved!.doc)?.choices[0].shot_ms,'Berus dekat hidung.');
    const candidate=internal?.[internal.current_script_candidate];
    const plan=internal?.[internal.current_picture_plan];
    assert.match(internal?.current_script_candidate??'',/^script_candidate_/);

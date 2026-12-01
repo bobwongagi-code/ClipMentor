@@ -72,6 +72,36 @@ try{
   observation_method:'main_agent_direct_image_read_not_independently_verified',status:'agent_observed_candidate',call_status:'unknown'});
  const {verifyCreatorStoryboardEvidence}=await import('./creator-storyboard');
  await verifyCreatorStoryboardEvidence(local);
+ const {storyboardRowMenu,storyboardRowSchema,storyboardRowWrite}=await import('./production-storyboard-rows');
+ const {EDIT_ASSET_TOOL_SCHEMAS}=await import('../../src/agent/tools/schemas/edit-asset-tools');
+ const {default:Ajv}=await import('ajv');
+ const projected=new Ajv({strict:false}).compile(storyboardRowSchema(EDIT_ASSET_TOOL_SCHEMAS[0]).input_schema);
+ assert(projected({action:'update',storyboard_row:{row:1,shot_ms:localRow.shot_ms}}));
+ assert(projected({action:'update',assetId:'source',props:{clipmentorCreatorStoryboard:content}}));
+ assert(!projected({action:'update',assetId:'source',storyboard_row:{row:1,shot_ms:'extra'}}));
+ {
+  const rowDoc=structuredClone(local);
+  delete rowDoc.assets[0].props!.clipmentorCreatorStoryboard;
+  const ledger=rowDoc.clipMentorAnalysis!.source_breakdown!;
+  ledger.segments[0].visible_evidence_ids=[visible.evidence_id];
+  const binding=storyboardRowMenu(rowDoc)!.bindings[0];
+  const make=(patch:Record<string,unknown>)=>({action:'update',storyboard_row:{row:1,...patch}});
+  const first=storyboardRowWrite(rowDoc,make({shot_ms:localRow.shot_ms}),binding);
+  assert('args' in first&&first.args&&!first.complete);
+  rowDoc.assets[0].props=first.args.props;
+  assert.equal(rowDoc.assets[0].props?.clipmentorCreatorStoryboard,undefined);
+  const cold=JSON.parse(JSON.stringify(rowDoc,(_key,value)=>value&&typeof value==='object'&&!Array.isArray(value)
+   ?Object.fromEntries(Object.entries(value).sort(([a],[b])=>a.localeCompare(b))):value)) as ProjectDoc;
+  assert.equal(storyboardRowMenu(cold)!.choices[0].shot_ms,localRow.shot_ms);
+  const stale=structuredClone(cold);
+  stale.clipMentorAnalysis!.evidence.find(e=>e.evidence_id===visible.evidence_id)!.text+=' Changed observation.';
+  assert.equal(storyboardRowWrite(stale,make({frame_choices:[1]}),binding).failure?.code,'storyboard_row_changed');
+  assert.equal(storyboardRowWrite(cold,make({frame_choices:[2]}),binding).failure?.code,'storyboard_row_choice');
+  const finished=storyboardRowWrite(cold,make({information_ms:localRow.information_ms}),binding);
+  assert('args' in finished&&finished.args&&finished.complete);
+  cold.assets[0].props=finished.args.props;
+  assert.deepEqual((await verifyCreatorStoryboardEvidence(cold)).document,local.assets[0].props!.clipmentorCreatorStoryboard);
+ }
  for(const mutate of [
   (record:ProjectDoc)=>{record.clipMentorAnalysis!.observations![0].source_hash='b'.repeat(64);},
   (record:ProjectDoc)=>{record.clipMentorAnalysis!.evidence.at(-1)!.source_frame=999;},
