@@ -29,6 +29,12 @@
 - Green Makes 第 3 组从保存的 `v3-ee1435c0` 重放配对入点提交。附带 `extra_field` 时只提示当前可用字段，删去该字段后保存并进入 U03 局部复审。其余组、片头、已有原判一致，复审使用保存的负例原判。手填秒数进配对入口、重复附带多余字段都在第二次停止。手填窗口入口继续接受原参数。保留入点范围检查和原写入判重键。
 - 两轮对抗复审分别检查实际 Chat 请求、回执引用和窗口入口，以及读回、落盘、工作台续跑与版本竞争。复审修正了图片归档吞掉时间与素材定位、上下文预算漏计原始附件与重复计图、按错字段时指向另一个入口，以及原片更换后仍可续跑和审核要求变化后可能重新派发分析的问题。正式任务保持暂停。[隔离复验记录](/Users/wangbo5/.openchatcut/clipmentor-delivery-audit.WBus5yEv/analysis-first-draft-closeout.hWhLNP)
 
+- 2026-11-30 普通工作台新建「JUDYDOLL · 11/30 素材首轮」。四份素材的保存哈希与源文件一致，成绩确认值为 339.32k 播放、135 件、RM5.31k 成交额。运行加载 `f99e18da`、`creator-teaching-v3`、`picture-phases-v1`，自动返修为 0。2 分 26 秒后停在分析检查点 27，作者请求 12 次。抽帧工具返回成功，作者报告未能看到可核实的画面，原片没有登记转写。作者随后提交空教学点、空分组的暂定分析，保存被拒。独立审核尚未启动。工具回执只证明本地成功抽帧，实际请求是否带图及网关是否把图送到模型仍待核对。[停机记录](/Users/wangbo5/.openchatcut/clipmentor-workbench-20261130.JTeGup/judydoll-new-terminal.json) · [抽帧与分析保存回执](/Users/wangbo5/.openchatcut/clipmentor-workbench-20261130.JTeGup/judydoll-new-selected-tool-receipts.json)
+
+- 2026-11-30 正式工作台 `5174 → 5199` 已恢复确认稿的执行线路。本机 Codex `gpt-6.2-sol` 分别做原片分析、蓝图写作和独立审核，整片观察走 Rootify Gemini `gemini-3.8-flash`，JUDYDOLL 的原片大小适用 R2。正式启动器排除 API Chat 模型、地址、密钥及旧版同义变量，隔离试验档案保留。启动日志和实际配置读回确认 `f99e18da`、`creator-teaching-v3`、`picture-phases-v1`。零调用模拟通过，正式任务派发 0，检查点和项目文件逐字节一致。检查点 27 仍记录当次 API Chat 线路。后续同端口用[正式启动器](/Users/wangbo5/.openchatcut/clipmentor-codex-workbench-20261130.GIaxPK/start-workbench.mjs)启动。[运行读回](/Users/wangbo5/.openchatcut/clipmentor-codex-workbench-20261130.GIaxPK/live-readback.json) · [零调用验收](/Users/wangbo5/.openchatcut/clipmentor-codex-workbench-20261130.GIaxPK/zero-call-acceptance.json)
+
+- 2026-11-30 授权后用同四份 JUDYDOLL 素材新建 `07a57191-e81d-4e11-b3a4-38fe4e5e6c24`，运行 `f99e18da` 的本机 Codex 首轮。6 分 12 秒后停在蓝图检查点 11。原片分析 `v3-cf8fcc70` 已保存，选题预审有原文。第 1 组首稿提交反复带入保存端不接受的字段，同一通用格式报错 14 次。现有第二次即停处理覆盖局部返修和试验配对，普通首稿这一入口未被覆盖。没有任何一组口播保存成功，蓝图独审、Gemini 整片观察、配音、渲染、自动返修均为 0。工作台自行停机，未发取消或接续请求。旧任务文件逐字节一致。Rootify 正式凭据的只读模型列表此前已核为 5 个 Gemini 模型并含 `gemini-3.8-flash`，本轮所有模型回执均是本机 Codex。[终态](/Users/wangbo5/.openchatcut/clipmentor-judydoll-codex-first-pass-20261130.PEG73S/verified-run-summary.json) · [逐笔写入回执](/Users/wangbo5/.openchatcut/clipmentor-judydoll-codex-first-pass-20261130.PEG73S/blueprint-write-tool-receipts.json) · [选题预审原文](/Users/wangbo5/.openchatcut/clipmentor-judydoll-codex-first-pass-20261130.PEG73S/JUDYDOLL-选题预审原文-分析v3-cf8fcc70.txt)
+
 ### Blueprint delivery implementation and verification
 
 | 核验方向 | 当前证据 |
@@ -45,11 +51,39 @@
 
 - 2026-11-30 首稿直调两轮对抗复审已收口。第一轮核对冷启动、账户和模型。模型目录读取期间停止服务会一并取消启动。工作台换登会清掉直调进程的旧账户缓存，退出后直调不会回填系统登录。所选模型不支持直调图片时在占用模型额度前报错。第二轮核对作者实际输入和审片板。首稿说明使用当前工具字段，已保存且证据绑定有效的细节窗进入人审和独审图包，主窗仍保留。真实本机 CLI 连到隔离模拟端点，三张 JPEG 逐字节一致，第 1 组 3 条口播、6 段画面一次保存并冷读，其他组一致。审片板 42 项通过。正式 JUDYDOLL 检查点 14 仍停止，已保存分析 `v3-2d0e7101`、调用计数和原工程文件一致。复验覆盖一组保存和送图，完整蓝图与真实独审留待验证。[本机零调用回放](/Users/wangbo5/.openchatcut/clipmentor-direct-review.m7DfcK/cases/ordinary/result.json) · [账户切换模拟](/Users/wangbo5/.openchatcut/clipmentor-direct-review.m7DfcK/auth-test/result.log)
 
+- 2026-11-30 JUDYDOLL 以 `ede0ce44` 在正式工作台用同四份素材新建首轮任务。已继承 `v3-57b78e4e` 的三组决定、四处示范和 339.32k 播放、135 件、RM5.31k 成交额。2 分 32 秒保存分析 `v3-399a4641`，选题预审后进入本机 Codex 普通函数直调。第 2、3 组口播和画面已分别保存，第 1 组因细节窗超出所选讲解窗被拒。随后作者登记片尾 Storyboard，首次送入未登记的证据选项，下一笔缩短了四行引用数组，原结构补调仍有未登记选项。5 分 55 秒停在蓝图检查点 12。同一 Storyboard 操作的三笔原始回执已保存。未生成可审蓝图，独立蓝图审核、Gemini 整片观察、自动返修均为 0。原任务检查点 14 及既有 298 份记录内容一致。[停机定位](/Users/wangbo5/.openchatcut/clipmentor-judydoll-direct-first-pass.gmswvu/停机定位.json) · [原始工具回执](/Users/wangbo5/.openchatcut/clipmentor-judydoll-direct-first-pass.gmswvu/首稿写入和Storyboard原始回执.json)
+
 - 2026-12-01 Editroom 借鉴落到现有入口。首稿从主窗选可用细节并按号取实际入点和窗内帧，分镜逐行保存，成片从绑定的口播或可定位的标注处核对。两轮对抗复审修复了旧工具校验与作者说明不一致、原片证据变化后旧编号误选、整表覆盖时旧分镜回写、旧成片按计划时间定位偏移。JUDYDOLL 停机原稿第 1 组离线保存和重开一致，其他组及证据一致，旧分镜文字逐行离线生成四页 PDF。Green Makes 原片 48.800 秒看不到杯缘，50.133 秒杯缘和唇面同时可见。认可成片 GM-L01 用实际配音定位到 19.633 秒，NIUMO 两份保存成片在第 1611 帧到第 1612 帧实际切换下划线。两段隔离 A/B 的入点均通过。JUDYDOLL 写稿 7.78 秒和 7.58 秒，NIUMO 8.50 秒和 8.80 秒。NIUMO 盲审只差承接关系一项，原文接近，暂未证实收益。正式任务派发、自动返修及 Rootify 调用均为 0。完整蓝图送独审、整轮耗时和手机真机看片仍待实测。[本地复验记录](/Users/wangbo5/.openchatcut/clipmentor-editroom-closeout.h1Fitd)
+
+- 2026-12-01 在 `63b3db2f` 启动原工作台，进程日志实读 `creator-teaching-v3` 与 `picture-phases-v1`。 使用已有分析 `v3-399a4641`（沿用 `v3-57b78e4e` 的三组确认）和已保存选题审核开独立任务。旧任务编号的隔离预检由历史写稿调用保护拦截，模型调用为 0。独立任务仅派发一次本机 Codex 作者，26 秒停在分镜首行。第一笔同时提交多余的 `assetId` 与三帧，两次后续均选三帧，保存定义每行最多两帧，回执没有说明上限。第二次同形错误后停机。三组口播、完整蓝图和独立审核均未产出，自动返修为 0，正式 315 份状态 JSON 哈希一致。[停机原始回执](/Users/wangbo5/.openchatcut/clipmentor-jd-63b3db2f.3Id0up67/JUDYDOLL-分镜停机原始回执.json) · [参数只读复核](/Users/wangbo5/.openchatcut/clipmentor-jd-63b3db2f.3Id0up67/分镜参数只读复核.json)
 
 - 2026-12-01 对齐原片分镜逐行工具和保存契约。作者可见声明取消资产字段，宿主绑定本片原片，菜单与保存共用每行两帧上限。超限回执直接报本次选中张数与上限，错误帧编号回执保留该行可选编号。JUDYDOLL 原始第 15、19 笔都说明三帧超限，第二笔即停。第 23 笔缩为本行选项 1、2 后真实写入并重新打开，读回原帧 0、45，其他分镜行和原分析一致。模型调用、独审和自动返修均为 0，正式 315 份状态文件校验一致。[零调用原始回执复验](/Users/wangbo5/.openchatcut/clipmentor-storyboard-row-replay.TeAGByGM/分镜原始回执零调用复验.json)
 
+- 2026-12-01 PR #65 合入 `fb07d39a`，网页与全仓检查通过。本地完整构建抓出参考解析结果的联合类型错误，补交 `310b0816` 后 GitHub 构建通过。正式工作台重启并实读同一提交、`creator-teaching-v3` 与 `picture-phases-v1`。从保存分析 `v3-399a4641` 用本机 Codex 隔离首跑一次，154 秒写完 12 行分镜、三组口播和画面、片头三项及两版片尾，候选 `v3-cc9896d5`。送独审前只缺第 2 组「眼下」示范绑定。53–56.5 秒有画面窗，说明同时命中「眼下」和「外颊」，审片板未绑定短标。原片 54.733 秒可见细刷与眼下同框。在内存用单一短标复核，四处结构检查通过，已保存稿未改。独审派发和自动返修均为 0，正式 315 份状态文件及检查点 12 不变。[实际候选](/Users/wangbo5/.openchatcut/clipmentor-jd-pr65.CLNgIKuT/JUDYDOLL-蓝图候选-v3-cc9896d5.html) · [停机校验和证据定位](/Users/wangbo5/.openchatcut/clipmentor-jd-pr65.CLNgIKuT/送审前停机原判与眼下定位.json)
+
 - 2026-12-01 首稿短标由作者对所选细节窗选择本句的短标序号，宿主保存中马双语绑定。旧稿只在未保存显式绑定时沿用原投影。用隔离候选 `v3-cc9896d5` 零调用复验，仅补第 2 组四条窗标绑定，读回为 `v3-877603a8`。经实际独审入口封装 29 张图，在外部发送前截住。四处对应第 10、13、16、19 张，分别在原片 16.03、18.90、27.20、54.73 秒。鼻翼旁图只支持区域判断。正式 315 份存储文件哈希一致，无独审原判和自动返修。[零调用回放](/Users/wangbo5/.openchatcut/clipmentor-jd-window-label.ZL8VE4KQ/零调用送审复验.json) · [四处送审帧对照](/Users/wangbo5/.openchatcut/clipmentor-jd-window-label.ZL8VE4KQ/第2组送审帧对照.jpg)
+
+### 首轮停机复盘（2026-12-01）
+
+从 11 月 28 日缩写素材 ID 停机到 12 月 1 日短标停机，手工核对有回执、目标为完整蓝图的 21 个未通过的真实首轮。JUDYDOLL 10、Green Makes 9、Dr.Lan 2。每个任务按首轮推进到的主阻塞记一次。同一任务接回、局部返修、单组试验、零调用回放和启动未派发不重复计入。此样本不用于计算全仓首稿通过率。
+
+| 主阻塞 | 轮数 | 对照 |
+| --- | ---: | --- |
+| 工具契约、保存或送审绑定 | 11 | JUDYDOLL 7 次，缩写素材 ID、把确认声明写成证据、检查点 11 的版本字段、检查点 14 的空参数与旧声明、检查点 12 的细节窗与分镜引用、PR #64 分镜首行、PR #65 眼下短标。Green Makes 4 次，范例号填进本片证据、从候选推断回跳、分镜同一引用补调重叠、完整稿被未保存的可选窗口拖停。 |
+| 教学判断或口播确有缺口 | 6 | Green Makes 4 次选题预审（手背、杯缘和唇面用途；包装承接；多选项参照；遮挡时不能确认接触）及 1 次第 3 组独审。JUDYDOLL 旧四组隔离稿 1 次第 2 组独审。 |
+| 请求故障或请求体限制 | 3 | JUDYDOLL 连续原片观察 502；Dr.Lan 两版分别为 502 和上下文超限。超限与 JPEG 负载有关的程度没有单独验证。 |
+| 证据未形成可核分析，原因待核 | 1 | JUDYDOLL 检查点 27。抽帧有回执，作者报告未见可核画面，分析保存被拒。缺网关转发逐图回执。 |
+
+21 个记录里，只有 Green Makes `v3-95fef09f` 和 JUDYDOLL `v3-cba45a88` 在当轮实际进入成稿独审。JUDYDOLL 修订 18 和 Green Makes `v3-d2196b89` 的后来送审属于原候选接回；前者接入两条连续原片证据后恢复独审并保留退回原判。后续单次隔离视觉复核定位到外盒入点和转斜侧切点。Green Makes `v3-95fef09f` 的第 3 组通过真实单句、单窗复审收敛，保留其余三组和原判。原判认错第 16 帧与口播缺用途是两条独立发现。
+
+维护以完整候选和独审原判为交付目标。可确定的标识、当前版本、截图、图包与短标绑定由宿主接续。工具和写入故障先用原回执核对作者入口、保存读回和下一阶段，再从已保存处接回。教学问题按原判只改相关组的句子或入点，整组一起复审。502 先看有无可回读结果；压请求或续已有分析应分别验证。自动返修额度只约束运行内自动重试。隔离候选 `v3-877603a8` 的四处图已零调用到真实独审请求封装，仍待独审原判。
+
+### 首轮交接证据复验（2026-12-01）
+
+- 按访谈的追问顺序回放档案，由维护侧复核，未进行真人访谈。跨工程绑定类在这批样本中覆盖 JUDYDOLL 和 Green Makes。内容退回中有 4 次在选题预审，2 次在成稿独审。前一窗口缺完整启动清单和逐轮处理次数，保留已核实的个例，无法比较首稿通过率与返工次数。
+- JUDYDOLL `v3-877603a8` 通过现有独审 worker、本机 Codex app-server 和隔离回环接收端发送一次。29 张 JPEG 的内容哈希、序号、所属句、窗口和短标与送审清单一致。第 2 组四处分别是第 10、13、16、19 张，实际请求约 1.98 MB。接收端仅返回测试文本，外部模型调用与自动返修均为 0。此证据覆盖当前本机线路，检查点 27 当时的 API Chat 网关转发仍无逐图回执。[审核接收复验](/Users/wangbo5/.openchatcut/clipmentor-first-handoff.yjwv3Q3e/JUDYDOLL-实际审核接收复验.json)
+- 真实 worker 回归先复现首稿已保存、后续作者请求中断时检查点仍指向旧版。复用已有确认当前编辑器提交的读回逻辑，修后工作台读回已保存版本和原停机。尚未完成的蓝图继续显示停机。模拟另一份更新的工程保存，检查点仍保留原归属。[修前失败](/Users/wangbo5/.openchatcut/clipmentor-first-handoff.yjwv3Q3e/checkpoint-red.log) · [工作台读回复验](/Users/wangbo5/.openchatcut/clipmentor-first-handoff.yjwv3Q3e/panel-checkpoint.log)
+- Green Makes 原判和实际第 16 张图的哈希一致，图像识别误判与口播遗漏分别保留。窗口局部复审原判只点名 U03 画面入点，其余三组和口播维持原判。复放已有测试确认跨组图索引不能开出返修权限。[档案交接复核](/Users/wangbo5/.openchatcut/clipmentor-first-handoff.yjwv3Q3e/Green-Makes-三个交接点复核.json)
 
 ## 维护入口
 
@@ -72,4 +106,12 @@
 
 - 2026-11-30 JUDYDOLL 检查点 11 零调用复验。普通工作台首稿按组选择已登记证据与窗口，宿主填写修订、候选与画面计划 ID、逐句绑定，再走原保存入口。回执 88 的第 1 组口播在隔离副本从分析修订 6 保存到 7，读回核对关系句、片头三项、两版片尾和其他三组。回执 25/26 与 29/30 复放后，第 1 组第二次同类错误即停。正式任务与原档案保持原状态。[回放结果](/Users/wangbo5/.openchatcut/clipmentor-checkpoint-11-replay.8JpWXC/result.json)
 
+- 2026-11-30 本地、GitHub 与工作台对齐 `60e6d98e`。工作台加载 `creator-teaching-v3`、`picture-phases-v1`。JUDYDOLL 由通用入口从检查点 11 申请接续一次，写稿派发前因工程修订不匹配停在检查点 13。检查点仍指向 `v3-cf8fcc70`，实际保存工程是 `v3-e04b923e`。原片与分析修订 6 的拆解一致，差异来自之前写稿时已经落盘的 Storyboard、已合作片尾合成图及对应证据，任务检查点没有跟进这次写入。新增模型、观察和独审请求为 0，自动返修为 0。原始工程及已有检查点文件校验一致。[停机回执](/Users/wangbo5/.openchatcut/clipmentor-checkpoint-11-replay.8JpWXC/resume-terminal.json) · [保存版本对照](/Users/wangbo5/.openchatcut/clipmentor-checkpoint-11-replay.8JpWXC/resume-saved-project-version-diff.json)
+
+- 2026-11-30 用同四份原件在工作台新建「JUDYDOLL · 从素材开始」，运行 `3e0591ed`、`creator-teaching-v3`、`picture-phases-v1`，四份上传哈希一致。片头成绩读回 339.32k 播放、135 件、RM5.31k 成交额。4 分 16 秒后停在蓝图检查点 14。分析 `v3-2d0e7101` 已保存，选题预审结束。第 1 组首次提交空 `record`，第二笔带旧 ID 字段，第三笔的口播行与画面阶段仍是空对象。参数不完整第二次出现即停，四组均未保存首稿。现存回执可定位到传入写入工具的参数，暂未证明空对象在哪一层产生。新任务未带人工确认档案，分析把手背试色单列为第 4 组。独审、Gemini 整片观察、自动返修均为 0。旧任务和工程文件校验一致。[终态](/Users/wangbo5/.openchatcut/clipmentor-judydoll-first-pass-3e0591ed.yzl4bQ/verified-summary.json) · [实际三笔写入回执](/Users/wangbo5/.openchatcut/clipmentor-judydoll-first-pass-3e0591ed.yzl4bQ/首稿三笔写入回执.json)
+
 - 2026-11-30 首稿 Code Mode 工具声明已明确列出口播、证据点、画面窗与短标字段。真实本机入口零调用对照中，完整参数原样抵达并在隔离副本保存、读回；空口播、手填候选 ID、未登记窗口仍由原校验拦截。已将 `v3-57b78e4e` 的同素材登记原件迁入当前工作台，实际入口读回三组决定、四处示范、两条关系要求和片头三项成绩。检查点 14 及旧工程保持原状态。[真实工具验收](/Users/wangbo5/.openchatcut/clipmentor-codex-first-copy-declaration.q3eXdI/native-zero-call-acceptance.json) · [工作台登记读回](/Users/wangbo5/.openchatcut/clipmentor-codex-first-copy-declaration.q3eXdI/workbench-registration-verified.json)
+
+- 2026-11-30 用正式 JUDYDOLL 检查点 14 的分析 `v3-2d0e7101` 建隔离副本，在 `114603b1` 上用本机 Codex 只写第 1 组。一轮、一次写入，23 秒停机，自动返修、独审与整片观察均为 0。真实工具收到 3 条完整口播和 6 段画面，宿主填好句子和证据绑定。第 2、3 句的主画面窗 4–7 秒、7–11 秒各带一个同片段细节窗 4.7–5.4 秒、7.6–8.6 秒。入口允许该写法，现有保存校验却以细节窗替换同片段的证据范围，主窗边界失去覆盖，触发 `copy_picture_outside_explanation`。纯函数核对复现：主窗单独用或与细节窗对齐时绑定通过。本轮无候选入库，正式工程文件、检查点与调用计数一致。[实测终态](/Users/wangbo5/.openchatcut/clipmentor-jd-group1-live.amiHO7/run-summary.json) · [作者提交](/Users/wangbo5/.openchatcut/clipmentor-jd-group1-live.amiHO7/author-submission.json) · [窗口绑定核对](/Users/wangbo5/.openchatcut/clipmentor-jd-group1-live.amiHO7/window-binding-diagnostic.json)
+
+- 2026-11-30 `e154aea6` 快进推送 GitHub `main`，本地、远端和正式工作台服务实际加载版本一致，规则为 `creator-teaching-v3`、`picture-phases-v1`。重启前在状态副本核对启动派发候选为 0，重启后 299 份工作台数据 JSON 内容一致，正式任务仍暂停。检查点 14 的已保存分析 `v3-2d0e7101` 与工程修订、四份素材匹配，可作写稿输入；正式任务保留第二次重复写入停机，当前没有适用的首稿接续入口，核对时执行窗口尚未到期。当前登记能按原片及成绩图读回 `v3-57b78e4e`，但旧任务没有冻结确认稿。隔离核对表明，直接补进登记仍有三个确认决定未绑定，旧分析里仍有独立手背试色组。无需重读原片即可保留现有证据，有待单独处理接续和三组决定绑定。[工作台加载记录](/Users/wangbo5/.openchatcut/clipmentor-e154aea6-sync.SC4PqU/generation-after.json) · [检查点只读核对](/Users/wangbo5/.openchatcut/clipmentor-e154aea6-sync.SC4PqU/read-only-preflight.json) · [作者输入对照](/Users/wangbo5/.openchatcut/clipmentor-e154aea6-sync.SC4PqU/author-input-comparison.json)

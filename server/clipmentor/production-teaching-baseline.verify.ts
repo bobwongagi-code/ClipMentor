@@ -54,7 +54,8 @@ const firstDraft={source_candidate_id:null,candidate_id:'script_candidate_first'
  }};
 let draftAttempt:{
  creator?:boolean;
- projected?:'save'|'repeat';
+ projected?:'save'|'interrupted'|'superseded'|'repeat';
+ concurrentSave?:()=>Promise<void>;
  change?:Record<string,unknown>;
  receipts:Array<{ok?:boolean;saved?:boolean;revision?:number;error?:string;code?:string;instruction?:string;
   rows?:Array<{state:string;shot_ms?:string}>;storyboardComplete?:boolean}>;
@@ -82,9 +83,17 @@ const host=createServer(async(req,res)=>{
   }
   if(data.stage==='blueprint'&&draftAttempt){
    calls.push('draft');
-   const send=stream();
    const returned=body.messages.filter(message=>message.role==='tool');
    const previous=returned.at(-1);
+   const interruption=draftAttempt.projected==='interrupted'||draftAttempt.projected==='superseded';
+   if(interruption&&returned.length===4){
+    draftAttempt.receipts.push(JSON.parse(previous!.content));
+    await draftAttempt.concurrentSave?.();
+    res.writeHead(400,{'content-type':'application/json'});
+    res.end(JSON.stringify({error:{message:'Fixture interrupted after a durable first-copy write'}}));
+    return;
+   }
+   const send=stream();
    const write={action:'set_copy_candidate',id:'fixture-group',record:firstDraft};
    let tool:{name:string;args:Record<string,unknown>}|undefined;
    if(draftAttempt.projected){
@@ -107,18 +116,18 @@ const host=createServer(async(req,res)=>{
        detail:[{window_choice:detail,purpose:'刷子和鼻侧同框，别提前覆盖脸颊',label_choice:1}]}],
      original_cue:{...cue,text:'Video asal'},conclusion_sentence:1,line_guidance:firstDraft.line_guidance};
     if(previous)draftAttempt.receipts.push(JSON.parse(previous.content));
-    if(draftAttempt.projected==='save'&&returned.length===0){
+    if(draftAttempt.projected!=='repeat'&&returned.length===0){
      assert.match(data.deliveryRequirements.storyboardDocument.instruction,/storyboard_row.*最多 2 张.*assetId 由宿主填写/);
      tool={name:'read_clipmentor_analysis',args:{view:'storyboard',boardPart:'draft_rows'}};
-    }else if(draftAttempt.projected==='save'&&returned.length===1){
+    }else if(draftAttempt.projected!=='repeat'&&returned.length===1){
      assert.equal(draftAttempt.receipts[0].rows?.[0]?.state,'needs_copy');
      assert.match(draftAttempt.receipts[0].instruction??'',/最多 2 张/);
      tool={name:'edit_asset',args:{action:'update',assetId:1,storyboard_row:{row:1,frame_choices:[1,2,3]}}};
-    }else if(draftAttempt.projected==='save'&&returned.length===2){
+    }else if(draftAttempt.projected!=='repeat'&&returned.length===2){
      assert.equal(draftAttempt.receipts[1].code,'storyboard_row_frame_limit');
      assert.match(draftAttempt.receipts[1].error??'',/本次选了 3 张.*assetId 由宿主填写/);
      tool={name:'edit_asset',args:{action:'update',storyboard_row:{row:1,shot_ms:'Berus dekat hidung.'}}};
-    }else if(draftAttempt.projected==='save'&&returned.length===3||!previous||draftAttempt.projected==='repeat'&&returned.length===1){
+    }else if(draftAttempt.projected!=='repeat'&&returned.length===3||!previous||draftAttempt.projected==='repeat'&&returned.length===1){
      const alias=returned.length===0?'script_candidate_id':'picture_plan_id';
      tool={name:'revise_clipmentor_analysis',args:{action:'set_copy_candidate',group:1,
       record:draftAttempt.projected==='repeat'?{...record,[alias]:'untrusted'}:record}};
@@ -684,9 +693,11 @@ try{
   assert.equal(request.creatorWorksheet.copy,undefined,'the qualifying review gets the questionnaire before there is a candidate');
   console.log('PASS creator worksheet author projection, bounded evidence selection and first-copy write/readback on the actual production worker');
  }
- for(const projected of ['save','repeat'] as const){
+ const {createProductionPanel}=await import('./production-panel');
+ const readInterruptedPanel=createProductionPanel(()=>{throw Error('read-only panel fixture');},()=>false);
+ for(const projected of ['save','interrupted','superseded','repeat'] as const){
   const doc=structuredClone(firstCopyDoc);
-  if(projected==='save'){
+  if(projected!=='repeat'){
    const analysis=doc.clipMentorAnalysis!;
    const observationId='observation:source-preview';
    const frameId=observationId+':f15';
@@ -701,16 +712,23 @@ try{
   unit.revisits=[];
   unit.revisit_purpose='让买家看清刷子在鼻侧的位置。';
   const task=await taskFor('projected-first-copy-'+projected,doc,0,'exemplar-v1');
+  const originalRevision=task.projectRevision;
   task.input.blueprintGeneration={qualityRules:'v1',revisitPolicy:'picture-phases-v1'};
   await productionTaskStore.save(task);
-  draftAttempt={projected,receipts:[]};calls=[];
+  draftAttempt={projected,receipts:[],...(projected==='superseded'?{async concurrentSave(){
+   const stored=await loadOfflineStoredProject(task.projectId);
+   assert(stored);
+   const newer=structuredClone(stored.doc);
+   newer.timelines[0].name='Newer editor save';
+   await setStoredEntry('project:'+task.projectId,newer);
+  }}:{})};calls=[];
   await advanceProductionTask(task,productionStageWorker);
   const attempt=draftAttempt;
   draftAttempt=undefined;
-  assert.deepEqual(calls,['baseline',...Array(projected==='save'?5:2).fill('draft')]);
+  assert.deepEqual(calls,['baseline',...Array(projected==='repeat'?2:5).fill('draft')]);
   const saved=await loadOfflineStoredProject(task.projectId);
   const internal=(saved?.doc.clipMentorAnalysis?.blueprint[0] as {internal_review?:Record<string,any>}).internal_review;
-  if(projected==='save'){
+  if(projected!=='repeat'){
    assert.equal(attempt.receipts[2].saved,true,JSON.stringify(attempt.receipts));
    assert.equal(attempt.receipts[2].storyboardComplete,false);
    assert.equal(attempt.receipts[3].ok,true,JSON.stringify(attempt.receipts));
@@ -730,6 +748,29 @@ try{
     [{segment_id:'fixture-segment',source_range_seconds:[0,4.5]}]);
    assert.deepEqual(projectedPlan.line_source_ranges[0].context_source_ranges,plan.phases[1].detail_source_ranges);
    assert.notEqual(saved?.revision,task.completed.analysis?.artifact?.revision);
+   if(projected!=='save'){
+    const stopped=await productionTaskStore.load(task.projectId,task.taskId);
+    assert.equal(stopped.status,'blocked');
+    assert.match(stopped.error??'',/No output generated/);
+    assert.equal(stopped.completed.blueprint,undefined);
+    assert.equal(stopped.repairs,0);
+    if(projected==='superseded')assert.equal(saved?.doc.timelines[0].name,'Newer editor save');
+    assert.equal(stopped.projectRevision,projected==='interrupted'?saved?.revision:originalRevision,
+     'an interrupted first draft keeps its own durable revision without adopting another write');
+    panelRequest=async(req,res)=>{
+     const query=new URL(req.url!,origin).searchParams;
+     await readInterruptedPanel(task.projectId,origin,query,req,res,async()=>{throw Error('read-only panel fixture');},stopped);
+    };
+    try{
+     const query=new URLSearchParams({view:'panel',projectId:task.projectId});
+     const response=await realFetch(origin+'/api/clipmentor/production-task?'+query,{headers:{Origin:origin,'Sec-Fetch-Site':'same-origin'}});
+     assert.equal(response.status,200);
+     const {task:panel}=await response.json();
+     assert.equal(panel.revision,stopped.projectRevision);
+     assert.equal(panel.status,'blocked');
+     assert.equal(panel.blueprintRevision,undefined,'a durable checkpoint is not a completed blueprint');
+    }finally{panelRequest=undefined;}
+   }
   }else{
    assert.equal(internal,undefined);
    assert.match(attempt.receipts[0].error??'',/script_candidate_id/);
@@ -739,6 +780,7 @@ try{
    assert.match(stopped.error??'',/production_teaching_write_no_progress/);
   }
  }
+ console.log('PASS interrupted first draft keeps its durable revision on the workbench and refuses a concurrent replacement');
  console.log('PASS modern first copy writes through the worker and a repeated group write stops without a third author request');
  console.log('PASS qualified first copy saves on the unchanged project and rejects real definition or same-ID evidence changes');
  for(const [feedback,rewind] of [

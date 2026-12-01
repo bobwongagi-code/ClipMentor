@@ -594,7 +594,6 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
  let retainedReferenceTeaching:ReturnType<typeof retainedReferenceRepairTeaching>;
  let assertQualifiedWrite:((doc:ProjectDoc)=>void)|undefined;
  let assertLocalTeachingWrite:((doc:ProjectDoc)=>void)|undefined;
- let locallySavedRevision:string|undefined;
  const opinions=task.repairContext?.pending_blueprint_feedback?undefined:task.blueprintOpinions;
  let opinionStop:Error|undefined;
  const styleTeaching=()=>!!task.input.panelDelivery&&!reflowBaseline
@@ -1516,7 +1515,6 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
       try{
        const result=await executeTool(name,prepared.write,id);
        if(result&&typeof result==='object'&&'saved' in result&&result.saved===true){
-        locallySavedRevision=editor.revision;
         recordSavedPictureSelections(id,args,result);
         edits.push(prepared.change);
         task.repairContext={...task.repairContext,teaching_edit:{baseRevision:editBase,revision:editor.revision,changes:edits}};
@@ -1671,9 +1669,9 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
    semantic_quality:'not_certified_by_structure'}};
  }catch(error){
   if(attemptedAuthorPictures)task.repairContext={...task.repairContext,...attemptedAuthorPictures};
-  // Tool commits are durable even when the subsequent audio verifier fails.
-  // Never reconcile an already-stale opening snapshot or someone else's write.
-  if((task.stage==='audio'||task.stage==='edit'||locallySavedRevision===editor.revision)
+  // A later failure leaves earlier tool commits intact. Keep the draft pointer
+  // only when it started current and disk still holds this editor's revision.
+  if((task.stage==='audio'||task.stage==='edit'||panelDraft&&task.stage==='blueprint')
    &&task.projectRevision===openedRevision&&editor.revision!==openedRevision){
    const committed=await loadOfflineStoredProject(task.projectId);
    if(committed?.revision===editor.revision)task.projectRevision=editor.revision;
