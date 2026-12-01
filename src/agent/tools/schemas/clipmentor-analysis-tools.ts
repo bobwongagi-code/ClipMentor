@@ -1,5 +1,12 @@
 import type { AgentToolSchema } from '../../tool-schema';
 
+import {newEvidenceStatuses} from '../../../clipmentor/append-findings';
+
+export function analysisWriteDescription(kinds:ReadonlyArray<keyof typeof newEvidenceStatuses>=Object.keys(newEvidenceStatuses) as Array<keyof typeof newEvidenceStatuses>){
+  const statuses=kinds.map(kind=>kind+'='+newEvidenceStatuses[kind]).join('; ');
+  return 'Reversible project-only analysis write. set_copy_candidate: atomically register a new unit-local copy candidate and picture plan without loading/replacing historical blueprint; read current_copy with copyPart first. import: existing native ClipMentorAnalysis, full local planner JSON containing clipMentorAnalysis, or portable Teashell historical input; no overwrite. Full planner delivery declarations must match the bound opening and selected creator ending with real image/evidence bindings; never import only the body and claim the full film. Imported receipts/flags do not approve production. Planned picture phases can register before measured voice. Later local revisions must retain already registered delivery purposes; body-only tasks need no added opening/ending. revise: replace an existing record by ID; wordIndex/endSeconds correct one transcript endpoint. append: add candidate records {product?,evidence?,points?,blueprint?,transcripts?}, never approvals or overwrites. Evidence status by kind: ' + statuses + '. Visible actions require observation_id and returned frame IDs, observation_method=main_agent_direct_image_read_not_independently_verified, call_status=unknown. New points status=candidate, review_status=pending. Supplemental transcripts status=operator_provided_segment_text_not_independently_listened; coarse segment times, no invented word alignment. Keep unclear speech unknown, do not infer efficacy or causality from actions. Use current expectedRevision. No timeline/model calls/local paths.';
+}
+
 const actor = {
   type: 'object', additionalProperties: false,
   properties: {
@@ -109,7 +116,7 @@ export const CLIPMENTOR_ANALYSIS_TOOL_SCHEMAS: AgentToolSchema[] = [
   },
   {
     name: 'revise_clipmentor_analysis',
-    description: 'Reversible project-only analysis write. set_copy_candidate: atomically register a new unit-local copy candidate and picture plan without loading/replacing historical blueprint; read current_copy with copyPart first. import: existing native ClipMentorAnalysis, full local planner JSON containing clipMentorAnalysis, or portable Teashell historical input; no overwrite. Full planner delivery declarations must match the bound opening and selected creator ending with real image/evidence bindings; never import only the body and claim the full film. Imported receipts/flags do not approve production. Planned picture phases can register before measured voice. Later local revisions must retain already registered delivery purposes; body-only tasks need no added opening/ending. revise: replace an existing record by ID; wordIndex/endSeconds correct one transcript endpoint. append: add candidate records {product?,evidence?,points?,blueprint?,transcripts?}, never approvals or overwrites. Evidence status by kind: original_claim=candidate_unverified_speech; visible_action=agent_observed_candidate; expression_analysis_not_verified_causal_effect=inferred_not_verified_causal_effect; operator_supplied=operator_provided_not_independently_verified. Visible actions require observation_id and returned frame IDs, observation_method=main_agent_direct_image_read_not_independently_verified, call_status=unknown. New points status=candidate, review_status=pending. Supplemental transcripts status=operator_provided_segment_text_not_independently_listened; coarse segment times, no invented word alignment. Keep unclear speech unknown, do not infer efficacy or causality from actions. Use current expectedRevision. No timeline/model calls/local paths.',
+    description: analysisWriteDescription(),
     input_schema: {
       type: 'object', additionalProperties: false,
       properties: {

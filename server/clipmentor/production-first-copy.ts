@@ -4,7 +4,7 @@ import Ajv from 'ajv';
 import type {AgentToolSchema} from '../../src/agent/tool-schema';
 import type {ProjectDoc} from '../../src/editor/types';
 import {labelTranslationsShape} from '../../src/clipmentor/author-translations';
-import {originalPlaybackRanges} from '../../src/clipmentor/source-breakdown';
+import {originalPlaybackRanges, rangesCover} from '../../src/clipmentor/source-breakdown';
 import {teachingCaptionLines} from './production-teaching-edits';
 import {blueprintSourceSample} from './blueprint-review-board';
 import {contextReviewFrame, matchesRequiredReviewView, movingWindowFrameBounds, reviewFrameLabelConflicts} from './blueprint-review-board-human-context';
@@ -31,7 +31,7 @@ const line = shape({narration_ms: nonempty, zh: nonempty, point_choices: {...lis
 const detail = shape({window_choice: choice, purpose: nonempty,
   label_choice: describedChoice('For a named demonstration, select the 1-based index in the chosen sentence’s labels and labels_zh. Omit for an unlabeled window. Purpose is prose, never a label selector.')},
   ['window_choice', 'purpose']);
-const phase = shape({window_choice: describedChoice('Select the main registered window.'), picture: nonempty,
+const phase = shape({window_choice: describedChoice('For original sound select an original window. For a narrated phase select an explanation window.'), picture: nonempty,
   sentence: describedChoice('Omit for original sound. For explanation, select the 1-based index in lines.'),
   detail: {...list(detail),
     description: 'Choose the actual focus window or a registered still for each short label. The main window stays in place. Do not put a frame or time selection only in prose.'}}, ['window_choice', 'picture']);
@@ -39,7 +39,7 @@ const assetRef = shape({asset_id: choice});
 const fraction = {type: 'number', minimum: 0, maximum: 1};
 const crop = shape({top: fraction, right: fraction, bottom: fraction, left: fraction});
 const layoutFields = {
-  original_underlay: {window_choice: choice, shade: fraction, show_sales: {type: 'boolean'},
+  original_underlay: {window_choice: describedChoice('Select a first-group window marked opening_underlay.'), shade: fraction, show_sales: {type: 'boolean'},
     headline: list(nonempty), transition: list(nonempty, 1)},
   recruitment_card: {poster: assetRef},
   product_storyboard: {product: assetRef, storyboard: assetRef, attachment: assetRef},
@@ -112,7 +112,7 @@ function groupChoices(doc: ProjectDoc, required?: RequiredViews) {
     const originalWindows=originalPlaybackRanges(breakdown,unit);
     const views = required && unit.teaching_selection?.creator_quality?.confirmed_decision_id === required.decisionId
       ? required.views : [];
-    const windows = breakdown.segments.flatMap(segment => {
+    const segmentWindows = breakdown.segments.flatMap(segment => {
       const original = unit.original_segment_ids.includes(segment.segment_id);
       const explanation = unit.explanation_segment_ids.includes(segment.segment_id);
       if (!original && !explanation) return [];
@@ -126,18 +126,37 @@ function groupChoices(doc: ProjectDoc, required?: RequiredViews) {
         [Math.max(start,segmentStart),Math.min(end,segmentEnd)]) : [];
       const registered = [segment.source_range_seconds, ...(unit.original_source_ranges ?? []), ...fromEvidence, ...reviewWindows];
       const ranges = new Map(registered.filter(([start, end]) =>
-        start >= segmentStart && end <= segmentEnd && end > start
+        start >= 0 && end <= analysis.source.duration_seconds && start >= segmentStart && end <= segmentEnd && end > start
         && movingWindowFrameBounds([start,end],analysis.source.fps).first/analysis.source.fps<end)
         .map(seconds => [seconds.join(':'), seconds]));
-      const moving=[...ranges.values()].map(seconds => ({segment, seconds, explanation, points, still:false,
+      const moving=[...ranges.values()].map(seconds => ({segments:[segment], seconds, explanation, points, still:false, openingUnderlay:index===0 && original,
         original:original&&originalWindows.some(range=>range[0]===seconds[0]&&range[1]===seconds[1]),
-      })).filter(window=>window.original||window.explanation);
+      })).filter(window=>window.original||window.explanation||window.openingUnderlay);
       const stills=explanation ? frameTimes.filter(t=>t>=segmentStart&&t<segmentEnd).map((t) => ({
-        segment, seconds:[t,t] as Range, original:false, explanation:true, points, still:true,
+        segments:[segment], openingUnderlay:false, seconds:[t,t] as Range, original:false, explanation:true, points, still:true,
       })) : [];
       return [...moving,...stills];
     });
-    return {unit, group: index + 1, windows, views,
+    // Keep existing choice numbers stable. Additional opening shots and continuous
+    // playback spanning more than one evidence segment are offered after them.
+    const windows = segmentWindows.filter(window => window.original || window.explanation);
+    windows.push(...segmentWindows.filter(window => !window.original && !window.explanation));
+    for (const seconds of originalWindows) {
+      const [start, end] = seconds;
+      if (start < 0 || end > analysis.source.duration_seconds || end <= start
+          || movingWindowFrameBounds(seconds, analysis.source.fps).first / analysis.source.fps >= end
+          || windows.some(w => w.original && w.seconds[0] === start && w.seconds[1] === end)) continue;
+      const segments = breakdown.segments.filter(s => unit.original_segment_ids.includes(s.segment_id)
+        && s.source_range_seconds[0] < end && s.source_range_seconds[1] > start);
+      if (!segments.length || !rangesCover(segments.map(s => s.source_range_seconds), seconds, 1e-6)) continue;
+      const points = breakdown.points.filter(p => segments.some(s => p.segment_ids.includes(s.segment_id)));
+      windows.push({segments, seconds, original:true, explanation:false, still:false, openingUnderlay:index===0, points});
+    }
+    const originalChoices = originalWindows.flatMap(([start, end]) => {
+      const index = windows.findIndex(w => w.original && w.seconds[0] === start && w.seconds[1] === end);
+      return index < 0 ? [] : [index + 1];
+    });
+    return {unit, group: index + 1, windows, views, originalChoices,
       points: unit.coverage.map((coverage, index) => ({...coverage, choice: index + 1,
         point: breakdown.points.find(point => point.point_id === coverage.point_id)}))};
   });
@@ -147,7 +166,7 @@ type Group = ReturnType<typeof groupChoices>[number];
 type Window = Group['windows'][number];
 function detailChoices(group:Group,main:Window) {
   if(!main.explanation)return [];
-  return group.windows.flatMap((window,index)=>window.explanation&&window.segment.segment_id===main.segment.segment_id
+  return group.windows.flatMap((window,index)=>window.explanation&&window.segments[0].segment_id===main.segments[0].segment_id
     &&window.seconds[0]>=main.seconds[0]&&window.seconds[0]<main.seconds[1]
     &&window.seconds[1]<=main.seconds[1]?[index+1]:[]);
 }
@@ -155,15 +174,15 @@ function detailChoices(group:Group,main:Window) {
 function focusPicture(window:Window, shortLabel:{ms:string;zh:string}|null, fps:number, duration:number) {
   const frame = contextReviewFrame(window.seconds,fps,duration,!!shortLabel);
   return frame === undefined ? undefined : {key:String(frame),seconds:frame/fps,selection:{
-    segmentId:window.segment.segment_id,start:window.seconds[0],end:window.seconds[1],shortLabel:shortLabel??undefined,
+    segmentId:window.segments[0].segment_id,start:window.seconds[0],end:window.seconds[1],shortLabel:shortLabel??undefined,
   }};
 }
 
 function firstCopyChoices(doc: ProjectDoc, groups: ReturnType<typeof groupChoices>) {
   const evidence = new Map(doc.clipMentorAnalysis?.evidence.map(item => [item.evidence_id, item.text]));
   const source=doc.clipMentorAnalysis?.source;
-  return groups.map(({unit, group, windows, points, views}) => ({
-    group, unit_id: unit.unit_id,
+  return groups.map(({unit, group, windows, points, views, originalChoices}) => ({
+    group, unit_id: unit.unit_id, original_playback_choices: originalChoices,
     points: points.map(({choice, point_id, treatment, point}) =>
       ({choice, point_id, treatment, what_to_teach: point?.teaching_question})),
     ...(source&&views.length?{required_views:views.map(({labelZh,labelMs,...view})=>({
@@ -173,11 +192,11 @@ function firstCopyChoices(doc: ProjectDoc, groups: ReturnType<typeof groupChoice
         return frame&&matchesRequiredReviewView(frame,{labelZh,labelMs,...view},source.fps)?[index+1]:[];
       }),
     }))}:{}),
-    windows: windows.map(({segment, seconds, original, explanation, points: related, still}, index) => ({
-      choice: index + 1, seconds, original, explanation:explanation&&!still,
+    windows: windows.map(({segments, seconds, original, explanation, points: related, still, openingUnderlay}, index) => ({
+      choice: index + 1, seconds, original, ...(openingUnderlay ? {opening_underlay:true} : {}), explanation:explanation&&!still,
       ...(still?{detail_only:'still'}:explanation?{detail_choices:detailChoices(groups[group-1],windows[index])}:{}),
       point_choices: points.filter(p => related.some(entry => entry.point_id === p.point_id)).map(p => p.choice),
-      ...(!still?{visible:segment.visible_evidence_ids.map(id => evidence.get(id)).filter(Boolean)}:{}),
+      ...(!still?{visible:[...new Set(segments.flatMap(s => s.visible_evidence_ids))].map(id => evidence.get(id)).filter(Boolean)}:{}),
     })),
   }));
 }
@@ -278,7 +297,7 @@ function deliveryPlan(doc: ProjectDoc, item: DraftDelivery, firstWindows: Return
   if (layout?.kind === 'original_underlay') {
     const {window_choice, ...presentation} = layout;
     const window = firstWindows[Number(window_choice) - 1];
-    if (!window?.original) throw Error('片头铺底请选择第一组已登记的原片窗口。');
+    if (!window?.openingUnderlay) throw Error('片头铺底请选择第一组标为 opening_underlay 的原片窗口。');
     currentLayout = {...presentation, source: assetBinding(doc, doc.clipMentorAnalysis?.source.asset_id), range: window.seconds};
   } else if (layout) {
     currentLayout = {...layout};
@@ -338,9 +357,8 @@ function resolveFirstCopy(doc: ProjectDoc, groups: ReturnType<typeof groupChoice
     const sentence = isOriginal ? undefined : content[phase.sentence! - 1];
     if (!window || window.still || (isOriginal ? !window.original : !window.explanation))
       return fail('first_copy_window', `第 ${index + 1} 个画面请选择本组该用途已登记的窗口。`);
-    const {segment_id} = window.segment;
     const source_range_seconds = window.seconds;
-    const picture = {mode: isOriginal ? 'original' : 'explanation', source_range_seconds, segment_ids: [segment_id], picture: phase.picture};
+    const picture = {mode: isOriginal ? 'original' : 'explanation', source_range_seconds, segment_ids: window.segments.map(s => s.segment_id), picture: phase.picture};
     if (isOriginal) {
       if (phase.detail?.length) return fail('first_copy_window_detail', '原声画面只选原片窗口。请将说明细节放在对应的讲解画面。');
       phases.push(picture);
@@ -371,7 +389,7 @@ function resolveFirstCopy(doc: ProjectDoc, groups: ReturnType<typeof groupChoice
       if(!focus)return fail('first_copy_window_detail',`第 ${phase.sentence} 句选择的细节窗 ${window_choice} 没有可读帧，请换本句已有窗口。`);
       focusFrames.push(focus);
       if(window.still||phase.window_choice===window_choice)galleryRun.each.push(focus);
-      detailRanges.push({segment_id: window.segment.segment_id, source_range_seconds: window.seconds, purpose, short_label});
+      detailRanges.push({segment_id: window.segments[0].segment_id, source_range_seconds: window.seconds, purpose, short_label});
     }
     ranges[phase.sentence! - 1].push(source_range_seconds);
     phases.push({...picture, line_id: sentence.id, point_ids: sentence.point_ids,

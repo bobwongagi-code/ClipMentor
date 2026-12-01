@@ -249,6 +249,41 @@ try{
   {kind:'operator_supplied',source_ids:[imageChoice.selection]}]}},'duplicate-again');
  assert.equal(duplicateAgain.operation,'duplicate-declaration');
  assert(duplicateAgain.stop);
+ const frozenFacts=readOnly.readOnlyUploadFacts();
+ const existingFacts=referenceDoc.clipMentorAnalysis!.evidence.filter(e=>e.kind==='operator_supplied'&&e.call_status!=='failed');
+ assert(existingFacts.length>0);
+ assert.deepEqual(frozenFacts.map(f=>f.text),existingFacts.map(e=>e.text));
+ assert.equal(readOnly.resolveReferences('revise_clipmentor_analysis',{action:'set_source_breakdown',record:{evidence_ids:[frozenFacts[0].selection]}},'frozen-fact-selection').failure,undefined);
+ const readOnlyWrite=readOnly.modelSchema(analysisSchema);
+ const readOnlyMenu=readOnly.modelSchema(canonicalServerRunToolCatalog(false,true).find(s=>s.name==='read_clipmentor_references')!);
+ assert(!JSON.stringify(readOnlyMenu).includes('operator_supplied'));
+ assert(!readOnlyWrite.description?.includes('operator_supplied='));
+ const observed={kind:'visible_action',text:'Brush beside cheek'};
+ const inherited={kind:'operator_supplied',text:'Unconfirmed price'};
+ const mixed={...closingWrite,action:'append',records:{evidence:[observed,inherited]}};
+ assert(!validateAgentToolInvocation(readOnlyWrite,mixed,[readOnlyWrite]).ok);
+ const {records:originalBatch,...header}=mixed;
+ assert(!validateAgentToolInvocation(readOnlyWrite,{...header,record:originalBatch},[readOnlyWrite]).ok);
+ for(const submitted of [mixed,{...header,record:originalBatch}]){
+  const scoped=productionReferenceSelection(()=>referenceDoc,full,new AbortController(),false);
+  const denied=scoped.resolveReferences('revise_clipmentor_analysis',submitted,'mixed');
+  assert.equal(denied.failure?.error,'inherited_upload_rows_read_only');
+  const corrected={...header,records:{evidence:[observed]},referenceRetry:denied.failure!.referenceRetry};
+  assert.equal(scoped.resolveReferences('revise_clipmentor_analysis',{...corrected,reason:'different reason'},'tamper').failure?.error,'reference_retry_binding_changed');
+  const result=scoped.resolveReferences('revise_clipmentor_analysis',corrected,'retry');
+  assert.equal(result.failure,undefined);
+  assert.equal(result.operation,'mixed');
+  assert.deepEqual((result.args.records as {evidence:{kind:string;status:string}[]}).evidence.map(e=>[e.kind,e.status]),[['visible_action','agent_observed_candidate']]);
+  assert(scoped.resolveReferences('revise_clipmentor_analysis',corrected,'again').stop);
+ }
+ const both=readOnly.resolveReferences('revise_clipmentor_analysis',{...mixed,record:{evidence:[observed]}},'ambiguous-container');
+ assert.equal(both.failure?.unexpected_field,'record');
+ assert.equal(both.operation,'ambiguous-container');
+ const singular=readOnly.resolveReferences('revise_clipmentor_analysis',{...header,record:{evidence:[observed]}},'singular');
+ assert.equal(singular.failure?.error,'append_records_required');
+ const renamed=readOnly.resolveReferences('revise_clipmentor_analysis',{...header,records:{evidence:[observed]},referenceRetry:singular.failure!.referenceRetry},'plural');
+ assert.equal(renamed.failure,undefined);
+ assert.equal(renamed.operation,'singular');
  const unregistered=typedEvidence.resolveReferences('revise_clipmentor_analysis',{action:'append',records:{evidence:[
   {kind:'operator_supplied',source_ids:[99999]}]}},'options-before-image');
  const newerImage={...image,id:'later-operator-image'};

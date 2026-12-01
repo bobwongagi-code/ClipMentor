@@ -425,7 +425,7 @@ export function currentUnitPointIds(
   return breakdown?.units.find(unit => unit.unit_id === unitId)?.coverage.map(entry => entry.point_id) ?? legacyPointIds;
 }
 
-function rangesCover(ranges: Array<[number, number]>, target: [number, number], tolerance: number) {
+export function rangesCover(ranges: Array<[number, number]>, target: [number, number], tolerance: number) {
   let end = target[0];
   for (const r of [...ranges].sort((x, y) => x[0] - y[0])) {
     if (r[1] <= end) continue;

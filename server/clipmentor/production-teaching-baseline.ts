@@ -434,7 +434,7 @@ type FrozenTopicChecks={main_scope?:'pass'|'fail';closing_status?:'pass'|'fail'}
 const closingStatusIssue='收尾处置与任务声明不符';
 type WholeFilmCriterion={unit_id:string;point_id:string;field:'decision'|'claim_limit';evidence_id:string|null;decision_id?:string};
 type WholeFilmDecision = {
- status:Decision['status'];main_point_id:string|null;focus:string;alternative:string;reason:string;
+ status:Decision['status'];main_point_id:string|null;focus:string;alternative:string|null;reason:string;
  evidence_id:string|null;source_quote:string|null;affected_unit_ids:string[];
  frozen_topic_checks?:FrozenTopicChecks;
  finding_kind?:'new_topic'|'confirmed_gap';
@@ -632,11 +632,10 @@ function readWholeFilmDecision(value:unknown,source:BaselineSource,requireDeclar
  const invalid=()=>Error('teaching_whole_film_review_invalid');
  const judgment=(text:unknown):text is string=>shortText(text)&&(text.match(/[\p{L}\p{N}]/gu)?.length??0)>=4;
  if(!row(value)||(value.status!=='ok'&&value.status!=='fix'&&value.status!=='unresolved')
-  ||!judgment(value.focus)||!judgment(value.alternative)||!judgment(value.reason)
-  ||sameWords(value.focus,value.alternative)||sameWords(value.focus,value.reason)||sameWords(value.alternative,value.reason)
+  ||!judgment(value.focus)||!judgment(value.reason)||sameWords(value.focus,value.reason)
   ||!Array.isArray(value.affected_unit_ids)||new Set(value.affected_unit_ids).size!==value.affected_unit_ids.length
   ||!value.affected_unit_ids.every(id=>source.units.some(unit=>unit.unit_id===id)))throw invalid();
- const {status,main_point_id,focus,alternative,reason,evidence_id,source_quote,affected_unit_ids}=value;
+ const {status,main_point_id,focus,reason,evidence_id,source_quote,affected_unit_ids}=value;
  if(status!=='ok'&&!affected_unit_ids.length)throw Error(unlocatedTeachingRepair);
  if(status==='ok'&&affected_unit_ids.length)throw invalid();
  const mainUnit=source.units.find(unit=>unit.points.some(point=>point.point_id===main_point_id&&point.role==='primary')
@@ -658,6 +657,10 @@ function readWholeFilmDecision(value:unknown,source:BaselineSource,requireDeclar
   if(!criteria?.baseline_criteria?.some(anchor=>anchor.unit_id===closingUnit))
    throw Error('teaching_whole_film_confirmed_criterion_invalid');
  }
+ const alternative=value.alternative??null;
+ if(alternative===null){
+  if(status!=='ok'||checks?.closing_status==='fail'||!(source.confirmedGroups?.length||source.confirmedDecisions?.length))throw invalid();
+ }else if(!judgment(alternative)||sameWords(focus,alternative)||sameWords(alternative,reason))throw invalid();
  const result:WholeFilmDecision={status,main_point_id:main?.point_id??null,focus,alternative,reason,evidence_id:evidence?.id??null,
   source_quote:typeof source_quote==='string'?source_quote:null,affected_unit_ids,...criteria,...(checks?{frozen_topic_checks:checks}:{})};
  if(status!=='ok'||!checks)return result;
@@ -1062,7 +1065,8 @@ export function baselineInstructions(source:BaselineSource,legacyReceipt=false,r
    ?' 按 registeredTeachingScope 核对现行片是否兑现已确认决定及事实边界。material_suggestion 和 temporarily_unused 只作备选，不要求补讲。沿用 whole_film:{status,main_point_id,focus,alternative,reason,evidence_id,source_quote,affected_unit_ids}。范围外的方向记入 alternative，不因它退回。若仅需记录这一项建议，可写 fix 并填 finding_kind:"new_topic"。确有已确认决定漏讲或事实越界，填 finding_kind:"confirmed_gap"；每个受影响组提交 baseline_criteria:[{unit_id,point_id,decision_id,field:"decision"或"claim_limit",evidence_id}]，decision_id 从本组确认决定选择，evidence_id 选本点证据。无法核清填 unresolved；没有证据时填 evidence_id 和 source_quote 均填 null。ok 的 evidence_id 选现行主讲点的证据，affected_unit_ids 为空。'
    :wholeFilmInstructions;
  const wholeFilmOutput=selection?wholeFilm.replace(',source_quote,',',')
-  .replace('evidence_id 和 source_quote 均填 null','evidence_id 填 null'):wholeFilm;
+  .replace('evidence_id 和 source_quote 均填 null','evidence_id 填 null')
+  +((source.confirmedGroups||declaredScope)?' 已确认范围内，总评 ok 且没有备选时，alternative 填 null。':''):wholeFilm;
  const feedbackInstructions=legacyReceipt
   ?'若有 feedback 原话，区分仅改措辞/版式与选题、功能或购买理由错误；后者标 baseline。首次收到要求改变选题的意见（rebuilding=false）时列出需重做的组；已经重选点（rebuilding=true）才核对各组是否兑现。原话中还有其他要求时一并保留，勿改写用户范围。'
   :source.feedback?'按 feedback 原话判断是否必须重做选题、功能或购买理由；须重做时将 feedback_requires_baseline 填 true，并列出有原片依据的退回项。仅改措辞或版式填 false。rebuilding=true 时核对已重选的教学能否兑现意见；保留其中其他要求。':'';

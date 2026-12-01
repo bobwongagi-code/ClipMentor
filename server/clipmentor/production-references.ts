@@ -1,6 +1,8 @@
 import type {ProjectDoc} from '../../src/editor/types';
 import type {AgentToolSchema} from '../../src/agent/tool-schema';
 import {segmentEvidenceKinds,sourceBreakdownUnitFields} from '../../src/clipmentor/source-breakdown';
+import {analysisWriteDescription} from '../../src/agent/tools/schemas/clipmentor-analysis-tools';
+import {newEvidenceStatuses} from '../../src/clipmentor/append-findings';
 import {sourceClosingStatuses} from '../../shared/clipmentor-handoff';
 import {digestValue} from '../agent-runs/store-values';
 
@@ -10,8 +12,7 @@ export const productionReferenceKinds=['asset','evidence','frame','observation',
 type Kind=(typeof productionReferenceKinds)[number];
 type Row=Record<string,unknown>;
 type Choice={id:string;label:string;kind:Kind;selection:number};
-type EvidenceSourceKind='operator_supplied'|'original_claim'|'visible_action'|'expression_analysis_not_verified_causal_effect';
-const authorEvidenceKinds:EvidenceSourceKind[]=['operator_supplied','original_claim','visible_action','expression_analysis_not_verified_causal_effect'];
+type EvidenceSourceKind=keyof typeof newEvidenceStatuses;
 
 const row=(value:unknown):value is Row=>!!value&&typeof value==='object'&&!Array.isArray(value);
 const selectionSchema={type:'integer',minimum:1,description:'Select the number from the current task reference list.'};
@@ -54,6 +55,7 @@ export function productionReferenceSelection(getDoc:()=>ProjectDoc,sourceId:stri
  const pending=new Map<number,{operation:string;args:Row;shape:string;issue:{field:string;kind:Kind;choices:readonly Choice[]};boundChoices:Map<string,Set<string>>;selected:Map<string,string>;used:boolean;shapeRejected?:true}>();
  const failures=new Map<string,number>();
  const badTickets=new Map<string,string>();
+ const writableEvidenceKinds=(Object.keys(newEvidenceStatuses) as EvidenceSourceKind[]).filter(kind=>allowOperatorEvidence||kind!=='operator_supplied');
  let nextRetry=1;
  function catalogue(kind:Kind,doc=getDoc(),timelineId=doc.activeTimelineId):Choice[]{
   const analysis=doc.clipMentorAnalysis;
@@ -147,8 +149,24 @@ export function productionReferenceSelection(getDoc:()=>ProjectDoc,sourceId:stri
   choices.forEach(choice=>published.add(choice.selection));
   return choices;
  }
+ function readOnlyUploadFacts(){
+  if(allowOperatorEvidence)return [];
+  const doc=getDoc();
+  const facts=new Map(doc.clipMentorAnalysis?.evidence.filter(e=>e.kind==='operator_supplied'&&e.call_status!=='failed')
+   .map(e=>[e.evidence_id,e.text]));
+  return catalogue('evidence',doc).flatMap(choice=>{
+   const text=facts.get(choice.id);
+   if(!text)return [];
+   published.add(choice.selection);
+   return [{selection:choice.selection,text}];
+  });
+ }
  function modelSchema(schema:AgentToolSchema):AgentToolSchema {
-  if(schema.name===productionReferenceTool)return schema;
+  if(schema.name===productionReferenceTool){
+   const fields=schema.input_schema.properties;
+   return {...schema,input_schema:{...schema.input_schema,properties:{...fields,
+    evidenceKind:{...fields?.evidenceKind as Row,enum:writableEvidenceKinds}}}};
+  }
   const properties={...schema.input_schema.properties};
   let hasReferences=false;
   for(const [field,value] of Object.entries(properties)){
@@ -188,8 +206,7 @@ export function productionReferenceSelection(getDoc:()=>ProjectDoc,sourceId:stri
      status:{type:'string',enum:sourceClosingStatuses},segment_id:{type:'string'},note:{type:'string',maxLength:300}}},
     plan:{type:'object',properties:{...references,phases:recordArray,delivery_sections:{type:'array',items:{
      type:'object',properties:{...references,picture:record}}}}}}};
-   const evidenceRecord=allowOperatorEvidence?record:{...record,properties:{...references,
-    kind:{type:'string',enum:authorEvidenceKinds.filter(kind=>kind!=='operator_supplied')}}};
+   const evidenceRecord={...record,required:['kind'],properties:{...references,kind:{type:'string',enum:writableEvidenceKinds}}};
    const appendProperties:Row={...recordsProperties,points:{type:'array',items:record}};
    if(registerInitialBreakdown){
     delete appendProperties.points;
@@ -213,15 +230,43 @@ export function productionReferenceSelection(getDoc:()=>ProjectDoc,sourceId:stri
   const referenceRevision=schema.name==='revise_clipmentor_analysis'?{allOf:[{
    if:{required:['action','collection'],properties:{action:{const:'revise'},collection:{enum:['evidence','transcripts']}}},
    then:{properties:{id:selectionSchema}},
+  },{
+   if:{required:['action'],properties:{action:{const:'append'}}},
+   then:{required:['records'],not:{required:['record']}},
   }]}:{};
-  return {...schema,...(registerInitialBreakdown&&schema.name==='revise_clipmentor_analysis'
-   ?{description:'During initial analysis, register selected teaching once with set_source_breakdown. '
-    +(schema.description??'').replace('{product?,evidence?,points?,blueprint?,transcripts?}', '{product?,evidence?,transcripts?}')}:{}),
+  let description=schema.description??'';
+  if(schema.name==='revise_clipmentor_analysis'){
+   description=analysisWriteDescription(writableEvidenceKinds);
+   if(registerInitialBreakdown)description='During initial analysis, register selected teaching once with set_source_breakdown. '
+    +description.replace('{product?,evidence?,points?,blueprint?,transcripts?}', '{product?,evidence?,transcripts?}');
+   if(!allowOperatorEvidence)description+=' Uploaded material facts are already registered. Select them from read_clipmentor_references(kind="evidence"). '
+    +'Append only new source observations in records.evidence. The host fills the candidate status from the selected kind.';
+  }
+  return {...schema,description,
    input_schema:{...schema.input_schema,properties,...referenceRevision}};
  }
  function resolveReferences(name:string,input:Row,callId:string) {
   if(name===productionReferenceTool)return {args:input};
-  const {referenceRetry,...args}=input;
+  const {referenceRetry,...submitted}=input;
+  let args=submitted;
+  // An inherited upload is read-only. Offer one correction bound to the exact
+  // writable remainder of this batch; never dispatch a partially accepted write.
+  const append=name==='revise_clipmentor_analysis'&&submitted.action==='append';
+  const wrongContainer=append&&Object.hasOwn(submitted,'record');
+  const duplicateContainer=wrongContainer&&Object.hasOwn(submitted,'records');
+  if(wrongContainer){
+   const {record,...header}=submitted;
+   args=duplicateContainer?header:{...header,records:record};
+  }
+  const container=args.records;
+  let omittedUploadRows=0;
+  if(append&&!allowOperatorEvidence&&row(container)&&Array.isArray(container.evidence)){
+   const retained=container.evidence.filter(entry=>!row(entry)||entry.kind!=='operator_supplied');
+   if(retained.length&&retained.length!==container.evidence.length){
+    omittedUploadRows=container.evidence.length-retained.length;
+    args={...args,records:{...container,evidence:retained}};
+   }
+  }
   const doc=getDoc();
   type Issue={field:string;code:string;value?:unknown;choices:readonly Choice[];kind:Kind};
   const issues:Issue[]=[];
@@ -277,6 +322,8 @@ export function productionReferenceSelection(getDoc:()=>ProjectDoc,sourceId:stri
      &&path[2]==='rows'&&storyboardReferenceFields.has(field)&&Array.isArray(converted))return [field,[...new Set(converted)]];
     return [field,name==='read_project'&&field==='assetId'&&Array.isArray(converted)?converted.join(','):converted];
    }));
+   if(newId==='evidence_id'&&result.status===undefined&&writableEvidenceKinds.includes(result.kind as EvidenceSourceKind))
+    result.status=newEvidenceStatuses[result.kind as EvidenceSourceKind];
    if(newId)result[newId]='author-'+path[1]+'-'+digestValue([callId,path]).slice(0,24);
    return result;
   };
@@ -293,6 +340,8 @@ export function productionReferenceSelection(getDoc:()=>ProjectDoc,sourceId:stri
    issues.push({field:'assetId',code:'reference_selection_required',value:undefined,
     choices:lookup('asset','assetId'),kind:'asset'});
   }
+  if(omittedUploadRows&&!issues.length)issues.push({field:'records.evidence',code:'inherited_upload_rows_read_only',kind:'evidence',choices:[]});
+  if(wrongContainer&&!issues.length)issues.push({field:'records',code:'append_records_required',kind:'evidence',choices:[]});
   if(referenceRetry===undefined&&!issues.length)return {args:normalized};
   const operationShape=digestValue([name,shape(missingAsset?{...args,assetId:null}:args)]);
   const issued=typeof referenceRetry==='number'?pending.get(referenceRetry):undefined;
@@ -301,7 +350,7 @@ export function productionReferenceSelection(getDoc:()=>ProjectDoc,sourceId:stri
    const candidates=issue.choices.slice(0,pageSize);
    candidates.forEach(choice=>published.add(choice.selection));
    return ({
-   args,operation,
+   args:submitted,operation,
    failure:{error:issue.code,field:issue.field,referenceKind:issue.kind,
     ...(issue.value!==undefined?{provided:issue.value}:{}),
     ...(originalArgs?{message:'补调不能改变参数结构',original_args:originalArgs}:{}),
@@ -309,7 +358,12 @@ export function productionReferenceSelection(getDoc:()=>ProjectDoc,sourceId:stri
     ...(issues.length>1?{otherFields:issues.filter(other=>other!==issue).slice(0,pageSize).map(({field,kind,code})=>({field,kind,code}))}:{}),
     ...(number!==undefined&&issue.choices.length>pageSize?{next_read:{tool:productionReferenceTool,kind:issue.kind,offset:pageSize,referenceRetry:number}}:{}),
     ...(number!==undefined&&!halt?{referenceRetry:number}:{}),
-    next_step:halt?'同一引用补调仍未通过，保留回执并停在当前检查点。':issue.code==='operator_evidence_requires_new_feedback'
+    ...(omittedUploadRows?{omit_rows_of_kind:'operator_supplied'}:{}),
+    ...(wrongContainer||omittedUploadRows?{container:'records'}:{}),
+    ...(duplicateContainer?{unexpected_field:'record',message:'append 同时收到了 record 和 records。仅在你确认 records 是本次完整内容时移除 record 并按清单补调。'}:{}),
+    next_step:halt?'同一引用补调仍未通过，保留回执并停在当前检查点。':omittedUploadRows
+     ?'当前没有新用户反馈。移除本批全部 operator_supplied 行，上传图证从 evidence 清单直接选用。其余证据按原顺序放在 records.evidence，保留其余参数并修正列出的引用，用 referenceRetry 补调同一操作一次。':wrongContainer&&!writesOperatorEvidence
+     ?'append 只接收 records。确认本次内容后按所列选项修正引用，用 referenceRetry 补调同一操作一次。':issue.code==='operator_evidence_requires_new_feedback'
      ?'沿用任务已登记的声明和素材。当前没有新的用户反馈，请直接登记原片分析。':issue.code==='reference_host_owned'
      ?'新登记条目省略标识字段，由代码登记。用 referenceRetry 补调同一操作一次。'
      :'选择清单中的编号，保留同一操作的其余参数，并用 referenceRetry 补调一次。'},
@@ -345,12 +399,12 @@ export function productionReferenceSelection(getDoc:()=>ProjectDoc,sourceId:stri
   if(previous!==undefined)return diagnostic(issue,pending.get(previous)!.operation,undefined,true);
   const retry=nextRetry++;
   const operation=callId;
-  const boundChoices=new Map(issues.filter(item=>!['reference_host_owned','operator_evidence_requires_new_feedback'].includes(item.code))
+  const boundChoices=new Map(issues.filter(item=>!['reference_host_owned','operator_evidence_requires_new_feedback','inherited_upload_rows_read_only','append_records_required'].includes(item.code))
    .map(item=>[item.field,new Set(item.choices.map(c=>c.id))]));
   pending.set(retry,{operation,args:structuredClone(args),shape:operationShape,
    issue:{field:issue.field,kind:issue.kind,choices:issue.choices},boundChoices,selected,used:false});
   failures.set(raw,retry);
   return diagnostic(issue,operation,issue.code==='operator_evidence_requires_new_feedback'?undefined:retry);
  }
- return {assetChoices,list,modelSchema,resolveReferences};
+ return {assetChoices,readOnlyUploadFacts,list,modelSchema,resolveReferences};
 }

@@ -1,6 +1,9 @@
 import type { ClipMentorAnalysis } from './analysis';
 import { invalidAnalysisEvidenceField, isClipMentorAnalysis, invalidateChangedReviews, type AnalysisActor } from './analysis';
 
+export const newEvidenceStatuses = { original_claim: 'candidate_unverified_speech', visible_action: 'agent_observed_candidate',
+    expression_analysis_not_verified_causal_effect: 'inferred_not_verified_causal_effect', operator_supplied: 'operator_provided_not_independently_verified' };
+
 type EvidenceIssue = { index: number; evidence_id?: string; field: string; reason: string };
 
 export class AnalysisEvidenceInputError extends Error {
@@ -43,14 +46,12 @@ export async function appendAnalysisFindings(current: ClipMentorAnalysis, input:
     }
   }
 
-  const statuses = { original_claim: 'candidate_unverified_speech', visible_action: 'agent_observed_candidate',
-    expression_analysis_not_verified_causal_effect: 'inferred_not_verified_causal_effect', operator_supplied: 'operator_provided_not_independently_verified' };
   const transcripts = new Set(a.transcripts.map((t) => t?.source_id));
   const inSource = (r: [number, number]) => r[0] >= 0 && r[1] <= a.source.duration_seconds;
   for (const [index, e] of validFields) {
     const issue = (field: string, reason: string) => recordIssue(index, e.evidence_id, field, reason);
     if (e.kind === 'source_frame') issue('kind', 'Use the source observation tool to register frames');
-    else if (e.status !== statuses[e.kind]) issue('status', 'New findings must use the candidate status for their evidence kind');
+    else if (e.status !== newEvidenceStatuses[e.kind]) issue('status', 'New findings must use the candidate status for their evidence kind');
     if (e.source_range_seconds ? !inSource(e.source_range_seconds) : e.kind !== 'operator_supplied')
       issue('source_range_seconds', 'Expected a range inside the original source');
     if (e.kind === 'original_claim' && !e.source_ids.length)

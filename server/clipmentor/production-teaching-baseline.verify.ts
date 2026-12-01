@@ -596,6 +596,43 @@ try{
    filming_conditions:['刷子和鼻侧同框'],evidence_ids:[visible.evidence_id],uncertainties:[],required:true,
    explanation_priority:'辅助于整片理解',status:'candidate',review_status:'pending',provenance:'fixture'}],
   blueprint:[{unit_id:'fixture-group',point_ids:['fixture-point'],intent_zh:'辨认落点',line_guidance:'本组原窗。'}]};
+ // An approved continuous original can span several separately evidenced shots.
+ {
+  const {firstCopyAuthor}=await import('./production-first-copy');
+  const doc=structuredClone(firstCopyDoc);
+  const b=doc.clipMentorAnalysis!.source_breakdown!;
+  const unit=b.units[0],head=b.segments[0];
+  head.source_range_seconds=[0,2];
+  b.segments.push({...structuredClone(head),segment_id:'second-shot',source_range_seconds:[2,4.5]});
+  unit.original_segment_ids.push('second-shot');
+  const menu=()=>firstCopyAuthor(()=>doc).choices[0].windows;
+  const full=menu().find(w=>w.original&&w.seconds[0]===0&&w.seconds[1]===4.5);
+  assert(full);
+  assert(!full.explanation,'the combined original cannot bind a teaching sentence');
+  assert(menu().some(w=>w.opening_underlay&&!w.original&&w.seconds[0]===0&&w.seconds[1]===2));
+  const [originalCue,explanationCue]=[{text:'Video asal',enter:'原片开始',exit:'结束播放'},
+   {text:'Ulasan',enter:'解释开始',exit:'解释结束'}];
+  const explanation=menu().find(w=>w.explanation)!;
+  const input={action:'set_copy_candidate',group:1,record:{
+   lines:[{narration_ms:draftLine.narration_ms,zh:draftLine.zh,point_choices:[1],cue:explanationCue}],
+   original_cue:originalCue,line_guidance:firstDraft.line_guidance,phases:[
+    {window_choice:full.choice,picture:'保留连续示范'},
+    {window_choice:explanation.choice,picture:'回看第一个镜头',sentence:1}]}};
+  const resolved=firstCopyAuthor(()=>doc).resolve(input,'cross-segment-regression',{});
+  assert(!resolved.failure);
+  assert.deepEqual((resolved.args.record as {plan:{phases:{segment_ids:string[]}[]}}).plan.phases[0].segment_ids,unit.original_segment_ids);
+  unit.original_source_ranges=[[0,3.5],[3.5,4.5]];
+  // The second window fits the last segment and is offered before the combined window.
+  const ordered=firstCopyAuthor(()=>doc).choices[0];
+  assert(ordered.original_playback_choices[0]>ordered.original_playback_choices[1]);
+  assert.deepEqual(ordered.original_playback_choices.map(choice=>ordered.windows[choice-1].seconds),unit.original_source_ranges);
+  unit.original_source_ranges=[[0,4.5]];
+  b.segments[1].source_range_seconds[0]=2.01;
+  assert(!menu().some(w=>w.original),'original cannot jump across an evidence gap');
+  b.segments[1].source_range_seconds=[2,4.5];
+  unit.original_source_ranges=[[0,4.51]];
+  assert(!menu().some(w=>w.original),'an original cannot extend past the source');
+ }
  const revisedBreakdown=structuredClone(breakdown);
  revisedBreakdown.points[0].teaching_question='为什么同框能让买家区分落点和周围皮肤？';
  revisedBreakdown.points[0].change_reason='从原片补核落点和周围皮肤的关系。';
@@ -1884,6 +1921,15 @@ try{
    points:unit.points.map(point=>({id:point.point_id,question:point.teaching_question,treatment:'explain',
     boundary:point.teaching_basis?.claim_limit}))}));
   const scoped={...strictPositive,confirmedGroups:approved};
+  const noAlternative={...selectedReceipt,whole_film:{...selectedReceipt.whole_film,alternative:null}};
+  const accepted=validateTeachingBaselineReview(noAlternative,scoped);
+  assert.equal(accepted.whole_film?.alternative,null);
+  assert.deepEqual(validateTeachingBaselineReview(JSON.parse(JSON.stringify(accepted)),scoped),accepted);
+  assert.throws(()=>validateTeachingBaselineReview(noAlternative,strictPositive),/teaching_whole_film_review_invalid/);
+  for(const alternative of [false, ' ', selectedReceipt.whole_film.focus]){
+   assert.throws(()=>validateTeachingBaselineReview({...noAlternative,whole_film:{...noAlternative.whole_film,alternative}},scoped),
+    /teaching_whole_film_review_invalid/);
+  }
   const main=selectedReceipt.whole_film.main_point_id;
   const unit=scoped.units.find(unit=>unit.points.some(point=>point.point_id===main))!;
   const formal={...selectedReceipt.whole_film,status:'fix',affected_unit_ids:[unit.unit_id]};
@@ -1910,6 +1956,11 @@ try{
  const scopedDecision={...strictPositive,confirmedDecisions:[requiredDecision]};
  assert.throws(()=>validateTeachingBaselineReview(selectedReceipt,scopedDecision),/confirmed_teaching_checks_missing/);
  const missingDecision={id:requiredDecision.confirmedDecisionId,status:'missing',reason:'The editor-confirmed decision is not in the draft.'};
+ assert.throws(()=>validateTeachingBaselineReview({...selectedReceipt,confirmed_teaching_checks:[missingDecision],
+  whole_film:{...selectedReceipt.whole_film,alternative:null,frozen_topic_checks:{closing_status:'fail'}}},
+  {...scopedDecision,sourceClosingRegistration:true,sourceClosing:{...scopedDecision.sourceClosing,factOnly:undefined}}),
+  /teaching_whole_film_review_invalid/);
+
  {
   const formal={...selectedReceipt,confirmed_teaching_checks:[missingDecision],whole_film:{...selectedReceipt.whole_film,
    status:'fix',affected_unit_ids:['green-0']}};
