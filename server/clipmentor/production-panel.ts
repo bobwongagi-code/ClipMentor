@@ -38,7 +38,7 @@ import {productionDeliverables,productionAttachmentSlots} from './production-del
 import {verifyProductionOutput} from './production-format';
 import {pendingProductionPreview,openPendingProductionPreview} from './production-playable-preview';
 import {isProductionCapacityFull} from './production-capacity';
-import {productionPreviewChapters} from './production-preview-chapters';
+import {productionPreviewChapters,productionPreviewCues} from './production-preview-chapters';
 import {previewHasBoundContentIssue} from './production-shared-review';
 import {assertFinalPreviewEvidence} from './production-preview-facts';
 import {deliveryFileName,attachmentDisposition} from './delivery-filename';
@@ -817,10 +817,12 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
       const exportedDuration=task?.completed.export?.artifact.durationSeconds;
       const previewDuration=typeof exportedDuration==='number'&&Number.isFinite(exportedDuration)&&exportedDuration>0?exportedDuration:undefined;
       let previewChapters:ReturnType<typeof productionPreviewChapters>=[];
+      let previewCues:ReturnType<typeof productionPreviewCues>;
       // Navigation is optional. A maintenance problem in older placement
       // data need not hide otherwise verified playable media.
       if(currentPreviewProject&&matchesExportedPreviewProject(task?.completed.export?.artifact,currentPreviewProject)){
         try{previewChapters=productionPreviewChapters(currentPreviewProject.doc,previewDuration);}catch{}
+        try{previewCues=productionPreviewCues(currentPreviewProject.doc,previewDuration);}catch{}
       }
       if(needPreview&&task?.status==='awaiting_review'&&!canAcceptPreview)
         reviewIssue??={kind:'binding',message:reviewMessages.previewUnavailable};
@@ -853,7 +855,7 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
         ...(previewFeedbackUnavailable?{previewFeedbackUnavailable:true}:{}),
         ...(task.status==='awaiting_review'?{canAcceptPreview}:{}),
         ...(task.finalAcceptance&&task.status==='completed'?{confirmedAt:task.finalAcceptance.confirmedAt}:{}),
-        ...(currentPreviewProject?{reviewGroups:blueprintReviewGroups(currentPreviewProject.doc),previewChapters,previewDuration,
+        ...(currentPreviewProject?{reviewGroups:blueprintReviewGroups(currentPreviewProject.doc),previewChapters,previewCues,previewDuration,
           previewReviewed:!!task.completed.self_check?.artifact.receipt&&!!verifiedProject}:{}),
         ...(task.status==='awaiting_review'&&criteria?{visualCriteria:{digest:criteria.digest}}:{}),
         ...(playablePreview&&!outputUnavailable?{downloadName:deliveryFileName(task.input.product.name,task.input.panelDelivery?.audience,'video',task.completed.export!.at),

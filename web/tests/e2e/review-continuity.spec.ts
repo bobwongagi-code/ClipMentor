@@ -160,3 +160,32 @@ test('a late media update cannot undo a chapter jump during an immediate version
   await page.getByRole('tab',{name:/已合作达人版/}).click()
   await expect.poll(()=>video.evaluate(media=>(media as HTMLVideoElement).currentTime)).toBeCloseTo(.12,2)
 })
+
+test('preview cues seek to the saved mark and step without covering the player',async({page})=>{
+  await page.setViewportSize({width:360,height:780})
+  await stubIntake(page)
+  await page.route(production,route=>{
+    const url=new URL(route.request().url())
+    if(url.searchParams.get('view')==='panel_video')return previewVideo(route)
+    return route.fulfill({json:{task:{...base,taskId:'cue-test',status:'awaiting_review',stage:'self_check',
+      renderId:'cue-render',canAcceptPreview:true,previewDuration:.2,
+      previewCues:{fps:25,overlays:[{id:'underline',text:'Type-C underline',seconds:.08}],
+        groups:[{id:'one',label:'第 1 组',lines:[{id:'line',narration:'Tunjuk kepala kabel.',seconds:0,end:.12,cues:[{text:'Type-C',seconds:.08}]}]}]}}}})
+  })
+  await page.goto('/')
+  const video=page.locator('video')
+  const time=()=>video.evaluate(media=>(media as HTMLVideoElement).currentTime)
+  await page.getByText('逐句核对',{exact:true}).click()
+  const next=page.getByRole('button',{name:'下一帧'})
+  await expect(next).toBeEnabled()
+  await page.getByRole('button',{name:'Type-C',exact:true}).click()
+  await expect.poll(time).toBeCloseTo(.08,2)
+  await next.click()
+  await expect.poll(time).toBeCloseTo(.14,2)
+  await page.getByRole('button',{name:'上一帧'}).click()
+  await expect.poll(time).toBeCloseTo(.10,2)
+  const clip=await video.boundingBox()
+  const button=await next.boundingBox()
+  expect(button!.y).toBeGreaterThan(clip!.y+clip!.height)
+  expect(button!.x+button!.width).toBeLessThanOrEqual(360)
+})

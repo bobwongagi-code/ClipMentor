@@ -21,6 +21,7 @@ import {assertDeliveryPicturePreservation} from '../../src/clipmentor/delivery-b
 import {checkSourceBreakdown} from '../../src/clipmentor/source-breakdown';
 import {copyTeachingPacketFromDoc,clipMentorProductionBlock} from '../../src/clipmentor/production-gate';
 import {clipMentorHandoffBlock} from '../../src/clipmentor/handoff-guard';
+import {replaceStoryboardDraft,storyboardRowWrite} from './production-storyboard-rows';
 import {execClipMentorAnalysisTool} from '../../src/agent/tools/clipmentor-analysis-tools';
 import {execEditAssetTool} from '../../src/agent/tools/edit-asset-tools';
 import {assertCreatorDocumentEdit} from './creator-storyboard-document';
@@ -216,7 +217,16 @@ export async function openHeadlessEditor(options:HeadlessOptions) {
   if(args.projectId!==undefined&&args.projectId!==options.projectId)throw new Error('Tool project binding mismatch');
   try{
    const creatorStoryboardDraft=options.creatorStoryboardDraft&&name==='edit_asset';
-   if(creatorStoryboardDraft)assertCreatorDocumentEdit(before,args);
+   const {storyboardBinding,assetId,...rowArgs}=args;
+   const rowWrite=creatorStoryboardDraft&&Object.hasOwn(args,'storyboard_row');
+   if(rowWrite&&assetId!==before.clipMentorAnalysis?.source.asset_id)throw Error('storyboard_original_source_changed');
+   const storyboardRow=rowWrite?storyboardRowWrite(before,rowArgs,storyboardBinding):undefined;
+   if(storyboardRow&&'failure' in storyboardRow)return storyboardRow.failure;
+   if(storyboardRow)args=storyboardRow.args;
+   else if(creatorStoryboardDraft){
+    assertCreatorDocumentEdit(before,args);
+    args=replaceStoryboardDraft(before,args);
+   }
    const blocked=await (creatorStoryboardDraft?clipMentorHandoffBlock(name,args,ctx):clipMentorProductionBlock(name,args,ctx));
    if(blocked)return {...blocked,issues:before.clipMentorAnalysis?checkSourceBreakdown(before,true).issues:[]};
    if(name==='save_clipmentor_source_frame'){
@@ -322,7 +332,11 @@ export async function openHeadlessEditor(options:HeadlessOptions) {
     if(!res.ok)throw new Error('Timeline frame render failed');const data=await res.json();return {...data,__images:data.frames};
    }
    let result:unknown;
-   if(creatorStoryboardDraft)result=await execEditAssetTool(name,args,ctx);
+   if(creatorStoryboardDraft){
+    result=await execEditAssetTool(name,args,ctx);
+    if(storyboardRow&&result&&typeof result==='object'&&!('error' in result))
+     result={...result,storyboardRow:storyboardRow.row,storyboardComplete:storyboardRow.complete};
+   }
    else if(name==='edit_item')result=executeCoreEditItem(args,ctx);
    else if(name.includes('clipmentor'))result=await execClipMentorAnalysisTool(name,args,ctx);
    else if(isExternalServerDirectCall(name,args))result=await executeOfflineTool(name,args,ctx);

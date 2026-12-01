@@ -4,7 +4,7 @@ import {creatorAuthorInstruction,creatorBlueprintFacts,creatorNarrationRelations
 import {productionWorkDeadline} from './production-shared-clock';
 import {recoveredAnalysisWrite,restoreTeachingAnalysis,sourceBreakdownFailures,teachingAnalysisAuthority} from './production-analysis-recovery';
 import {prepareAuthorPictures} from './production-author-pictures';
-import {firstCopyAuthor,firstCopySchemaForModel} from './production-first-copy';
+import {firstCopyAuthor,firstCopyFrameSchema,firstCopySchemaForModel} from './production-first-copy';
 import {reusePairedToolFrames} from './author-frame-reuse';
 import {prepareTeachingEdit,recordTeachingWriteFailure,resolveTeachingEdit,stopTeachingWrite,
  teachingEditMaterial,teachingEditSchema,teachingEditTargets,uneditedTeachingTargets} from './production-teaching-edits';
@@ -55,6 +55,7 @@ import {blockingAuthorBlueprintChecks,checkProductionAuthorBlueprint} from './pr
 import {preparePanelStoryboardForAuthor,panelDeliveryIssues,panelStoryboardAsset,panelSalesEvidence,panelEndingEvidence,preparePanelPartnerCard,panelPartnerPicture,partnerStoryboardRequired,panelPartnerCardIssue} from './production-panel-delivery';
 import {creatorStoryboard} from './creator-storyboard';
 import {assertCreatorDocumentEdit,currentCreatorDocument} from './creator-storyboard-document';
+import {storyboardRowInputFailure,storyboardRowMenu,storyboardRowSchema} from './production-storyboard-rows';
 import {createProductionPreparation,productionBoardPhaseIssues,verifyProductionNarrationFiles,prepareProductionBlueprint,retainedBlueprintAfterRejectedCopy,productionBlueprintReadiness,productionExecutionReport} from './production-readiness';
 import {openHeadlessEditor,type RenderSnapshotBinding} from './headless-editor';
 import {loadOfflineProjectVersion,loadOfflineStoredProject} from '../external-agent/offline-project-store';
@@ -502,9 +503,11 @@ function productionAuthorToolExecutor({
    return {status:'deferred_to_blueprint',next_read:{view:'source_breakdown'},production_approved:false};
   }
   if(task.stage==='blueprint'&&name==='edit_asset'){
-   assertCreatorDocumentEdit(editor.getDoc(),args);
+   const rowWrite=Object.hasOwn(args,'storyboard_row');
+   if(!rowWrite)assertCreatorDocumentEdit(editor.getDoc(),args);
    const result=await executeWithRecovery(name,args,id);
    if(result&&typeof result==='object'&&'error' in result)return result;
+   if(rowWrite&&(result as {storyboardComplete?:boolean}|undefined)?.storyboardComplete!==true)return result;
    const prepared=await preparePanelAssets(),current=editor.getDoc();
    const partner=panelScope&&panelPartnerPicture(current,panelScope,await currentCreatorDocument(current));
    return {...(typeof result==='object'&&result?result:{result}),...(prepared.issue?{creatorStoryboard:{status:'needs_revision',reason:prepared.issue}}
@@ -1280,7 +1283,12 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
   const picturePairing=task.stage==='blueprint'&&task.input.authorPicturePairing;
   const firstCopy=panelDraft&&task.stage==='blueprint'&&phaseOwnedRevisits&&!repairScope&&!picturePairing&&!task.feedbackUsed&&task.repairs===0
    ?firstCopyAuthor(editor.getDoc):undefined;
-  const taskData={...await productionAuthorTaskData(task,editor.getDoc(),{policy,references,firstCopy:!!firstCopy}),goal:firstCopy?firstCopyGoal:goal,
+  let storyboardMenu=panelDraft&&task.stage==='blueprint'&&!repairScope&&!editTargets&&!pictureOnlyRepair
+   &&panelScope?.audience!=='new_contact'&&!await currentCreatorDocument(editor.getDoc())
+   ?storyboardRowMenu(editor.getDoc()):undefined;
+  const storyboardRows=!!storyboardMenu;
+  const storyboardReads=new Set<string>();
+  const taskData={...await productionAuthorTaskData(task,editor.getDoc(),{policy,references,firstCopy:!!firstCopy,storyboardRows}),goal:firstCopy?firstCopyGoal:goal,
    ...(opinions?{blueprintOpinions:{
     entries:opinions.opinions.filter(entry=>entry.edits&&(!repairScope||entry.unitId&&repairScope.editable.includes(entry.unitId)))
      .map(({unitId,label,text,keep,change})=>({unitId,label,text,keep,change})),
@@ -1337,7 +1345,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
   const edits:Record<string,unknown>[]=[];
   const editBase=editor.revision;
   const previousWriteFailures=task.teachingWriteFailures;
-  if((editTargets||picturePairing||firstCopy)&&previousWriteFailures?.epoch===task.repairs&&previousWriteFailures.feedbackUsed===task.feedbackUsed){
+  if((editTargets||picturePairing||firstCopy||storyboardRows)&&previousWriteFailures?.epoch===task.repairs&&previousWriteFailures.feedbackUsed===task.feedbackUsed){
    const stopped=stopTeachingWrite(previousWriteFailures);
    if(stopped)throw stopped;
   }
@@ -1363,10 +1371,11 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
    ...(taskData.creatorQuality?{creatorQuality:{...taskData.creatorQuality,groups:taskData.creatorQuality.groups?.filter(group=>writableUnits?.includes(group.unit_id))}}:{})}:taskData;
   const authorPictures=picturePairing
    ?await prepareAuthorPictures(editor.getDoc(),picturePairing,stage.signal,writableUnits,editTargets):undefined;
-  const authorData=referenceSelection?{...scopedAuthorData,
+  const storyboardInput=storyboardRows?{storyboard:'用 read_clipmentor_analysis 的 view=storyboard、boardPart=draft_rows 查看原片分镜行。通过 edit_asset 的 storyboard_row 单行保存。全部有证据和说明后，宿主生成分镜与片尾素材。'}:{};
+  const authorData=referenceSelection?{...scopedAuthorData,...storyboardInput,
     assetChoices:referenceSelection.assetChoices(),
-    referenceInstructions:'引用素材、证据、帧、观察和来源时，只选当前登记清单的数字 selection。用 read_clipmentor_references 按 kind 查询或翻页。填证据的 source_ids 时，查询 kind:"source" 并用 evidenceKind 选本条证据的类型。此规则覆盖技能示例中的字符串 ID。布局、拆解、逐句画面等嵌套字段也传编号，代码会写回完整 ID。visible_action 的 supporting_evidence_ids 和 Storyboard 的 source_frames 选择 frame，其他支持证据选 evidence。新证据省略 evidence_id，由工具登记；登记后再选择引用。收到 referenceRetry 时保留同一操作的其余参数，按候选补调一次。'}:scopedAuthorData;
-  const firstCopyInstruction='按 revise_clipmentor_analysis 当前工具说明逐组保存首稿。证据和画面从 firstCopyGroups 选择，片头铺底从第一组选择。口播和画面按实际播放顺序安排，交付段按所附交付要求登记。ID、版本、绑定和配音参数由宿主填写。';
+    referenceInstructions:'引用素材、证据、帧、观察和来源时，只选当前登记清单的数字 selection。用 read_clipmentor_references 按 kind 查询或翻页。填证据的 source_ids 时，查询 kind:"source" 并用 evidenceKind 选本条证据的类型。此规则覆盖技能示例中的字符串 ID。布局、拆解、逐句画面等嵌套字段也传编号，代码会写回完整 ID。visible_action 的 supporting_evidence_ids 和整份 Storyboard 的 source_frames 选择 frame，其他支持证据选 evidence。新证据省略 evidence_id，由工具登记；登记后再选择引用。收到 referenceRetry 时保留同一操作的其余参数，按候选补调一次。'}:{...scopedAuthorData,...storyboardInput};
+  const firstCopyInstruction='按 revise_clipmentor_analysis 当前工具说明逐组保存首稿。证据和画面从 firstCopyGroups 选择，片头铺底从第一组选择。画面要承担口播的判断时，先用 view_asset_frames 的 group 和 window_choice 看该窗实际入点。细节窗从主窗对应的 detail_choices 里选。口播和画面按实际播放顺序安排，交付段按所附交付要求登记。ID、版本、绑定和配音参数由宿主填写。';
   const authorInput=firstCopy?{...authorData,firstCopyGroups:firstCopy.choices,
    ...(taskData.deliveryRequirements?{deliveryRequirements:{...taskData.deliveryRequirements,
     instructions:'片头用同款成绩提问引出拍法。已有正式成绩图与证据时，成绩标题按确认项分行，图作前景、本片原片压暗铺底。无确认成绩时不报数字，用原片铺底和学习提问。新建联选已上传 CTA 原图和对应证据，整图等比显示；已合作选本片的商品与 Storyboard 同屏图及对应证据，另附同一份 PDF。邀请收到产品后按自己的风格拍摄，保持海报和素材支持的事实边界。需要时先保存 Storyboard，再用交付段菜单登记。'}}:{})}:authorData;
@@ -1406,17 +1415,19 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
     :firstCopy?`${guidance}\n${firstCopyInstruction}${sourceVisualGuidance} 按已核选题完成本轮口播和画面，保存后回读各组现行稿。只使用可用工具，不自行换服务、送审或批准。`
     :`${guidance}\n服务端制作任务；只使用可用工具。临时网关故障由系统在额度内处理；不要自行换服务或重提同一技术故障。不要等待逐阶段人工指令，不能调用本机Codex、文件脚本或自签审核。先读当前工程与现行稿，不读旧稿替代当前指针。阶段目标：${scopedAuthorData.goal}${sourceVisualGuidance}${recoveredSourceOperation?' 本轮已经完成连续观察，直接使用任务所附的只读回执。':''}${feedbackSource?' 完成本轮后，在最终回复末尾附 <feedback_summary>["位置：用户希望的效果", "另一位置：另一项要求"]</feedback_summary>。用中文归并本次意见的独立修改目标，通常2至5点，每点短句；保留范围、否定和条件，不逐句照抄口语，不添加要求或声称已解决。只用于页面显示，原始意见始终是修改与审核依据。不要为摘要追加模型调用或工具。':''}`,
    ...(task.input.humanBlueprintReview&&task.input.authorBackend==='codex'?{localProductionCodex:true as const}:{}),
-   host:{signal:teachingAnalysis||referenceSelection||editTargets||authorPictures||firstCopy?AbortSignal.any([stage.signal,breakdownStop.signal]):stage.signal,
+   host:{signal:teachingAnalysis||referenceSelection||editTargets||authorPictures||firstCopy||storyboardRows?AbortSignal.any([stage.signal,breakdownStop.signal]):stage.signal,
     ...(firstCopy&&task.input.authorBackend==='codex'?{codexDirectTools:true as const}:{}),
     ...(chatSourceFrames?{chatSourceFrames:true as const}:{}),
     ...(picturePairing==='images'?{prepareModelMessages:reusePairedToolFrames}:{}),
     ...(teachingAnalysis?{afterFailure:sourceBreakdownFailures(breakdownStop)}:{}),
-    ...(editTargets||authorPictures||firstCopy?{afterFailure:async(name,args,result,submittedArgs)=>{
-     if(name!=='revise_clipmentor_analysis')return;
+    ...(editTargets||authorPictures||firstCopy||storyboardRows?{afterFailure:async(name,args,result,submittedArgs)=>{
+     const storyboardWrite=storyboardRows&&name==='edit_asset'&&Object.hasOwn(submittedArgs,'storyboard_row');
+     if(!storyboardWrite&&name!=='revise_clipmentor_analysis')return;
      pendingPictureSelections.clear();
      const firstCopyWrite=firstCopy&&copyWrites.includes(String(submittedArgs.action));
-     if(!firstCopyWrite&&!editTargets&&!String((result as {code?:string}|undefined)?.code??'').startsWith('picture_pairing_'))return;
-     const request=firstCopyWrite?{...submittedArgs,id:firstCopy.groupId(submittedArgs)??args.id}:submittedArgs;
+     if(!storyboardWrite&&!firstCopyWrite&&!editTargets&&!String((result as {code?:string}|undefined)?.code??'').startsWith('picture_pairing_'))return;
+     const request=storyboardWrite?{...submittedArgs,action:'storyboard_row'}:
+      firstCopyWrite?{...submittedArgs,id:firstCopy.groupId(submittedArgs)??args.id}:submittedArgs;
      const failure=firstCopyWrite&&result&&typeof result==='object'&&'field' in result&&typeof result.field==='string'
       ?{...result,fields:[result.field]}:result;
      const failures=recordTeachingWriteFailure(task.teachingWriteFailures,task.repairs,task.feedbackUsed,task.stage,editor.revision,request,failure);
@@ -1427,9 +1438,17 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
      catch(error){breakdownStop.abort(error);throw error;}
      task.teachingWriteFailures=failures;
     }}:{}),
-    ...(referenceSelection||editTargets||authorPictures||firstCopy?{modelSchema:schema=>{
+    ...(referenceSelection||editTargets||authorPictures||firstCopy||storyboardRows?{modelSchema:schema=>{
      if(editTargets&&schema.name==='revise_clipmentor_analysis')return teachingEditSchema(schema,editTargets,authorPictures?.localChoices);
      const selected=referenceSelection?.modelSchema(schema)??schema;
+     if(storyboardRows&&schema.name==='edit_asset')return storyboardRowSchema(selected);
+     if(storyboardRows&&schema.name==='read_clipmentor_analysis'){
+      const fields=selected.input_schema.properties;
+      const part=fields?.boardPart as {enum:string[];description:string};
+      return {...selected,input_schema:{...selected.input_schema,properties:{...fields,
+       boardPart:{...part,enum:[...part.enum,'draft_rows'],description:part.description+' draft_rows lists the editable rows of the separate creator Storyboard.'}}}};
+     }
+     if(firstCopy&&schema.name==='view_asset_frames')return firstCopyFrameSchema(selected);
      if(firstCopy)return firstCopySchemaForModel(selected);
      if(!writableUnits||schema.name!=='revise_clipmentor_analysis')return selected;
      const prior=selected.input_schema.allOf;
@@ -1438,6 +1457,17 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
       then:{required:['id'],properties:{id:{type:'string',enum:writableUnits}}},
      }]}};
     },resolveReferences:(name,args,id)=>{
+     if(storyboardRows&&name==='edit_asset'&&Object.hasOwn(args,'storyboard_row')){
+      const failure=storyboardRowInputFailure(args);
+      return failure?{args,failure}:{args:{...args,assetId:task.input.sourceAssetId}};
+     }
+     if(storyboardRows&&name==='read_clipmentor_analysis'&&args.view==='storyboard'&&args.boardPart==='draft_rows'){
+      if(Object.keys(args).some(field=>!['view','boardPart'].includes(field)))
+       return {args,failure:{error:'回读待写分镜只需 view 和 boardPart。'}};
+      storyboardReads.add(id);
+      return {args:{view:'storyboard',boardPart:'summary'}};
+     }
+     if(firstCopy&&name==='view_asset_frames'&&(Object.hasOwn(args,'group')||Object.hasOwn(args,'window_choice')))return {args};
      if(firstCopy&&name==='revise_clipmentor_analysis')
       return firstCopy.resolve(args,id,taskData.actor,task.input.voice,referenceSelection?.resolveReferences);
      if(name==='revise_clipmentor_analysis'&&authorPictures){
@@ -1458,6 +1488,19 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
      return stage.effect('model',`author-${task.attempts.model}`,async()=>null).then(()=>undefined);
     },
     execute:async(name,args,id)=>{
+     if(firstCopy&&name==='view_asset_frames'&&(Object.hasOwn(args,'group')||Object.hasOwn(args,'window_choice')))
+      return firstCopy.inspectWindow(args,stage.signal);
+     if(name==='edit_asset'&&Object.hasOwn(args,'storyboard_row')&&!storyboardRows)
+      return {error:'原片分镜行只在当前首稿写入入口可编辑。'};
+     if(name==='read_clipmentor_analysis'&&storyboardReads.delete(id)){
+      storyboardMenu=storyboardRowMenu(editor.getDoc());
+      return {rows:storyboardMenu?.choices,status:'storyboard_draft',production_approved:false};
+     }
+     if(storyboardRows&&name==='edit_asset'&&Object.hasOwn(args,'storyboard_row')){
+      const row=(args.storyboard_row as {row?:number}|undefined)?.row;
+      const binding=typeof row==='number'?storyboardMenu?.bindings[row-1]:undefined;
+      return executeTool(name,{...args,storyboardBinding:binding},id);
+     }
      if(name===productionReferenceTool&&referenceSelection)return referenceSelection.list(args.kind as typeof productionReferenceKinds[number],
       Number(args.offset??0),args.timelineId as string|undefined,args.referenceRetry as number|undefined,args.evidenceKind as Parameters<typeof referenceSelection.list>[4]);
      if(name==='revise_clipmentor_analysis'&&authorPictures?.evidenceWriteChangesChoices(args,editor.getDoc()))
@@ -1677,6 +1720,7 @@ function productionAuthorCriteria(task:ProductionTask,policy:Awaited<ReturnType<
 export async function productionAuthorTaskData(task:ProductionTask,doc:ProjectDoc,checked?:{
  policy:Awaited<ReturnType<typeof productionReviewRequirements>>;references:Awaited<ReturnType<typeof teachingReferenceInputs>>;
  firstCopy?:boolean;
+ storyboardRows?:boolean;
 }){
  if(task.input.panelDelivery&&!isBoundCanvasReflow(task,doc))assertProductionCanvas(doc);
  const policy=checked?checked.policy:await productionReviewRequirements(task.projectId);
@@ -1793,7 +1837,9 @@ export async function productionAuthorTaskData(task:ProductionTask,doc:ProjectDo
    ...(partnerStoryboardRequired(task.input.panelDelivery)?{partnerEndingPicture:panelPartnerPicture(doc,task.input.panelDelivery,await currentCreatorDocument(doc))??null}:{}),
    ...(task.input.panelDelivery.audience==='new_contact'?{}:{storyboardAssetId:panelStoryboardAsset(doc,await currentCreatorDocument(doc))?.id??null,
    storyboardDocument:{source_sha256:doc.clipMentorAnalysis?.source.sourceContentHash,
-    instruction:'原片 Storyboard 是另一个交付文档，不是教学蓝图。用原片证据整理逐段的镜头动作说明与原片信息，按三列 PDF 组织，不交零散听写或空白动作栏。若 storyboardAssetId 缺失，先用现有 edit_asset 更新 sourceAssetId，props 仅写 clipmentorCreatorStoryboard:{source_sha256,rows:[{source_range_seconds:[起,止],source_frames:[已核原帧],shot_ms:马来语客观动作说明,information_ms:马来语原片信息整理,visible_evidence_ids:[可见证据],claim_evidence_ids:[原话证据]}]}。各行连续覆盖完整原片，每行用半开区间内的 1–2 个原帧，至少一帧须能回读为本行所用的每条本地可见证据的支撑帧。没有可回读的连续视听原话回执时，claim_evidence_ids 保持空数组，信息栏只写实际所见；本机听写候选仍可用于蓝图的原话证据。工具会返回本片文档封面资产ID，再将它绑定到已合作片尾；不新增配音或模型调用步骤。'}}),
+    instruction:checked?.storyboardRows
+     ?'用现有登记逐行整理原片的镜头动作和马来语信息。用 storyboard_row 保存，已完成行直接沿用。需要改变分段时可用原整份分镜格式。没有可回读的连续原话回执时只写实际所见。宿主在完整分镜可生成后返回本片文档与已合作片尾素材。'
+     :'原片 Storyboard 是另一个交付文档，不是教学蓝图。用原片证据整理逐段的镜头动作说明与原片信息，按三列 PDF 组织，不交零散听写或空白动作栏。若 storyboardAssetId 缺失，先用现有 edit_asset 更新 sourceAssetId，props 仅写 clipmentorCreatorStoryboard:{source_sha256,rows:[{source_range_seconds:[起,止],source_frames:[已核原帧],shot_ms:马来语客观动作说明,information_ms:马来语原片信息整理,visible_evidence_ids:[可见证据],claim_evidence_ids:[原话证据]}]}。各行连续覆盖完整原片，每行用半开区间内的 1–2 个原帧，至少一帧须能回读为本行所用的每条本地可见证据的支撑帧。没有可回读的连续视听原话回执时，claim_evidence_ids 保持空数组，信息栏只写实际所见；本机听写候选仍可用于蓝图的原话证据。工具会返回本片文档封面资产ID，再将它绑定到已合作片尾；不新增配音或模型调用步骤。'}}),
    instructions:(task.input.panelDelivery.audience?`本次只制作 ${task.input.panelDelivery.audience}，保留一个 performance_opening 和该达人阶段的一个 creator_invitation。`:'在现行 picture_plan.delivery_sections 登记一个 performance_opening 和两个 creator_invitation，分别使用 section_id new_contact、existing_partner。')+'每段各有独立 line_id、马来语口播、同文字幕、中文、图片绑定和对应证据。'+
    '交付段与正文句字段不同。交付段用嵌套 line:{line_id,narration_ms,caption_lines,meaning_zh,labels:[]}。picture.description 必填，voice:{provider,voiceId,speed:1}。分两次保存：先逐组补正文 phases，再用现行计划增补交付段。'+
    '片头用本片已确认的成绩和同款提问引出拍法。picture.layout={kind:original_underlay,source:{asset_id,src,sha256},range:[原片起止秒],shade:0.63,show_sales:布尔,headline:[成绩标题各行],transition:[同款提问和邀请看拍法各行]}。用本片原片压暗铺底、同款提问、接清晰原片。浮层每行不超过 '+openingMaxLineCharacters+' 字符；口播和字幕保持完整。只有冻结 salesEvidenceId 时，绑定 salesAssetId 作成绩前景并引用该证据；否则 picture 用 productAssetId 作商品身份证据，show_sales=false，headline=[]，不上商品静图或未确认数字。新建联 picture 用 ctaAssetId，evidence_ids 引用 newContactEvidenceId，默认 layout={kind:recruitment_card,poster:{asset_id:ctaAssetId,src,sha256:ctaAssetHash}}，原海报整图等比适配，不自制替代卡。只有本项目原话明确要求分裁时才用 product_commission，保留商品与佣金同屏及素材身份。参照只比较构图，不作为上屏素材或本项目业绩事实。口播不替海报中的未核条件追加承诺，保留联系合作动作。'+
