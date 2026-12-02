@@ -492,7 +492,7 @@ export function unchangedReviewedDelivery(task:Pick<ProductionTask,'repairContex
 }
 
 // S7 reads the same planned invitation image used for independent review.
-function authorInvitationPicture(packet:TeachingPacket,scope:ProductionTask['input']['panelDelivery']){
+export function authorInvitationPicture(packet:Pick<TeachingPacket,'delivery_sections'>,scope:ProductionTask['input']['panelDelivery']){
  const picture=packet.delivery_sections?.find(section=>section.section_id==='new_contact')?.picture;
  if(!scope||scope.audience==='existing_partner'||!picture||picture.asset_id!==scope.ctaAssetId||
   picture.sha256!==scope.ctaAssetHash||!['product_commission','recruitment_card'].includes(picture.layout?.kind??''))return;
@@ -512,7 +512,7 @@ export async function checkProductionAuthorBlueprint(
  originalRequirements:HandoffBrief['doneCriteria'],hostDeliveryEvidence?:Record<string,unknown>,panelDraft=false,reviewUnits?:readonly string[],
 ){
  const {reviewed}=prepared;
- const requirements=[task.input.brief,...originalRequirements,...(task.blueprintFeedback?[task.blueprintFeedback]:[])];
+ const requirements=[task.input.brief,...Object.entries(task.input.panelDelivery?.endingNarrationRequests??{}).map(([audience,request])=>audience+' 片尾口播要求：'+request),...originalRequirements,...(task.blueprintFeedback?[task.blueprintFeedback]:[])];
  const exemplarPolicy=task.input.panelDelivery?.editorialPolicy==='exemplar-v1';
  const invitation=panelDraft?authorInvitationPicture(prepared.rawPacket,task.input.panelDelivery):undefined;
  const legacyName='blueprint-author-self-check';

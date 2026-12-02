@@ -11,7 +11,7 @@ import { registerPanelSourceCriteria } from './production-panel-source-requireme
 const [file,reuse,...extra]=process.argv.slice(2);
 if(!file||extra.length||reuse&&reuse!=='--reuse-same-materials')
  throw Error('Usage: tsx server/clipmentor/register-panel-source-requirements.mts <confirmed-project-requirements.json> [--reuse-same-materials]');
-const {projectId,doneCriteria,confirmedBlueprint}=JSON.parse(await readFile(file,'utf8'));
+const {projectId,doneCriteria,confirmedBlueprint,endingNarrationRequests}=JSON.parse(await readFile(file,'utf8'));
 if(typeof projectId!=='string'||!/^[a-zA-Z0-9_-]{1,160}$/.test(projectId))throw Error('source_criteria_project_invalid');
 activateOfflineAgentRuntimeBackend();
 const saved=await loadOfflineStoredProject(projectId);
@@ -28,14 +28,14 @@ if(confirmedBlueprint!==undefined){
  if(!reuse||!task||saved.revision!==revision||!units||typeof units!=='object'||Array.isArray(units)||!sales.sourceContentHash)
   throw Error('creator_reference_requires_current_confirmed_revision');
  const children=await readProductionOutputs(task);
- let approved=false;
+ const approved:Array<'new_contact'|'existing_partner'>=[];
  for(const child of children){
   const approval=child.blueprintApproval, audience=child.input.panelDelivery?.audience;
   if(approval?.sourceRevision===revision&&audience
-   &&(await copyReviewSubject(selectProductionAudience(saved.doc,audience))).digest===approval.digest)approved=true;
+   &&(await copyReviewSubject(selectProductionAudience(saved.doc,audience))).digest===approval.digest)approved.push(audience);
  }
- if(!approved)throw Error('creator_reference_human_approval_missing');
- creatorReference=captureCreatorReference(saved.doc,revision,sales.sourceContentHash,units);
+ if(!approved.length)throw Error('creator_reference_human_approval_missing');
+ creatorReference=captureCreatorReference(saved.doc,revision,sales.sourceContentHash,units,approved);
 }
-await registerPanelSourceCriteria(projectId,bound,source,sales,{reuseSameMaterials:!!reuse,creatorReference});
+await registerPanelSourceCriteria(projectId,bound,source,sales,{reuseSameMaterials:!!reuse,creatorReference,endingNarrationRequests});
 console.log(JSON.stringify({projectId,reusable:!!reuse,...(creatorReference?{confirmedRevision:creatorReference.revision}:{}),registered:bound.map(criterion=>criterion.kind)}));

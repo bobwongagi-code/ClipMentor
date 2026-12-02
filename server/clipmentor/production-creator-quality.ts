@@ -1,3 +1,4 @@
+import {captureEndingWords,endingMaterialHash,endingAudiences,isConfirmedEndings,type ConfirmedEndings,type EndingAudience} from './production-ending-copy';
 import {approvedEditingReference,creatorEditingAdvisories,creatorEditingFacts,creatorCopyTerminologyGaps} from './creator-edit-calibration';
 import type {OpeningComparisonCriterion,SourceTeachingGuidance} from '../../shared/clipmentor-handoff';
 import { deliverySectionsFromDoc } from '../../src/clipmentor/delivery-bindings';
@@ -14,7 +15,7 @@ const copyGroupQuestions = [...creatorGroupQuestions,'evidence_boundary','copy_f
 const copyFilmQuestions = [...creatorFilmQuestions,'stage_visual'] as const;
 type GroupQuestion = typeof copyGroupQuestions[number];
 const readbackQuestion='teaching_readback' as const;
-type FilmQuestion = typeof copyFilmQuestions[number];
+type FilmQuestion = typeof copyFilmQuestions[number]|'ending_speech';
 type Row = Record<string, unknown>;
 const row = (value: unknown): value is Row => !!value && typeof value === 'object' && !Array.isArray(value);
 const normalize = (value: string) => value.normalize('NFKC').replace(/[^\p{L}\p{N}]/gu, '').toLowerCase();
@@ -186,6 +187,8 @@ export interface CreatorConfirmedReference {
   originalSha256: string;
   salesSha256: string;
   groups: GroupReference[];
+  endings?:ConfirmedEndings;
+  endingMaterialHashes?:Partial<Record<EndingAudience,string>>;
 }
 
 export function hasConfirmedPictureReferences(reference:CreatorConfirmedReference,duration?:number){
@@ -199,6 +202,7 @@ export function hasConfirmedPictureReferences(reference:CreatorConfirmedReferenc
 export function confirmedBlueprintFields(reference:CreatorConfirmedReference,guidance:readonly SourceTeachingGuidance[]=[],duration?:number){
   const phases=reference.groups.flatMap(group=>confirmedPicturePhases(group.pictures,duration));
   return [
+    ...(reference.endings?['已确认的片尾口播与字幕']:[]),
     ...(guidance.some(item=>item.category==='teaching_decision')?['教学决定与顺序']:[]),
     ...(phases.some(picture=>picture.stage==='explanation')?['回看窗口与选镜理由']:[]),
     ...(phases.some(picture=>picture.narration)?['口播原句与对应画面']:[]),
@@ -216,6 +220,10 @@ export function isCreatorConfirmedReference(value: unknown): value is CreatorCon
   if (!row(value) || typeof value.revision !== 'string' || !/^v[0-9]+-[a-f0-9]{8,64}$/u.test(value.revision)
     || ![value.originalSha256,value.salesSha256].every(item => typeof item === 'string' && /^[a-f0-9]{64}$/u.test(item))
     || !Array.isArray(value.groups) || !value.groups.length) return false;
+  if(value.endings!==undefined&&!isConfirmedEndings(value.endings))return false;
+  if(value.endingMaterialHashes!==undefined&&(!row(value.endingMaterialHashes)||!isConfirmedEndings(value.endings)
+    ||Object.entries(value.endingMaterialHashes).some(([key,hash])=>!endingAudiences.some(id=>id===key&&value.endings&&Object.hasOwn(value.endings,id))
+      ||typeof hash!=='string'||!/^[a-f0-9]{64}$/u.test(hash))))return false;
   return value.groups.every(item => row(item) && creatorAnswer(item.id)
     && typeof item.originalSeconds === 'number' && item.originalSeconds > 0 && Number.isFinite(item.originalSeconds)
     && [item.sentences,item.longestSentence].every(count => Number.isSafeInteger(count) && Number(count) >= 0)
@@ -238,15 +246,21 @@ export function creatorCopyMeasures(lines: readonly { narration: string }[]) {
   return { sentences: lengths.length, longestSentence: Math.max(0, ...lengths) };
 }
 
-export function captureCreatorReference(doc: ProjectDoc, revision: string, salesSha256: string, units: Record<string,string>) {
+export function captureCreatorReference(doc: ProjectDoc, revision: string, salesSha256: string, units: Record<string,string>, approvedAudiences:readonly EndingAudience[] = []) {
   const facts = creatorBlueprintFacts(doc);
   const ledger=doc.clipMentorAnalysis?.source_breakdown;
   const blueprint=doc.clipMentorAnalysis?.blueprint;
   const names = Object.keys(units);
   if (!facts.length || names.length !== facts.length || facts.some(group => !Object.hasOwn(units,group.unit_id)))
     throw Error('creator_reference_group_mapping_invalid');
+  const sections=approvedAudiences.length?deliverySectionsFromDoc(doc):[];
+  const endings=captureEndingWords(sections,approvedAudiences);
+  const endingMaterialHashes=Object.fromEntries(sections.flatMap(section=>{
+    const hash=endingMaterialHash(section);
+    return hash&&endings&&Object.hasOwn(endings,section.section_id)?[[section.section_id,hash]]:[];
+  }));
   const reference = {
-    revision, originalSha256: doc.clipMentorAnalysis?.source.sourceContentHash, salesSha256,
+    ...(endings?{endings,endingMaterialHashes}:{}),revision, originalSha256: doc.clipMentorAnalysis?.source.sourceContentHash, salesSha256,
     groups: facts.map(group => {
       const blueprintUnit=blueprint?.find(unit=>unit.unit_id===group.unit_id) as {internal_review?:unknown}|undefined;
       const internal=blueprintUnit?.internal_review;
@@ -321,16 +335,19 @@ export function creatorRubricFindings(doc:ProjectDoc, facts=creatorBlueprintFact
 
 export function creatorReviewWorksheet(doc: ProjectDoc, copy: boolean, evidence: ReadonlySet<string>,
   performance?: OpeningComparisonCriterion['results'], relationships: ReadonlyMap<string,string> = new Map(), rubric=false, sameMaterial=false,
-  compareConfirmedTeaching=false) {
+  compareConfirmedTeaching=false,reviewEndingSpeech=false) {
   const baseline = doc.clipMentorAnalysis?.source_breakdown;
   if (!baseline) throw Error('creator_worksheet_missing');
   const facts = copy ? creatorBlueprintFacts(doc) : [];
   const editing=copy&&rubric?creatorEditingFacts(doc):undefined;
   const advisory=creatorEditingAdvisories(editing?.facts,sameMaterial?undefined:approvedEditingReference);
-  const opening = copy ? deliverySectionsFromDoc(doc).find(section => section.kind === 'performance_opening') : undefined;
+  const sections=copy?deliverySectionsFromDoc(doc):[];
+  const opening=sections.find(section=>section.kind==='performance_opening');
+  const endings=reviewEndingSpeech?sections.filter(section=>section.kind==='creator_invitation').map(section=>({section_id:section.section_id,narration:section.line.narration_ms})):[];
   return {
     version: rubric?'creator-teaching-v3':creatorQualityVersion, judgment: creatorJudgment,
-    questions: questionText(copy && rubric,copy,compareConfirmedTeaching),
+    questions: Object.assign(questionText(copy && rubric,copy,compareConfirmedTeaching),endings.length?{ending_speech:'片尾实际说了哪些条件、邀请达人做什么？对照本任务的口播要求和确认措辞。海报可见的条件仅证明事实，还需判断是否要求念出。'}:{}),
+    ...(endings.length?{endings}:{}),
     ...(advisory.length?{editing_advisories:advisory}:{}),
     ...(editing?{picture_evidence:editing.groups}:{}),
     ...(performance ? { performance } : {}),
@@ -412,7 +429,7 @@ export function readCreatorChecks(value: unknown, input: ReturnType<typeof creat
 
 function reviewWorksheetQuestions(input:ReturnType<typeof creatorReviewWorksheet>){
   const {group,film}=worksheetQuestions(input.version==='creator-teaching-v3'&&!!input.copy);
-  return {group:input.questions.teaching_readback?[...group,readbackQuestion]:group,film};
+  return {group:input.questions.teaching_readback?[...group,readbackQuestion]:group,film:input.questions.ending_speech?[...film,'ending_speech' as const]:film};
 }
 
 export function hasBoundCreatorRejection(value: unknown, input: ReturnType<typeof creatorReviewWorksheet>) {

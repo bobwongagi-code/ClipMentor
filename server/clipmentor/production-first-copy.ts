@@ -1,3 +1,4 @@
+import {applyEndingWords,type ConfirmedEndings} from './production-ending-copy';
 import {randomUUID} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import Ajv from 'ajv';
@@ -193,7 +194,7 @@ function firstCopyChoices(doc: ProjectDoc, groups: ReturnType<typeof groupChoice
   return groups.map(({unit, group, windows, points, views, originalChoices}) => ({
     group, unit_id: unit.unit_id, original_playback_choices: originalChoices,
     points: points.map(({choice, point_id, treatment, point}) =>
-      ({choice, point_id, treatment, what_to_teach: point?.teaching_question})),
+      ({choice, point_id, treatment, source_buyer_question: point?.buying_concern})),
     ...(source&&views.length?{required_views:views.map(({labelZh,labelMs,...view})=>({
       label_zh:labelZh,label_ms:labelMs,kind:view.kind,
       detail_choices:windows.flatMap((window,index)=>{
@@ -218,7 +219,7 @@ function describeFirstCopyFields(schema: Row): string {
   if (Array.isArray(schema.enum)) return schema.enum.map(value => JSON.stringify(value)).join(' | ');
   if (schema.type === 'array') return 'Array<' + describeFirstCopyFields(schema.items as Row) + '>';
   if (schema.type === 'object') {
-    if (Array.isArray(schema.allOf)) return schema.allOf.map(branch => describeFirstCopyFields(branch.then)).join(' | ');
+    if (Array.isArray(schema.allOf) && schema.allOf.every(branch=>branch.then?.properties)) return schema.allOf.map(branch => describeFirstCopyFields(branch.then)).join(' | ');
     const required = Array.isArray(schema.required) ? schema.required : [];
     const fields = Object.entries(schema.properties as Record<string, Row>).map(([key, field]) =>
       key + (required.includes(key) ? '' : '?') + ': ' + describeFirstCopyFields(field));
@@ -236,21 +237,28 @@ const firstCopyModelDescription = [
   'List phases in playback order.',
 ].join('\n');
 
-export function firstCopySchemaForModel(schema: AgentToolSchema): AgentToolSchema {
+export function firstCopySchemaForModel(schema: AgentToolSchema, endings:ConfirmedEndings={}): AgentToolSchema {
   if (schema.name !== tool) return schema;
-  return {...schema, description: firstCopyModelDescription,
+  const audiences=Object.keys(endings);
+  const item=audiences.length?{...delivery,required:delivery.required.filter(key=>key!=='line'),
+    allOf:[{if:{properties:{section_id:{not:{enum:audiences}}}},then:{required:['line']}}]}:delivery;
+  const copyRecord=audiences.length?{...record,properties:{...record.properties,delivery_sections:list(item,1)}}:record;
+  const contract={...firstCopySchema,properties:{...firstCopySchema.properties,record:copyRecord}};
+  const description=audiences.length?firstCopyModelDescription.replace(describeFirstCopyFields(firstCopySchema),describeFirstCopyFields(contract))
+    +'\n'+audiences.join('、')+' 的 line 由宿主从确认稿填入。其他交付段仍须提交 line。':firstCopyModelDescription;
+  return {...schema, description,
     input_schema: {type: 'object', properties: {...schema.input_schema.properties, ...firstCopySchema.properties,
       action: {type: 'string', enum: [copy, 'import', 'revise', 'append', 'set_source_breakdown']},
-      record: {type: 'object', properties: record.properties, description: 'Group copy and pictures for set_copy_candidate. Other actions use their existing evidence fields.'}},
+      record: {type: 'object', properties: copyRecord.properties, description: 'Group copy and pictures for set_copy_candidate. Other actions use their existing evidence fields.'}},
       required: ['action'],
       allOf: [
-        {if: {properties: {action: {const: copy}}}, then: firstCopySchema},
+        {if: {properties: {action: {const: copy}}}, then: contract},
         {if: {properties: {action: {not: {const: copy}}}}, then: {required: schema.input_schema.required,
           ...(Array.isArray(schema.input_schema.allOf) ? {allOf: schema.input_schema.allOf} : {})}},
       ]}};
 }
 
-export function firstCopyAuthor(getDoc: () => ProjectDoc, required?:RequiredViews) {
+export function firstCopyAuthor(getDoc: () => ProjectDoc, required?:RequiredViews, endings:ConfirmedEndings={}) {
   const doc = getDoc();
   const groups = structuredClone(groupChoices(doc,required));
   const source = structuredClone(doc.clipMentorAnalysis?.source);
@@ -293,7 +301,7 @@ export function firstCopyAuthor(getDoc: () => ProjectDoc, required?:RequiredView
           return failure(args, groups[index].unit.unit_id, 'first_copy_choices_changed', '本组使用的原片、证据或窗口已更新，请从现行分析重新取得写稿选项。');
         }
       }
-      return resolveFirstCopy(live, groups, groupId(args), args, id, actor, voice, references);
+      return resolveFirstCopy(live, groups, groupId(args), applyEndingWords(args,endings,true), id, actor, voice, references);
     },
   };
 }

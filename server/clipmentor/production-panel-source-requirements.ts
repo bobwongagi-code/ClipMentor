@@ -1,3 +1,4 @@
+import {isEndingRequests,type EndingRequests} from './production-ending-copy';
 import {digestValue} from '../agent-runs/store-values';
 import {sourceTeachingCriterion} from '../../shared/clipmentor-handoff';
 import type {ConfirmedBlueprintUse,IntakeBlueprintConfirmation} from '../../shared/clipmentor-review-feedback';
@@ -48,12 +49,14 @@ async function readReusableRegistration(source:MaterialBinding,sales:MaterialBin
 export async function readPanelSourceRegistration(projectId:string,source:MaterialBinding,sales:MaterialBinding){
  const value=await readDeclaration(declarationPath(projectId));
  if(value===undefined)return readReusableRegistration(source,sales);
+ const requests=value?.endingNarrationRequests;
+ if(requests!==undefined&&!isEndingRequests(requests))throw Error('ending_request_invalid');
  if(value?.projectId!==projectId)throw Error('source_criteria_project_invalid');
  const doneCriteria=bindPanelSourceCriteria(value.doneCriteria,source,sales);
  const reusable=await readReusableRegistration(source,sales);
  if(reusable?.creatorReference&&digestValue(reusable.doneCriteria)===digestValue(doneCriteria))
-  return {doneCriteria,creatorReference:reusable.creatorReference};
- return {doneCriteria};
+  return {doneCriteria,creatorReference:reusable.creatorReference,...(requests?{endingNarrationRequests:requests}:{})};
+ return {doneCriteria,...(requests?{endingNarrationRequests:requests}:{})};
 }
 
 export async function readPanelSourceCriteria(projectId:string,source:MaterialBinding,sales:MaterialBinding){
@@ -128,8 +131,10 @@ function sameCreatorCriteria(left:ReturnType<typeof bindPanelSourceCriteria>,rig
  return digestValue(comparableCreatorCriteria(left))===digestValue(comparableCreatorCriteria(right));
 }
 
-export async function registerPanelSourceCriteria(projectId:string,value:unknown,source:MaterialBinding,sales:MaterialBinding,options:{reuseSameMaterials?:boolean;creatorReference?:CreatorConfirmedReference}={}){
+export async function registerPanelSourceCriteria(projectId:string,value:unknown,source:MaterialBinding,sales:MaterialBinding,options:{reuseSameMaterials?:boolean;creatorReference?:CreatorConfirmedReference;endingNarrationRequests?:EndingRequests}={}){
  const doneCriteria=bindPanelSourceCriteria(value,source,sales);
+ const requests=options.endingNarrationRequests;
+ if(requests!==undefined&&(options.reuseSameMaterials||!isEndingRequests(requests)))throw Error('ending_request_requires_current_project');
  const file=declarationPath(projectId);
  const reusableFile=options.reuseSameMaterials?reusableDeclarationPath(source,sales):undefined;
  let reference=validateReference(options.creatorReference,doneCriteria,source,sales);
@@ -153,7 +158,7 @@ export async function registerPanelSourceCriteria(projectId:string,value:unknown
    salesSha256:sales.sourceContentHash,doneCriteria,...(reference?{creatorReference:reference}:{})}));
  }else{
   await mkdir(dirname(file),{recursive:true,mode:0o700});
-  await atomicWriteFile(file,JSON.stringify({projectId,doneCriteria}));
+  await atomicWriteFile(file,JSON.stringify({projectId,doneCriteria,...(requests?{endingNarrationRequests:requests}:{})}));
  }
  return doneCriteria;
 }

@@ -6,6 +6,7 @@ export interface ProductionGeneration {
  qualityRules:'v1';
  referenceRules?:'registered-v1';
  creatorRules?:'creator-teaching-v1'|'creator-teaching-v2'|'creator-teaching-v3';
+ spokenReview?:'blind-v1';
  visualReview?:'candidate-frames-v1';
  analysisRegistration?:'source-breakdown-v1';
  revisitPolicy?:'picture-phases-v1';
@@ -17,7 +18,7 @@ declare const __CLIPMENTOR_PRODUCTION_BUILD__: ProductionGeneration | undefined;
 
 /** Capture the service's source/build identity once, when this module loads. */
 export const loadedProductionGeneration:Promise<ProductionGeneration>=(async()=>{
- const rules={qualityRules:'v1',referenceRules:'registered-v1',creatorRules:'creator-teaching-v3',visualReview:'candidate-frames-v1',
+ const rules={spokenReview:'blind-v1',qualityRules:'v1',referenceRules:'registered-v1',creatorRules:'creator-teaching-v3',visualReview:'candidate-frames-v1',
   analysisRegistration:'source-breakdown-v1',revisitPolicy:'picture-phases-v1'} as const;
  if(typeof __CLIPMENTOR_PRODUCTION_BUILD__!=='undefined')return {...__CLIPMENTOR_PRODUCTION_BUILD__,...rules};
  const built=process.env.OPENCHATCUT_BUILD_COMMIT;

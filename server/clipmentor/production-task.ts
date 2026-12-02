@@ -1,3 +1,4 @@
+import {isEndingRequests,type EndingRequests} from './production-ending-copy';
 import {isCreatorConfirmedReference,type CreatorConfirmedReference} from './production-creator-quality';
 import type {BlueprintReviewRecord} from './production-panel-review';
 import {compactProductionTaskHistory,newestProductionCheckpoints,orderedProductionCheckpointRecords,decodePublishedProductionCheckpoint,loadPublishedProductionCheckpoint} from './production-task-history';
@@ -103,7 +104,7 @@ export interface ProductionInput {
  /** Internal, first-pass comparison only. The workbench does not set it. */
  authorPicturePairing?:'text'|'images';
  panelDelivery?:{productAssetId:string;productAssetHash:string;salesAssetId:string;ctaAssetId:string;ctaAssetHash:string;
-  bookends?:'layered-v1';partnerEnding?:'product_storyboard_pdf';editorialPolicy?:'exemplar-v1';selectionPolicy?:'v1';firstGlanceWriting?:true;blueprintQuality?:'v1';creatorQuality?:'v1';creatorReference?:CreatorConfirmedReference;salesAssetHash?:string;salesEvidenceId?:string;salesEvidenceSha256?:string;audience?:'new_contact'|'existing_partner'};
+  endingNarrationRequests?:EndingRequests;bookends?:'layered-v1';partnerEnding?:'product_storyboard_pdf';editorialPolicy?:'exemplar-v1';selectionPolicy?:'v1';firstGlanceWriting?:true;blueprintQuality?:'v1';creatorQuality?:'v1';creatorReference?:CreatorConfirmedReference;salesAssetHash?:string;salesEvidenceId?:string;salesEvidenceSha256?:string;audience?:'new_contact'|'existing_partner'};
  authorBackend?:'codex';
  reviewerBackend?:'codex';
  budget:EffectCounts&{maxElapsedMs:number;maxRepairs:number;routine?:EffectCounts;firstPassOnly?:true};
@@ -527,6 +528,7 @@ export function validateProductionInput(v:ProductionInput){
   const generation=v.blueprintGeneration;
   if(!generation||v.panelDelivery?.blueprintQuality!=='v1'||generation.qualityRules!=='v1'
    ||generation.referenceRules!==undefined&&generation.referenceRules!=='registered-v1'
+   ||generation.spokenReview!==undefined&&generation.spokenReview!=='blind-v1'
    ||generation.visualReview!==undefined&&generation.visualReview!=='candidate-frames-v1'
    ||generation.analysisRegistration!==undefined&&generation.analysisRegistration!=='source-breakdown-v1'
    ||generation.revisitPolicy!==undefined&&generation.revisitPolicy!=='picture-phases-v1'
@@ -555,6 +557,7 @@ export function validateProductionInput(v:ProductionInput){
    ||(v.panelDelivery.firstGlanceWriting!==undefined&&(v.panelDelivery.firstGlanceWriting!==true||v.panelDelivery.selectionPolicy!=='v1'))
    ||(v.panelDelivery.blueprintQuality!==undefined&&(v.panelDelivery.blueprintQuality!=='v1'||v.panelDelivery.firstGlanceWriting!==true))
    ||(v.panelDelivery.creatorQuality!==undefined&&(v.panelDelivery.creatorQuality!=='v1'||v.panelDelivery.blueprintQuality!=='v1'))
+   ||(v.panelDelivery.endingNarrationRequests!==undefined&&!isEndingRequests(v.panelDelivery.endingNarrationRequests))
    ||(v.panelDelivery.creatorReference!==undefined&&(v.panelDelivery.creatorQuality!=='v1'||!isCreatorConfirmedReference(v.panelDelivery.creatorReference)
     ||v.panelDelivery.creatorReference.salesSha256!==v.panelDelivery.salesAssetHash))
    ||(v.panelDelivery.partnerEnding!==undefined&&v.panelDelivery.partnerEnding!=='product_storyboard_pdf')
@@ -768,14 +771,15 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
   if(task.stage==='export'||task.stage==='self_check'){check();await notifySavedExport();}
   check();
   if(task.input.panelDelivery?.blueprintQuality==='v1'){
-   const {creatorRules,analysisRegistration:_loadedAnalysisRegistration,revisitPolicy:_loadedRevisitPolicy,...generation}=await loadedProductionGeneration;
+   const {creatorRules,analysisRegistration:_loadedAnalysisRegistration,revisitPolicy:_loadedRevisitPolicy,spokenReview:_loadedSpokenReview,...generation}=await loadedProductionGeneration;
    check();await published();check();
    const history=task.executionGenerations??[];
    const started=history.length||task.attempts.model>0||task.repairs>0||task.status!=='queued';
    const analysisRegistration=task.input.blueprintGeneration?.analysisRegistration;
    const revisitPolicy=task.input.blueprintGeneration?.revisitPolicy;
+   const spokenReview=task.input.blueprintGeneration?.spokenReview;
    task.executionGenerations=[...history,{...generation,...(analysisRegistration?{analysisRegistration}:{}),
-    ...(revisitPolicy?{revisitPolicy}:{}),
+    ...(revisitPolicy?{revisitPolicy}:{}),...(spokenReview?{spokenReview}:{}),
     ...(task.input.panelDelivery.creatorQuality==='v1'?{creatorRules:task.input.blueprintGeneration?.creatorRules??'creator-teaching-v2',loadedCreatorRules:creatorRules}:{}),checkpoint:task.sequence+1,repairEpoch:task.repairs,
     stage:task.stage,kind:started?'resume':'start'}];
   }

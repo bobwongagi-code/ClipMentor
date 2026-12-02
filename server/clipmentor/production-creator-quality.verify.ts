@@ -1,3 +1,7 @@
+import {applyEndingWords,inheritedEndingWords,isConfirmedEndings,isEndingRequests} from './production-ending-copy';
+import {spokenReaderMessage,spokenTeachingComparison} from './production-spoken-readback';
+import {firstCopySchemaForModel} from './production-first-copy';
+import Ajv from 'ajv';
 import {creatorEditingAdvisories,creatorEditingFacts} from './creator-edit-calibration';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
@@ -71,6 +75,40 @@ assert.deepEqual(parseProductionSourceCriteria([criterion]),[criterion]);
 const original=strictDoc.clipMentorAnalysis!.source;
 const matchingCriterion={...criterion,source:{assetId:original.asset_id,sha256:original.sourceContentHash}};
 const panelInput={sourceAssetId:original.asset_id,doneCriteria:[matchingCriterion],panelDelivery:{creatorReference:before,salesAssetHash:before.salesSha256}};
+// Same voice and poster, different commissions brief. Text permissions belong to the current audience.
+const invitation={narration_ms:'Hubungi kami.',meaning_zh:'联系我们。',caption_lines:['Hubungi kami.'],labels:[]};
+const partner={...invitation,narration_ms:'Rujuk storyboard.',caption_lines:['Rujuk storyboard.']};
+const endings={new_contact:invitation,existing_partner:partner};
+assert(isConfirmedEndings(endings));
+assert(!isConfirmedEndings({new_contact:{...invitation,caption_lines:['Komisen 11%.']}}));
+const request={new_contact:'在新建联片尾口播报出海报佣金。'};
+assert(isEndingRequests(request));
+const ctaHash='e'.repeat(64);
+const registered={...panelInput.panelDelivery,ctaAssetHash:ctaHash,
+ creatorReference:{...before,endings,endingMaterialHashes:{new_contact:ctaHash}}};
+const inherited=(delivery:typeof registered & {endingNarrationRequests?:typeof request})=>
+ inheritedEndingWords(strictDoc,{...panelInput,panelDelivery:delivery} as never);
+assert.deepEqual(inherited(registered),endings);
+assert.deepEqual(inherited({...registered,endingNarrationRequests:request}),{existing_partner:partner});
+assert.deepEqual(inherited({...registered,ctaAssetHash:'c'.repeat(64)}),{existing_partner:partner});
+const compact={action:'set_copy_candidate',record:{delivery_sections:[{section_id:'new_contact',picture:{asset_id:2},evidence_ids:[3]}]}};
+const saved=applyEndingWords(compact,inherited(registered),true);
+assert.deepEqual(saved.record,{delivery_sections:[{...compact.record.delivery_sections[0],line:invitation}]});
+assert(!('line' in compact.record.delivery_sections[0]));
+const withRequest=applyEndingWords(compact,inherited({...registered,endingNarrationRequests:request}),true);
+assert.deepEqual(withRequest,compact);
+const schema=firstCopySchemaForModel({name:'revise_clipmentor_analysis',input_schema:{type:'object'}},{new_contact:invitation});
+const deliverySchema=(schema.input_schema.properties as Row).record.properties.delivery_sections.items;
+const canSubmit=new Ajv({strict:false}).compile(deliverySchema);
+const section={...compact.record.delivery_sections[0],picture:{asset_id:2,description:'海报'}};
+assert(canSubmit(section));assert(!canSubmit({...section,section_id:'existing_partner'}));
+assert(canSubmit({...section,section_id:'existing_partner',line:partner}));
+const spoken=[{unit_id:'hidden-teaching-purpose',decision:'confirmed-choice',lines:[{narration:'Rakam dekat ikut bahagian muka.'}]}];
+assert.deepEqual(spokenReaderMessage(spoken),[{group:1,lines:['Rakam dekat ikut bahagian muka.']}]);
+const referenceLines=[{confirmedDecisionId:'confirmed-choice',phases:[{narration:{text:'Dia pilih syot pendek ikut bahagian.'}}]}];
+assert.deepEqual(spokenTeachingComparison(spoken,[{unit_id:spoken[0].unit_id,heard:'按部位拍近景'}],referenceLines)[0],
+ {unit_id:spoken[0].unit_id,current:['Rakam dekat ikut bahagian muka.'],heard:'按部位拍近景',confirmed:['Dia pilih syot pendek ikut bahagian.']});
+assert(!('confirmed' in spokenTeachingComparison([{...spoken[0],decision:'another-choice'}],[],referenceLines)[0]));
 const topics=frozenTeachingTopics(strictDoc,{input:panelInput as never})!;
 const localAdvice=(doc:ProjectDoc,input=panelInput)=>sourceTeachingAdvice(topics,doc,{input:input as never});
 assert('approvedPictures' in localAdvice(strictDoc));

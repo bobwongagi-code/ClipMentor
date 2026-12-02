@@ -1,3 +1,4 @@
+import {applyEndingWords,inheritedEndingWords} from './production-ending-copy';
 import {intactAsset} from './material-intake';
 import {usesCreatorRubric} from './production-generation';
 import {creatorAuthorInstruction,creatorBlueprintFacts,creatorNarrationRelationships,creatorOpeningMetricsValid,creatorRegressionGaps,creatorRubricFindings,creatorReviewIssues,creatorSharedTeaching,creatorWorksheetGaps} from './production-creator-quality';
@@ -9,7 +10,7 @@ import {reusePairedToolFrames} from './author-frame-reuse';
 import {prepareTeachingEdit,recordTeachingWriteFailure,resolveTeachingEdit,stopTeachingWrite,
  teachingEditMaterial,teachingEditSchema,teachingEditTargets,uneditedTeachingTargets} from './production-teaching-edits';
 import {productionReferenceSelection,productionReferenceTool,productionReferenceKinds} from './production-references';
-import {assertReferenceRepairTeaching,frozenTeachingTopics,retainedReferenceRepairTeaching,sourceClosingPolicy,sourceTeachingAdvice} from './production-source-policy';
+import {approvedSourcePictures,assertReferenceRepairTeaching,frozenTeachingTopics,retainedReferenceRepairTeaching,sourceClosingPolicy,sourceTeachingAdvice} from './production-source-policy';
 import {compactProductionTaskHistory,findArchivedProductionGatewayDecision} from './production-task-history';
 import {blueprintFindingKeys,blueprintFindings,pictureRepairFindings,productionAuthorDecision,repairableBlueprintIssue} from './production-decisions';
 import {openingUnderlayShortfall,pictureRepairWriteError} from './production-capacity-repair';
@@ -1046,6 +1047,9 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
       throw Error(unlocatedTeachingRepair);
      return {...result,artifact:{...artifact,teaching_repair_scope:result.repair==='analysis'?selectionScope(scope,doc):scope}};
     }catch(error){
+     const ending=checked.review.creator_checks?.film.find(check=>check.question==='ending_speech'&&check.status!=='ok');
+     if(ending&&error instanceof Error&&error.message===unlocatedTeachingRepair)
+      return {artifact,pause:'片尾口播需要核对，请查看这一版给两类达人的合作邀请。'};
      return {artifact,pause:error instanceof Error?error.message:unlocatedTeachingRepair};
     }
    };
@@ -1322,7 +1326,9 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
   const registeredTopics=writingFirstCopy?frozenTeachingTopics(editor.getDoc(),task):undefined;
   const requiredViews=registeredTopics&&'reviewViews' in registeredTopics&&registeredTopics.reviewViews&&registeredTopics.reviewViewsDecisionId
    ?{decisionId:registeredTopics.reviewViewsDecisionId,views:registeredTopics.reviewViews}:undefined;
-  const firstCopy=writingFirstCopy?firstCopyAuthor(editor.getDoc,requiredViews):undefined;
+  const inheritedEndings=panelDraft&&task.stage==='blueprint'&&!task.feedbackUsed&&!repairScope
+   ?inheritedEndingWords(editor.getDoc(),task.input):{};
+  const firstCopy=writingFirstCopy?firstCopyAuthor(editor.getDoc,requiredViews,inheritedEndings):undefined;
   let storyboardMenu=panelDraft&&task.stage==='blueprint'&&!repairScope&&!editTargets&&!pictureOnlyRepair
    &&panelScope?.audience!=='new_contact'&&!await currentCreatorDocument(editor.getDoc())
    ?storyboardRowMenu(editor.getDoc()):undefined;
@@ -1417,7 +1423,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
     assetChoices:referenceSelection.assetChoices(),
     ...(inheritsDeclaration&&!hasNewFeedback?{readOnlyUploadFacts:referenceSelection.readOnlyUploadFacts()}:{}),
     referenceInstructions:'引用素材、证据、帧、观察和来源时，只选当前登记清单的数字 selection。用 read_clipmentor_references 按 kind 查询或翻页。填证据的 source_ids 时，查询 kind:"source" 并用 evidenceKind 选本条证据的类型。此规则覆盖技能示例中的字符串 ID。布局、拆解、逐句画面等嵌套字段也传编号，代码会写回完整 ID。visible_action 的 supporting_evidence_ids 和整份 Storyboard 的 source_frames 选择 frame，其他支持证据选 evidence。新证据省略 evidence_id，由工具登记；登记后再选择引用。收到 referenceRetry 时保留同一操作的其余参数，按候选补调一次。'}:scopedAuthorData;
-  const firstCopyInstruction='按 revise_clipmentor_analysis 当前工具说明逐组保存首稿。证据和画面从 firstCopyGroups 选择，片头铺底从第一组标为 opening_underlay 的窗口选择。本组只登记一个可用原声窗时，可只交讲解画面，宿主会在前面接上原声。有多个原声窗时，从 original_playback_choices 按登记顺序安排原声，讲解阶段选 explanation。画面要承担口播的判断时，先用 view_asset_frames 的 group 和 window_choice 看该窗实际入点。细节窗从主窗对应的 detail_choices 里选。口播和画面按实际播放顺序安排，交付段按所附交付要求登记。ID、版本、绑定和配音参数由宿主填写。';
+  const firstCopyInstruction='按 narrationBrief 本组的拍摄选择写口播。按 revise_clipmentor_analysis 当前工具说明逐组保存首稿。证据和画面从 firstCopyGroups 选择，片头铺底从第一组标为 opening_underlay 的窗口选择。本组只登记一个可用原声窗时，可只交讲解画面，宿主会在前面接上原声。有多个原声窗时，从 original_playback_choices 按登记顺序安排原声，讲解阶段选 explanation。画面要承担口播的判断时，先用 view_asset_frames 的 group 和 window_choice 看该窗实际入点。细节窗从主窗对应的 detail_choices 里选。口播和画面按实际播放顺序安排，交付段按所附交付要求登记。ID、版本、绑定和配音参数由宿主填写。';
   const authorInput=firstCopy?{...authorData,firstCopyGroups:firstCopy.choices,
    ...(taskData.deliveryRequirements?{deliveryRequirements:{...taskData.deliveryRequirements,
     instructions:'片头用同款成绩提问引出拍法。已有正式成绩图与证据时，成绩标题按确认项分行，图作前景、本片原片压暗铺底。无确认成绩时不报数字，用原片铺底和学习提问。新建联选已上传 CTA 原图和对应证据，整图等比显示。'+newContactNarrationPurpose+'已合作选本片的商品与 Storyboard 同屏图及对应证据，另附同一份 PDF。邀请收到产品后按自己的风格拍摄，保持海报和素材支持的事实边界。需要时先保存 Storyboard，再用交付段菜单登记。'}}:{})}:authorData;
@@ -1491,7 +1497,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
        boardPart:{...part,enum:[...part.enum,'draft_rows'],description:part.description+' draft_rows lists the editable rows of the separate creator Storyboard.'}}}};
      }
      if(firstCopy&&schema.name==='view_asset_frames')return firstCopyFrameSchema(selected);
-     if(firstCopy)return firstCopySchemaForModel(selected);
+     if(firstCopy)return firstCopySchemaForModel(selected,inheritedEndings);
      if(!writableUnits||schema.name!=='revise_clipmentor_analysis')return selected;
      const prior=selected.input_schema.allOf;
      return {...selected,input_schema:{...selected.input_schema,allOf:[...(Array.isArray(prior)?prior:[]),{
@@ -1517,6 +1523,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
      if(firstCopy&&name==='view_asset_frames'&&(Object.hasOwn(args,'group')||Object.hasOwn(args,'window_choice')))return {args};
      if(firstCopy&&name==='revise_clipmentor_analysis')
       return firstCopy.resolve(args,id,taskData.actor,task.input.voice,referenceSelection?.resolveReferences);
+     if(name==='revise_clipmentor_analysis')args=applyEndingWords(args,inheritedEndings,false);
      if(name==='revise_clipmentor_analysis'&&authorPictures){
       const pairing=authorPictures.resolve(args,editor.getDoc(),savedPictureSelections);
       if(pairing.failure)return pairing;
@@ -1780,9 +1787,9 @@ export async function productionAuthorTaskData(task:ProductionTask,doc:ProjectDo
  const creatorRubric=usesCreatorRubric(task.input);
  const phaseOwnedRevisits=task.input.blueprintGeneration?.revisitPolicy==='picture-phases-v1';
  const baseline=doc.clipMentorAnalysis?.source_breakdown;
+ const {creatorReference:_registeredCopy,...deliveryBindings}=task.input.panelDelivery??{};
+ const writingReference=task.stage==='blueprint'&&task.input.panelDelivery?.firstGlanceWriting?approvedSourcePictures(doc,task):undefined;
  const currentVisualDraft=task.stage==='blueprint'&&task.input.blueprintGeneration?.visualReview==='candidate-frames-v1';
- const narratedConcerns=new Map(currentVisualDraft?baseline?.points.filter(point=>point.role==='primary')
-  .map(point=>[point.point_id,point.buying_concern] as const):undefined);
  const {teaching_repair_scope:_hostRepairScope,...repairContext}=task.repairContext??{};
  return {evidenceInspection:productionEvidenceInspection(doc,task),task:task.input.brief,stage:task.stage,goal,feedback:task.stage==='blueprint'?task.blueprintFeedback??task.feedback??null:task.feedback??null,
   repairContext:repairContext.repair?{repair:repairContext.repair,revision:repairContext.revision,final_feedback:repairContext.final_feedback??null}:task.repairContext?repairContext:null,
@@ -1824,22 +1831,26 @@ export async function productionAuthorTaskData(task:ProductionTask,doc:ProjectDo
   ...(task.input.panelDelivery?.firstGlanceWriting&&['analysis','blueprint'].includes(task.stage)?{narrationBrief:{
    groups:firstGlanceWritingUnits(baseline,task.input.panelDelivery?.blueprintQuality==='v1').map(group=>{
     const unit=baseline?.units.find(unit=>unit.unit_id===group.unit_id);
-    const concerns=unit?.coverage.flatMap(coverage=>{
-     const concern=narratedConcerns.get(coverage.point_id);
-     return coverage.treatment==='explain'&&concern?[concern]:[];
-    })??[];
-    return concerns.length?{...group,buying_concerns:[...new Set(concerns)]}:group;
+    if((!currentVisualDraft&&task.stage!=='analysis')||!unit)return group;
+    const points=baseline!.points.filter(point=>point.role==='primary'&&unit.coverage.some(item=>item.point_id===point.point_id&&item.treatment==='explain'));
+    const confirmedDecision=unit.teaching_selection?.creator_quality?.confirmed_decision_id;
+    const reference=writingReference?.groups.find(item=>item.confirmedDecisionId===confirmedDecision);
+    const confirmedSpoken=[...new Set(reference?.phases.flatMap(phase=>phase.narration?[phase.narration.text]:[])??[])];
+    return {...group,originalSale:points.map(point=>({buyerQuestion:point.buying_concern,productClaim:point.teaching_basis?.selling_point})),
+     creatorLesson:{shotChoice:group.filming_choice,takeaway:group.first_glance,...(confirmedSpoken.length?{confirmedSpoken}:{}),
+      evidence:points.map(point=>({method:point.teaching_basis?.method,whatItShows:point.teaching_basis?.connection,limit:point.teaching_basis?.claim_limit}))}};
+
    }),
    ...(task.input.panelDelivery?.blueprintQuality==='v1'?{compositionRule:
     '每组选中的 teaching_selection 分开写 decision（她怎么拍，20 字以内）、first_glance（达人一眼得到什么）、omission_loss（删掉会损失什么）。按本片可见证据写。凡例只用于借鉴判断方法。逐部位讲解的每个短标都要有自己可见的原片窗；静帧写明定格，现场动作和结果用可证明的连续窗。'}:{}),
    instruction:task.input.panelDelivery?.blueprintQuality==='v1'
     ?task.stage==='analysis'
       ?(task.input.blueprintGeneration?.visualReview==='candidate-frames-v1'
-       ?'用本组主讲点的 teaching_basis.connection 写 first_glance。多个画面承担不同任务时，分别说清看哪里、用来判断什么。若开场先给结果、后面才认出商品或比较不同选项，沿原片先后找到引出问题、揭晓商品和建立选项参照的画面。只保留整条判断实际依赖的窗；后面的试色或使用结果不能顶替前面的认品或选项参照。对照时区分被比较的对象与共同参照。原片只能让人尝试观察时，保留这个限度。'
+       ?'先在 originalSale 归纳原片要回答的购买疑问。在 creatorLesson 区分原作者给了什么镜头、这个镜头能教达人作哪个拍摄选择。用本组主讲点的 teaching_basis.connection 写 first_glance。多个画面承担不同任务时，分别说清看哪里、用来判断什么。若开场先给结果、后面才认出商品或比较不同选项，沿原片先后找到引出问题、揭晓商品和建立选项参照的画面。只保留整条判断实际依赖的窗；后面的试色或使用结果不能顶替前面的认品或选项参照。对照时区分被比较的对象与共同参照。原片只能让人尝试观察时，保留这个限度。'
        :'先按原片为每组选定拍法、效果和删去的损失。')+'拆解原片钩子时，在本组 teaching_selection.hook_curiosity 写 {point_id,question} 指向本组主讲。sequence_segment_ids 仅用于至少两个不同片段的先后关系。'
       :'先从本组原片选能兑现 decision 和 first_glance 的画面，再写本组口播。先确认在所选窗里观众该看哪里、具体能看懂什么；把示范、过渡与结果分开判断。'
        +(task.input.blueprintGeneration?.visualReview==='candidate-frames-v1'
-        ?'把本组 buying_concerns 带到实际马来语句子中，让观众知道为什么看这些对象、可以判断什么。原片只支持查看时保留这个边界。若一句讲两个镜头各自让人看懂什么，讲解回看要分别给出这两个对象；只在原声段出现不算已经对上本句。用原片核对每个窗口进出点，已切到下一对象的帧留给对应的句或组。':'')
+        ?'originalSale 说明原片怎样卖货。讲解写 creatorLesson：原作者选什么镜头，观众因此能判断什么。买家的问题解释选镜的用处；产品用法或商业条件只作原片背景。原片只支持查看时保留这个边界。若一句讲两个镜头各自让人看懂什么，讲解回看要分别给出这两个对象；只在原声段出现不算已经对上本句。用原片核对每个窗口进出点，已切到下一对象的帧留给对应的句或组。':'')
        +(checked?.firstCopy?'按首稿工具提交画面和短标。':'用现有 picture、context_source_ranges 和短标交接。')
        +'选题变更走现有独立核验。'
     :task.stage==='analysis'
@@ -1878,7 +1889,8 @@ export async function productionAuthorTaskData(task:ProductionTask,doc:ProjectDo
      openingPerformanceCardRule:'成绩截图阶段用 openingPerformanceHeadline 的三行作为 layout.headline，三项各占一行。'}:{})}:{})
   }:{}),
   ...(task.stage==='blueprint'&&task.input.panelDelivery?{deliveryRequirements:{
-   ...task.input.panelDelivery,
+   ...(!task.feedbackUsed?{confirmedEndingSpeech:inheritedEndingWords(doc,task.input)}:{}),
+   ...deliveryBindings,
    newContactEvidenceId:panelEndingEvidence('new_contact',[task.input.panelDelivery.ctaAssetId]).evidence_id,
    ...(partnerStoryboardRequired(task.input.panelDelivery)?{partnerEndingPicture:panelPartnerPicture(doc,task.input.panelDelivery,await currentCreatorDocument(doc))??null}:{}),
    ...(task.input.panelDelivery.audience==='new_contact'?{}:{storyboardAssetId:panelStoryboardAsset(doc,await currentCreatorDocument(doc))?.id??null,

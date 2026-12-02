@@ -2095,7 +2095,9 @@ try{
  const concerns=teaching.points.filter(point=>point.role==='primary'
   &&sourceGroup.coverage.some(coverage=>coverage.point_id===point.point_id&&coverage.treatment==='explain')).map(point=>point.buying_concern);
  assert(concerns.length);
- assert.deepEqual('buying_concerns' in firstWritingGroup?firstWritingGroup.buying_concerns:undefined,concerns);
+ assert('originalSale' in firstWritingGroup);
+ assert.deepEqual(firstWritingGroup.originalSale.map(item=>item.buyerQuestion),concerns);
+ assert.equal(firstWritingGroup.creatorLesson.shotChoice,sourceGroup.teaching_selection?.decision);
  assert.match(visualDraftData.narrationBrief!.instruction,/核对每个窗口进出点/u);
  const selectionAuthor=await productionAuthorTaskData({...missingBrief,stage:'analysis'},withBrief,{policy:null,references:[]});
  assert.match(selectionAuthor.teachingSelection??'',/比较对象如何建立.*可比参照.*首次应用.*后续结果/u);
