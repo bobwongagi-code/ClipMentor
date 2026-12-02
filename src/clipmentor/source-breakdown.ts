@@ -47,7 +47,7 @@ export interface SourceBreakdown {
     change_reason?: string;
     teaching_basis?:{
       selling_point:string; evidence_ids:string[]; method:string; connection:string;
-      must_capture:string; claim_limit:string;
+      must_capture:string; claim_limit:string; category_comparison?:string;
       exemplar:typeof teachingPrinciples[number]; difference:string;
     };
   }>;
@@ -95,10 +95,10 @@ const unique = (ids: string[]) => new Set(ids).size === ids.length;
 
 export const teachingBasisMaxTextLength = 500;
 export const basisTextFields = ['selling_point', 'method', 'connection', 'must_capture', 'claim_limit', 'difference'];
-const basisFields = [...basisTextFields, 'evidence_ids', 'exemplar'];
+const basisFields = [...basisTextFields, 'category_comparison', 'evidence_ids', 'exemplar'];
 
 function teachingBasisIssues(basis: Row, add: (field: string, code: string) => void) {
-  for (const field of basisTextFields) {
+  for (const field of basis.category_comparison===undefined?basisTextFields:[...basisTextFields,'category_comparison']) {
     const entry = basis[field];
     // JSON Schema maxLength counts Unicode code points, including supplementary characters as one.
     if (!text(entry) || [...entry].length > teachingBasisMaxTextLength) add(field, 'expected_nonempty_text_up_to_500_chars');

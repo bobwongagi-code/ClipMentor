@@ -58,6 +58,15 @@ try{
    independentReview:{judgment,pendingPictures}});
   assert.match(reviewPage(review),/<h3>第 1 组 · 需修改<\/h3><p>少了看哪个部位的判断。<\/p>/u);
   assert.match(reviewPage({units:review.units},[unit.unit_id]),/<h3>第 1 组 · 待核<\/h3><p>本组有画面待核。<\/p>/u);
+  const layerReview={units:review.units,creator_checks:{groups:[{unit_id:unit.unit_id,checks:[
+   {question:'picture_support',status:'ok',answer:'同一画面可见两处边缘。'},
+   {question:'teaching_readback',status:'ok',answer:'我会留下能同时看见工具和脸缘的一段。'},
+   {question:'evidence_boundary',status:'ok',answer:'灰区的确切接触点未知。'},
+  ]}]}};
+  const pending=reviewPage(layerReview,[unit.unit_id]);
+  assert.match(pending,/原片的不同点 · 待核/u);
+  assert.match(pending,/达人学到的决定 · 待核/u);
+  assert.match(pending,/口播的依据 · 通过/u);
   const technical={units:[{unit_id:unit.unit_id,status:'fix',reason:'reference_protocol: selection-v1'}]};
   assert.match(reviewPage(technical),/<h3>第 1 组 · 需修改<\/h3>/u);
   assert.doesNotMatch(reviewPage(technical),/reference_protocol|selection-v1|本版审核原判/u);

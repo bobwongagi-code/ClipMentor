@@ -1,3 +1,5 @@
+import {hasReaderDecision} from '../../src/clipmentor/teaching-layers';
+import type {CreatorConfirmedReference} from './production-creator-quality';
 import {currentAgentSessionGeneration} from '../../src/persist/agentSessionGeneration';
 import {loadAgentRuntimeSidecar} from '../../src/persist/agentRuntimeStore';
 import {executeRun} from '../agent-runs/executor';
@@ -15,11 +17,15 @@ export const spokenEndingInstruction='分别核对两种受众的实际邀请。
 
 export function spokenTeachingComparison(groups:readonly (SpokenGroup & {decision?:string})[],
   readback:readonly {unit_id:string;heard:string}[],
-  references:readonly {confirmedDecisionId:string;phases:readonly {narration?:{text:string}}[]}[]=[]){
+  references:readonly {confirmedDecisionId:string;comparison?:CreatorConfirmedReference['groups'][number]['comparison'];claimLimits?:readonly string[];phases:readonly {narration?:{text:string};picture?:string;source_range_seconds?:[number,number]}[]}[]=[],
+  includePictures=false, decisions:readonly {confirmedDecisionId?:string;text:string}[]=[]){
   return groups.map(group=>{
     const reference=references.find(item=>group.decision&&item.confirmedDecisionId===group.decision);
     const confirmed=[...new Set(reference?.phases.flatMap(phase=>phase.narration?[phase.narration.text]:[])??[])];
     return {unit_id:group.unit_id,current:group.lines.map(line=>line.narration),
+      ...(includePictures&&reference?{confirmedTeaching:{...reference.comparison,
+        registeredDecision:decisions.find(item=>item.confirmedDecisionId===group.decision)?.text,
+        windows:reference.phases,claimLimits:reference.claimLimits}}:{}),
       heard:readback.find(item=>item.unit_id===group.unit_id)?.heard,...(confirmed.length?{confirmed}:{})};
   });
 }
@@ -28,12 +34,13 @@ export function spokenReaderMessage(groups:readonly SpokenGroup[]) {
   return groups.map((group,index)=>({group:index+1,lines:group.lines.map(line=>line.narration)}));
 }
 
-function readAnswers(text:string,groups:readonly SpokenGroup[]) {
+function readAnswers(text:string,groups:readonly SpokenGroup[],threeLayers:boolean) {
   const rows:unknown=JSON.parse(text.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/u,'$1'));
   if(!Array.isArray(rows)||rows.length!==groups.length)throw Error('spoken_readback_groups_incomplete');
   return groups.map(({unit_id},i)=>{
     const item=rows.find(row=>row?.group===i+1);
     if(typeof item?.heard!=='string'||!item.heard.trim())throw Error('spoken_readback_group_missing');
+    if(threeLayers&&!hasReaderDecision(item.heard))throw Error('spoken_readback_decision_missing');
     return {unit_id,heard:item.heard.trim()};
   });
 }
@@ -41,6 +48,7 @@ function readAnswers(text:string,groups:readonly SpokenGroup[]) {
 /** A fresh, text-only reader. The later comparison can cite this receipt but cannot rewrite it. */
 export async function readSpokenGroups(task:ProductionTask,stage:StageContext,groups:readonly SpokenGroup[]){
   const message=spokenReaderMessage(groups);
+  const threeLayers=task.input.blueprintGeneration?.spokenReview==='three-layers-v1';
   const digest=digestValue({instruction:spokenReaderInstruction,message,units:groups.map(group=>group.unit_id)});
   const backend=task.input.authorBackend??'api',author=task.input.author;
   return stage.effect('model','blind-spoken:'+digest,async operationId=>{
@@ -55,13 +63,13 @@ export async function readSpokenGroups(task:ProductionTask,stage:StageContext,gr
         async beforeRequest(){if(submitted)throw Error('spoken_readback_already_submitted');submitted=true;},
         async execute(){throw Error('spoken_readback_has_no_tools');}}});
     if(run.status!=='completed')throw Error(run.error??'spoken_readback_incomplete');
-    return readAnswers(authorSelfCheckText(run.events),groups);
+    return readAnswers(authorSelfCheckText(run.events),groups,threeLayers);
   },async operationId=>{
     const {runs}=await loadAgentRuntimeSidecar(task.projectId);
     const saved=selectAuthorSelfCheckReceipt(runs,task,operationId,digest,task.createdAt,false)?.run;
     if(!saved)throw Error('spoken_readback_receipt_missing');
     const receipt=authorSelfCheckReceiptText(saved);
     if(!receipt.verified)throw Error('spoken_readback_receipt_unverified');
-    return readAnswers(receipt.text,groups);
+    return readAnswers(receipt.text,groups,threeLayers);
   });
 }

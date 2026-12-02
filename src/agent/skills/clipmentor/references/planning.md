@@ -168,6 +168,8 @@ Borrow a method by identifying the buying-understanding problem, the observable 
 - `units[].teaching_selection` 可填 `{decision, omission_loss, buyer_roles, basis}`，层用 `interest`（想试）、`reassurance`（放心），`basis` 用 `observed` 或 `inferred`。有值得比较的备选时加 `alternative:{decision,reason,segment_ids}`。若决定依赖几个窗的原片先后，可以用 `sequence_segment_ids` 登记。`unselected_buyer_roles` 可说明为何整片未选一层。
 - 写稿后，实际动态回看明显不足时，在本句当前画面计划填 `timing_dispositions:[{line_id,action,reason}]`。动作是 `reference_reading`（交代明确的参照和读图任务）或 `hold_for_measurement`（注明尚无足够承载的原因）。回读实际句子和画面后再写处置。
 
+任务给出三问时，按顺序打开本组不同点、一个可学的拍摄决定和事实边界。用 `teaching_basis.category_comparison` 记录同品类的比较依据与可见差别，缺少参照就写待核。范例的 `difference` 只记录迁移条件。先从本片挑值得达人改变的一个选择，再用句子响起时的实际画面验证它，最后逐句收住证据边界。
+
 当网页任务启用范例约束，在现有 `source_breakdown.points` 登记 `teaching_basis`。先定 `selling_point` 和本点原片 `evidence_ids`，再把 `buying_concern`、原片 `method` 和买家多得到的判断依据 `connection` 连起来。`teaching_question` 问原作者的哪项选择值得达人借鉴，以及为什么这个选择帮助观众判断，`must_capture` 和 `claim_limit` 分别写必要画面和证据边界。用[范例库](reproduction-lessons.md#选择范例时核对的四种表达关系)的 `exemplar` 登记本片证据适用的表达原则。用 `difference` 交代参照如何影响本片取舍，或本片证据为什么不支持套用这个范例。有指定素材时先回看任务绑定的版本、时间和教学组。机器听写与可见动作分别核对。清楚的机器听写可支持注明来源的原作者转述，缺词时仍可使用画面本身成立的部分。有任务提供的 `sourceClosing` 时，依该字段核对原片收尾的证据和处置。纯画面方案在 `coverage.reason` 写明由哪一画面承担。基线按点核原片与判断关系后才写稿，独立文案审核从实际讲解、短标或选材及本点原片引文复核。用户退回教学方向时，从基线重新做。
 
 **写选题字段时，卖点回答「商品提供了什么」，买家顾虑回答「买家在决定前还要判断什么」。** 卖点用有出处的陈述，买家顾虑用具体的购买问题。比如原片证实杯盖能拆开，`selling_point` 可写「杯盖可拆卸」，`buying_concern` 可写「天天用的话，容易积污的缝能洗到吗？」。接着用 `method` 写她怎样给证据，用 `connection` 写这个拍法让买家多判断了什么。共用商品词很自然。保存前并排读两栏，看各自是否回答了对应的问题。

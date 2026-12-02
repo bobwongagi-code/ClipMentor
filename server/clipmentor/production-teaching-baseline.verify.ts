@@ -479,6 +479,19 @@ try{
    assert.deepEqual(creatorPictureReview(reportGroups,replayReport.creator_checks,[...priorSlots,frame]),{
     pending:[],unlocatedFixes:[],
    });
+   if(excerpt===greenMakesReviewExcerpts.initial){
+    // Replay the documented conflicting physical observations as a reader's uncertainty.
+    // Keep frame 16 and the original rejection intact; no image recognition is inferred in code.
+    const disputed=structuredClone(replayReport.creator_checks!);
+    const visual=disputed.groups[0].checks[0];
+    visual.status='unresolved';
+    visual.answer=excerpt.discrepancy;
+    disputed.groups[0].checks.push({question:'teaching_readback',status:'ok',answer:'应同时看杯缘与唇面。',line_id:firstLine});
+    (await import('./production-teaching-baseline')).verifyTeachingReadbackPictures(disputed,[...priorSlots,frame],true);
+    assert.deepEqual(creatorPictureReview(reportGroups,disputed,[...priorSlots,frame]).pending,[unitId]);
+    assert.equal(disputed.groups[0].checks[1].status,'unresolved');
+    assert.equal(replayReport.creator_checks!.groups[0].checks[0].status,'fix');
+   }
    const foreignFrame={...frame,unit:'U-02'};
    assert.deepEqual(creatorPictureReview(reportGroups,replayReport.creator_checks,[...priorSlots,foreignFrame]),{
     pending:[unitId],unlocatedFixes:[],

@@ -204,7 +204,7 @@ export function productionReferenceSelection(getDoc:()=>ProjectDoc,sourceId:stri
      ?'Choose evidence already listed on the segments named in this point’s segment_ids.'
      :'Choose registered evidence for this point.'},
    };
-   const point={type:'object',properties:{...references,teaching_basis:{type:'object',properties:basisProperties,
+   const point={type:'object',properties:{...references,teaching_basis:{type:'object',properties:{...basisProperties,category_comparison:{...basisText,description:'本片相对有依据的同品类常见拍法的具体差别。缺少品类参照时写明待核。'}},
     required:Object.keys(basisProperties),additionalProperties:false}}};
    const unitFields=sourceBreakdownUnitFields.filter(field=>!requireRevisitPurpose||field!=='revisits');
    const unit={type:'object',description:'Fields for a registered unit: '+unitFields.join(', ')

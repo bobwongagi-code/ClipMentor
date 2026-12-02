@@ -1,0 +1,35 @@
+import type {SourceBreakdown} from './source-breakdown';
+
+/** The ordered editorial questions used by author, independent reader and review board. */
+export const teachingLayerQuestions = {
+  picture_support: '原片为什么有效？和同类常见做法相比，哪处可见差别让人看懂了哪项产品特性？指出实际画面或窗口。品类对照缺依据时，该层待核。若只是缺品类参照，指出本片已能核实的画面，另判达人能否照做。不把推断写成销量原因。',
+  teaching_readback: '听完马来语，达人在自己的片场下一条最值得先改哪一个拍摄决定？用自己的话复述，指出原句中教这个选择的措辞和当时所见。听到人物做了什么，不能仅凭结果帧补成镜头怎么选。关系讲到了、决定没教到就退回。',
+  evidence_boundary: '逐句核对这支拆解获准说什么。原片哪一处支持这句？指不出的事实删去，定位到该句。口播说到动作过程时指出能证实这个过程的画面，只见起止姿态就只能讲结果构图。',
+} as const;
+export const teachingLayerOrder = ['picture_support','teaching_readback','evidence_boundary'] as const;
+
+/** Source windows and limits are read from the selected point, never re-entered by the author. */
+export function groupTeachingLayers(baseline:SourceBreakdown,unit:SourceBreakdown['units'][number]){
+  const selected=new Set(unit.coverage.filter(item=>item.treatment!=='omit').map(item=>item.point_id));
+  const points=baseline.points.filter(point=>selected.has(point.point_id));
+  const differences=points.flatMap(point=>{
+    const basis=point.teaching_basis;
+    if(!basis?.method||!basis.selling_point||!basis.connection||!basis.evidence_ids?.length)return [];
+    const windows=baseline.segments.filter(segment=>point.segment_ids.includes(segment.segment_id)
+      &&[...segment.visible_evidence_ids,...segment.claim_evidence_ids].some(id=>basis.evidence_ids.includes(id)))
+      .map(segment=>segment.source_range_seconds);
+    return [{method:basis.method,comparison:basis.category_comparison,product:basis.selling_point,
+      effect:basis.connection,windows}];
+  });
+  const segmentIds=new Set([...unit.original_segment_ids,...unit.explanation_segment_ids]);
+  const boundaries=[...new Set([
+    ...points.flatMap(point=>point.teaching_basis?.claim_limit?[point.teaching_basis.claim_limit]:[]),
+    ...baseline.segments.filter(segment=>segmentIds.has(segment.segment_id)).flatMap(segment=>segment.unknowns),
+  ])];
+  return {differences,decision:unit.teaching_selection?.decision,boundaries};
+}
+
+/** A bare approval contains no reader decision; more specific wording remains the reader's judgment. */
+export function hasReaderDecision(answer:string){
+  return !['能理解','能听懂','听懂了','能看懂','可以理解','通过','ok'].includes(answer.trim().replace(/[。.!！]+$/u,'').toLowerCase());
+}

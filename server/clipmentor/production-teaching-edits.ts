@@ -83,7 +83,10 @@ export function teachingEditTargets(scope:TeachingRepairScope,doc:ProjectDoc):Ta
  const conclusionFinding=(id:string)=>scope.review.creator_checks?.groups.find(entry=>entry.unit_id===id)
   ?.checks.find(check=>check.question==='narration_why'&&check.status==='fix'
    &&scope.findings.some(entry=>entry.unitId===id&&entry.reason===check.answer));
- const local=scope.editable.some(id=>relevantPicture(id)||relevantNarration(id).length||conclusionFinding(id));
+ const layerLines=(id:string)=>scope.review.creator_checks?.groups.find(group=>group.unit_id===id)?.checks.flatMap(check=>
+  check.status==='fix'&&check.line_id&&(check.question==='teaching_readback'||check.question==='evidence_boundary')
+  &&scope.findings.some(entry=>entry.unitId===id&&entry.reason===check.answer)?[check.line_id]:[])??[];
+ const local=scope.editable.some(id=>relevantPicture(id)||relevantNarration(id).length||conclusionFinding(id)||layerLines(id).length);
  if(!local)return;
  const targets:Target[]=[];
  for(const id of scope.editable){
@@ -93,9 +96,10 @@ export function teachingEditTargets(scope:TeachingRepairScope,doc:ProjectDoc):Ta
   const verdict=scope.review.creator_checks?.groups.find(entry=>entry.unit_id===id);
   const finding=relevantPicture(id);
   const narration=relevantNarration(id);
-  const hasCopy=narration.length>0||!!conclusionFinding(id);
+  const lines=layerLines(id);
+  const hasCopy=narration.length>0||!!conclusionFinding(id)||lines.length>0;
   if(hasCopy){
-   const ids=new Set(narration.length?narration.map(check=>check.line_id):[current.plan.creator_conclusion_line_id]);
+   const ids=new Set([...narration.map(check=>check.line_id),...lines,...(conclusionFinding(id)?[current.plan.creator_conclusion_line_id]:[])]);
    for(const lineId of ids){
     if(!text(lineId)||current.lines.filter(line=>line.id===lineId).length!==1)return [];
     targets.push({unitId:id,action:copy,lineId,location:location+' '+lineId});

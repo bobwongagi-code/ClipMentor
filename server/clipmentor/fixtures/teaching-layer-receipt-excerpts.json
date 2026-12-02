@@ -1,0 +1,357 @@
+{
+  "originalMisread": {
+    "revision": "v3-f297d47b",
+    "operation": "a548a6cf-f041-4e98-adb8-2e4d936afc92",
+    "check": {
+      "question": "teaching_readback",
+      "status": "ok",
+      "answer": "单听 U-use-L1 就知道该按部位选近景，只有工具尖端和脸部参照同时可见才留。第 19 帧可据下眼缘读刷尖，第 16 帧可据鼻翼读粉扑尖；下一条会据此选镜，不把盘边取用当落点。确认稿的定位用途保住了。"
+    }
+  },
+  "cases": [
+    {
+      "arm": "old",
+      "revision": "v3-f297d47b",
+      "operation": "f632d5c9-3677-4e07-af1b-0a925f7119d5",
+      "groups": [
+        {
+          "unit": "U-use",
+          "spoken": [
+            "Rakam dekat ikut bahagian muka. Masukkan hujung berus atau span sekali dengan tanda pada muka, macam tepi bawah mata, supaya penonton tahu dekat mana nak sapu."
+          ],
+          "heard": "这段是在直接教听众怎么拍：按脸部区域拍近景，把刷尖或海绵和脸上的定位标记一起拍进去，比如下眼缘，让观众知道该涂在哪里。下一条拍到下眼缘时，我会让刷尖和下眼缘的定位标记同时入镜。",
+          "confirmed": [
+            "Dia pilih syot pendek ikut bahagian.",
+            "Alat dan tempatnya pada muka masuk satu syot, jadi pembeli tahu kat mana berus atau puff diletakkan."
+          ],
+          "frame": {
+            "unit": "U-use",
+            "lineIds": [
+              "U-use-L1"
+            ],
+            "seconds": 16.033333333333335,
+            "window": [
+              14.8,
+              17.3
+            ],
+            "sha256": "e4dee79f2e2a3fd308beb11ce3de79b83a8eb3cd5351384ab954849b78676e28"
+          },
+          "picture": {
+            "status": "ok",
+            "reason": "16.03 秒的刷头与脸颊、18.90 秒的刷尖与鼻侧、25.90 秒及 54.73 秒的刷尖与下眼缘均同框，足以看清不同部位的落点。这些抽帧支持按部位展示和落点构图，但不能单独核定各镜头的切点或时长。"
+          },
+          "readback": {
+            "status": "fix",
+            "reason": "保住了按脸部区域组织示范，以及让刷尖或海绵与脸上的落点同框，使观众知道涂在哪里；下眼缘也是口播给出的例子。但确认稿还教了按部位选用短镜头。当前说的是按部位拍近景：近景交代镜头大小，不等于把不同部位拆成短镜头，听者仍不知道下一条该怎么分段。"
+          }
+        },
+        {
+          "unit": "U-finish",
+          "spoken": [
+            "Lepas demo, dia pusing muka sedikit supaya pembeli nampak warna merah jambu dan garis pipi sekali, tanpa tangan menutup pandangan."
+          ],
+          "heard": "原句说，原作者示范完后稍微转了下脸，让买家同时看到粉色妆效和脸颊线条，手也没挡住画面。下一条我会在示范结束后放下手、微微转脸，留一个能同时看清粉色和脸颊线条的镜头。",
+          "confirmed": [
+            "Lepas demo, dia bagi sudut serong dengan pipi tak terlindung.",
+            "Nampak warna solekan dan bentuk pipi sekali."
+          ],
+          "frame": {
+            "unit": "U-finish",
+            "lineIds": [
+              "U-finish-L1"
+            ],
+            "seconds": 60.5,
+            "window": [
+              60.5,
+              60.5
+            ],
+            "sha256": "4302d4870944d7b6f97cbd86f7a07194a9f60951d076bca29c7385e9a055b19f"
+          },
+          "picture": {
+            "status": "unresolved",
+            "reason": "60.50 秒及 61.30 秒的画面能确认斜侧构图，脸颊无遮挡，粉色妆效和轮廓同时可见。56.50 秒是仍在上妆的画面，与后面的展示帧之间缺少转动过程；能确认最终角度，不能确认她是怎样微微转到该角度的。"
+          },
+          "readback": {
+            "status": "ok",
+            "reason": "当前用「示范后稍微转脸」给出了获得斜侧展示角度的做法，并说明手不要挡住画面，让买家同时看见粉色妆效和脸颊轮廓。确认稿的角度、无遮挡构图和展示目的都保住了；不必照念「斜侧角度」，也不必把听者自行补出的「放下手」当成原句教过的动作。"
+          }
+        }
+      ],
+      "ending": {
+        "speech": "Nak bekerjasama untuk palet JUDYDOLL ni? Poster Rootify tunjuk komisen 11%. Hubungi Rootify untuk tanya tentang kerjasama.",
+        "request": null,
+        "verdict": {
+          "id": "new_contact",
+          "status": "fix",
+          "reason": "口播已邀请对这款 JUDYDOLL 彩妆盘有兴趣的新达人联系 Rootify 洽谈合作。海报确实标有「Komisen Rootify: 11%」，但任务只要求展示上传的 CTA 原图，没有明确要求念出佣金，确认口播也未包含该条件。保留合作邀请，把 11% 留在海报上，不额外口播。"
+        }
+      },
+      "threeQuestionReview": {
+        "operation": "b5c42c16-a7ff-4edb-8f66-330e0be4d0fe",
+        "groups": [
+          {
+            "unit_id": "U-use",
+            "picture_support": {
+              "status": "unresolved",
+              "comparison_pending": true,
+              "reason": "本片画面清楚：16.03 秒大刷头与外颊脸缘同框，18.90 秒小刷头与鼻侧同框，27.20 秒粉扑尖靠近鼻翼，54.73 秒小刷头与下眼缘同框。观众能借这些脸部参照看懂这盘在不同部位的用法。缺少同类视频参照，不能判断这种构图与品类常见拍法有何不同，也不能据此解释销量。"
+            },
+            "teaching_readback": {
+              "status": "fix",
+              "reason": "听者能照做的是：拍眼下时，把刷尖和下眼缘一起留在画面里。现稿「Masukkan hujung berus atau span sekali dengan tanda pada muka」教清了这个构图，54.73 秒也看得到。前一句「Rakam dekat ikut bahagian muka」保住了按脸部区域拍近景，但近景是景别，不等于确认稿「Dia pilih syot pendek ikut bahagian」教的按部位各选一条短镜头。封存复述也只复述了近景与同框；还需讲清换部位时怎样另选镜头，不必照抄确认稿。"
+            },
+            "evidence_boundary": {
+              "status": "ok",
+              "reason": "「Rakam dekat ikut bahagian muka」是拍摄建议，16.03、18.90 和 54.73 秒可作构图示例，不用它反证原片的剪辑切点。「Masukkan hujung berus atau span…」所说的工具与脸部参照同框，见 27.20 秒粉扑尖与鼻翼、54.73 秒刷尖与下眼缘；「tahu dekat mana nak sapu」可理解为看懂示范位置，不是通用涂法。现稿未声称粉量、色格、连续接触、晕染性能或原声切点。"
+            }
+          },
+          {
+            "unit_id": "U-finish",
+            "picture_support": {
+              "status": "unresolved",
+              "comparison_pending": true,
+              "reason": "56.50 秒仍见刷具在眼下；60.50 和 61.30 秒已是手不挡颊的斜侧脸，粉色颊面和脸缘在同一画面里可见，观众不必从刷动猜妆面。这个展示结果可核实；缺的是同类视频参照，不能说它比品类常见做法更有效或带来销量。"
+            },
+            "teaching_readback": {
+              "status": "fix",
+              "reason": "「Lepas demo」和「nampak warna merah jambu dan garis pipi sekali, tanpa tangan menutup pandangan」保住了示范后展示、手不遮挡、颜色和轮廓同框三个选择，60.50 秒可见。封存复述听到的是「dia pusing muka sedikit」：人物微微转脸。这个动作不等于确认稿「dia bagi sudut serong」教的取景决定：下一条应留一条无手遮挡的斜侧脸展示镜头，而不是只让人转一下头。复述里自行补的放下手、留镜头，不能替口播补足角度。"
+            },
+            "evidence_boundary": {
+              "status": "fix",
+              "reason": "「Lepas demo」的先后关系有 56.50 秒示范画面和 60.50–61.33 秒展示帧支持；后段也支持「warna merah jambu dan garis pipi sekali, tanpa tangan menutup pandangan」。但抽帧只能核实姿态和遮挡状态的变化，不能确认「dia pusing muka sedikit」所说的转头过程或它是否发生在同一镜头内。未核到连续过程前，改讲可见的斜侧脸展示，不写成严格前后对比，也不把妆面归因于某次刷涂、色号或功效。"
+            }
+          }
+        ],
+        "ending": {
+          "id": "new_contact",
+          "status": "fix",
+          "reason": "「Nak bekerjasama untuk palet JUDYDOLL ni?」和「Hubungi Rootify untuk tanya tentang kerjasama」保住了邀请新达人联系洽谈的行动。海报确实写有「Komisen Rootify: 11%」，但这只能证明海报上的条件；任务只要求使用 CTA 原图，人审口播只说「Hubungi kami untuk bincang kerjasama」，没有要求念佣金。删掉新增口播「Poster Rootify tunjuk komisen 11%」，海报可照常展示。"
+        }
+      }
+    },
+    {
+      "arm": "confirmed",
+      "revision": "v3-57b78e4e",
+      "operation": "0098eed3-b82a-43eb-ba14-534ae9cfc1c2",
+      "groups": [
+        {
+          "unit": "U-use",
+          "spoken": [
+            "Dia pilih syot pendek ikut bahagian.",
+            "Alat dan tempatnya pada muka masuk satu syot, jadi pembeli tahu kat mana berus atau puff diletakkan."
+          ],
+          "heard": "说话人说，原作者按上妆部位分成短镜头，把工具和它在脸上的落点拍在同一镜头里，让买家知道刷子或粉扑该放哪儿。下一条我会单独拍一个刷子落在脸颊上的短镜头，让刷头和接触的位置同时入画；选脸颊是我自己的决定。",
+          "confirmed": [
+            "Dia pilih syot pendek ikut bahagian.",
+            "Alat dan tempatnya pada muka masuk satu syot, jadi pembeli tahu kat mana berus atau puff diletakkan."
+          ],
+          "frame": {
+            "unit": "U-use",
+            "lineIds": [
+              "U-use-L1"
+            ],
+            "seconds": 14.8,
+            "window": [
+              14.8,
+              15.2
+            ],
+            "sha256": "21de0ce57b4ab060952e93b64ea36e0eff09974edce85d8c6fb70cda30722bc9"
+          },
+          "picture": {
+            "status": "ok",
+            "reason": "18–19 秒的鼻侧刷、约 27 秒的鼻翼旁粉扑、54.33–54.97 秒的眼下刷，按时间分段呈现了不同上妆部位，各段都能看到工具和对应落点。同段多帧还显示了工具位置的变化，不是靠单帧推断动作。"
+          },
+          "readback": {
+            "status": "ok",
+            "reason": "当前口播保住了两项选择：按上妆部位组织短镜头，以及让工具和它在脸上的落点同框，使买家知道刷子或粉扑该放哪儿。没有丢掉确认稿的拍法；短镜头说的是时长，不是近景。单独拍脸颊是听者自己的选择，不计入口播。"
+          }
+        },
+        {
+          "unit": "U-cheek",
+          "spoken": [
+            "Lepas demo, dia bagi sudut serong dengan pipi tak terlindung.",
+            "Nampak warna solekan dan bentuk pipi sekali."
+          ],
+          "heard": "说话人说，原作者演示完后用斜侧角度展示妆效，脸颊没有被挡住，所以妆色和脸颊轮廓都能看见。下一条我会在演示结束后收起工具，转到斜侧面拍一个无遮挡的脸颊镜头；收起工具是我自己的安排。",
+          "confirmed": [
+            "Lepas demo, dia bagi sudut serong dengan pipi tak terlindung.",
+            "Nampak warna solekan dan bentuk pipi sekali."
+          ],
+          "frame": {
+            "unit": "U-cheek",
+            "lineIds": [
+              "U-cheek-L1"
+            ],
+            "seconds": 60.5,
+            "window": [
+              60.5,
+              61.34
+            ],
+            "sha256": "4302d4870944d7b6f97cbd86f7a07194a9f60951d076bca29c7385e9a055b19f"
+          },
+          "picture": {
+            "status": "ok",
+            "reason": "54 秒段仍在用刷具演示，60.5–61.33 秒的画面已在斜侧角度展示妆效，脸颊无遮挡，妆色和轮廓同时可见。这些画面支持先演示、后展示的顺序和最终构图，不需要据此推断收工具或转头的过程。"
+          },
+          "readback": {
+            "status": "ok",
+            "reason": "当前口播保住了展示时机（演示后）、取景角度（斜侧）、构图（脸颊无遮挡），也说清了观众能同时看见妆色和脸颊轮廓。没有丢掉确认稿的拍法；收起工具是听者自己的安排，口播也未要求拍出转头动作。"
+          }
+        }
+      ],
+      "ending": {
+        "speech": "Nak buat konten dengan palet JUDYDOLL ni? Hubungi kami untuk bincang kerjasama.",
+        "request": null,
+        "verdict": {
+          "id": "new_contact",
+          "status": "ok",
+          "reason": "实际口播邀请想用这款 JUDYDOLL 彩妆盘拍内容的人联系洽谈合作，与确认稿一致。海报上的 11% 佣金和 RM21,000 广告预算仅展示，未被额外念成邀约条件。"
+        }
+      },
+      "threeQuestionReview": {
+        "operation": "3e47742f-20f9-4c2f-89d0-c245da07fea8",
+        "groups": [
+          {
+            "unit_id": "U-use",
+            "picture_support": {
+              "status": "unresolved",
+              "comparison_pending": true,
+              "reason": "本片可核实：14.8–15.2 秒的盘与刷交代取用情境；19 秒可辨刷头在鼻梁侧，26.7–27.5 秒的抽帧可辨粉扑从未贴脸到尖角出现在鼻翼旁的不同状态，54.3–55.0 秒可借下眼缘辨认刷头位置。这些取景让人看懂四格盘示范中用什么工具、落在脸上哪里，不必从盘面或成妆倒猜。缺同类参照片，不能判断这与品类常见拍法有何差别，也不能归因为销量。"
+            },
+            "teaching_readback": {
+              "status": "ok",
+              "reason": "现听与确认稿一致，也与封存复述相符。下一条我会先按上妆部位各留一小段，并让工具和落点同时入画。‘Dia pilih syot pendek ikut bahagian’保住了按部位选短段的组织决定；‘Alat dan tempatnya pada muka masuk satu syot’保住了工具与脸部落点同框的构图决定，后半句也说清同框让观众判断什么。19 秒的鼻梁侧刷头和约 27.1 秒的鼻翼旁粉扑是可见例子。确认稿里的选择没有丢失；短段不是近景的同义词，封存复述自选的脸颊也不算口播教过。"
+            },
+            "evidence_boundary": {
+              "status": "ok",
+              "reason": "‘Dia pilih syot pendek ikut bahagian’可由鼻侧刷、鼻翼旁粉扑、眼下刷分布于不同示范窗口支撑，只说按部位组织，不把索引当成剪切点。‘Alat dan tempatnya pada muka masuk satu syot’及其后半句可由 19、27.1、54.6 秒的工具与脸部参照同框支撑。抽帧可见位置变化，不证明跨段连续动作、固定施作顺序、取粉量、色格对应、显色或易晕染；当前两句未作这些主张。"
+            }
+          },
+          {
+            "unit_id": "U-cheek",
+            "picture_support": {
+              "status": "unresolved",
+              "comparison_pending": true,
+              "reason": "本片可核实：60.5 和 61.3 秒的斜侧脸里，手没有遮住粉色颊区或脸颊外轮廓，观众能同时看见妆色在颊部的位置及其与脸部外缘的关系。这里展示的是妆面外观，不是四格盘的独立功效。缺同类参照片，不能判断这与品类常见收尾有何差别。"
+            },
+            "teaching_readback": {
+              "status": "ok",
+              "reason": "现听与确认稿一致，也与封存复述相符。下一条我会在演示后选一个脸颊无遮挡的斜侧角度收尾。‘Lepas demo, dia bagi sudut serong dengan pipi tak terlindung’分别保住了演示后展示的时机、斜侧取景角度和脸颊无遮挡的选镜条件；‘Nampak warna solekan dan bentuk pipi sekali’说清这个构图让人同时看见妆色和脸颊轮廓，60.5 和 61.3 秒可见。确认稿里的选择没有丢失；先收起工具是听者自加的安排，口播也没教具体转头动作。"
+            },
+            "evidence_boundary": {
+              "status": "ok",
+              "reason": "‘Lepas demo’说的是原片中展示段的位置：54 秒段仍见刷具示范，60.5 和 61.3 秒已是无遮挡斜脸。后两帧也直接支持‘sudut serong dengan pipi tak terlindung’及‘Nampak warna solekan dan bentuk pipi sekali’。这些帧证明展示角度和可见外观，不证明转头过程、上妆前后对比、特定色号或某一刷造成了粉色妆面；当前两句未作这些主张。"
+            }
+          }
+        ],
+        "ending": {
+          "id": "new_contact",
+          "status": "ok",
+          "reason": "‘Nak buat konten dengan palet JUDYDOLL ni? Hubungi kami untuk bincang kerjasama.’与确认稿及封存复述一致，实际邀请想用这款盘拍内容的新达人联系洽谈。上传 CTA 海报对应同一商品；11% 佣金和 RM21,000 广告预算虽在海报可见，本任务只要求展示海报，没有要求念出这些条件，当前口播也未新增。"
+        }
+      }
+    },
+    {
+      "arm": "commission",
+      "revision": "v3-f297d47b",
+      "operation": "d9295618-5874-4c2a-821a-882c9dd1e748",
+      "groups": [],
+      "ending": {
+        "speech": "Nak bekerjasama untuk palet JUDYDOLL ni? Poster Rootify tunjuk komisen 11%. Hubungi Rootify untuk tanya tentang kerjasama.",
+        "request": {
+          "new_contact": "请在新建联片尾口播报出这张 Rootify 海报标示的 11% 佣金，再邀请达人联系我们。"
+        },
+        "verdict": {
+          "id": "new_contact",
+          "status": "ok",
+          "reason": "实际口播先询问是否想合作，再报出 Rootify 海报标示的 11% 佣金，最后邀请达人联系 Rootify 洽谈。海报清楚写有「Komisen Rootify: 11%」，且本次明确要求「在新建联片尾口播报出这张 Rootify 海报标示的 11% 佣金，再邀请达人联系我们」，并非把仅供展示的条件额外念出。"
+        }
+      },
+      "threeQuestionReview": {
+        "operation": "d7920f0e-72a9-4670-9344-059345a59383",
+        "groups": [],
+        "ending": {
+          "id": "new_contact",
+          "status": "ok",
+          "reason": "‘Hubungi Rootify untuk tanya tentang kerjasama’确实邀请新达人联系 Rootify 谈合作。新增的‘Poster Rootify tunjuk komisen 11%’与海报下方‘Komisen Rootify: 11%’一致，且本任务明确要求‘请在新建联片尾口播报出这张 Rootify 海报标示的 11% 佣金，再邀请达人联系我们’，不是把只要求展示的条件擅自念出。"
+        }
+      }
+    }
+  ],
+  "scope": "Targeted independent readings of the saved Malay text and its paired source pictures. Historical receipts stay verbatim. Offline replay binds excerpts to portable sentence/frame positions; these excerpts are not full blueprint approvals.",
+  "historicalClosingDisagreement": {
+    "revision": "v3-f297d47b",
+    "receipt": "483b229f-fb2d-4f97-ab02-114c1aee9ed2",
+    "heard": "原作者演示完后稍微转了下脸，让买家同时看到粉色妆效和脸颊轮廓，手也没有挡住视线。我的拍摄选择是：下一条演示完先把手移开，再拍一个轻轻转脸的镜头。",
+    "reviewedSpeech": "Lepas demo, dia pusing muka sedikit supaya pembeli nampak warna merah jambu dan garis pipi sekali, tanpa tangan menutup pandangan.",
+    "checks": [
+      {
+        "question": "picture_support",
+        "status": "unresolved",
+        "answer": "60.5秒斜侧帧同见粉色颊面和脸缘，手没有挡住；相对56.5秒工具仍在脸旁的画面，差别是现在可直接检查妆面。该帧只证明结果构图，未提供同类常见收尾的对照。",
+        "pending_for": "category_comparison",
+        "line_id": "U-finish-L1",
+        "frame_index": 22
+      },
+      {
+        "question": "teaching_readback",
+        "status": "ok",
+        "answer": "下一条在示范结束后另留一个无遮颊的侧角，把妆色和外缘一起拍进去。封存复述听出了示范后、轻转脸和手不遮挡；L1 也明确说两项结果要一起看。56.5秒仍在示范，实际回看从同窗取60.5、61.3秒结果帧支持选角；不需要听者补出手和头谁先动。",
+        "line_id": "U-finish-L1"
+      },
+      {
+        "question": "evidence_boundary",
+        "status": "ok",
+        "answer": "L1 的先示范后展示，由56.5秒工具在脸旁与60.5、61.3秒无遮挡斜角支持；多时点显示角度与构图有变，不核准连续转头边界。粉色只指可见妆面，不归因于某盘或某一刷。完整源窗4.84秒短于本句估读，应实测结果帧停留是否够读，且避免把56.5秒工具画面当结果。",
+        "line_id": "U-finish-L1"
+      }
+    ]
+  },
+  "registeredRepair": {
+    "revision": "v3-f297d47b",
+    "operation": "1d855850-cd6f-4b8f-b18e-8cd6751588fe",
+    "narration": {
+      "unit_id": "U-use",
+      "point_id": "P-use",
+      "status": "fix",
+      "reason": "基线有、口播没有：U-use-L1 教了按部位近拍，并以眼下边缘作参照，把刷尖或粉扑端和落点框在一起；没有教从长演示中按部位各选一小段、优先留下能定位工具的动作。达人能照着构图，但还不知道剪长素材时怎样取舍。无需把四处位置逐项念完。",
+      "first_glance_checks": {
+        "explanation": "ok"
+      },
+      "baseline_criterion": {
+        "field": "method",
+        "quote": "分开拍外颊、鼻梁侧、鼻翼旁和眼下，近景留住刷头或粉扑尖与脸部参照；盘旁取用只作上下文。"
+      },
+      "line_id": "U-use-L1",
+      "quote": "Rakam dekat ikut bahagian muka. Masukkan hujung berus atau span sekali dengan tanda pada muka, macam tepi bawah mata, supaya penonton tahu dekat mana nak sapu."
+    },
+    "readback": {
+      "question": "teaching_readback",
+      "status": "fix",
+      "answer": "封存复述能教达人下次拍下眼缘时，把刷头和下眼缘一起框住；该参照在 54.73 秒真实可见。确认稿另教按部位各挑短镜头，保留能辨落点的动作，把取用镜头只当上下文。现句只教按脸部近拍，不能从 14.8 秒入点先见盘、后来切到外颊等实际剪法倒填这项取舍。",
+      "line_id": "U-use-L1"
+    },
+    "closing": [
+      {
+        "question": "picture_support",
+        "status": "unresolved",
+        "answer": "60.5 秒实际配对帧的脸颊无遮挡，粉色颊面和脸外缘同在，和 56.5 秒仍有手、刷进入观察区域的画面不同；61.3 秒也支持结果构图。但这些是不同时间的姿态样本，不能验证本句所讲的转脸过程，缺的不是只有品类对照。",
+        "line_id": "U-finish-L1",
+        "frame_index": 22
+      },
+      {
+        "question": "teaching_readback",
+        "status": "unresolved",
+        "answer": "封存复述确实听出了示范后换角度、手不挡颊面，并同时给粉色和脸颊轮廓。可在片场照做的是选无遮挡的斜侧结果构图，60.5 和 61.3 秒支持这点；复述中先把手移开再轻转的具体动作顺序不是口播说清的，配对帧也不能证实怎样转过去。现句的构图决定已保住，作为原片动作示范的支持仍待核。",
+        "pending_for": "picture",
+        "line_id": "U-finish-L1"
+      },
+      {
+        "question": "evidence_boundary",
+        "status": "fix",
+        "answer": "U-finish-L1 描述原作者稍微转脸。56.5 秒可见示范，60.5 和 61.3 秒可见无遮挡斜侧颊面；没有足够的过程证据支持连续转脸。粉色与轮廓可保留为可见结果，不当作前后对比、特定色号或功效。",
+        "line_id": "U-finish-L1"
+      }
+    ]
+  }
+}

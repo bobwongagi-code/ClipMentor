@@ -528,7 +528,7 @@ export function validateProductionInput(v:ProductionInput){
   const generation=v.blueprintGeneration;
   if(!generation||v.panelDelivery?.blueprintQuality!=='v1'||generation.qualityRules!=='v1'
    ||generation.referenceRules!==undefined&&generation.referenceRules!=='registered-v1'
-   ||generation.spokenReview!==undefined&&generation.spokenReview!=='blind-v1'
+   ||generation.spokenReview!==undefined&&generation.spokenReview!=='blind-v1'&&generation.spokenReview!=='three-layers-v1'
    ||generation.visualReview!==undefined&&generation.visualReview!=='candidate-frames-v1'
    ||generation.analysisRegistration!==undefined&&generation.analysisRegistration!=='source-breakdown-v1'
    ||generation.revisitPolicy!==undefined&&generation.revisitPolicy!=='picture-phases-v1'

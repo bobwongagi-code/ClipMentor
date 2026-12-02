@@ -120,6 +120,11 @@ assert.deepEqual(panelBlueprintConfirmation(withDetailReference,[matchingCriteri
 assert.deepEqual(panelBlueprintConfirmation(withDetailReference,[matchingCriterion],0).fields,['教学决定与顺序','事实边界'],
  'the workbench must not list unusable source windows or the narration bound to them');
 assert(!('approvedPictures' in localAdvice(strictDoc,{...panelInput,panelDelivery:{...panelInput.panelDelivery,salesAssetHash:'b'.repeat(64)}})));
+const compared=structuredClone(withDetailReference);
+compared.groups[0].comparison={decision:'用近景看清落点',differences:[{
+ method:'工具和脸入镜',product:'展示用法',effect:'能定位',comparison:'不同于只拍盘面',windows:[[1,2],[8,9]]}]};
+assert(panelBlueprintConfirmation(compared,[matchingCriterion],4).fields.includes('同品类做法对照'));
+assert(!panelBlueprintConfirmation(compared,[matchingCriterion],1).fields.includes('原片做法、产品依据与窗口'));
 const otherOriginal=structuredClone(strictDoc);
 otherOriginal.clipMentorAnalysis!.source.sourceContentHash='b'.repeat(64);
 assert(!('approvedPictures' in localAdvice(otherOriginal)));
@@ -374,3 +379,101 @@ if(snapshot&&reusablePath){
 }
 assert.equal(providerCalls,0);
 console.log('Creator quality replay passed: canonical narration, required conclusions, numeric performance and bounded same-source regression.');
+
+// Original model verdicts remain in the fixture. Replay their effect on the three independent
+// conclusions, including a pending picture, a false positive and the authorized ending control.
+{
+ const {default:receipts}=await import('./fixtures/teaching-layer-receipt-excerpts.json');
+ const {checkedNarration,creatorPictureReview,verifyTeachingReadbackPictures,waitingOnTeachingPicture}=await import('./production-teaching-baseline');
+ const {teachingLayerOrder}=await import('../../src/clipmentor/teaching-layers');
+ assert.equal(receipts.originalMisread.check.status,'ok');
+ for(const sample of receipts.cases){
+  for(const saved of sample.groups){
+   const id=saved.unit,line=saved.frame.lineIds[0];
+   const worksheet=creatorReviewWorksheet(strictDoc,true,registeredEvidence(strictDoc),undefined,undefined,true,true,true,false,true);
+   const analogy={status:'fix',answer:'此对照仅核教学与画面。'};
+   worksheet.groups[0]={...worksheet.groups[0],unit_id:id};
+   worksheet.copy![0]={...worksheet.copy![0],unit_id:id,conclusion:line,lines:[{id:line,narration:saved.spoken[0],primary:true}]};
+   const checks=[
+    {question:'picture_support',status:saved.picture.status,answer:saved.picture.reason,frame_index:1,line_id:line},
+    {question:'teaching_readback',status:saved.readback.status,answer:saved.readback.reason,line_id:line},
+    {question:'evidence_boundary',status:'ok',answer:'本条对照只检验拍摄决定与实际画面的对应。',line_id:line},
+   ];
+   const raw={groups:[{unit_id:id,checks,analogy,conclusion_line_id:line}],film:['opening','balance','stage_visual'].map(question=>({question,status:'ok',answer:'沿用该项对照。'}))};
+   const read=()=>readCreatorChecks(raw,worksheet);
+   const judged=read();
+   assert.deepEqual(judged.groups[0].checks.map(check=>check.question),[...teachingLayerOrder]);
+   verifyTeachingReadbackPictures(judged,[saved.frame],true);
+   const expected=sample.arm==='confirmed'?'ok':id==='U-use'?'fix':'unresolved';
+   assert.equal(judged.groups[0].checks[1].status,expected,saved.readback.reason);
+   const fresh=sample.threeQuestionReview.groups.find(item=>item.unit_id===id)!;
+   const layers=structuredClone(raw);
+   layers.groups[0].checks=teachingLayerOrder.map(question=>Object.assign(
+     {question,answer:fresh[question].reason,status:fresh[question].status,line_id:line},
+     question==='picture_support'?{frame_index:1,...(fresh.picture_support.comparison_pending?{pending_for:'category_comparison'}:{})}:{}));
+   const checked=readCreatorChecks(layers,worksheet);
+   if(sample.arm==='old'&&id==='U-use'){
+    const {narration}=receipts.registeredRepair;
+    const target={unit_id:id,point_id:narration.point_id,candidate_id:null,first_glance:'能看见下手位置',
+     lines:[{line_id:narration.line_id,narration:narration.quote}]};
+    const check=(evidence?:typeof checked)=>checkedNarration([narration],[target],undefined,evidence)[0];
+    assert.equal(check(checked).status,'fix');
+    assert.throws(()=>check(),/teaching_first_glance_checks_invalid/);
+    const unrelated=structuredClone(checked);
+    unrelated.groups[0].checks.find(item=>item.question==='teaching_readback')!.line_id='different-line';
+    assert.throws(()=>check(unrelated),/teaching_first_glance_checks_invalid/);
+   }
+   verifyTeachingReadbackPictures(checked,[saved.frame],true);
+   assert.deepEqual(checked.groups[0].checks.map(check=>check.status),
+    ['unresolved',sample.arm==='confirmed'?'ok':'fix',sample.arm==='old'&&id==='U-finish'?'fix':'ok']);
+   if(sample.arm==='confirmed'){
+    const pendingComparison=structuredClone(raw);
+    Object.assign(pendingComparison.groups[0].checks[0],{pending_for:'category_comparison',status:'unresolved'});
+    const limited=readCreatorChecks(pendingComparison,worksheet);
+    verifyTeachingReadbackPictures(limited,[saved.frame],true);
+    assert.deepEqual(limited.groups[0].checks.map(item=>item.status),['unresolved','ok','ok']);
+    assert.deepEqual(creatorPictureReview([{unit_id:id}],limited,[saved.frame]).pending,[]);
+    const crossed={...saved.frame,lineIds:['another-line']};
+    const wrong=read();
+    verifyTeachingReadbackPictures(wrong,[crossed],true);
+    assert.equal(wrong.groups[0].checks[1].status,'unresolved');
+    assert.deepEqual(creatorPictureReview([{unit_id:id}],wrong,[crossed]).pending,[id]);
+    worksheet.copy![0].lines.push({id:'second-line',narration:saved.spoken.at(-1)!,primary:true});
+    checks[1].line_id='second-line';
+    const otherSentence=read();
+    verifyTeachingReadbackPictures(otherSentence,[saved.frame],true);
+    assert.equal(otherSentence.groups[0].checks[1].status,'unresolved');
+    assert.deepEqual(creatorPictureReview([{unit_id:id}],otherSentence,[saved.frame]).pending,[id]);
+    const combined=readCreatorChecks(pendingComparison,worksheet);
+    const reading=combined.groups[0].checks[1];
+    reading.line_id='second-line';
+    verifyTeachingReadbackPictures(combined,[saved.frame],true);
+    const pending=creatorPictureReview([{unit_id:id}],combined,[saved.frame]).pending;
+    assert.deepEqual(pending,[id]);
+    assert.deepEqual(creatorReviewIssues(combined).filter(issue=>!waitingOnTeachingPicture(issue,pending,combined))
+     .map(issue=>issue.key).filter(key=>!key.endsWith(':analogy')),[id+':picture_support']);
+    reading.answer='口播没说清这两个对象指什么。';
+    delete reading.pending_for;
+    assert(!waitingOnTeachingPicture({key:id+':teaching_readback'},[id],combined));
+    checks[1].line_id=line;
+    const noImage=read();
+    verifyTeachingReadbackPictures(noImage,[],true);
+    assert.equal(noImage.groups[0].checks[1].status,'unresolved');
+    checks[1].answer='能理解';
+    assert.throws(read,/creator_review_readback_missing/);
+    checks[1].line_id='other-unit-line';
+    checks[1].answer=saved.readback.reason;
+    assert.throws(read,/creator_review_line_outside_group/);
+   }
+  }
+ }
+ const [old,approved,requested]=receipts.cases.map(sample=>sample.ending);
+ assert.equal(old.speech,requested.speech);
+ assert(!old.request&&requested.request?.new_contact.includes('11%'));
+ assert.deepEqual(receipts.cases.map(sample=>sample.threeQuestionReview.ending.status),['fix','ok','ok']);
+ for(const [ending,expected] of [[old,'fix'],[approved,'ok'],[requested,'ok']] as const){
+  const issues=creatorReviewIssues({groups:[],film:[{question:'ending_speech',status:ending.verdict.status as 'ok'|'fix',answer:ending.verdict.reason}]});
+  assert.deepEqual(issues.map(issue=>issue.key),expected==='fix'?['film:ending_speech']:[]);
+ }
+ console.log('Three-layer receipt replay passed: saved misread, missed teaching, unproved turn, both approved groups, wrong-line frame, missing images, generic readback and authorized commission.');
+}

@@ -1,3 +1,5 @@
+import {groupTeachingLayers,teachingLayerOrder} from '../../src/clipmentor/teaching-layers';
+import {isSourceBreakdown} from '../../src/clipmentor/source-breakdown';
 import {BLUEPRINT_OPINION_MAX_LENGTH} from '../../shared/clipmentor-blueprint-opinions';
 import {supplementalWholeFilmFinding} from '../../shared/clipmentor-review-feedback';
 /** Human presentation of the same saved plan. No new source selection or judgment. */
@@ -21,6 +23,13 @@ const selectedFrameTime=(frame:ReviewBoardRow['frames'][number])=>
  `原片 ${n(frame.seconds)}秒${frame.selection?.start===frame.selection?.end&&frame.selection?.end!==undefined?'（定格）':''}`;
 const questionKey=(r:ReviewBoardRow)=>r.stage==='opening'||r.stage==='closing'?r.key:r.unit_id;
 
+function displayCopy(value:unknown,labels?:ReadonlyMap<string,string>){
+  const copy=text(value).trim();
+  const readable=copy.replace(/(?<![\w-])[\w]+(?:-[\w]+)*(?![\w-])/gu,id=>labels?.get(id)??id);
+  if(/^[{\[]|```|(?:^|\W)(?:[a-z]+_[a-z_]+|selection-v\d+|author-evidence-[\w-]+|[a-f0-9]{16,})(?![\w-])|\/(?:Users|home|var)\//iu.test(readable))return '';
+  return /\b(?:[UPLSVE](?:-\w+)+|(?:source|asset|point|segment|frame|line|group|evidence)-[\w-]+|v\d+-[a-f\d]{8,}|[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12})\b/iu.test(readable)?'':readable;
+}
+
 function independentReviewSummary(judgment:unknown,rows:readonly ReviewBoardRow[],unitIds:readonly string[],pendingPictures:readonly unknown[]=[]){
  const review=obj(judgment);
  const whole=obj(review.whole_film),worksheet=obj(review.creator_checks);
@@ -32,11 +41,7 @@ function independentReviewSummary(judgment:unknown,rows:readonly ReviewBoardRow[
   const lines=new Set(rows.filter(row=>row.unit_id===id).flatMap(row=>row.line_ids));
   [...lines].forEach((line,number)=>labels.set(line,`${group}第 ${number+1} 句`));
  });
- const publicCopy=(value:unknown)=>{
-  const copy=text(value).trim();
-  if(/^[{\[]|```|(?:^|\W)(?:[a-z]+_[a-z_]+|selection-v\d+|author-evidence-[\w-]+|[a-f0-9]{16,})(?![\w-])|\/(?:Users|home|var)\//iu.test(copy))return '';
-  return copy.replace(/(?<![\w-])[\w]+(?:-[\w]+)+(?![\w-])/gu,id=>labels.get(id)??(/^(?:U|P|L)-?\d+(?:-L\d+)?$/iu.test(id)?'对应片段':id));
- };
+ const publicCopy=(value:unknown)=>displayCopy(value,labels);
  const concerns=(checks:Record<string,unknown>[])=>[...new Set(checks.filter(check=>
   check.status==='fix'||check.status==='unresolved'||check.status==='missing')
   .map(check=>publicCopy(check.answer??check.reason)).filter(Boolean))];
@@ -55,9 +60,20 @@ function independentReviewSummary(judgment:unknown,rows:readonly ReviewBoardRow[
   const picturePending=pendingPictures.includes(id);
   const status=outcomes.some(check=>check.status==='fix'&&!(picturePending&&check.question==='picture_support'))?'fix'
    :picturePending||outcomes.some(check=>check.status!=='ok')?'unresolved':'ok';
-  const notes=concerns(outcomes);
+  const layers=checks.length===teachingLayerOrder.length&&teachingLayerOrder.every(key=>checks.some(check=>check.question===key))
+   ?teachingLayerOrder.map(key=>checks.find(check=>check.question===key)!):[];
+  const names={picture_support:'原片的不同点',teaching_readback:'达人学到的决定',evidence_boundary:'口播的依据'};
+  const layerResults=layers.map(check=>{
+   const pending=picturePending&&check.question!=='evidence_boundary'&&check.status==='ok';
+   const locationRows=rows.filter(row=>row.unit_id===id&&row.stage==='explanation'&&row.range&&(!check.line_id||row.line_ids.includes(String(check.line_id))));
+   const windows=[...new Set(locationRows.map(row=>sourceTime(...row.range!)+'秒'))];
+   const spoken=locationRows.flatMap(row=>row.lines).find(line=>line.id===check.line_id);
+   const location=[labels.get(String(check.line_id)),windows.join('、')].filter(Boolean).join(' · ');
+   return `<p><strong>${names[check.question as keyof typeof names]} · ${verdict(pending?'unresolved':check.status)}</strong>　${esc(location)}　${pending?'画面依据待核。':esc(publicCopy(check.answer))}</p>${spoken?`<blockquote lang="ms">${esc(displayCopy(spoken.ms,labels))}</blockquote>`:''}`;
+  }).join('');
+  const notes=concerns(outcomes.filter(check=>!layers.includes(check)));
   const takeaway=publicCopy(checks.find(check=>check.question==='teaching_readback')?.answer)||publicCopy(unit.takeaway)||publicCopy(unit.reason);
-  return `<li><h3>第 ${index+1} 组 · ${verdict(status)}</h3>${picturePending?'<p>本组有画面待核。</p>':''}${(notes.length?notes:status==='ok'?[takeaway]:[]).filter(Boolean).map(note=>`<p>${esc(note)}</p>`).join('')}</li>`;
+  return `<li><h3>第 ${index+1} 组 · ${verdict(status)}</h3>${picturePending?'<p>本组有画面待核。</p>':''}${layerResults}${(notes.length?notes:!layerResults&&status==='ok'?[takeaway]:[]).filter(Boolean).map(note=>`<p>${esc(note)}</p>`).join('')}</li>`;
  });
  if(!focus&&!overall.length&&!groups.length)return '';
  return `<div class="review-summary">${focus?`<h3>整片主线 · ${verdict(status)}</h3><p>${esc(focus)}</p>`:''}
@@ -91,6 +107,34 @@ export function humanReviewBoardPage(board:ReviewBoardPlan,data:Data,lint:Lint,_
  const version=board.candidate_id.match(/(?:^|[-_])v(\d+)/iu)?.[1];
  const revision=version?`第${version}版候选`:'现行保存候选';
  const breakdown=obj(data.analysis.source_breakdown);
+ const ledger=data.analysis.source_breakdown;
+ const layerGroups=isSourceBreakdown(ledger)?new Map(ledger.units.map(unit=>[unit.unit_id,groupTeachingLayers(ledger,unit)])):undefined;
+ const materialLabels=new Map<string,string>();
+ for(const segment of arr(breakdown.segments).map(obj)){
+  const range=segment.source_range_seconds;
+  if(Array.isArray(range)&&range.length===2&&range.every(Number.isFinite))
+   materialLabels.set(text(segment.segment_id),'原片 '+sourceTime(range[0],range[1])+' 秒');
+ }
+ for(const entry of arr(data.analysis.evidence).map(obj)){
+  const range=entry.source_range_seconds;
+  materialLabels.set(text(entry.evidence_id),Array.isArray(range)&&range.length===2&&range.every(Number.isFinite)
+   ?'原片 '+sourceTime(range[0],range[1])+' 秒':'原片依据');
+ }
+ const cleanLayerText=(value:unknown)=>displayCopy(value,materialLabels);
+ const teachingNotes=(id:string,rows:ReviewBoardRow[])=>{
+  const layers=layerGroups?.get(id);
+  if(!layers)return '';
+  const windows=(ranges:readonly [number,number][])=>[...new Set(ranges.map(([a,b])=>sourceTime(a,b)+'秒'))].join('、');
+  const facts=layers.differences.map(fact=>{
+   const comparison=cleanLayerText(fact.comparison);
+   const detail=[comparison,cleanLayerText(fact.method),cleanLayerText(fact.product),cleanLayerText(fact.effect),
+    windows(fact.windows)].filter(Boolean).map(esc).join(' · ');
+   return detail?`<p>${detail}${!comparison?'（同类对照待核）':''}</p>`:'';
+  }).join('');
+  const limits=layers.boundaries.map(value=>cleanLayerText(value)).filter(Boolean);
+  const paired=rows.filter(row=>row.stage==='explanation'&&row.range).map(row=>row.range!);
+  return `<details class="picture-note"><summary>本组的拍法与依据</summary><h4>原片的不同点</h4>${facts||'<p>暂无可核的不同点。</p>'}<h4>下一条怎么拍</h4><p>${esc(cleanLayerText(layers.decision))} ${esc(windows(paired))}</p><h4>这组不能断言什么</h4>${limits.map(limit=>`<p>${esc(limit)}</p>`).join('')||'<p>尚未登记。</p>'}</details>`;
+ };
  const teachingGroup=(id:string)=>arr(breakdown.units).map(obj).find(unit=>unit.unit_id===id);
  const conciseChoice=(id:string)=>{
   const selection=obj(teachingGroup(id)?.teaching_selection);
@@ -321,9 +365,9 @@ export function humanReviewBoardPage(board:ReviewBoardPlan,data:Data,lint:Lint,_
     ||text(data.selectedPlans.find(p=>p.unit.unit_id===id)?.unit.intent_zh).trim();
    const chars=[...decision],short=chars.length>20?chars.slice(0,19).join('')+'…':decision;
    const evidence=speechBlock(index,originals);
-   return `<section class="group" data-card="group-${index+1}" data-unit-id="${esc(id)}"><h2><span>第${index+1}组</span>${esc(short)}</h2>${lesson&&lesson!==short?`<p class="gain">达人一眼得到：${esc(lesson)}</p>`:''}${id===excerptUnit?excerptHtml:''}${playback}${excerpt||evidence||short!==decision?`<details class="picture-note"><summary>审核依据</summary>${short!==decision?`<p>${esc(decision)}</p>`:''}${excerpt}${stageList(originals)}${evidence}</details>`:''}${opinion}</section>`;
+   return `<section class="group" data-card="group-${index+1}" data-unit-id="${esc(id)}"><h2><span>第${index+1}组</span>${esc(short)}</h2>${lesson&&lesson!==short?`<p class="gain">达人一眼得到：${esc(lesson)}</p>`:''}${id===excerptUnit?excerptHtml:''}${playback}${excerpt||evidence||short!==decision?`<details class="picture-note"><summary>审核依据</summary>${short!==decision?`<p>${esc(decision)}</p>`:''}${excerpt}${stageList(originals)}${evidence}</details>`:''}${teachingNotes(id,body.filter(row=>row.unit_id===id))}${opinion}</section>`;
   }
-  return `<section class="group" data-card="group-${index+1}" data-unit-id="${esc(id)}"><h2><span>第${index+1}组${lesson?' · 教什么':''}</span>${esc(conciseChoice(id)||lesson)}</h2>${conciseChoice(id)&&lesson?`<p class="gain">达人一眼得到：${esc(lesson)}</p>`:''}${id===excerptUnit?excerptHtml:''}${playback}${speechBlock(index,originals)}${embedded?'':check+unknownBlock(id)+questionHtml(id)}${opinion}</section>`;
+  return `<section class="group" data-card="group-${index+1}" data-unit-id="${esc(id)}"><h2><span>第${index+1}组${lesson?' · 教什么':''}</span>${esc(conciseChoice(id)||lesson)}</h2>${conciseChoice(id)&&lesson?`<p class="gain">达人一眼得到：${esc(lesson)}</p>`:''}${id===excerptUnit?excerptHtml:''}${playback}${speechBlock(index,originals)}${embedded?'':check+unknownBlock(id)+questionHtml(id)}${teachingNotes(id,body.filter(row=>row.unit_id===id))}${opinion}</section>`;
  }).join('');
 
  const endings=board.rows.filter(r=>r.stage==='closing');

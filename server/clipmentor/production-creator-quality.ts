@@ -1,3 +1,4 @@
+import {groupTeachingLayers,hasReaderDecision,teachingLayerQuestions,teachingLayerOrder} from '../../src/clipmentor/teaching-layers';
 import {captureEndingWords,endingMaterialHash,endingAudiences,isConfirmedEndings,type ConfirmedEndings,type EndingAudience} from './production-ending-copy';
 import {approvedEditingReference,creatorEditingAdvisories,creatorEditingFacts,creatorCopyTerminologyGaps} from './creator-edit-calibration';
 import type {OpeningComparisonCriterion,SourceTeachingGuidance} from '../../shared/clipmentor-handoff';
@@ -8,7 +9,7 @@ import { originalPlaybackRanges, type SourceBreakdown } from '../../src/clipment
 import { hasConciseFilmingChoice } from '../../src/clipmentor/teaching-selection';
 import type { ProjectDoc } from '../../src/editor/types';
 import { creatorExemplarCards, creatorExemplars, creatorJudgment, legacyCreatorExamples } from './creator-exemplar-cards';
-import { confirmedPicturePhases } from './production-source-policy';
+import { confirmedPicturePhases, confirmedTeachingDifferences } from './production-source-policy';
 
 export const creatorQualityVersion = 'creator-teaching-v1';
 const copyGroupQuestions = [...creatorGroupQuestions,'evidence_boundary','copy_form','picture_support'] as const;
@@ -47,13 +48,13 @@ export function creatorOpeningMetricsValid(results: OpeningComparisonCriterion['
     && number.test(readable(results.revenue).replace(currency,''));
 }
 
-export function creatorAuthorInstruction(doc: ProjectDoc, decisions: readonly string[] = [], relationships: ReadonlyMap<string,string> = new Map(), rubric=false) {
+export function creatorAuthorInstruction(doc: ProjectDoc, decisions: readonly string[] = [], relationships: ReadonlyMap<string,string> = new Map(), rubric=false,threeLayers=false) {
   const baseline = doc.clipMentorAnalysis?.source_breakdown;
   const needsExamples=!baseline?.units.length||baseline.units.some(unit=>
     !creatorExemplars.has(unit.teaching_selection?.creator_quality?.analogy.entry??''));
   return {
     version: rubric?'creator-teaching-v3':creatorQualityVersion, judgment: creatorJudgment,
-    questions: questionText(rubric, true),
+    questions: threeLayers?teachingLayerQuestions:questionText(rubric,true),
     ...(rubric
       ? { ...(needsExamples?{exemplar_index:[...creatorExemplars.values()].map(({id,dimension,file,payoff})=>({id,dimension,file,use:payoff}))}:{}),
           instruction_for_examples:'先用本片证据决定本组要教什么，再从简索引择一至两条最接近的单条参考。每组只登记一条实际用到的判断。只按给出的单条 file 读取。弱锚点只供参考。'}
@@ -172,6 +173,7 @@ interface GroupReference {
   originalSeconds: number;
   sentences: number;
   longestSentence: number;
+  comparison?: Pick<ReturnType<typeof groupTeachingLayers>,'decision'|'differences'>;
   claimLimits?: string[];
   pictures?: Array<{
     stage: 'original'|'explanation';
@@ -201,8 +203,11 @@ export function hasConfirmedPictureReferences(reference:CreatorConfirmedReferenc
 
 export function confirmedBlueprintFields(reference:CreatorConfirmedReference,guidance:readonly SourceTeachingGuidance[]=[],duration?:number){
   const phases=reference.groups.flatMap(group=>confirmedPicturePhases(group.pictures,duration));
+  const differences=reference.groups.flatMap(group=>confirmedTeachingDifferences(group.comparison,duration));
   return [
     ...(reference.endings?['已确认的片尾口播与字幕']:[]),
+    ...(differences.length?['原片做法、产品依据与窗口']:[]),
+    ...(differences.some(item=>item.comparison)?['同品类做法对照']:[]),
     ...(guidance.some(item=>item.category==='teaching_decision')?['教学决定与顺序']:[]),
     ...(phases.some(picture=>picture.stage==='explanation')?['回看窗口与选镜理由']:[]),
     ...(phases.some(picture=>picture.narration)?['口播原句与对应画面']:[]),
@@ -228,6 +233,11 @@ export function isCreatorConfirmedReference(value: unknown): value is CreatorCon
     && typeof item.originalSeconds === 'number' && item.originalSeconds > 0 && Number.isFinite(item.originalSeconds)
     && [item.sentences,item.longestSentence].every(count => Number.isSafeInteger(count) && Number(count) >= 0)
     && (item.sentences === 0) === (item.longestSentence === 0)
+    && (item.comparison===undefined||row(item.comparison)
+      &&(item.comparison.decision===undefined||referenceText(item.comparison.decision))
+      &&Array.isArray(item.comparison.differences)&&item.comparison.differences.every(entry=>row(entry)
+        &&[entry.method,entry.product,entry.effect].every(referenceText)&&(entry.comparison===undefined||referenceText(entry.comparison))
+        &&Array.isArray(entry.windows)&&entry.windows.every(referenceRange)))
     && (item.claimLimits===undefined||Array.isArray(item.claimLimits)&&item.claimLimits.length>0&&item.claimLimits.every(referenceText))
     && (item.pictures===undefined||Array.isArray(item.pictures)&&item.pictures.every(picture=>row(picture)
       &&(picture.stage==='original'||picture.stage==='explanation')&&referenceRange(picture.source_range_seconds)
@@ -285,7 +295,8 @@ export function captureCreatorReference(doc: ProjectDoc, revision: string, sales
         const narration=line?{text:line.narration,...(referenceText(previous?.zh)?{takeaway:previous.zh}:{})}:undefined;
         return [{stage:mode,source_range_seconds:range,picture,...(selected.length?{selected}:{}),...(narration?{narration}:{})}];
       });
-      return {id:units[group.unit_id],originalSeconds:group.originalSeconds,...creatorCopyMeasures(group.lines),
+      const layers=ledger&&ledgerUnit&&groupTeachingLayers(ledger,ledgerUnit);
+      return {...(layers?{comparison:{decision:layers.decision,differences:layers.differences}}:{}),id:units[group.unit_id],originalSeconds:group.originalSeconds,...creatorCopyMeasures(group.lines),
         ...(pictures.length?{pictures}:{}),...(claimLimits.length?{claimLimits}:{})};
     }),
   };
@@ -335,7 +346,7 @@ export function creatorRubricFindings(doc:ProjectDoc, facts=creatorBlueprintFact
 
 export function creatorReviewWorksheet(doc: ProjectDoc, copy: boolean, evidence: ReadonlySet<string>,
   performance?: OpeningComparisonCriterion['results'], relationships: ReadonlyMap<string,string> = new Map(), rubric=false, sameMaterial=false,
-  compareConfirmedTeaching=false,reviewEndingSpeech=false) {
+  compareConfirmedTeaching=false,reviewEndingSpeech=false,threeLayers=false) {
   const baseline = doc.clipMentorAnalysis?.source_breakdown;
   if (!baseline) throw Error('creator_worksheet_missing');
   const facts = copy ? creatorBlueprintFacts(doc) : [];
@@ -346,7 +357,10 @@ export function creatorReviewWorksheet(doc: ProjectDoc, copy: boolean, evidence:
   const endings=reviewEndingSpeech?sections.filter(section=>section.kind==='creator_invitation').map(section=>({section_id:section.section_id,narration:section.line.narration_ms})):[];
   return {
     version: rubric?'creator-teaching-v3':creatorQualityVersion, judgment: creatorJudgment,
-    questions: Object.assign(questionText(copy && rubric,copy,compareConfirmedTeaching),endings.length?{ending_speech:'片尾实际说了哪些条件、邀请达人做什么？对照本任务的口播要求和确认措辞。海报可见的条件仅证明事实，还需判断是否要求念出。'}:{}),
+    ...(threeLayers?{threeLayers:true as const}:{}),
+    questions: Object.assign(threeLayers
+      ?{...teachingLayerQuestions,...Object.fromEntries([...creatorFilmQuestions,'stage_visual' as const].map(key=>[key,creatorQuestions[key]]))}
+      :questionText(copy && rubric,copy,compareConfirmedTeaching),endings.length?{ending_speech:'片尾实际说了哪些条件、邀请达人做什么？对照本任务的口播要求和确认措辞。海报可见的条件仅证明事实，还需判断是否要求念出。'}:{}),
     ...(endings.length?{endings}:{}),
     ...(advisory.length?{editing_advisories:advisory}:{}),
     ...(editing?{picture_evidence:editing.groups}:{}),
@@ -358,7 +372,7 @@ export function creatorReviewWorksheet(doc: ProjectDoc, copy: boolean, evidence:
       const analogy = quality?.analogy, example = analogy && creatorExemplars.get(analogy.entry);
       const neutral = example && { payoff: example.payoff, why: example.why, mistake: example.mistake, limit: example.limit, ...(rubric?{dimension:example.dimension,layers:example.layers,viewed:example.anchor.viewed,strength:example.writingControl?'writing_control':example.anchor.strength}:{}) };
       return {
-        unit_id: unit.unit_id, decision: selection?.decision, first_glance: selection?.first_glance, omission_loss: selection?.omission_loss,
+        unit_id: unit.unit_id,...(threeLayers?{layers:groupTeachingLayers(baseline,unit)}:{}), decision: selection?.decision, first_glance: selection?.first_glance, omission_loss: selection?.omission_loss,
         next_decision: quality?.next_decision, narration_why: quality?.narration_why, still_focus: quality?.still_focus,
         analogy: analogy && { ...neutral, evidence_ids: analogy.evidence_ids.filter(id => evidence.has(id)), application: analogy.application, difference: analogy.difference },
       };
@@ -371,21 +385,28 @@ export function creatorReviewWorksheet(doc: ProjectDoc, copy: boolean, evidence:
   };
 }
 
-type Criterion<Q> = { question: Q; status: 'ok' | 'fix' | 'unresolved'; answer: string; frame_index?:number };
+type Criterion<Q> = { question: Q; status: 'ok' | 'fix' | 'unresolved'; answer: string; frame_index?:number; line_id?:string; pending_for?:'category_comparison'|'picture' };
 export type CreatorChecks = {
   film: Criterion<FilmQuestion>[];
   groups: { unit_id: string; checks: Criterion<GroupQuestion|typeof readbackQuestion>[]; analogy: Omit<Criterion<'analogy'>,'question'> & { evidence_id?: string; reference_only?: true }; conclusion_line_id?: string }[];
   suggestions?: string[];
 };
 
-function readCriteria<Q extends string>(value: unknown, questions: readonly Q[]): Criterion<Q>[] {
+function readCriteria<Q extends string>(value: unknown, questions: readonly Q[],lines?:readonly {id:string}[]): Criterion<Q>[] {
   if (!Array.isArray(value) || value.length !== questions.length) throw Error('creator_review_criteria_invalid');
   return questions.map(question => {
     const matches = value.filter(item => row(item) && item.question === question);
     const item = matches[0];
     if (matches.length !== 1 || !row(item) || !creatorAnswer(item.answer) || normalize(item.answer).length < 2
       || (item.status !== 'ok' && item.status !== 'fix' && item.status !== 'unresolved')) throw Error('creator_review_criteria_invalid');
-    return { question, status: item.status, answer: item.answer,
+    if(lines && question==='teaching_readback' && item.status==='ok'&&!hasReaderDecision(item.answer))throw Error('creator_review_readback_missing');
+    if(lines?.length && !lines.some(line=>line.id===item.line_id))throw Error('creator_review_line_outside_group');
+    const pendingFor=lines!==undefined&&item.status!=='fix'
+      &&(question==='picture_support'&&item.pending_for==='category_comparison'||question==='teaching_readback'&&item.pending_for==='picture')
+      ?item.pending_for as 'category_comparison'|'picture':undefined;
+    return { question, status: pendingFor?'unresolved':item.status, answer: item.answer,
+      ...(pendingFor?{pending_for:pendingFor}:{}),
+      ...(lines?.length?{line_id:item.line_id as string}:{}),
       ...(question==='picture_support'&&Number.isSafeInteger(item.frame_index)&&Number(item.frame_index)>0
         ?{frame_index:Number(item.frame_index)}:{}) };
   });
@@ -404,7 +425,8 @@ export function readCreatorChecks(value: unknown, input: ReturnType<typeof creat
       const matches = groups.filter(item => row(item) && item.unit_id === unit_id);
       const item = matches[0];
       if (matches.length !== 1 || !row(item)) throw invalid();
-      const checks = readCriteria(item.checks, questions.group);
+      const copy = input.copy?.find(group => group.unit_id === unit_id);
+      const checks = readCriteria(item.checks, questions.group,input.threeLayers?copy?.lines:undefined);
       const verdict = item.analogy;
       if (!row(verdict) || !creatorAnswer(verdict.answer)
         || (verdict.status !== 'ok' && verdict.status !== 'fix' && verdict.status !== 'unresolved')
@@ -415,7 +437,6 @@ export function readCreatorChecks(value: unknown, input: ReturnType<typeof creat
     const analogyCheck: CreatorChecks['groups'][number]['analogy'] = { status: verdict.status, answer: verdict.answer,
         ...(referenceOnly?{reference_only:true as const}:{}),
         ...(typeof verdict.evidence_id === 'string' ? { evidence_id: verdict.evidence_id } : {}) };
-      const copy = input.copy?.find(group => group.unit_id === unit_id);
       const conclusion_line_id = item.conclusion_line_id;
       if (copy?.narrated && (referenceOnly||analogyCheck.status === 'ok') && checks.every(check => check.status === 'ok')
         && (!copy.conclusion || conclusion_line_id !== copy.conclusion)) throw invalid();
@@ -429,7 +450,7 @@ export function readCreatorChecks(value: unknown, input: ReturnType<typeof creat
 
 function reviewWorksheetQuestions(input:ReturnType<typeof creatorReviewWorksheet>){
   const {group,film}=worksheetQuestions(input.version==='creator-teaching-v3'&&!!input.copy);
-  return {group:input.questions.teaching_readback?[...group,readbackQuestion]:group,film:input.questions.ending_speech?[...film,'ending_speech' as const]:film};
+  return {group:input.threeLayers?[...teachingLayerOrder]:input.questions.teaching_readback?[...group,readbackQuestion]:group,film:input.questions.ending_speech?[...film,'ending_speech' as const]:film};
 }
 
 export function hasBoundCreatorRejection(value: unknown, input: ReturnType<typeof creatorReviewWorksheet>) {

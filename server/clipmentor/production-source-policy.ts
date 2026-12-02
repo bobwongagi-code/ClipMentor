@@ -51,15 +51,23 @@ export function confirmedPicturePhases(pictures:CreatorConfirmedReference['group
   &&!picture.selected?.some(selection=>selection.source_range_seconds[1]>duration));
 }
 
+export function confirmedTeachingDifferences(comparison:CreatorConfirmedReference['groups'][number]['comparison'],duration=Infinity){
+ return (comparison?.differences??[]).flatMap(item=>{
+  const windows=item.windows.filter(([start,end])=>end>start&&end<=duration);
+  return windows.length?[{...item,windows}]:[];
+ });
+}
+
 /** Intake registration cannot grant approval. The editor's blueprint approval binds the actual selected teaching. */
 export function approvedSourcePictures(doc?:ProjectDoc,task?:Pick<ProductionTask,'input'>){
  const reference=task?.input.panelDelivery?.creatorReference;
  const source=doc?.clipMentorAnalysis?.source;
  if(!source||source.asset_id!==task?.input.sourceAssetId||!reference||reference.originalSha256!==source.sourceContentHash
   ||reference.salesSha256!==task.input.panelDelivery?.salesAssetHash)return;
- const groups=reference.groups.flatMap(({id,pictures,claimLimits})=>{
+ const groups=reference.groups.flatMap(({id,pictures,claimLimits,comparison})=>{
   const phases=confirmedPicturePhases(pictures,source.duration_seconds);
-  return phases.length||claimLimits?.length?[{confirmedDecisionId:id,phases,...(claimLimits?.length?{claimLimits}:{})}]:[];
+  const differences=confirmedTeachingDifferences(comparison,source.duration_seconds);
+  return phases.length||claimLimits?.length||differences.length?[{confirmedDecisionId:id,phases,...(comparison?{comparison:{...comparison,differences}}:{}),...(claimLimits?.length?{claimLimits}:{})}]:[];
  });
  if(groups.length)return {revision:reference.revision,sourceAssetId:source.asset_id,groups};
 }
