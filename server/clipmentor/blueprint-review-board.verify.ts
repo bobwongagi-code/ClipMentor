@@ -682,6 +682,14 @@ try{
   const invalid=clone(bindings);invalid.forEach(d=>d.assets.forEach(a=>{if(a.kind==='video')a.width=0;}));
   const out=join(root,'invalid-dimensions');await assert.rejects(renderReviewBoards({...input(green,invalid),mediaDir:media},out),/INPUT.*尺寸/);await assert.rejects(readdir(out));
   const changed=join(root,'changed-input');await assert.rejects(renderReviewBoards({...await generateInput(),assertUnchanged:async()=>{throw Error('INPUT: changed');}},changed),/INPUT.*changed/);await assert.rejects(readdir(changed));
+  const changedMedia=join(root,'changed-media-during-render');
+  const sourceBytes=await readFile(sourceFile);
+  try{
+   await assert.rejects(renderReviewBoards({...await generateInput(),assertUnchanged:async()=>{
+    await writeFile(sourceFile,'changed during frame production');
+   }},changedMedia),/生成中素材已变化/);
+   await assert.rejects(readdir(changedMedia));
+  }finally{await writeFile(sourceFile,sourceBytes);}
  });
  await test('A8 local selected file checks SHA without network, expired file is explicit',async()=>{
   const script=html.match(/<script>([\s\S]*?)<\/script>/)![1];new Script(script);let listener:(e:any)=>Promise<void>=async()=>{};const nodes=new Map<string,any>();const document={getElementById:(id:string)=>{if(!nodes.has(id))nodes.set(id,{textContent:'',className:'',addEventListener:(_n:string,fn:any)=>{listener=fn;}});return nodes.get(id);},querySelectorAll:()=>[]};runInNewContext(script,{document,crypto:webcrypto,TextDecoder,TextEncoder,Uint8Array});

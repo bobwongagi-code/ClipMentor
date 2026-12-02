@@ -2,7 +2,8 @@
 import {createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {readFile,mkdir,mkdtemp,rm,writeFile,rename} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
+import {availableParallelism,tmpdir} from 'node:os';
+import {TaskLimiter} from '../task-limiter';
 import {join,resolve} from 'node:path';
 import {readBlueprint,lintBlueprint} from '../../src/clipmentor/blueprint-lint';
 import {currentPicturePhases,blueprintPictureNotices,pictureNoticeRows,stageCueColors,picturePhaseLineIds} from '../../src/clipmentor/blueprint-picture-notices';
@@ -42,7 +43,18 @@ const recentSourceFrames=new Map<string,Buffer>();
 const SOURCE_FRAME_CACHE_BYTES=24*1024*1024;
 let recentSourceFrameBytes=0;
 
-type FrameBatch=Map<string,Buffer>;
+const frameParallelism=Math.min(3,availableParallelism());
+const sourceFrameLimiter=new TaskLimiter(frameParallelism);
+type FrameBatch=Map<string,Promise<Buffer>>;
+
+/** Keep selection order and settle any running extractions before their caller removes the scratch files. */
+async function* orderedFrameBatches<T,R>(items:readonly T[],read:(item:T)=>Promise<R>){
+ for(let i=0;i<items.length;i+=frameParallelism){
+  const slice=items.slice(i,i+frameParallelism);
+  const results=await Promise.allSettled(slice.map(read));
+  for(const [index,result] of results.entries())yield {item:slice[index],result};
+ }
+}
 async function sourceFrameBytes(batch:FrameBatch,key:string,file:string,seconds:number,temp:string,crop?:ReviewBoardRow['crop'],signal?:AbortSignal,onReuse?:()=>void){
  signal?.throwIfAborted();
  const cacheKey=JSON.stringify([key,seconds,crop]);
@@ -55,16 +67,21 @@ async function sourceFrameBytes(batch:FrameBatch,key:string,file:string,seconds:
   onReuse?.();
   return cached;
  }
- const path=join(temp,key+'.jpg');
- await extractOneFrame(file,sourceFrameSeekMs(seconds*1000),path,false,crop,signal);
- const frame=await readFile(path);
- batch.set(cacheKey,frame);
- return frame;
+ const extraction=sourceFrameLimiter.run(async()=>{
+  signal?.throwIfAborted();
+  const path=join(temp,hash(cacheKey)+'.jpg');
+  await extractOneFrame(file,sourceFrameSeekMs(seconds*1000),path,false,crop,signal);
+  return readFile(path);
+ });
+ batch.set(cacheKey,extraction);
+ try{return await extraction;}
+ catch(error){batch.delete(cacheKey);throw error;}
 }
 
 /** Publish reusable pixels only after verifying every input in the batch. */
-function publishSourceFrames(batch:FrameBatch){
- for(const [cacheKey,frame] of batch){
+async function publishSourceFrames(batch:FrameBatch){
+ for(const [cacheKey,result] of batch){
+  const frame=await result;
   if(frame.length>SOURCE_FRAME_CACHE_BYTES||recentSourceFrames.has(cacheKey))continue;
   while(recentSourceFrameBytes+frame.length>SOURCE_FRAME_CACHE_BYTES){
    const oldest=recentSourceFrames.entries().next().value!;
@@ -90,14 +107,17 @@ export async function blueprintSourceSample(doc:ProjectDoc,frames:readonly numbe
  const temp=await mkdtemp(join(tmpdir(),'blueprint-author-pictures-'));
  const batch:FrameBatch=new Map();
  try{
-  for(const frame of frames){
-   const bytes=await sourceFrameBytes(batch,hash(source.sourceContentHash+':'+frame),file,frame/source.fps,temp,undefined,signal,()=>cacheHits++);
+  const requests=orderedFrameBatches(frames,frame=>
+   sourceFrameBytes(batch,hash(source.sourceContentHash+':'+frame),file,frame/source.fps,temp,undefined,signal,()=>cacheHits++));
+  for await(const {item:frame,result} of requests){
+   if(result.status==='rejected')throw result.reason;
+   const bytes=result.value;
    encodedBytes+=4*Math.ceil(bytes.length/3);
    if(encodedBytes>8*1024*1024)return;
    pictures.set(frame,{bytes,sha256:hash(bytes)});
   }
   if(await sha256File(file).catch(()=>undefined)!==source.sourceContentHash)return;
-  publishSourceFrames(batch);
+  await publishSourceFrames(batch);
   return {pictures,cacheHits,encodedBytes,elapsedMs:Math.round(performance.now()-started)};
  }finally{await rm(temp,{recursive:true,force:true});}
 }
@@ -395,10 +415,11 @@ export async function blueprintReviewPictures(doc:ProjectDoc,signal?:AbortSignal
   let encodedBytes=0;
   const batch:FrameBatch=new Map();
   try{
-   for(const {frame,...selection} of [...required,...context]){
-    let bytes:Buffer;
-    try{bytes=await sourceFrameBytes(batch,frame.key,file,frame.seekSeconds??frame.seconds,temp,undefined,signal);}
-    catch(error){if(!selection.contextOnly||signal?.aborted)throw error;continue;}
+   const requests=orderedFrameBatches([...required,...context],({frame})=>
+    sourceFrameBytes(batch,frame.key,file,frame.seekSeconds??frame.seconds,temp,undefined,signal));
+   for await(const {item:{frame,...selection},result} of requests){
+    if(result.status==='rejected'){if(!selection.contextOnly||signal?.aborted)throw result.reason;continue;}
+    const bytes=result.value;
     encodedBytes+=4*Math.ceil(bytes.length/3);
     if(encodedBytes>8*1024*1024)break;
     pictures.push({...selection,seconds:frame.seconds,shortLabel:selection.contextOnly?undefined:frame.selection?.shortLabel,
@@ -408,7 +429,7 @@ export async function blueprintReviewPictures(doc:ProjectDoc,signal?:AbortSignal
    if(await sha256File(file).catch(()=>undefined)!==source.sourceContentHash)
     throw new BlueprintReviewSourceError('审核取帧期间原片已变化');
   }
-  publishSourceFrames(batch);
+  await publishSourceFrames(batch);
   return pictures.length>=required.length?pictures:[];
  }finally{await rm(temp,{recursive:true,force:true});}
 }
@@ -429,25 +450,52 @@ export async function renderReviewBoards(input:BoardInput,outDir:string,variant?
   const asset=assets.get(row.asset_id);if(!asset||asset.sourceContentHash!==row.asset_hash)fail('图片或原片身份不一致: '+row.asset_id);
   if(typeof asset.src!=='string'||![asset.width??576,asset.height??1024].every(n=>Number.isFinite(n)&&n>0))fail('素材地址或尺寸无效: '+row.asset_id);
   let file:string|null=null;if(asset.src.startsWith('/media/uploads/')){const name=asset.src.slice('/media/uploads/'.length);if(!isSafeUploadName(name))fail('非法本地素材路径');file=input.mediaDir?join(resolve(input.mediaDir),name):resolveUploadFile(name);}
-  if(!file)fail('本地原片/图片不存在: '+row.asset_id);try{if(await sha256File(file)!==row.asset_hash)fail('素材哈希不一致: '+row.asset_id);}catch{fail('本地原片/图片缺失或哈希不一致: '+row.asset_id);}files.set(row.asset_id,file);checked.set(file,row.asset_hash);
+  if(!file)fail('本地原片/图片不存在: '+row.asset_id);
+  const digest=checked.get(file)??await sha256File(file).catch(()=>undefined);
+  if(digest!==row.asset_hash)fail('本地原片/图片缺失或哈希不一致: '+row.asset_id);
+  files.set(row.asset_id,file);
+  checked.set(file,digest);
  }
  const temp=await mkdtemp(join(tmpdir(),'blueprint-board-')),cache=new Map<string,Buffer>(),sheets=new Map<string,string>();
  const batch:FrameBatch=new Map();
- async function frameBytes(key:string,row:ReviewBoardRow,seconds:number,crop?:ReviewBoardRow['crop']){
+ const pending=new Map<string,Promise<Buffer>>();
+ async function frameBytes(key:string,row:ReviewBoardRow,seconds:number,crop?:ReviewBoardRow['crop']):Promise<Buffer>{
   const cached=cache.get(key);if(cached)return cached;
-  const bytes=await sourceFrameBytes(batch,key,files.get(row.asset_id)!,seconds,temp,crop);
-  cache.set(key,bytes);
-  return bytes;
+  const existing=pending.get(key);
+  if(existing){
+   try{return await existing;}
+   catch{return frameBytes(key,row,seconds,crop);}
+  }
+  const extraction=sourceFrameBytes(batch,key,files.get(row.asset_id)!,seconds,temp,crop);
+  pending.set(key,extraction);
+  try{
+   const bytes=await extraction;
+   cache.set(key,bytes);
+   return bytes;
+  }finally{pending.delete(key);}
  }
  try{
-  for(const plan of plans){const begun=performance.now();for(const row of plan.rows){
+  for(const plan of plans){const begun=performance.now();
+  const requests=orderedFrameBatches(plan.rows,async row=>{
+   if(row.deliveryLayout)return;
+   // Frame times are fixed by the plan. Layouts still render and attach in plan order.
+   return Promise.allSettled(row.frames.map(sample=>frameBytes(sample.key,row,sample.seekSeconds??sample.seconds,row.crop)));
+  });
+  for await(const {item:row,result} of requests){
    if(row.deliveryLayout&&row.frames.length&&!cache.has(row.frames[0].key)){
     const frames=await renderDeliveryLayoutFrames(row.deliveryLayout,{
      resolve:name=>input.mediaDir?join(resolve(input.mediaDir),name):resolveUploadFile(name),hash:sha256File});
     row.frames.forEach((sample,index)=>cache.set(sample.key,frames[index]));
    }
    try{
-    for(const sample of row.frames)sample.jpeg=(await frameBytes(sample.key,row,sample.seekSeconds??sample.seconds,row.crop)).toString('base64');
+    if(result.status==='rejected')throw result.reason;
+    const prefetched=result.value;
+    for(const [index,sample] of row.frames.entries()){
+     const frame=prefetched?.[index];
+     if(frame?.status==='rejected')throw frame.reason;
+     const bytes=frame?.value??await frameBytes(sample.key,row,sample.seekSeconds??sample.seconds,row.crop);
+     sample.jpeg=bytes.toString('base64');
+    }
    }catch(error){
     if(view!=='human'||!row.replayFrames)throw error;
     row.frames=[];
@@ -467,7 +515,7 @@ export async function renderReviewBoards(input:BoardInput,outDir:string,variant?
    }
   }plan.elapsed_ms=performance.now()-begun;}
   await input.assertUnchanged();for(const [file,expected]of checked)if(await sha256File(file)!==expected)fail('生成中素材已变化');
-  publishSourceFrames(batch);
+  await publishSourceFrames(batch);
   const artifacts=plans.map(plan=>{const began=performance.now(),html=view==='human'?humanReviewBoardPage(plan,data,lint,input.bindings??[prepared.doc],input.visualReferences,input.embedded,input.teachingExcerptUnit,input.narrationDecisions,input):blueprintReviewBoardPage(plan);plan.elapsed_ms+=performance.now()-began;if(Buffer.byteLength(html)>32_000_000)fail('单文件HTML超限');const safe=(s:string)=>s.replace(/[^\p{L}\p{N}_-]/gu,'_').slice(0,100);return{plan,html,path:join(resolve(outDir),`审片板-${safe(plan.candidate_id)}-${safe(plan.variant)}.html`)};});
   if(new Set(artifacts.map(a=>a.path)).size!==artifacts.length)fail('输出文件名冲突');
   await mkdir(outDir,{recursive:true});const staged:string[]=[];try{for(const a of artifacts){const began=performance.now();const path=a.path+'.'+hash(String(Math.random())).slice(0,12)+'.tmp';staged.push(path);await writeFile(path,a.html,{flag:'wx'});a.plan.elapsed_ms+=performance.now()-began;}await input.assertUnchanged();for(const [i,a]of artifacts.entries())await rename(staged[i],a.path);}finally{for(const path of staged)await rm(path,{force:true});}
