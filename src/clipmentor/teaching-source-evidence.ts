@@ -1,4 +1,11 @@
 import type {ClipMentorAnalysis} from './analysis';
+import type {ProjectDoc} from '../editor/types';
+
+export function hasCurrentTeachingSource(doc:ProjectDoc, assetId=doc.clipMentorAnalysis?.source.asset_id){
+ const source=doc.clipMentorAnalysis?.source;
+ return !!source?.sourceContentHash && source.asset_id===assetId && doc.assets.some(asset=>
+  asset.id===assetId && asset.kind==='video' && asset.sourceContentHash===source.sourceContentHash);
+}
 
 export function teachingSourceEvidence(analysis:ClipMentorAnalysis){
  const observations=new Map(analysis.observations?.map(observation=>[observation.observation_id,observation]));
@@ -25,9 +32,9 @@ export function teachingSourceEvidence(analysis:ClipMentorAnalysis){
 }
 
 /** Locations suitable for showing a visual difference. Speech can still support a spoken claim. */
-export function teachingVisualWindows(analysis:ClipMentorAnalysis) {
+export function teachingVisualWindows(analysis:ClipMentorAnalysis, evidence=teachingSourceEvidence(analysis)) {
  const windows=new Map<string,readonly [number,number]>();
- for(const item of teachingSourceEvidence(analysis)){
+ for(const item of evidence){
   if(item.kind==='visible_action')windows.set(item.id,item.range);
  }
  const returned=new Map(analysis.observations?.filter(item=>item.status==='images_returned'&&item.source_hash===analysis.source.sourceContentHash)

@@ -538,6 +538,7 @@ export function validateProductionInput(v:ProductionInput){
    ||generation.referenceRules!==undefined&&generation.referenceRules!=='registered-v1'
    ||generation.spokenReview!==undefined&&generation.spokenReview!=='blind-v1'&&!usesThreeTeachingLayers(generation.spokenReview)
    ||generation.visualReview!==undefined&&generation.visualReview!=='candidate-frames-v1'
+   ||generation.authorEvidence!==undefined&&generation.authorEvidence!=='scoped-source-v1'
    ||generation.analysisRegistration!==undefined&&generation.analysisRegistration!=='source-breakdown-v1'
    ||generation.revisitPolicy!==undefined&&generation.revisitPolicy!=='picture-phases-v1'
    ||generation.creatorRules!==undefined&&generation.creatorRules!=='creator-teaching-v1'&&generation.creatorRules!=='creator-teaching-v2'&&generation.creatorRules!=='creator-teaching-v3'

@@ -58,18 +58,31 @@ export function sourceReviewRanges(a: ClipMentorAnalysis): Array<[number, number
   return scope?.kind === 'local_ranges' ? scope.source_ranges : [[0, a.source.duration_seconds]];
 }
 
+// Adjacent parts of a single registered interval have no excluded time between them.
+export function mergeSourceRanges(ranges: Array<[number, number]>) {
+  const merged: Array<[number, number]> = [];
+  for (const range of ranges.slice().sort((a, b) => a[0] - b[0])) {
+    const last = merged.at(-1);
+    if (last && range[0] <= last[1]) last[1] = Math.max(last[1], range[1]);
+    else merged.push([...range]);
+  }
+  return merged;
+}
+
+/** A source-bound ASR attachment takes precedence over legacy project transcripts. */
+export function registeredTranscriptStreams(a: ClipMentorAnalysis) {
+  const transcription = a.source_transcription;
+  return transcription ? (transcription.source_hash === a.source.sourceContentHash
+    ? [{ source_id: transcription.operation_id, status: transcription.status, provider: transcription.model, words: transcription.words }] : []) : a.transcripts;
+}
+
 /** Add original facts/speech from the review scope, including those not selected as points.
  * No WHY entries, author verdicts, old reviews or reference answers enter this context.
  * Transcript words are compacted into <=32-word passages, once in source_evidence.
  */
 export function buildSourceContext(a: ClipMentorAnalysis, ranges: Array<[number, number]>, pool: SourceEvidence[]): SourceContext {
-  const merged: Array<[number, number]> = [];
-  for (const range of ranges.slice().sort((a, b) => a[0] - b[0])) {
-    if (!validRange(range) || range[1] > a.source.duration_seconds) throw new Error('source_context_range_invalid');
-    const last = merged.at(-1);
-    if (last && range[0] <= last[1]) last[1] = Math.max(last[1], range[1]);
-    else merged.push([...range]);
-  }
+  if(ranges.some(range=>!validRange(range)||range[1]>a.source.duration_seconds))throw new Error('source_context_range_invalid');
+  const merged=mergeSourceRanges(ranges);
   if (!merged.length) throw new Error('source_context_range_missing');
   const ids = new Set<string>();
   const add = (e: SourceEvidence) => {
@@ -86,11 +99,8 @@ export function buildSourceContext(a: ClipMentorAnalysis, ranges: Array<[number,
     if(e.kind==='original_claim'&&e.observation_method==='saved_source_video_model_receipt'&&e.call_status==='succeeded') modelSpeech=true;
     add({ evidence_id: e.evidence_id, observation: `[${e.kind}; ${e.status}] ${e.text}`, time_seconds: times });
   }
-  const transcription = a.source_transcription;
-  const streams = transcription ? (transcription.source_hash === a.source.sourceContentHash
-    ? [{ source_id: transcription.operation_id, status: transcription.status, provider: transcription.model, words: transcription.words }] : []) : a.transcripts;
   let speech = false;
-  for (const stream of streams) {
+  for (const stream of registeredTranscriptStreams(a)) {
     const words = stream.words.filter(w => text(w.text) && Number.isFinite(w.start_seconds) && Number.isFinite(w.end_seconds)
       && w.start_seconds >= 0 && w.end_seconds >= w.start_seconds && w.end_seconds <= a.source.duration_seconds
       && merged.some(r => overlaps(r, w.end_seconds === w.start_seconds ? [w.start_seconds] : [w.start_seconds, w.end_seconds]))).sort((a, b) => a.start_seconds - b.start_seconds);

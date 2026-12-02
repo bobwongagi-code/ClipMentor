@@ -4,6 +4,9 @@ import {isDeepStrictEqual} from 'node:util';
 import Ajv from 'ajv';
 import type {AgentToolSchema} from '../../src/agent/tool-schema';
 import type {ProjectDoc} from '../../src/editor/types';
+import type {ClipMentorAnalysis} from '../../src/clipmentor/analysis';
+import {teachingWindowIntersection} from '../../src/clipmentor/teaching-layers';
+import {hasCurrentTeachingSource,teachingVisualWindows} from '../../src/clipmentor/teaching-source-evidence';
 import {labelTranslationsShape} from '../../src/clipmentor/author-translations';
 import {originalPlaybackRanges, rangesCover} from '../../src/clipmentor/source-breakdown';
 import {teachingCaptionLines} from './production-teaching-edits';
@@ -81,16 +84,31 @@ type Draft = {lines: DraftLine[]; phases: Picture[]; original_cue: Cue; conclusi
 type References = (name: string, args: Row, id: string) => {args: Row; failure?: Row; operation?: string; stop?: () => void};
 
 const inspectWindow = shape({group:choice,window_choice:choice});
-const validateWindow = new Ajv({strict:false}).compile(inspectWindow);
+const scopedInspectWindow = shape({...inspectWindow.properties,sample:{const:'boundaries',
+  description:'Show the first and last frame inside this window. A registered still is shown once.'}},inspectWindow.required);
+const windowValidator = new Ajv({strict:false});
+const validateWindow = windowValidator.compile(inspectWindow);
+const validateScopedWindow = windowValidator.compile(scopedInspectWindow);
 const previewNote = 'Use view_asset_frames with group and window_choice to see this registered window’s actual entry and key frame. '
  +'This is a frame sample. Check continuous source when order or motion matters.';
 
-export function firstCopyFrameSchema(schema:AgentToolSchema):AgentToolSchema {
+export function firstCopyFrameSchema(schema:AgentToolSchema,scopedWindowEvidence=false):AgentToolSchema {
   const input=schema.input_schema;
-  return {...schema,description:[schema.description,previewNote].join('\n'),
-    input_schema:{...input,properties:{...input.properties,...inspectWindow.properties},
+  const window=scopedWindowEvidence?scopedInspectWindow:inspectWindow;
+  const description=[schema.description,previewNote].join('\n')+(scopedWindowEvidence?' With group and window_choice, pass sample="boundaries" for the first and last frame inside the window.':'');
+  return {...schema,description,
+    input_schema:{...input,properties:{...input.properties,...window.properties},
       allOf:[...(Array.isArray(input.allOf)?input.allOf:[]),
-        {if:{anyOf:[{required:['group']},{required:['window_choice']}]},then:inspectWindow}]}};
+        {if:{anyOf:Object.keys(window.properties).map(key=>({required:[key]}))},then:window}]}};
+}
+
+export function firstCopyPreviewFrames(range:Range,fps:number,duration:number,boundaries=false) {
+  const {first}=movingWindowFrameBounds(range,fps);
+  const still=range[0]===range[1];
+  // A frame which starts before a fractional exit is still inside the shot.
+  const key=boundaries&&!still?Math.ceil(range[1]*fps-1e-8)-1:contextReviewFrame(range,fps,duration,true);
+  if(key===undefined||(boundaries&&!still&&(key<first||key/fps>=duration||key/fps>=range[1])))return [];
+  return still||first===key?[key]:[first,key];
 }
 
 type RequiredViews={decisionId:string;views:readonly SourceReviewView[]};
@@ -188,9 +206,63 @@ function focusPicture(window:Window, shortLabel:{ms:string;zh:string}|null, fps:
   }};
 }
 
-function firstCopyChoices(doc: ProjectDoc, groups: ReturnType<typeof groupChoices>) {
+// A paragraph registered to a segment can describe several different shots.
+function windowEvidenceIndex(analysis:ClipMentorAnalysis) {
+  const visual=teachingVisualWindows(analysis);
+  const externalImport=analysis.audit.some(event=>event.action==='native_blueprint_import'&&event.actor.executor==='external_planner');
+  const byId=new Map(analysis.evidence.map(entry=>[entry.evidence_id,entry]));
+  const index=new Map<string,{text:string;range:readonly [number,number];samples?:number[];archived?:boolean}>();
+  for(const entry of analysis.evidence){
+    if(entry.kind!=='visible_action'&&entry.kind!=='source_frame')continue;
+    const images=entry.supporting_evidence_ids.filter(id=>byId.get(id)?.kind==='source_frame');
+    // Imported whole-video observations in older projects predate host receipts.
+    // Preserve them as dated planning context, never as proof at the current cut.
+    const archived=externalImport&&entry.kind==='visible_action'&&entry.call_status==='succeeded'
+      &&entry.status==='model_observed_source_not_independent_quality_approval'
+      &&entry.observation_method==='full_original_mp4_with_synchronized_audio_5fps_model_observation'
+      &&!!entry.observation_id&&entry.source_ids.includes(entry.observation_id)&&!entry.supporting_evidence_ids.length;
+    const range=visual.get(entry.evidence_id)??(archived?entry.source_range_seconds:undefined);
+    if(!range||!range.every(Number.isFinite)||range[0]<0||range[1]>analysis.source.duration_seconds||range[0]>range[1])continue;
+    const samples=images.flatMap(id=>{const point=visual.get(id);return point?[point[0]]:[];});
+    if(samples.length!==images.length)continue;
+    if(!samples.length&&range[0]===range[1])samples.push(range[0]);
+    index.set(entry.evidence_id,{text:entry.text,range,...(samples.length?{samples}:{}),...(archived?{archived:true}:{})});
+  }
+  return {index,byId};
+}
+
+function scopedWindowFacts(window:Window,points:Group['points'],source:ReturnType<typeof windowEvidenceIndex>|undefined) {
+  if(!source)return {point_choices:[],...(!window.still?{visible:[]}:{})};
+  const {index,byId}=source;
+  const matching=new Set<string>();
+  const visible:string[]=[];
+  const surrounding:Array<{text:string;source_range_seconds:readonly [number,number];sampled_in_window?:number[];historical_candidate?:true}>=[];
+  for(const id of new Set(window.segments.flatMap(segment=>segment.visible_evidence_ids))){
+    const entry=index.get(id);
+    if(!entry)continue;
+    const inWindow=entry.samples?.filter(t=>teachingWindowIntersection(window.seconds,[t,t]));
+    if(inWindow?!inWindow.length:!teachingWindowIntersection(window.seconds,entry.range))continue;
+    matching.add(id);
+    if(window.still)continue;
+    const [a,b]=window.seconds;
+    if(!entry.archived&&!inWindow&&a<=entry.range[0]&&entry.range[1]<=b)visible.push(entry.text);
+    else surrounding.push({text:entry.text,source_range_seconds:entry.range,...(inWindow?{sampled_in_window:inWindow}:{}),...(entry.archived?{historical_candidate:true as const}:{})});
+  }
+  const point_choices=points.filter(p=>{
+    if(p.treatment==='omit'||!window.points.some(point=>point.point_id===p.point_id))return false;
+    const visualIds=p.point?.teaching_basis?.evidence_ids.filter(id=>{
+      const kind=byId.get(id)?.kind;
+      return !kind||kind==='visible_action'||kind==='source_frame';
+    })??[];
+    return !visualIds.length||visualIds.some(id=>matching.has(id));
+  }).map(p=>p.choice);
+  return {point_choices,...(!window.still?{visible}:{}),...(surrounding.length?{surrounding_observations:surrounding}:{})};
+}
+
+function firstCopyChoices(doc: ProjectDoc, groups: ReturnType<typeof groupChoices>, scopedWindowEvidence:boolean) {
   const evidence = new Map(doc.clipMentorAnalysis?.evidence.map(item => [item.evidence_id, item.text]));
   const source=doc.clipMentorAnalysis?.source;
+  const windowEvidence=scopedWindowEvidence&&doc.clipMentorAnalysis&&hasCurrentTeachingSource(doc)?windowEvidenceIndex(doc.clipMentorAnalysis):undefined;
   return groups.map(({unit, group, windows, points, views, originalChoices}) => ({
     group, unit_id: unit.unit_id, original_playback_choices: originalChoices,
     points: points.map(({choice, point_id, treatment, point}) =>
@@ -205,8 +277,9 @@ function firstCopyChoices(doc: ProjectDoc, groups: ReturnType<typeof groupChoice
     windows: windows.map(({segments, seconds, original, explanation, points: related, still, openingUnderlay}, index) => ({
       choice: index + 1, seconds, original, ...(openingUnderlay ? {opening_underlay:true} : {}), explanation:explanation&&!still,
       ...(still?{detail_only:'still'}:explanation?{detail_choices:detailChoices(groups[group-1],windows[index])}:{}),
-      point_choices: points.filter(p => related.some(entry => entry.point_id === p.point_id)).map(p => p.choice),
-      ...(!still?{visible:[...new Set(segments.flatMap(s => s.visible_evidence_ids))].map(id => evidence.get(id)).filter(Boolean)}:{}),
+      ...(scopedWindowEvidence?scopedWindowFacts(windows[index],points,windowEvidence):{
+        point_choices: points.filter(p => related.some(entry => entry.point_id === p.point_id)).map(p => p.choice),
+        ...(!still?{visible:[...new Set(segments.flatMap(s => s.visible_evidence_ids))].map(id => evidence.get(id)).filter(Boolean)}:{})}),
     })),
   }));
 }
@@ -237,16 +310,20 @@ const firstCopyModelDescription = [
   'List phases in playback order.',
 ].join('\n');
 
-export function firstCopySchemaForModel(schema: AgentToolSchema, endings:ConfirmedEndings={}, listenerDraft=false): AgentToolSchema {
+export function firstCopySchemaForModel(schema: AgentToolSchema, endings:ConfirmedEndings={}, listenerDraft=false, scopedWindowEvidence=false): AgentToolSchema {
   if (schema.name !== tool) return schema;
   const audiences=Object.keys(endings);
   const item=audiences.length?{...delivery,required:delivery.required.filter(key=>key!=='line'),
     allOf:[{if:{properties:{section_id:{not:{enum:audiences}}}},then:{required:['line']}}]}:delivery;
-  const copyRecord=audiences.length?{...record,properties:{...record.properties,delivery_sections:list(item,1)}}:record;
+  const detailUse='Only an explanation phase with a sentence may use detail_choices. On original playback omit detail or send an empty array, including when that window is also available for explanation.';
+  const scopedPhase={...phase,description:detailUse,anyOf:[{required:['sentence']},{properties:{detail:{maxItems:0}}}]};
+  const copyRecord={...record,properties:{...record.properties,...(audiences.length?{delivery_sections:list(item,1)}:{}),
+    ...(scopedWindowEvidence?{phases:{...record.properties.phases as Row,items:scopedPhase}}:{})}};
   const contract={...firstCopySchema,properties:{...firstCopySchema.properties,record:copyRecord}};
   const description=audiences.length?firstCopyModelDescription.replace(describeFirstCopyFields(firstCopySchema),describeFirstCopyFields(contract))
     +'\n'+audiences.join('、')+' 的 line 由宿主从确认稿填入。其他交付段仍须提交 line。':firstCopyModelDescription;
-  return {...schema, description: description+(listenerDraft
+  return {...schema, description: description+(scopedWindowEvidence?'\n'+scopedPhase.description+
+    '\nSurrounding observations describe their registered interval; sampled_in_window marks only the instants seen. Choose a registered still for a single moment, or use view_asset_frames with group, window_choice and sample="boundaries" to check both ends before describing a moving shot.':'')+(listenerDraft
     ?'\nWrite what the creator hears in lines[].narration_ms. Put directions for the editor in phases[].picture.':''),
     input_schema: {type: 'object', properties: {...schema.input_schema.properties, ...firstCopySchema.properties,
       action: {type: 'string', enum: [copy, 'import', 'revise', 'append', 'set_source_breakdown']},
@@ -259,17 +336,21 @@ export function firstCopySchemaForModel(schema: AgentToolSchema, endings:Confirm
       ]}};
 }
 
-export function firstCopyAuthor(getDoc: () => ProjectDoc, required?:RequiredViews, endings:ConfirmedEndings={}) {
+export function firstCopyAuthor(getDoc: () => ProjectDoc, required?:RequiredViews, endings:ConfirmedEndings={}, scopedWindowEvidence=false) {
   const doc = getDoc();
   const groups = structuredClone(groupChoices(doc,required));
   const source = structuredClone(doc.clipMentorAnalysis?.source);
   const groupId = (args: Row) => groups[Number(args.group) - 1]?.unit.unit_id
     ?? groups.find(({unit}) => unit.unit_id === args.id)?.unit.unit_id;
   return {
-    choices: firstCopyChoices(doc, groups),
+    choices: firstCopyChoices(doc, groups,scopedWindowEvidence),
     groupId,
+    isWindowRequest(args:Row){
+      return Object.hasOwn(args,'group')||Object.hasOwn(args,'window_choice')||(scopedWindowEvidence&&Object.hasOwn(args,'sample'));
+    },
     async inspectWindow(args:Row,signal:AbortSignal){
-      if(!validateWindow(args))return {error:'请只填本组 group 和 window_choice。'};
+      if(!(scopedWindowEvidence?validateScopedWindow:validateWindow)(args))return {error:scopedWindowEvidence
+        ?'请选本组 group 和 window_choice。查看首尾可另填 sample="boundaries"。':'请只填本组 group 和 window_choice。'};
       const group=groups[Number(args.group)-1];
       const index=Number(args.window_choice)-1;
       const selected=group?.windows[index];
@@ -279,14 +360,13 @@ export function firstCopyAuthor(getDoc: () => ProjectDoc, required?:RequiredView
         ||!liveGroup.windows.some(window=>isDeepStrictEqual(window,selected))||!isDeepStrictEqual(live.clipMentorAnalysis?.source,doc.clipMentorAnalysis?.source))
         return {error:'请选择当前组登记的窗口。'};
       const source=live.clipMentorAnalysis!.source;
-      const {first}=movingWindowFrameBounds(selected.seconds,source.fps);
-      const key=contextReviewFrame(selected.seconds,source.fps,source.duration_seconds,true);
-      if(key===undefined)return {error:'该窗口内没有可显示的原片帧。'};
-      const frames=selected.still?[key]:[...new Set([first,key])];
+      const boundaries=args.sample==='boundaries';
+      const frames=firstCopyPreviewFrames(selected.seconds,source.fps,source.duration_seconds,boundaries);
+      if(!frames.length)return {error:'该窗口内没有可显示的原片帧。'};
       const sample=await blueprintSourceSample(live,frames,signal);
       if(!sample)return {error:'暂时无法读取已登记的原片帧。'};
       return {group:group.group,window_choice:index+1,assetId:source.asset_id,source_range_seconds:selected.seconds,
-        frames:frames.map(frame=>({frame,sourceTimeMs:frame/source.fps*1000,role:selected.still?'定格':frame===first?'实际入点':'标注预览帧',
+        frames:frames.map((frame,index)=>({frame,sourceTimeMs:frame/source.fps*1000,role:selected.still?'定格':index===0?'实际入点':boundaries?'窗内末帧':'标注预览帧',
           sha256:sample.pictures.get(frame)!.sha256})),
         __images:frames.map(frame=>({frame,base64:sample.pictures.get(frame)!.bytes.toString('base64')}))};
     },

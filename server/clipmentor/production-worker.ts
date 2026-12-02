@@ -1,4 +1,4 @@
-import {teachingVisualWindows} from '../../src/clipmentor/teaching-source-evidence';
+import {hasCurrentTeachingSource,teachingSourceEvidence,teachingVisualWindows} from '../../src/clipmentor/teaching-source-evidence';
 import {groupTeachingLayers,teachingLayerQuestions} from '../../src/clipmentor/teaching-layers';
 import {applyEndingWords,inheritedEndingWords} from './production-ending-copy';
 import {intactAsset} from './material-intake';
@@ -30,7 +30,7 @@ import {createHash} from 'node:crypto';
 import {digestValue} from '../agent-runs/store-values';
 import teachingPurpose from '../../src/agent/skills/clipmentor/references/teaching-purpose.json';
 import {analogyEvidenceWriteFailure,approvedTeachingSelection,boundNarrationCriterion,checkTeachingBaseline,confirmedTeachingDigest,creatorPictureReview,interruptedClosingPlanUnit,newlyChangedTeaching,qualifiedTeachingDigest,retireTeachingDrafts,staleRebuiltTeaching,teachingBaselineSource,teachingDraftPointersDigest,
- waitingOnTeachingPicture,locatedBalanceFinding,confirmedTeachingIssue,teachingPointGaps,teachingRebuild,unchangedRejectedTeaching,unchangedWholeFilmTeaching,wholeFilmIssue,type BaselineReview,type TeachingRebuild,teachingSourceEvidence} from './production-teaching-baseline';
+ waitingOnTeachingPicture,locatedBalanceFinding,confirmedTeachingIssue,teachingPointGaps,teachingRebuild,unchangedRejectedTeaching,unchangedWholeFilmTeaching,wholeFilmIssue,type BaselineReview,type TeachingRebuild} from './production-teaching-baseline';
 import {migrateProjectDoc} from '../../src/persist/projectStore';
 import {revisionOf} from '../../src/agent/external-edit-session';
 import {createRun,flushRunPersistence} from '../agent-runs/store';
@@ -46,7 +46,7 @@ import {confirmedOpeningResultsMatch,deliveryPictureBindings,newContactNarration
 import {deliverySectionsFromDoc,openingMaxLineCharacters,openingPerformanceHeadlines} from '../../src/clipmentor/delivery-bindings';
 import {currentPicturePhases,picturePhaseIssueCode,picturePhaseLineIds} from '../../src/clipmentor/blueprint-picture-notices';
 import {copyPreparationReady,checkSourceBreakdown,isSourceBreakdown,prepareSourceBreakdownWrite} from '../../src/clipmentor/source-breakdown';
-import {completedSourceEvidenceOperations,importProductionSourceEvidence,productionEvidenceInspection,productionSourceObservationAllowed,productionReviewObservation,verifiedUnavailableSourceObservation} from './production-source-evidence';
+import {completedSourceEvidenceOperations,importProductionSourceEvidence,productionEvidenceInspection,writingSourceSegments,productionSourceObservationAllowed,productionReviewObservation,verifiedUnavailableSourceObservation} from './production-source-evidence';
 import {invalidateChangedReviews,isClipMentorAnalysis} from '../../src/clipmentor/analysis';
 import {isExternalReadTool,isExternalServerDirectTool} from '../../src/agent/external-tool-policy';
 import {resolveUploadFile} from '../media-dir';
@@ -1423,7 +1423,8 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
    ?{decisionId:registeredTopics.reviewViewsDecisionId,views:registeredTopics.reviewViews}:undefined;
   const inheritedEndings=panelDraft&&task.stage==='blueprint'&&!task.feedbackUsed&&(!repairScope||writingFirstCopy)
    ?inheritedEndingWords(editor.getDoc(),task.input):{};
-  const firstCopy=writingFirstCopy?firstCopyAuthor(editor.getDoc,requiredViews,inheritedEndings):undefined;
+  const scopedAuthorEvidence=task.input.blueprintGeneration?.authorEvidence==='scoped-source-v1';
+  const firstCopy=writingFirstCopy?firstCopyAuthor(editor.getDoc,requiredViews,inheritedEndings,scopedAuthorEvidence):undefined;
   let storyboardMenu=panelDraft&&task.stage==='blueprint'&&(!repairScope||writingFirstCopy)&&!editTargets&&!pictureOnlyRepair
    &&panelScope?.audience!=='new_contact'&&!await currentCreatorDocument(editor.getDoc())
    ?storyboardRowMenu(editor.getDoc()):undefined;
@@ -1596,8 +1597,8 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
       return {...selected,input_schema:{...selected.input_schema,properties:{...fields,
        boardPart:{...part,enum:[...part.enum,'draft_rows'],description:part.description+' draft_rows lists the editable rows of the separate creator Storyboard.'}}}};
      }
-     if(firstCopy&&schema.name==='view_asset_frames')return firstCopyFrameSchema(selected);
-     if(firstCopy)return firstCopySchemaForModel(selected,inheritedEndings,task.input.blueprintGeneration?.spokenReview==='three-layers-v5');
+     if(firstCopy&&schema.name==='view_asset_frames')return firstCopyFrameSchema(selected,scopedAuthorEvidence);
+     if(firstCopy)return firstCopySchemaForModel(selected,inheritedEndings,task.input.blueprintGeneration?.spokenReview==='three-layers-v5',scopedAuthorEvidence);
      if(!writableUnits||schema.name!=='revise_clipmentor_analysis')return selected;
      const prior=selected.input_schema.allOf;
      return {...selected,input_schema:{...selected.input_schema,allOf:[...(Array.isArray(prior)?prior:[]),{
@@ -1620,7 +1621,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
       storyboardReads.add(id);
       return {args:{view:'storyboard',boardPart:'summary'}};
      }
-     if(firstCopy&&name==='view_asset_frames'&&(Object.hasOwn(args,'group')||Object.hasOwn(args,'window_choice')))return {args};
+     if(firstCopy&&name==='view_asset_frames'&&firstCopy.isWindowRequest(args))return {args};
      if(firstCopy&&name==='revise_clipmentor_analysis')
       return firstCopy.resolve(args,id,taskData.actor,task.input.voice,referenceSelection?.resolveReferences);
      if(name==='revise_clipmentor_analysis')args=applyEndingWords(args,inheritedEndings,false);
@@ -1642,7 +1643,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
      return stage.effect('model',`author-${task.attempts.model}`,async()=>null).then(()=>undefined);
     },
     execute:async(name,args,id)=>{
-     if(firstCopy&&name==='view_asset_frames'&&(Object.hasOwn(args,'group')||Object.hasOwn(args,'window_choice')))
+     if(firstCopy&&name==='view_asset_frames'&&firstCopy.isWindowRequest(args))
       return firstCopy.inspectWindow(args,stage.signal);
      if(name==='edit_asset'&&Object.hasOwn(args,'storyboard_row')&&!storyboardRows)
       return {error:'原片分镜行只在当前首稿写入入口可编辑。'};
@@ -1889,11 +1890,15 @@ export async function productionAuthorTaskData(task:ProductionTask,doc:ProjectDo
  const baseline=doc.clipMentorAnalysis?.source_breakdown;
  const {creatorReference:_registeredCopy,...deliveryBindings}=task.input.panelDelivery??{};
  const writingReference=task.stage==='blueprint'&&task.input.panelDelivery?.firstGlanceWriting?approvedSourcePictures(doc,task):undefined;
- const visualWindows=usesBoundTeachingWindows(task.input.blueprintGeneration?.spokenReview)&&doc.clipMentorAnalysis&&['blueprint','analysis'].includes(task.stage)
-  ?teachingVisualWindows(doc.clipMentorAnalysis):undefined;
- const currentVisualDraft=task.stage==='blueprint'&&task.input.blueprintGeneration?.visualReview==='candidate-frames-v1';
  const spokenRule=task.input.blueprintGeneration?.spokenReview;
+ const currentVisualDraft=task.stage==='blueprint'&&task.input.blueprintGeneration?.visualReview==='candidate-frames-v1';
  const listenerBrief=currentVisualDraft&&spokenRule==='three-layers-v5'&&!!task.input.panelDelivery?.firstGlanceWriting;
+ const analysis=doc.clipMentorAnalysis;
+ const teachingEvidence=usesBoundTeachingWindows(spokenRule)&&analysis&&['blueprint','analysis'].includes(task.stage)
+  ?teachingSourceEvidence(analysis):undefined;
+ const visualWindows=analysis&&teachingEvidence?teachingVisualWindows(analysis,teachingEvidence):undefined;
+ const sources=listenerBrief&&analysis&&teachingEvidence&&task.input.blueprintGeneration?.authorEvidence==='scoped-source-v1'
+  &&hasCurrentTeachingSource(doc,task.input.sourceAssetId)?writingSourceSegments(analysis,teachingEvidence):undefined;
  const relationships=task.stage==='blueprint'?creatorNarrationRelationships(frozenTopics&&'guidance' in frozenTopics?frozenTopics.guidance:undefined):undefined;
  const {teaching_repair_scope:_hostRepairScope,...repairContext}=task.repairContext??{};
  return {evidenceInspection:productionEvidenceInspection(doc,task),task:task.input.brief,stage:task.stage,goal,feedback:task.stage==='blueprint'?task.blueprintFeedback??task.feedback??null:task.feedback??null,
@@ -1947,7 +1952,9 @@ export async function productionAuthorTaskData(task:ProductionTask,doc:ProjectDo
      const {filming_choice,omission_loss,...listener}=group;
      const {differences,boundaries}=groupTeachingLayers(baseline!,unit,visualWindows,true);
      const requiredRelationship=confirmedDecision&&relationships?.get(confirmedDecision);
-     return {...listener,omission_loss,buyerQuestions:points.map(point=>({point_id:point.point_id,question:point.buying_concern})),
+     const segmentIds=new Set([...unit.original_segment_ids,...unit.explanation_segment_ids]);
+     const sourceSegments=sources&&Array.from(segmentIds).flatMap(id=>sources.get(id)??[]).sort((a,b)=>a.range[0]-b.range[0]);
+     return {...listener,omission_loss,...(sourceSegments?{sourceSegments}:{}),buyerQuestions:points.map(point=>({point_id:point.point_id,question:point.buying_concern})),
       ...(requiredRelationship?{requiredRelationship}:{}),...(confirmedSpoken.length?{confirmedSpoken}:{}),
       picturePlan:{choice:filming_choice??unit.teaching_selection?.decision,
        focus:unit.teaching_selection?.creator_quality?.still_focus,evidence:differences,boundaries}};
@@ -1960,7 +1967,9 @@ export async function productionAuthorTaskData(task:ProductionTask,doc:ProjectDo
    ...(!listenerBrief&&task.input.panelDelivery?.blueprintQuality==='v1'?{compositionRule:
     '每组选中的 teaching_selection 分开写 decision（她怎么拍，20 字以内）、first_glance（达人一眼得到什么）、omission_loss（删掉会损失什么）。按本片可见证据写。凡例只用于借鉴判断方法。逐部位讲解的每个短标都要有自己可见的原片窗；静帧写明定格，现场动作和结果用可证明的连续窗。'}:{}),
    instruction:listenerBrief
-    ?'first_glance 是听完这组该得到的发现。buyerQuestions 给出原片想回答的问题，picturePlan 供编辑选窗和核实事实。用眼前能辨认的对象和差别开口，镜头如何执行记在画面安排。有 requiredRelationship 时，在本组马来语讲清这个关系，按保存工具选承载它的现行句。原片仅支持观察时，保持这个限度。'
+    ?(sources
+     ?'first_glance、buyerQuestions 和 picturePlan 交代这组希望达人看懂什么。写口播时，用当前画面中可辨认的差别讲清观众能如何判断。要断言两件东西是同一实物、两个人在同一处或当时说了什么，须有对应的原片依据。sourceSegments 分列各段画面、屏字、原声和声音的分析笔记。machineTranscripts 是机器听写，registeredClaims 保留原状态，model_av_note 是模型视听记录。缺记录或 unknown 表示尚未核到。镜头安排写在画面计划。有 requiredRelationship 时用本组马来语说清，并选出承载关系的句子。'
+     :'first_glance 是听完这组该得到的发现。buyerQuestions 给出原片想回答的问题，picturePlan 供编辑选窗和核实事实。用眼前能辨认的对象和差别开口，镜头如何执行记在画面安排。有 requiredRelationship 时，在本组马来语讲清这个关系，按保存工具选承载它的现行句。原片仅支持观察时，保持这个限度。')
     :task.input.panelDelivery?.blueprintQuality==='v1'
     ?task.stage==='analysis'
       ?(task.input.blueprintGeneration?.visualReview==='candidate-frames-v1'

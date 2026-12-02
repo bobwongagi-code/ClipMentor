@@ -1,7 +1,7 @@
 import type { AgentContext } from '../agent/context';
 import {canonicalProjectJson} from '../agent/external-edit-session';
 import { isAnalysisActor, isClipMentorAnalysis, checkAnalysisHandoff, type ClipMentorAnalysis } from './analysis';
-import { isSourceTranscription } from '../../shared/clipmentor-asr';
+import { isSourceTranscription, sourceTranscriptId } from '../../shared/clipmentor-asr';
 
 /** Asset-only ASR. No clip placement, caption edits, model-written claims or automatic approvals. */
 export async function transcribeClipMentorAsset(args: Record<string, unknown>, ctx: AgentContext): Promise<unknown> {
@@ -35,7 +35,7 @@ export async function transcribeClipMentorAsset(args: Record<string, unknown>, c
     product: { name: '待分析（未提取产品信息）', category: '' }, import_origin: 'clipmentor_original_source_asr',
     source_transcription: result,
     evidence: [], points: [], blueprint: [], reviews: [],
-    transcripts: [{ source_id: `asr:${result.operation_id}`, provider: `${result.provider}:${result.model}`,
+    transcripts: [{ source_id: sourceTranscriptId(result.operation_id), provider: `${result.provider}:${result.model}`,
       origin: 'clipmentor_server_original_source', status: 'machine_transcript_candidate_not_listening_verified', words: result.words }],
     audit: [{ revision: 1, action: 'source_transcription', target_id: asset.id, actor: args.actor, at: now, reason: args.reason }],
   };

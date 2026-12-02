@@ -1,6 +1,9 @@
 import {createHash} from 'node:crypto';
+import {sourceTranscriptId} from '../../shared/clipmentor-asr';
 import type {SourceVideoReceipt} from '../../shared/clipmentor-source-video';
 import type {AnalysisEvidence,ClipMentorAnalysis} from '../../src/clipmentor/analysis';
+import {mergeSourceRanges,registeredTranscriptStreams,sourceReviewRanges} from '../../src/clipmentor/source-alignment';
+import type {teachingSourceEvidence} from '../../src/clipmentor/teaching-source-evidence';
 import {digestValue} from '../agent-runs/store-values';
 
 export function importProductionSourceEvidence(
@@ -60,6 +63,45 @@ export function importProductionSourceEvidence(
   actor:{operator:'task_operator',executor:'production_host',instruction:'reuse_saved_source_observation',identity:'local_declared_not_authenticated'},
   at,reason:'Reuse exact source-bound model evidence; do not confer copy or film approval.'});
  return next;
+}
+
+/** Read-only context for a first writer. Inventory is an analyst's segment-level
+ * description. The transcript and original-claim records keep their own provenance. */
+export function writingSourceSegments(analysis:ClipMentorAnalysis, evidence:ReturnType<typeof teachingSourceEvidence>){
+ const scope=mergeSourceRanges(sourceReviewRanges(analysis));
+ const claims=new Map(evidence.filter(item=>item.kind==='original_claim').map(item=>[item.id,item]));
+ const raw=new Map(analysis.evidence.map(item=>[item.evidence_id,item]));
+ const streams=registeredTranscriptStreams(analysis).filter(stream=>stream.status!=='failed'&&stream.words.length
+  &&(!stream.source_id.startsWith('local-asr:')||stream.source_id==='local-asr:'+analysis.source.sourceContentHash));
+ const streamIds=new Set(streams.map(stream=>stream.source_id));
+ const asr=analysis.source_transcription;
+ if(asr&&streamIds.has(asr.operation_id))streamIds.add(sourceTranscriptId(asr.operation_id));
+ const segments=analysis.source_breakdown?.segments??[];
+ return new Map(segments.flatMap(segment=>{
+  const [start,end]=segment.source_range_seconds;
+  if(!(0<=start&&start<end&&end<=analysis.source.duration_seconds))return [];
+  const ranges=scope.map(([lo,hi])=>[Math.max(start,lo),Math.min(end,hi)] as [number,number]).filter(([lo,hi])=>lo<hi);
+  if(!ranges.length)return [];
+  const included=(a:number,b:number)=>a<=b&&ranges.some(([lo,hi])=>a>=lo&&a<hi&&b<=hi);
+  const registeredClaims=segment.claim_evidence_ids.flatMap(id=>{
+   const claim=claims.get(id), original=raw.get(id);
+   if(!claim||!original||!included(...claim.range))return [];
+   const modelNote=original.observation_method==='saved_source_video_model_receipt';
+   if(!modelNote&&claim.status==='candidate_unverified_speech'&&!original.source_ids.some(source=>streamIds.has(source)))return [];
+   return [{source:modelNote?'model_av_note':'registered_claim',range:claim.range,text:claim.text,status:claim.status}];
+  });
+  const machineTranscripts=streams.flatMap(stream=>{
+   // Keep the original timing. Joining passages across a pause fabricates continuous speech.
+   const passages=stream.words.filter(w=>w.text.trim()&&included(w.start_seconds,w.end_seconds))
+    .map(w=>({range:[w.start_seconds,w.end_seconds],text:w.text.trim()}));
+   return passages.length?[{provider:stream.provider,status:stream.status,passages}]:[];
+  });
+  const fullSegment=ranges.some(([lo,hi])=>lo===start&&hi===end);
+  if(!(fullSegment&&segment.inventory)&&!registeredClaims.length&&!machineTranscripts.length)return [];
+  return [[segment.segment_id,{segment_id:segment.segment_id,range:segment.source_range_seconds,
+   ...(fullSegment?{}:{reviewedRanges:ranges}),...(fullSegment&&segment.inventory?{analysisTracks:segment.inventory.tracks}:{}),
+   registeredClaims,machineTranscripts}] as const];
+ }));
 }
 
 /** Author-only inspection instructions, derived from current source registration, never an approval. */

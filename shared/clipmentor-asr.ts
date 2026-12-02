@@ -1,6 +1,7 @@
 /** Portable ASR evidence only. Milliseconds from the provider are converted once on the server. */
 export const FUNASR_MODEL = 'fun-asr-flash-2026-06-15';
 export const ASR_AUDIO = { format: 'mp3', sample_rate: 16000, channels: 1, bitrate: 64000 } as const;
+export function sourceTranscriptId(operationId:string){return 'asr:'+operationId;}
 export const ASR_CHUNK_SECONDS = 240;
 export const ASR_OVERLAP_SECONDS = 2;
 export const ASR_MAX_BYTES = 8_000_000;

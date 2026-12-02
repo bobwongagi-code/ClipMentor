@@ -1,0 +1,91 @@
+import assert from 'node:assert/strict';
+import Ajv from 'ajv';
+import {firstCopyAuthor,firstCopyFrameSchema,firstCopyPreviewFrames,firstCopySchemaForModel} from './production-first-copy';
+import type {ProjectDoc} from '../../src/editor/types';
+import type {AnalysisEvidence} from '../../src/clipmentor/analysis';
+import type {SourceBreakdown} from '../../src/clipmentor/source-breakdown';
+
+const hash='a'.repeat(64);
+const evidence=(id:string,range:[number,number],extra:Partial<AnalysisEvidence>={}):AnalysisEvidence=>({
+  evidence_id:id,kind:'visible_action',text:id,source_range_seconds:range,status:'candidate',
+  source_ids:[],supporting_evidence_ids:[],call_status:'unknown',...extra,
+});
+const frame=(time:number)=>evidence('frame-'+time,[time,time],{kind:'source_frame',time_seconds:time,source_frame:time*30,observation_id:'obs',call_status:'succeeded'});
+const selected=(id:string,ids:string[])=>({point_id:id,segment_ids:['display'],role:'primary',teaching_basis:{evidence_ids:ids}});
+const breakdown={version:1,segments:[{segment_id:'display',source_range_seconds:[0,10],
+  visible_evidence_ids:['name','pair','sequence','adjacent','failed','broken','unregistered-receipt','historical'],claim_evidence_ids:[],interpretation_evidence_ids:[],unknowns:[]}],
+  points:[selected('name',['name']),selected('pair',['pair']),selected('unselected',['name']),selected('legacy-without-visual',[]),selected('missing-source',['nonexistent'])],
+  units:[{unit_id:'group',original_segment_ids:['display'],explanation_segment_ids:['display'],original_source_ranges:[[0,10]],
+    coverage:[{point_id:'name',treatment:'explain'},{point_id:'pair',treatment:'explain'},
+      {point_id:'unselected',treatment:'omit'},{point_id:'legacy-without-visual',treatment:'explain'},{point_id:'missing-source',treatment:'explain'}]}]} as unknown as SourceBreakdown;
+const doc={assets:[{id:'source',kind:'video',sourceContentHash:hash}],clipMentorAnalysis:{source:{asset_id:'source',sourceContentHash:hash,fps:30,duration_seconds:10},
+  source_breakdown:breakdown,observations:[{observation_id:'obs',source_hash:hash,status:'images_returned',
+    requested_times_seconds:[1,8],frame_evidence_ids:['frame-1','frame-8']}],transcripts:[],audit:[],
+  evidence:[evidence('name',[1,2]),evidence('pair',[7,8]),evidence('adjacent',[2,7]),
+    evidence('sequence',[1,8],{observation_id:'obs',supporting_evidence_ids:['frame-1','frame-8'],observation_method:'main_agent_direct_image_read_not_independently_verified'}),
+    evidence('failed',[1,2],{call_status:'failed'}),
+    evidence('broken',[1,2],{supporting_evidence_ids:['failed']}),
+    evidence('unregistered-receipt',[1,2],{observation_method:'saved_source_video_model_receipt',source_ids:['missing']}),
+    evidence('historical',[1,2],{source_ids:['external'],observation_id:'external',call_status:'succeeded',
+      status:'model_observed_source_not_independent_quality_approval',observation_method:'full_original_mp4_with_synchronized_audio_5fps_model_observation'}),
+    frame(1),frame(8)]}} as unknown as ProjectDoc;
+
+const original=firstCopyAuthor(()=>doc).choices[0];
+const scoped=firstCopyAuthor(()=>doc,undefined,{},true).choices[0];
+const placement=({windows}:typeof scoped)=>windows.map(w=>[w.choice,w.seconds,w.original,w.explanation,'detail_only' in w?w.detail_only:undefined]);
+const surrounding=(w:typeof scoped.windows[number])=>'surrounding_observations' in w?w.surrounding_observations??[]:[];
+assert.deepEqual(placement(scoped),placement(original));
+assert.deepEqual(scoped.original_playback_choices,original.original_playback_choices);
+const window=(start:number,end:number)=>scoped.windows.find(w=>w.seconds[0]===start&&w.seconds[1]===end)!;
+assert.deepEqual(window(1,2).visible,['name']);
+assert.deepEqual(window(1,2).point_choices,[1,4]);
+assert.deepEqual(window(7,8).visible,['pair']);
+assert.equal(surrounding(window(2,7)).length,0,'sparse observations either side of this window do not describe its contents');
+assert.deepEqual(surrounding(window(1,2)),[{text:'sequence',source_range_seconds:[1,8],sampled_in_window:[1]}]);
+assert.deepEqual(window(0,10).visible,['name','pair','adjacent']);
+assert.deepEqual(surrounding(window(0,10)),[{text:'sequence',source_range_seconds:[1,8],sampled_in_window:[1,8]}]);
+assert(!window(1,1).point_choices.includes(2),'an unpaired still cannot promise a different point');
+for(const replacement of [{sourceContentHash:'b'.repeat(64)},{kind:'image'}]){
+  const stale=structuredClone(doc);
+  Object.assign(stale.assets[0],replacement);
+  const choices=firstCopyAuthor(()=>stale,undefined,{},true).choices[0];
+  assert.deepEqual(choices.windows.map(w=>[w.choice,w.seconds]),scoped.windows.map(w=>[w.choice,w.seconds]));
+  assert(choices.windows.every(w=>!w.visible?.length&&!surrounding(w).length&&!w.point_choices.length));
+}
+const archived=structuredClone(doc);
+archived.clipMentorAnalysis!.audit.push({action:'native_blueprint_import',actor:{executor:'external_planner'}} as never);
+const historical=firstCopyAuthor(()=>archived,undefined,{},true).choices[0].windows.find(w=>w.seconds.join()==='1,2')!;
+assert.deepEqual(historical.visible,['name']);
+assert(surrounding(historical).some(e=>e.text==='historical'&&e.historical_candidate));
+const subframe=structuredClone(doc);
+subframe.clipMentorAnalysis!.evidence.push(evidence('between two frames',[0.041,0.049]));
+subframe.clipMentorAnalysis!.source_breakdown!.segments[0].visible_evidence_ids.push('between two frames');
+assert(!firstCopyAuthor(()=>subframe,undefined,{},true).choices[0].windows.some(w=>w.seconds[0]===0.041&&w.seconds[1]===0.049));
+const exportedSchema=firstCopySchemaForModel({name:'revise_clipmentor_analysis',input_schema:{type:'object',properties:{},required:['action']}},{},true,true);
+const phaseSchema=(exportedSchema.input_schema.properties!.record as {properties:{phases:{items:object}}}).properties.phases.items;
+const acceptsPhase=new Ajv({strict:false}).compile(phaseSchema);
+const originalPhase={window_choice:1,picture:'Show the product'};
+const focus={window_choice:2,purpose:'Show the print'};
+assert(acceptsPhase(originalPhase));
+assert(acceptsPhase({...originalPhase,detail:[]}));
+assert(!acceptsPhase({...originalPhase,detail:[focus]}));
+assert(acceptsPhase({...originalPhase,sentence:1,detail:[focus]}));
+const frameTool={name:'view_asset_frames',input_schema:{type:'object' as const,properties:{assetId:{type:'string'}}}};
+const frameValidator=new Ajv({strict:false});
+const called={group:1,window_choice:1,sample:'boundaries'};
+const oldFrames=frameValidator.compile(firstCopyFrameSchema(frameTool).input_schema);
+const newFrames=frameValidator.compile(firstCopyFrameSchema(frameTool,true).input_schema);
+assert(!oldFrames(called));
+assert(newFrames(called));
+assert(!newFrames({sample:'boundaries'}));
+assert(newFrames({group:1,window_choice:1})&&newFrames({assetId:'source'}));
+assert(!newFrames({...called,sample:'all'}));
+assert.deepEqual(firstCopyPreviewFrames([14.5,15.6],30,20),[435,451]);
+assert.deepEqual(firstCopyPreviewFrames([14.5,15.6],30,20,true),[435,467]);
+assert.deepEqual(firstCopyPreviewFrames([14.5,15.61],30,20,true),[435,468]);
+assert.deepEqual(firstCopyPreviewFrames([0.041,0.049],30,20,true),[]);
+assert.deepEqual(firstCopyPreviewFrames([15,15],30,20,true),[450]);
+assert.deepEqual(firstCopyPreviewFrames([19.95,20],30,20,true),[599]);
+assert(!firstCopyAuthor(()=>doc).isWindowRequest({sample:'boundaries'}));
+assert(firstCopyAuthor(()=>doc,undefined,{},true).isWindowRequest({sample:'boundaries'}));
+console.log('PASS first-copy evidence respects registered windows, sparse frames, omitted points and unchanged playback choices');

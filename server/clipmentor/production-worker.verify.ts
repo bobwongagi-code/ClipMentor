@@ -1,6 +1,7 @@
 import './native-execution.verify';
 import './production-format.verify';
 import './production-source-evidence.verify';
+import './production-first-copy-window.verify';
 import assert from 'node:assert/strict';
 import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -321,6 +322,67 @@ assert.equal(spokenWritingDirection(lineEditTask,false,[{action:'set_picture_pla
  assert.equal(writer.teachingExemplars,undefined);
  assert.equal(writer.narrationBrief!.compositionRule,undefined);
  assert.equal(spokenWritingDirection(task,false,[{action:'set_picture_plan'}]),'');
+ // The first writer gets the registered channels in the time range that owns them.
+ assert(!('sourceSegments' in handoff),'a paused v5 task retains its author input');
+ const segment=baseline.segments.find(s=>s.segment_id===unit.explanation_segment_ids[0])!;
+ const [start,end]=segment.source_range_seconds;
+ segment.inventory={function:'回应',emphasis:[],tracks:{picture:'持瓶人',captions:'BAPAK WANGI',speech:'unknown',sound:'unknown'}};
+ analysis.source_transcription=undefined;
+ analysis.transcripts=[{source_id:'local-asr:'+analysis.source.sourceContentHash,provider:'whisper.cpp',origin:'local_source_segments',
+  status:'machine_transcript_not_independently_listened',words:[
+   {text:'candidate words',start_seconds:start,end_seconds:start+0.1},
+   {text:'next segment',start_seconds:end,end_seconds:end}]}];
+ const scopedTask={...task,input:{...task.input,sourceAssetId:analysis.source.asset_id,
+  blueprintGeneration:{...task.input.blueprintGeneration,authorEvidence:'scoped-source-v1' as const}}};
+ const sourceAsset={id:analysis.source.asset_id,kind:'video',name:'fixture source',src:'/media/uploads/fixture.mp4',
+  sourceContentHash:analysis.source.sourceContentHash!} as ProjectDoc['assets'][number];
+ doc.assets=[sourceAsset];
+ const currentInput=()=>productionAuthorTaskData(scopedTask,doc,{policy:null,references:[],firstCopy:true});
+ const scoped=await currentInput();
+ const scopedGroup=scoped.narrationBrief!.groups.find(g=>g.unit_id===unit.unit_id);
+ assert(scopedGroup&&'sourceSegments' in scopedGroup&&scopedGroup.sourceSegments,'missing channel evidence at the writer entry');
+ const note=scopedGroup.sourceSegments.find(note=>note.segment_id===segment.segment_id)!;
+ assert.deepEqual(note.analysisTracks,segment.inventory.tracks);
+ assert.deepEqual(note.machineTranscripts[0].passages,[{text:'candidate words',range:[start,start+0.1]}]);
+ assert.equal(note.machineTranscripts[0].status,'machine_transcript_not_independently_listened');
+ // A partial scope may cut through a segment. Only exact, in-scope records can travel.
+ const {writingSourceSegments}=await import('./production-source-evidence');
+ const {teachingSourceEvidence}=await import('../../src/clipmentor/teaching-source-evidence');
+ const scope=structuredClone(analysis), part=scope.source_breakdown!.segments.find(s=>s.segment_id===segment.segment_id)!;
+ scope.source_breakdown!.review_scope={kind:'local_ranges',instruction:'inspect two excerpts',source_ranges:[[start,start+0.15],[start+0.4,start+0.6]]};
+ scope.transcripts[0].words.push({text:'other excerpt',start_seconds:start+0.4,end_seconds:start+0.6},
+  {text:'outside',start_seconds:start+0.16,end_seconds:start+0.3});
+ for(const [source_id,status] of [['local-asr:other-file','completed'],['failed-stream','failed']]){
+  scope.transcripts.push({...scope.transcripts[0],source_id,status});
+  const id='stale-'+status;
+  scope.evidence.push({evidence_id:id,kind:'original_claim',source_ids:[source_id],supporting_evidence_ids:[],
+   text:'cannot use',status:'candidate_unverified_speech',source_range_seconds:[start,start+0.1]});
+  part.claim_evidence_ids.push(id);
+ }
+ const partial=writingSourceSegments(scope,teachingSourceEvidence(scope)).get(part.segment_id)!;
+ const adjacent=structuredClone(scope);
+ adjacent.source_breakdown!.review_scope={kind:'local_ranges',instruction:'two adjacent excerpts',source_ranges:[[start,start+0.05],[start+0.05,end]]};
+ const joined=writingSourceSegments(adjacent,teachingSourceEvidence(adjacent)).get(part.segment_id)!;
+ assert.deepEqual(joined.analysisTracks,segment.inventory.tracks);
+ assert(joined.machineTranscripts[0].passages.some(word=>word.text==='candidate words'));
+
+ assert.equal(partial.analysisTracks,undefined);
+ assert.equal(partial.registeredClaims.some(c=>c.text==='cannot use'),false);
+ assert.deepEqual(partial.machineTranscripts.map(stream=>stream.passages.map(p=>p.text)),[['candidate words','other excerpt']]);
+ // The host saves the same ASR operation under its operation ID and its transcript ID.
+ const asr=structuredClone(scope.transcripts[0]);asr.source_id='asr:current-operation';
+ scope.transcripts.push(asr);
+ scope.source_transcription={operation_id:'current-operation',source_hash:scope.source.sourceContentHash,
+  model:'fun-asr-flash-2026-06-15',status:'completed',words:asr.words} as NonNullable<NonNullable<ProjectDoc['clipMentorAnalysis']>['source_transcription']>;
+ scope.evidence.push({...scope.evidence.at(-1)!,evidence_id:'from-current-asr',source_ids:[asr.source_id],text:'actual ASR candidate'});
+ part.claim_evidence_ids.push('from-current-asr');
+ const claims=()=>writingSourceSegments(scope,teachingSourceEvidence(scope)).get(part.segment_id)?.registeredClaims??[];
+ assert(claims().some(c=>c.text==='actual ASR candidate'));
+ scope.source_transcription!.source_hash='other-asset';
+ assert(!claims().some(c=>c.text==='actual ASR candidate'));
+ sourceAsset.sourceContentHash='different-source-with-same-id';
+ const staleWriter=await currentInput();
+ assert(staleWriter.narrationBrief!.groups.every(g=>!('sourceSegments' in g)));
  const analyst=await productionAuthorTaskData({...task,stage:'analysis'},doc,{policy:null,references:[]});
  assert(analyst.creatorQuality?.groups?.length);
  assert(analyst.teachingExemplars);

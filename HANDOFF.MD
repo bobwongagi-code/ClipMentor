@@ -2,6 +2,8 @@
 
 ## 当前入口
 
+- 2026-12-03 蓝图首稿质量复盘。SugarBomb 的赞语只登记为屏字，盒名近景的菜单却曾串入几秒后的盒瓶同框。新建任务在写稿入口分开交接编辑希望传达的判断和原片依据，保留真实的屏字、听写、模型视听身份及窗口内采样点。作者可在原取帧工具选看窗内首尾，每次最多两帧。原声段和讲解段的合法字段已与实际保存对齐。两轮对抗复核用旧回执、失效听写、同 ID 换源、原片窗尾换镜和旧规则接续作反例。三个工程 96 个菜单中原有 25 个窗列过完全不相交的观察，新菜单为 0。SugarBomb 两组旧入口首笔保存并冷读 1/2，首次修正 2/2，最终隔离首稿 2/2。读者能复述认品顺序与盒瓶花纹，编辑仍要求区分“观众能对上”与“已证实为同一实物”。首稿实验用固定原帧；窗口首尾另走真实宿主验收。未做整片生产、真实配音或新素材首稿稳定性验收。[产品方案和逐轮结果](docs/clipmentor-first-draft-quality.md) · [最终两份首稿与逐帧复核](/Users/wangbo5/.openchatcut/clipmentor-first-pass-evidence.91RRLRS7/最终入口复验.md) · [初轮与反例](/Users/wangbo5/.openchatcut/clipmentor-first-pass-evidence.91RRLRS7/隔离首稿复验.md) · [原片首尾回执](/Users/wangbo5/.openchatcut/clipmentor-window-scope.jk3666h8/boundary-sampling.json) · [作者来源复验](/Users/wangbo5/.openchatcut/clipmentor-source-review-release.8emot7Rn/release.json)
+
 - 2026-12-03 新任务的口播交接将选镜依据归到画面，把“删掉少学什么”和本组已确认的关系留给听者。修正首稿、按句返修和独审指令的冲突。十份 SugarBomb 隔离首稿中，初改两稿仍给达人发选镜口令，最终两稿能直接指出盒名与共同花纹。Green Makes 的反例表明，看见杯缘与唇面不能代替听懂为什么检查两处。第二轮复核还补回首次读者提醒的行、句和词位。新旧稿的篇幅、首稿证据力度和未复听的原声仍需分别判断。两份历史稿走过隔离正式独审，新首稿样本只用于写稿对照。[实验与原判](docs/clipmentor-spoken-editing-trial.md#十二月三日从首稿验证分工)
 
 - 2026-12-03 SugarBomb 两稿反序声画盲听和 Green Makes 六份隔离首稿发现，去掉动作说明也会删掉“为什么看这里”。新任务的作者保留选题已登记的实际用途，独审分开记录学到的拍法和逐句编辑点。首次听者与编辑在同一段有分歧时，交工作台试听。已用真实回执复验按词保留、局部改稿重开和浏览器展示。两轮检查还发现，素材上传在释放工程前返回 HTTP，紧接着纠正同一素材会偶发收到“正在保存”；响应现于清理和解锁后返回。[实验记录、逐句原判与限制](docs/clipmentor-spoken-editing-trial.md)
