@@ -69,6 +69,22 @@ function independentReviewSummary({judgment,frames,pendingPictures=[],firstReadi
   const outcomes=[unit,...checks,...narration,...(analogy.status&&!analogy.reference_only?[analogy]:[])];
   const groupRows=rows.filter(row=>row.unit_id===id&&row.stage==='explanation');
   const groupLines=new Map(groupRows.flatMap(row=>row.lines.map(line=>[line.id,line] as const)));
+  const spokenEdits=arr(group?.spoken_edits).map(obj).filter(note=>note.kind==='repeat'||note.kind==='notice'||note.kind==='listen');
+  const needsSpokenEdit=spokenEdits.some(note=>note.kind==='repeat');
+  const editing=spokenEdits.map(note=>{
+   const repeated=note.kind==='repeat';
+   const spoken=groupLines.get(text(note.line_id));
+   const quote=text(note.quote);
+   const words=publicCopy(quote);
+   if(!words||!spoken?.ms.includes(quote))
+    return repeated?'<p>口播需修改，对应原句待核。</p>':'';
+   const title=note.kind==='listen'?'建议听这一句':repeated?'口播需修改':'这句帮人看懂画面';
+   const reason=publicCopy(note.reason);
+   const explanation=note.kind==='listen'?'首次听稿时，这处提醒起了作用。复审编辑有不同意见。'+(reason?'编辑认为，'+reason:''):reason;
+   const position=Number.isSafeInteger(note.line)&&Number.isSafeInteger(note.sentence)
+    ?`第 ${note.line} 段口播第 ${note.sentence} 句`:'';
+   return `<p><strong>${title}</strong>　${position}</p><blockquote lang="ms">${esc(words)}</blockquote>${explanation?`<p>${esc(explanation)}</p>`:''}`;
+  }).join('');
   const picture=checks.find(check=>check.question==='picture_support');
   const frameIndex=picture?.frame_index;
   const frame=typeof frameIndex==='number'&&Number.isSafeInteger(frameIndex)?obj(frames?.[frameIndex-1]):undefined;
@@ -80,7 +96,7 @@ function independentReviewSummary({judgment,frames,pendingPictures=[],firstReadi
   const waitingForFrame=(check:Record<string,unknown>)=>picturePending&&(
    check===picture&&!citedTime&&check.status!=='unresolved'||check.question==='teaching_readback'&&check.status==='ok'
   );
-  const status=outcomes.some(check=>check.status==='fix'&&!waitingForFrame(check))?'fix'
+  const status=needsSpokenEdit||outcomes.some(check=>check.status==='fix'&&!waitingForFrame(check))?'fix'
    :picturePending||outcomes.some(check=>check.status!=='ok')?'unresolved':'ok';
   const layers=checks.length===teachingLayerOrder.length&&teachingLayerOrder.every(key=>checks.some(check=>check.question===key))
    ?teachingLayerOrder.map(key=>checks.find(check=>check.question===key)!):[];
@@ -116,7 +132,7 @@ function independentReviewSummary({judgment,frames,pendingPictures=[],firstReadi
   }).join('');
   const notes=concerns(outcomes.filter(check=>!layers.includes(check)));
   const takeaway=publicCopy(checks.find(check=>check.question==='teaching_readback')?.answer)||publicCopy(unit.takeaway)||publicCopy(unit.reason);
-  return `<li><h3>第 ${index+1} 组 · ${verdict(status)}</h3>${picturePending?'<p>本组有画面待核。</p>':''}${layerResults}${(notes.length?notes:!layerResults&&status==='ok'?[takeaway]:[]).filter(Boolean).map(note=>`<p>${esc(note)}</p>`).join('')}</li>`;
+  return `<li><h3>第 ${index+1} 组 · ${verdict(status)}</h3>${picturePending?'<p>本组有画面待核。</p>':''}${editing}${layerResults}${(notes.length?notes:!layerResults&&status==='ok'?[takeaway]:[]).filter(Boolean).map(note=>`<p>${esc(note)}</p>`).join('')}</li>`;
  });
  if(!focus&&!overall.length&&!groups.length)return '';
  return `<div class="review-summary">${focus?`<h3>整片主线 · ${verdict(status)}</h3><p>${esc(focus)}</p>`:''}
@@ -197,7 +213,7 @@ export function humanReviewBoardPage(board:ReviewBoardPlan,data:Data,lint:Lint,_
  const strip=(r:ReviewBoardRow,kind:string,showSelection=true)=>`<div class="thumb-strip ${kind}">${r.frames.map((f,i)=>(r.stage==='original'||r.replayFrames)?`<figure>${image(r,i,embedded?frameLabel(r,i):undefined,embedded)}<figcaption>${showSelection&&f.selection?.shortLabel?`<strong>${esc(f.selection.shortLabel.zh||f.selection.shortLabel.ms)}</strong> · `:''}${selectedFrameTime(f)}</figcaption></figure>`:image(r,i,embedded?frameLabel(r,i):undefined,embedded)).join('')}</div>`;
  const labelList=(lineId:string)=>{const labels=translatedLabels(data,lineId);return `${labels.invalid&&!embedded?'<p class="input-notice" data-input-code="INPUT">输入提示：短标中文与原文数量或类型不一致，未猜测对应。</p>':''}${labels.pairs.length?`<div class="label-copy"><h4>${embedded?'画面标注':'短标对照'}</h4><ul>${labels.pairs.map(p=>`<li><span lang="ms">${esc(p.ms)}</span>${p.zh||!embedded?`<span aria-hidden="true"> → </span><span>${esc(p.zh||'短标译文未登记')}</span>`:''}</li>`).join('')}</ul></div>`:''}`;};
  const stageCue=(row:ReviewBoardRow,style:string)=>embedded&&row.stage_text==='未登记阶段标识'?'':`<div class="stage-cue" style="${style}">${esc(row.stage_text)}</div>`;
- const copy=(r:ReviewBoardRow,lines=r.lines)=>lines.map(l=>`<div class="line-copy" data-line-id="${esc(l.id)}"><p class="meaning">${esc(l.zh)}</p><p class="narration" lang="ms">${esc(l.ms)}</p><div class="caption-cards">${l.cards.map((card,i)=>`<div class="caption-card"><span>${embedded?'字幕 ':'字幕卡'}${i+1}</span>${card.map(s=>`<p lang="ms">${esc(s)}</p>`).join('')}</div>`).join('')}</div>${labelList(l.id)}</div>`).join('');
+ const copy=(r:ReviewBoardRow,lines=r.lines)=>lines.map(l=>`<div class="line-copy"><p class="meaning">${esc(l.zh)}</p><p class="narration" lang="ms">${esc(l.ms)}</p><div class="caption-cards">${l.cards.map((card,i)=>`<div class="caption-card"><span>${embedded?'字幕 ':'字幕卡'}${i+1}</span>${card.map(s=>`<p lang="ms">${esc(s)}</p>`).join('')}</div>`).join('')}</div>${labelList(l.id)}</div>`).join('');
  const mock=(r:ReviewBoardRow,lines:ReviewBoardRow['lines'][number],showSelection:boolean)=>{
   const colors=r.colors.filter(c=>/^#[\da-f]{6}$/iu.test(c)),mid=Math.floor(r.frames.length/2);
   return`<figure class="mock"><figcaption>${embedded?'画面示意':'版式示意，非渲染 <span>示意模板</span>'}</figcaption><div class="mock-screen">${stageCue(r,`background:${colors[0]??'#e8e7e1'};color:${colors[1]??'#252a27'}`)}<div class="mock-visual">${r.frames.length?image(r,mid):`<p class="sampling-note">已选窗没有可读取的画面。</p>`}${showSelection&&!r.replayFrames&&lines?.labels.length===1?`<div class="mock-labels" lang="ms">${lines.labels.map(v=>`<span style="background:${colors[0]??'#e8e7e1'};color:${colors[1]??'#252a27'}">${esc(v)}</span>`).join('')}</div>`:''}</div><div class="mock-caption" lang="ms">${lines?.cards[0]?.map(s=>`<p>${esc(s)}</p>`).join('')??''}</div></div>${strip(r,'explanation-strip',showSelection)}</figure>`;
@@ -258,7 +274,7 @@ export function humanReviewBoardPage(board:ReviewBoardPlan,data:Data,lint:Lint,_
  const openingImages=opening?.deliveryLayout?opening.frames.map((frame,i)=>`<figure>${image(opening,i)}<figcaption>${esc(frame.label)}</figcaption></figure>`).join('')
   :opening?image(opening,0):'';
  const openingHtml=embedded
-  ?`<section class="delivery opening" data-card="opening"><h2>片头</h2>${opening?`${opening.lines.map(line=>`<p class="opening-meaning" data-line-id="${esc(line.id)}">${esc(line.zh||line.ms)}</p>`).join('')}<details class="picture-note"><summary>审核依据</summary><div class="provided">${openingImages}</div>${copy(opening)}</details>`:'<p class="opening-empty">当前蓝图暂无可显示的片头。</p>'}</section>`
+  ?`<section class="delivery opening" data-card="opening"><h2>片头</h2>${opening?`${opening.lines.map(line=>`<p class="opening-meaning">${esc(line.zh||line.ms)}</p>`).join('')}<details class="picture-note"><summary>审核依据</summary><div class="provided">${openingImages}</div>${copy(opening)}</details>`:'<p class="opening-empty">当前蓝图暂无可显示的片头。</p>'}</section>`
   :opening?`<section class="delivery opening${opening.deliveryLayout?' layered-opening':''}" data-card="opening"><h2>片头</h2><div class="delivery-body"><div class="provided">${openingImages}</div><div>${visualQuestions(opening.unit_id)}${copy(opening)}${questionHtml(questionKey(opening))}</div></div></section>`:'';
  const excerptUnit=embedded&&unitIds.includes(teachingExcerptUnit??'')?teachingExcerptUnit:undefined;
  const sourceLinksScript=`<script>{
@@ -372,7 +388,7 @@ export function humanReviewBoardPage(board:ReviewBoardPlan,data:Data,lint:Lint,_
   const check=decisions.length?`<details class="picture-note" data-narration-review><summary>独立口播审核</summary>${decisions.map(answer=>{
    const decision=(answer.decision??'').trimEnd();
    const separator=/[。！？.!?]$/u.test(decision)?'':'。';
-   return `<p>${esc(decision)}${separator}${esc(answer.viewer_basis)}</p><blockquote lang="ms" data-quote-line-id="${esc(answer.line_id)}">${esc(answer.quote)}</blockquote>${answer.source_quote?`<p data-source-evidence-id="${esc(answer.source_evidence_id)}">原片依据 ${esc(answer.source_quote)}</p>`: ''}`;
+   return `<p>${esc(decision)}${separator}${esc(answer.viewer_basis)}</p><blockquote lang="ms">${esc(answer.quote)}</blockquote>${answer.source_quote?`<p>原片依据 ${esc(answer.source_quote)}</p>`: ''}`;
   }).join('')}</details>`:'';
   const observation=embedded?null:originalDescription(id),originalDuration=originals.reduce((sum,row)=>sum+(row.range?row.range[1]-row.range[0]:0),0);
   const excerpt=observation?`<div class="source-description"><h3>原片观察摘录 <span>· ${esc(observation.range.join('–'))}秒</span></h3><p>${esc(observation.text)}</p>${observation.range[1]-observation.range[0]<originalDuration?`<p class="observation-scope">只描述其中${esc(observation.range.join('–'))}秒。</p>`:''}</div>`:'';

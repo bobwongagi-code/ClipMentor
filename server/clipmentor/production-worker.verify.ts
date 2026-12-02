@@ -284,6 +284,12 @@ const firstGlanceCopy=await productionAuthorTaskData({...firstGlanceTask,stage:'
 assert.match(firstGlanceCopy.narrationBrief!.instruction,/讲解回看要分别给出这两个对象/u);
 const editorialTask:ProductionTask={...firstGlanceTask,stage:'blueprint',input:{...firstGlanceTask.input,
  blueprintGeneration:{...firstGlanceTask.input.blueprintGeneration!,spokenReview:'three-layers-v3'}}};
+const lineEditTask:ProductionTask={...editorialTask,input:{...editorialTask.input,panelDelivery:{...editorialTask.input.panelDelivery!,audience:'new_contact'},
+ blueprintGeneration:{...editorialTask.input.blueprintGeneration!,spokenReview:'three-layers-v4'}}};
+const lineEditInput=await productionAuthorTaskData(lineEditTask,firstGlanceDoc,{policy:null,references:[],firstCopy:true});
+assert.doesNotMatch(JSON.stringify(lineEditInput),/用第三人称讲她选了什么镜头|讲解写 creatorLesson：原作者选什么镜头|口播以简明第三人称解释取舍/u);
+assert.match(spokenWritingDirection(lineEditTask,false),/拿掉/u);
+assert.equal(spokenWritingDirection(lineEditTask,false,[{action:'set_picture_plan'}]),'');
 const editorialDirection=spokenWritingDirection(editorialTask,false);
 assert.match(editorialDirection,/最容易错过什么/u);
 assert.equal(spokenWritingDirection(editorialTask,false,[{action:'set_copy_candidate'}]),editorialDirection);

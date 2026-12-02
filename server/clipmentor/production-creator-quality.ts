@@ -262,6 +262,11 @@ export function creatorSpokenSentences(narration:string){
   }
   return sentences.map(sentence=>sentence.trim()).filter(sentence=>/[\p{L}\p{N}]/u.test(sentence));
 }
+// Keep the display text verbatim, including punctuation inside numbers and product names.
+export function creatorSpokenParts(sentence:string):string[] {
+  return sentence.split(/(?<=[,;:，；：])\s+/u);
+}
+
 export function creatorCopyMeasures(lines: readonly { narration: string }[]) {
   const lengths = lines.flatMap(line => line.narration.split(/[!?。！？]+|\.(?!\d)/u))
     .map(part => part.match(/[\p{L}\p{N}]+/gu)?.length ?? 0).filter(Boolean);
@@ -359,7 +364,7 @@ export function creatorRubricFindings(doc:ProjectDoc, facts=creatorBlueprintFact
 
 export function creatorReviewWorksheet(doc: ProjectDoc, copy: boolean, evidence: ReadonlySet<string>,
   performance?: OpeningComparisonCriterion['results'], relationships: ReadonlyMap<string,string> = new Map(), rubric=false, sameMaterial=false,
-  compareConfirmedTeaching=false,reviewEndingSpeech=false,layerContract:boolean|'three-layers-v2'=false) {
+  compareConfirmedTeaching=false,reviewEndingSpeech=false,layerContract:boolean|'three-layers-v2'=false,replayEditing=false) {
   const baseline = doc.clipMentorAnalysis?.source_breakdown;
   if (!baseline) throw Error('creator_worksheet_missing');
   const threeLayers=layerContract==='three-layers-v2'?copy:layerContract;
@@ -373,6 +378,7 @@ export function creatorReviewWorksheet(doc: ProjectDoc, copy: boolean, evidence:
   return {
     version: rubric?'creator-teaching-v3':creatorQualityVersion, judgment: creatorJudgment,
     ...(threeLayers?{threeLayers:true as const}:{}),
+    ...(threeLayers&&copy&&replayEditing?{replayEditing:true as const}:{}),
     ...(layerContract==='three-layers-v2'?{layerVersion:layerContract}:{}),
     questions: Object.assign(threeLayers
       ?{...teachingLayerQuestions,...Object.fromEntries([...creatorFilmQuestions,'stage_visual' as const].map(key=>[key,creatorQuestions[key]]))}
@@ -404,9 +410,115 @@ export function creatorReviewWorksheet(doc: ProjectDoc, copy: boolean, evidence:
 export type BoundarySourceLocation={kind:'picture'|'original_claim';range:readonly [number,number]};
 export type BoundarySourceOption=BoundarySourceLocation&({evidence_id:string}|{frame_index:number});
 type Criterion<Q> = { question: Q; status: 'ok' | 'fix' | 'unresolved'; answer: string; source_choices?:number[]; source_locations?:Array<BoundarySourceLocation&{line_id:string;sentence:string}>; frame_index?:number; line_id?:string; corrects_readback?:true; pending_for?:'category_comparison'|'picture' };
+type SpokenEdit = {
+  line:number; sentence:number; part?:number; words?:[number,number]; kind:'notice'|'repeat'|'listen'; reason:string; line_id:string; quote:string;
+};
+
+type EditLine = {line_id:string; sentences:string[]; choices:BoundarySourceOption[]};
+
+// The editor selects words by position. The saved transcript owns their spelling and punctuation.
+export function spokenEditRange(sentence:string,selection:{part?:number;words?:readonly [number,number]}):[number,number] {
+  const invalid=()=>Error('creator_review_criteria_invalid');
+  if(selection.words!==undefined){
+    if(selection.part!==undefined||!Array.isArray(selection.words)||selection.words.length!==2)throw invalid();
+    const [first,last]=selection.words;
+    const words=[...sentence.matchAll(/\S+/gu)];
+    if(!Number.isSafeInteger(first)||!Number.isSafeInteger(last)||first<1||last<first||last>words.length)throw invalid();
+    return [words[first-1].index,words[last-1].index+words[last-1][0].length];
+  }
+  if(selection.part===undefined)return [0,sentence.length];
+  const parts=creatorSpokenParts(sentence);
+  if(!Number.isSafeInteger(selection.part)||selection.part<1||selection.part>parts.length)throw invalid();
+  let end=0;
+  for(let i=0;i<selection.part;i++)end=sentence.indexOf(parts[i],end)+parts[i].length;
+  return [end-parts[selection.part-1].length,end];
+}
+
+function readSpokenEdits(value:unknown, lines:EditLine[]):SpokenEdit[] {
+  const invalid=()=>Error('creator_review_criteria_invalid');
+  if (!Array.isArray(value)) throw invalid();
+  const occupied=new Map<string,Array<[number,number]>>();
+  return value.map(note=>{
+    if (!row(note) || !Number.isSafeInteger(note.line) || !Number.isSafeInteger(note.sentence)
+      || !(note.kind==='notice'||note.kind==='repeat'||note.kind==='listen'&&typeof note.line_id==='string'&&typeof note.quote==='string') || !creatorAnswer(note.reason)) throw invalid();
+    const line=lines[Number(note.line)-1];
+    const sentence=Number(note.sentence);
+    const words=line?.sentences[sentence-1];
+    if (!words || !line.choices.some(choice=>'frame_index' in choice)) throw invalid();
+    const parts=creatorSpokenParts(words);
+    const selection:{part?:number;words?:[number,number]}={};
+    if(note.part!==undefined){
+      if(typeof note.part!=='number')throw invalid();
+      selection.part=note.part;
+    }
+    if(note.words!==undefined){
+      if(!Array.isArray(note.words)||note.words.length!==2||!note.words.every(n=>typeof n==='number'))throw invalid();
+      selection.words=[note.words[0],note.words[1]];
+    }
+    if(note.kind==='repeat'&&parts.length>1&&selection.part===undefined&&selection.words===undefined)throw invalid();
+    const [start,end]=spokenEditRange(words,selection);
+    const quote=words.slice(start,end);
+    if ((note.quote!==undefined&&note.quote!==quote)||(note.line_id!==undefined&&note.line_id!==line.line_id)) throw invalid();
+    const key=JSON.stringify([note.line,sentence]);
+    const ranges=occupied.get(key)??[];
+    if(ranges.some(([a,b])=>start<b&&end>a))throw invalid();
+    ranges.push([start,end]);
+    occupied.set(key,ranges);
+    // Equivalent word and clause selections round-trip to the same repair location.
+    if(start===0&&end===words.length){
+      delete selection.part;
+      delete selection.words;
+      // A whole multi-clause repeat must stay an explicit selection when reopened.
+      if(note.kind==='repeat'&&parts.length>1)selection.words=[1,words.split(/\s+/u).length];
+    }else if(selection.words){
+      const part=parts.findIndex((_,index)=>{
+        const [a,b]=spokenEditRange(words,{part:index+1});
+        return a===start&&b===end;
+      });
+      if(part>=0){selection.part=part+1;delete selection.words;}
+    }
+    return {line:Number(note.line),sentence,...selection,kind:note.kind,reason:note.reason,line_id:line.line_id,quote};
+  });
+}
+
+/** A later editor can disagree with a first listener without authorizing removal of the clue they used. */
+export function retainListenerCues(checks:CreatorChecks|undefined, worksheet:ReturnType<typeof creatorReviewWorksheet>,
+  readings:readonly {unit_id:string;protectedSpans?:readonly {line:number;sentence:number;start:number;end:number}[]}[]) {
+  for(const group of checks?.groups??[]){
+    const protectedSpans=readings.find(item=>item.unit_id===group.unit_id)?.protectedSpans;
+    if(!protectedSpans?.length)continue;
+    const lines=worksheet.copy?.find(item=>item.unit_id===group.unit_id)?.lines;
+    for(const note of group.spoken_edits??[]){
+      if(note.kind!=='repeat')continue;
+      const line=lines?.[note.line-1];
+      if(!line||line.id!==note.line_id)continue;
+      const sentence=creatorSpokenSentences(line.narration)[note.sentence-1];
+      const [start,end]=spokenEditRange(sentence,note);
+      if(protectedSpans.some(span=>span.line===note.line&&span.sentence===note.sentence&&span.start<end&&start<span.end)){
+        note.kind='listen';
+      }
+    }
+  }
+}
+
+// Only the host, after comparing the two independent readings, can mark a disagreement for audition.
+export function assertEditorMarkKinds(review:unknown) {
+  const checks=row(review)&&review.creator_checks;
+  if(row(checks)&&Array.isArray(checks.groups)&&checks.groups.some(group=>row(group)&&Array.isArray(group.spoken_edits)
+    &&group.spoken_edits.some(note=>row(note)&&note.kind==='listen')))throw Error('creator_review_criteria_invalid');
+}
+
+export function spokenEditKey(unitId:string,note:SpokenEdit) {
+  return [unitId,'spoken_edit',note.line_id,note.sentence,note.words?.join('-')??note.part??0].join(':');
+}
+
+export function spokenEditFinding(note:SpokenEdit) {
+  return '「'+note.quote+'」'+note.reason;
+}
+
 export type CreatorChecks = {
   film: Criterion<FilmQuestion>[];
-  groups: { unit_id: string; checks: Criterion<GroupQuestion|typeof readbackQuestion>[]; analogy: Omit<Criterion<'analogy'>,'question'> & { evidence_id?: string; reference_only?: true }; conclusion_line_id?: string }[];
+  groups: { unit_id: string; spoken_edits?:SpokenEdit[]; checks: Criterion<GroupQuestion|typeof readbackQuestion>[]; analogy: Omit<Criterion<'analogy'>,'question'> & { evidence_id?: string; reference_only?: true }; conclusion_line_id?: string }[];
   suggestions?: string[];
 };
 
@@ -433,13 +545,15 @@ function readCriteria<Q extends string>(value: unknown, questions: readonly Q[],
 }
 
 export function readCreatorChecks(value: unknown, input: ReturnType<typeof creatorReviewWorksheet>,
- boundaryOptions?:Array<{unit_id:string;lines:Array<{line_id:string;sentences:string[];choices:BoundarySourceOption[]}>}>,
+ boundaryOptions?:Array<{unit_id:string;lines:EditLine[]}>,
  selectionAlreadyRejected=false): CreatorChecks {
   const invalid = () => Error('creator_review_criteria_invalid');
   if (!row(value) || !Array.isArray(value.groups) || value.groups.length !== input.groups.length) throw invalid();
   const groups = value.groups;
   const questions=reviewWorksheetQuestions(input);
-  const suggestions = value.suggestions;
+  // Film-level suggestions are advisory. Keep the first three for this edition while the signed verdict keeps them all.
+  const suggestions = input.replayEditing&&Array.isArray(value.suggestions)&&value.suggestions.every(creatorAnswer)
+    ?value.suggestions.slice(0,3):value.suggestions;
   if (suggestions !== undefined && (!Array.isArray(suggestions) || suggestions.length > 3 || !suggestions.every(creatorAnswer))) throw invalid();
   return {
     film: readCriteria(value.film, questions.film),
@@ -507,7 +621,12 @@ export function readCreatorChecks(value: unknown, input: ReturnType<typeof creat
         && (!copy.conclusion || conclusion_line_id !== copy.conclusion)) throw invalid();
       if (conclusion_line_id !== undefined && (typeof conclusion_line_id !== 'string'
         || !copy?.lines.some(line => line.id === conclusion_line_id && line.primary))) throw invalid();
-      return { unit_id, checks, analogy: analogyCheck, ...(typeof conclusion_line_id === 'string' ? { conclusion_line_id } : {}) };
+      const editLines=input.replayEditing&&copy?.narrated?boundaryOptions?.find(group=>group.unit_id===unit_id)?.lines:undefined;
+      const editable=editLines?.some(line=>line.choices.some(choice=>'frame_index' in choice));
+      if(input.replayEditing&&!editable&&item.spoken_edits!==undefined
+        &&(!Array.isArray(item.spoken_edits)||item.spoken_edits.length))throw invalid();
+      return { unit_id, checks, analogy: analogyCheck,
+        ...(editable?{spoken_edits:readSpokenEdits(item.spoken_edits,editLines!)}:{}), ...(typeof conclusion_line_id === 'string' ? { conclusion_line_id } : {}) };
     }),
     ...(Array.isArray(suggestions) ? { suggestions } : {}),
   };
@@ -538,5 +657,9 @@ export function creatorReviewIssues(receipt: CreatorChecks | undefined,copyFormA
   }));
   return [{ unit_id: 'film', checks: receipt.film }, ...groups].flatMap(group =>
     group.checks.filter(check => check.status !== 'ok'&&(!copyFormAdvisory||check.question!=='copy_form')).map(check =>
-      ({ key: group.unit_id + ':' + check.question, reason: check.answer })));
+      ({ key: group.unit_id + ':' + check.question, reason: check.answer }))).concat(
+      receipt.groups.flatMap(group=>(group.spoken_edits??[]).filter(note=>note.kind==='repeat').map(note=>({
+        key:spokenEditKey(group.unit_id,note),reason:spokenEditFinding(note),
+      }))),
+    );
 }

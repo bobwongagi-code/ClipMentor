@@ -6,7 +6,7 @@ import {creatorReviewIssues} from './production-creator-quality';
 import {reviewMessages,supplementalWholeFilmFinding} from '../../shared/clipmentor-review-feedback';
 
 export const unlocatedTeachingRepair=reviewMessages.repairScopeUnlocated;
-type Finding={unitId:string;reason:string};
+type Finding={unitId:string;reason:string;spokenEditKey?:string};
 type Frame={unit:string;index?:number};
 type ReviewFrame=Omit<Awaited<ReturnType<typeof import('./blueprint-review-board').blueprintReviewPictures>>[number],'base64'>&{index:number};
 
@@ -107,7 +107,8 @@ export function createTeachingRepairScope(doc:ProjectDoc,revision:string,require
   throw Error(unlocatedTeachingRepair);
  const reason=(text:string)=>text.normalize('NFKC').trim().replace(/\s+/gu,' ').replace(/[。.!！]+$/u,'');
  const seen=previous?.seen??[];
- const repeated=findings.find(finding=>seen.some(old=>old.unitId===finding.unitId&&reason(old.reason)===reason(finding.reason)));
+ const repeated=findings.find(finding=>seen.some(old=>old.unitId===finding.unitId
+  &&old.spokenEditKey===finding.spokenEditKey&&reason(old.reason)===reason(finding.reason)));
  if(repeated)throw Error('teaching_final_narration_repair_no_progress: 同一讲解缺口重复出现，已保留候选和回执，待维护侧核对。'+repeated.unitId+' '+repeated.reason);
  const editable=ids.filter(id=>findings.some(finding=>finding.unitId===id));
  assertTeachingDependencies(ids,reviewOnly?previous?.reviewUnits??[]:editable,affected);

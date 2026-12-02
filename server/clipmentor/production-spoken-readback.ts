@@ -1,7 +1,7 @@
 import {type ProductionGeneration,usesThreeTeachingLayers} from './production-generation';
 import type {AgentRunRecord} from '../../src/persist/agentRuntimeTypes';
 import {hasReaderDecision} from '../../src/clipmentor/teaching-layers';
-import type {CreatorConfirmedReference} from './production-creator-quality';
+import {creatorSpokenParts,creatorSpokenSentences,spokenEditRange,type CreatorConfirmedReference} from './production-creator-quality';
 import {currentAgentSessionGeneration} from '../../src/persist/agentSessionGeneration';
 import {loadAgentRuntimeSidecar} from '../../src/persist/agentRuntimeStore';
 import {executeRun} from '../agent-runs/executor';
@@ -12,11 +12,15 @@ import {productionWorkDeadline} from './production-shared-clock';
 import type {ProductionTask,StageContext} from './production-task';
 
 type SpokenGroup={unit_id:string;lines:readonly {narration:string}[]};
+export type ProtectedSpokenSpan={line:number;sentence:number;start:number;end:number};
+type SpokenReading={unit_id:string;heard:string;protectedSpans?:ProtectedSpokenSpan[]};
 const previousReaderInstruction='你是第一次接触这些口播的达人。每组只根据听到的马来语，用中文复述你学到了什么，下一条会据此作哪个具体拍摄选择。区分原句明确说的、你自己推测的。若听到的是片头或片尾，只复述听到的事实或邀请。听不出选镜依据时直说；保留说话人是在描述原作者、指导听众还是介绍产品的区别。只返回 JSON 数组，每组一项 {group:序号,heard:"复述"}。';
 
-export const spokenReaderInstruction='你是第一次接触这些口播的达人。只根据马来语，用中文说哪句让你留意到容易错过的东西，下一条会据此作什么拍摄选择。若只听出分镜顺序，就说还没听懂什么。组里有哪句拿掉也不影响理解，可以指出；必要的指路、过渡和选镜条件要保留。把本次听到的教学组连起来听。若连续几组都在报镜头，指出听起来重复的那两句。保留确有用处的先后和细节。不猜画面。分清原句、你自己的推测和对听众的指令。只报成绩或联络邀请的段落复述事实或邀请；讲解原片开场拍法的组仍按教学来读。只返回 JSON 数组，每组一项 {group:序号,heard:"复述"}。';
+const spokenReaderTask='你是第一次接触这些口播的达人。只根据马来语，用中文说哪句让你留意到容易错过的东西，下一条会据此作什么拍摄选择。若只听出分镜顺序，就说还没听懂什么。组里有哪句拿掉也不影响理解，可以指出；必要的指路、过渡和选镜条件要保留。把本次听到的教学组连起来听。若连续几组都在报镜头，指出听起来重复的那两句。保留确有用处的先后和细节。不猜画面。分清原句、你自己的推测和对听众的指令。只报成绩或联络邀请的段落复述事实或邀请；讲解原片开场拍法的组仍按教学来读。';
+export const spokenReaderInstruction=spokenReaderTask+'只返回 JSON 数组，每组一项 {group:序号,heard:"复述"}。';
 export const spokenComparisonInstruction='对照每组的 heard（封存复述）、current（这次实际听到的原句）和 confirmed（如有，同源人审原句）。逐条找出确认稿教过的拍摄选择，例如按什么条件选镜、镜头怎样组织、构图能让人判断什么。用当前口播原句核对各项是否仍能学到。听者自己补的做法、在附图中猜到的动作不能给口播加分。一个选择讲清不能替另一个选择得分。在 teaching_readback 的理由写明保住和丢掉的具体选择。遗漏影响下一条怎么拍时判 fix；有证据的等价表达可通过。画面另核，单帧能证明构图，运动要有过程证据。';
 export const editorialComparisonInstruction='结合本组完整口播和实际画面，检查去掉某句会少学什么。只剩动作顺序、听者仍不知道为什么这样选镜，点名缺少的判断和原句，判 fix。能听懂具体取舍时保留必要的指路、过渡和关系句；有重复或听起来像念分镜，在本组 teaching_readback.answer 指出具体措辞及原因，作为表达建议，不改变已听懂的拍法判定。通读本次所审的教学组开头。若连续几组都在报镜头再补用途，把听起来重复的原句举在对应组，说明其中哪处拍法仍值得保留。只送一组就只评本组。片级 suggestions 如有，整份最多三条。';
+export const replayEditingInstruction='封存复述只判教会了什么。你另担当随画面听稿的编辑，在各教学组的 creator_checks.groups 项返回 spoken_edits 数组。对着 lineSources 本行的实际附图与马来语边看边读，只标两种位置：notice 是点醒了容易忽略的参照、区别或归属；repeat 是删去或压掉这句话仍知道看哪里、怎么判断，只重念眼前动作或上一句。先把疑似多余的半句静音，连读前后两句并看图：如果下一句已讲清认什么、怎么认，前一句只是报同框，就单独点出前一句。要在该帧出现时仍知道看哪里。后文会解释，不能替代当下的指路。去掉后只剩半个对照、会误认对象、顺序或判断依据时，保留原话。若两句在说同件事，先对照首次听者在 noticed 选出的原话。保住当时的提醒，再看相邻那句是否仍有独立作用。组内可以同时有点睛句和重复句。保留解释为什么要看、所能判断的买家疑问和无法证实的边界。两个定格只证明各自时点的构图，把中间全程说成一样要另核连续画面。两种都可空，没把握不要求改。每处写 {line:本组第几行,sentence:本行第几句,part:该句第几小句（只在选小句时填）,kind:"notice"或"repeat",reason:具体中文理由}，序号从 1 开始，以 lineSources.sentences 分句为准。lineSources.clauses 给出有多个小句的句子编号和小句清单。repeat 只选理由覆盖的文字。有多个小句时用 part。若同一小句还有须保留的判断，可改用 words:[全句第一个要改的词序号,最后一个要改的词序号]，按空格分词，从 1 开始，两种选法择一。无法精确指出就保留。无图的组交空数组。只选本行有实际配图的位置。表达重复用 repeat 单独点名，教学、选题和事实仍按各自依据判。';
 export const spokenEndingInstruction='分别核对两种受众的实际邀请。海报能证明条件真实。新增口播商业条件还须能指到本任务明确要求念出的原话。只要求展示就额外念出，ending_speech 判 fix；明确要求口播且有材料支持，允许报出。';
 
 export function spokenTeachingComparison(groups:readonly (SpokenGroup & {decision?:string})[],
@@ -34,17 +38,29 @@ export function spokenTeachingComparison(groups:readonly (SpokenGroup & {decisio
   });
 }
 
-export function spokenReaderMessage(groups:readonly SpokenGroup[]) {
+function readerPhrases(group:SpokenGroup){
+  return group.lines.flatMap((line,lineIndex)=>creatorSpokenSentences(line.narration).flatMap((sentence,sentenceIndex)=>
+    creatorSpokenParts(sentence).map((text,index)=>{
+      const [start,end]=spokenEditRange(sentence,{part:index+1});
+      return {text,span:{line:lineIndex+1,sentence:sentenceIndex+1,start,end}};
+    })));
+}
+
+export function spokenReaderMessage(groups:readonly SpokenGroup[],rule?:ProductionGeneration['spokenReview']) {
+  if(rule==='three-layers-v4')return groups.map((group,index)=>({group:index+1,
+    phrases:readerPhrases(group).map(({text,span},i)=>({line:span.line,choice:i+1,text}))}));
   return groups.map((group,index)=>({group:index+1,lines:group.lines.map(line=>line.narration)}));
 }
 
-export type SpokenReadingSource={unit_id:string; effectKey:string; ordinal:number};
+export type SpokenReadingSource={unit_id:string; effectKey:string; ordinal:number; cues?:Array<{lineId:string;sentence:number;start:number;end:number}>};
 
 export function spokenReaderDigest(groups:readonly SpokenGroup[],rule?:ProductionGeneration['spokenReview']){
-  return digestValue({instruction:readerInstruction(rule),message:spokenReaderMessage(groups),units:groups.map(group=>group.unit_id)});
+  return digestValue({instruction:readerInstruction(rule),message:spokenReaderMessage(groups,rule),units:groups.map(group=>group.unit_id),
+    ...(rule==='three-layers-v4'?{lines:groups.map(group=>group.lines.map(line=>line.narration))}:{})});
 }
 
 function readerInstruction(rule:ProductionGeneration['spokenReview']){
+  if(rule==='three-layers-v4')return spokenReaderTask+'按顺序读每组的马来语小句，先独立复述。如果某处确实让你留意到原本会错过的东西，在本组 notice_choices 选它的 choice 序号。只选亲自听出的提示。若只有其中几个词起作用，可以填 {choice:序号,words:[小句首词序号,末词序号]}，按空格从 1 数。没有就留空数组，毋须凑数。只返回 JSON 数组，每组一项 {group:序号,heard:"首次复述",notice_choices:[所选序号]}。';
   return rule==='three-layers-v3'?spokenReaderInstruction:previousReaderInstruction;
 }
 
@@ -64,7 +80,9 @@ export function recoverReadingSources(task:ProductionTask,reviewKey:string|undef
   if(!reviewKey?.includes(':teaching-baseline:'))return [];
   const prefix=reviewKey.slice(0,reviewKey.indexOf(':teaching-baseline:'))+':blind-spoken:';
   const keys=Object.keys(task.effects).filter(key=>key.startsWith(prefix));
-  if(keys.length!==1||keys[0]!==prefix+spokenReaderDigest(transcript,task.input.blueprintGeneration?.spokenReview))return [];
+  const rule=task.input.blueprintGeneration?.spokenReview;
+  if(keys.length!==1||!(keys[0]===prefix+spokenReaderDigest(transcript,rule)
+    ||rule==='three-layers-v4'&&keys[0]===prefix+spokenReaderDigest(transcript,'three-layers-v3')))return [];
   return readingSources(transcript,keys[0]);
 }
 
@@ -85,7 +103,7 @@ export function panelSpokenReadings(task:ProductionTask,runs:readonly AgentRunRe
     try{
       const original=authorSelfCheckReceiptText(run);
       if(!original.verified)continue;
-      const answers=readAnswers(original.text,groups,false);
+      const answers=readSpokenAnswers(original.text,groups,false);
       if(!answers.every((item,i)=>item.heard===groups[i].heard))continue;
       for(const source of sources.filter(source=>source.effectKey===key)){
         const answer=answers[source.ordinal];
@@ -96,21 +114,42 @@ export function panelSpokenReadings(task:ProductionTask,runs:readonly AgentRunRe
   return readings;
 }
 
-function readAnswers(text:string,groups:readonly SpokenGroup[],threeLayers:boolean) {
+function selectedReaderSpans(group:SpokenGroup,selections:unknown):ProtectedSpokenSpan[] {
+  if(!Array.isArray(selections))return [];
+  const phrases=readerPhrases(group);
+  const spans:ProtectedSpokenSpan[]=[];
+  for(const selection of selections){
+    const choice=typeof selection==='number'?selection:selection?.choice;
+    if(!Number.isSafeInteger(choice)||choice<1||choice>phrases.length)continue;
+    const {span,text}=phrases[choice-1];
+    let {start,end}=span;
+    if(typeof selection==='object'&&selection.words!==undefined){
+      try{
+        const [a,b]=spokenEditRange(text,{words:selection.words});
+        start=span.start+a;end=span.start+b;
+      }catch{/* The reader selected this phrase even if its narrower word range cannot be bound. */}
+    }
+    if(!spans.some(s=>s.line===span.line&&s.sentence===span.sentence&&s.start===start&&s.end===end))
+      spans.push({...span,start,end});
+  }
+  return spans;
+}
+
+export function readSpokenAnswers(text:string,groups:readonly SpokenGroup[],threeLayers:boolean,rule?:ProductionGeneration['spokenReview']):SpokenReading[] {
   const rows:unknown=JSON.parse(text.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/u,'$1'));
   if(!Array.isArray(rows)||rows.length!==groups.length)throw Error('spoken_readback_groups_incomplete');
-  return groups.map(({unit_id},i)=>{
+  return groups.map((group,i)=>{
     const item=rows.find(row=>row?.group===i+1);
     if(typeof item?.heard!=='string'||!item.heard.trim())throw Error('spoken_readback_group_missing');
     if(threeLayers&&!hasReaderDecision(item.heard))throw Error('spoken_readback_decision_missing');
-    return {unit_id,heard:item.heard.trim()};
+    return {unit_id:group.unit_id,heard:item.heard.trim(),...(rule==='three-layers-v4'?{protectedSpans:selectedReaderSpans(group,item.notice_choices)}:{})};
   });
 }
 
 /** A fresh, text-only reader. The later comparison can cite this receipt but cannot rewrite it. */
 export async function readSpokenGroups(task:ProductionTask,stage:StageContext,groups:readonly SpokenGroup[]){
-  const message=spokenReaderMessage(groups);
   const rule=task.input.blueprintGeneration?.spokenReview;
+  const message=spokenReaderMessage(groups,rule);
   const threeLayers=usesThreeTeachingLayers(rule);
   const instructions=readerInstruction(rule);
   const digest=spokenReaderDigest(groups,rule);
@@ -127,13 +166,13 @@ export async function readSpokenGroups(task:ProductionTask,stage:StageContext,gr
         async beforeRequest(){if(submitted)throw Error('spoken_readback_already_submitted');submitted=true;},
         async execute(){throw Error('spoken_readback_has_no_tools');}}});
     if(run.status!=='completed')throw Error(run.error??'spoken_readback_incomplete');
-    return readAnswers(authorSelfCheckText(run.events),groups,threeLayers);
+    return readSpokenAnswers(authorSelfCheckText(run.events),groups,threeLayers,rule);
   },async operationId=>{
     const {runs}=await loadAgentRuntimeSidecar(task.projectId);
     const saved=selectAuthorSelfCheckReceipt(runs,task,operationId,digest,task.createdAt,false)?.run;
     if(!saved)throw Error('spoken_readback_receipt_missing');
     const receipt=authorSelfCheckReceiptText(saved);
     if(!receipt.verified)throw Error('spoken_readback_receipt_unverified');
-    return readAnswers(receipt.text,groups,threeLayers);
+    return readSpokenAnswers(receipt.text,groups,threeLayers,rule);
   });
 }

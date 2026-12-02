@@ -88,6 +88,29 @@ try{
   assert.match(pendingPage([]),/原片的不同点 · 待核/u);
   const sourced=structuredClone(layerReview);
   const twoLines=[{...unit.lines[0],ms:'Lihat dua warna. Bandingkan keduanya.'},{...unit.lines[0],id:'another-line',ms:'Kod tertulis pada skrin.'}];
+  const fullEditPage=(spoken_edits:unknown[])=>humanReviewBoardPage({...projected,rows:[{...unit,line_ids:twoLines.map(line=>line.id),lines:twoLines}]},data,lint,[],[],true,undefined,[],{
+   independentReview:{judgment:{...layerReview,creator_checks:{groups:[{...layerReview.creator_checks.groups[0],spoken_edits}]}}}
+  });
+  const editPage=(notes:unknown[])=>fullEditPage(notes).split('<section class="delivery" data-card="independent-review">')[1].split('</section>')[0];
+  const editingNote={kind:'repeat',line:1,sentence:2,line_id:twoLines[0].id,quote:'Bandingkan keduanya.',reason:'两种颜色已经并排，这句只把眼前的动作又说了一次。'};
+  const cutPage=editPage([editingNote]);
+  assert.match(cutPage,/第 1 组 · 需修改/u);
+  assert.match(cutPage,/口播需修改<\/strong>　第 1 段口播第 2 句/u);
+  assert(cutPage.includes('lang="ms">Bandingkan keduanya.</blockquote><p>'+editingNote.reason+'</p>'));
+  assert.match(cutPage,/达人学到的决定 · 通过/u,'a sentence edit preserves the reader’s teaching verdict');
+  const keepPage=editPage([{...editingNote,kind:'notice',reason:'请留心两种颜色的深浅。'}]);
+  assert.match(keepPage,/第 1 组 · 通过/u);
+  assert(!keepPage.includes('口播需修改')&&keepPage.includes('请留心两种颜色的深浅。'));
+  const audition={...editingNote,kind:'listen',reason:'请听一下第二句是否帮助你分清两种颜色。'};
+  const listenPage=editPage([audition]);
+  assert.match(listenPage,/第 1 组 · 通过/u);
+  assert(listenPage.includes('建议听这一句')&&listenPage.includes(audition.reason)&&listenPage.includes('lang="ms">Bandingkan keduanya.</blockquote>'));
+  assert(!listenPage.includes('口播需修改'));
+  assert.doesNotMatch(fullEditPage([audition]),/data-(?:line-id|quote-line-id|source-evidence-id)=|spoken_edits|reference_protocol|line_id|creator_checks/u);
+  assert.doesNotMatch(editPage([{...editingNote,reason:'reference_protocol: selection-v1'}]),/reference_protocol|selection-v1|spoken_edits/u);
+  const staleNote=editPage([{...editingNote,line_id:'foreign-line',quote:'NOT_IN_THIS_DRAFT'}]);
+  assert.match(staleNote,/口播需修改，对应原句待核/u);
+  assert.doesNotMatch(staleNote,/foreign-line|NOT_IN_THIS_DRAFT/u);
   Object.assign(sourced.creator_checks.groups[0].checks[2],{line_id:twoLines[0].id,source_locations:[
    {line_id:twoLines[0].id,sentence:'Lihat dua warna.',kind:'picture',range:[2.75,2.75]},
    {line_id:twoLines[0].id,sentence:'Bandingkan keduanya.',kind:'picture',range:[3.5,3.5]},
@@ -706,7 +729,12 @@ try{
   const result=await renderReviewBoards(await generateInput(),join(root,'human'),undefined,'human');assert.equal(result.artifacts.length,1);assert.equal(result.artifacts[0].frame_count,38);const page=await readFile(result.artifacts[0].path,'utf8');
   assert.equal((page.match(/data-card="group-/g)??[]).length,5);assert.equal((page.match(/class="explanation"/g)??[]).length,6);assert.equal((page.match(/class="ending"/g)??[]).length,2);assert(page.includes('<h2>片头</h2>'));assert(page.includes('版式示意，非渲染'));assert(page.includes('示意模板'));assert(!page.includes('text-shadow'));
   const visible=page.split('<footer>')[0].replace(/<style>[\s\S]*?<\/style>/g,'').replace(/<details[\s\S]*?<\/details>/g,'').replace(/<[^>]+>/g,'');assert(!/[a-f0-9]{64}|#[a-f0-9]{6}|\bf\d+\b|Reference only|tool_crop_px|asset_id|B05/iu.test(visible));assert(!/画面已匹配|审核通过|验收通过/.test(visible));assert(!/data-verdict=/.test(page));assert(!page.includes('<details id="technical"')&&!page.includes('候选业务登记'));
-  for(const line of prepared.data.lines){const escaped=(t:string)=>t.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));assert(page.includes(escaped(line.text)));assert(page.includes(escaped(line.zh)));const found=page.indexOf('data-line-id="'+line.id+'"');assert(found>=0);const segment=page.slice(found,page.indexOf('</div>',found));assert(segment.indexOf('class="meaning"')<segment.indexOf('class="narration"'));}
+  const escaped=(t:string)=>t.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
+  assert.doesNotMatch(page,/data-(?:line-id|quote-line-id|source-evidence-id)=/u);
+  for(const line of prepared.data.lines){
+   const pair='<div class="line-copy"><p class="meaning">'+escaped(line.zh)+'</p><p class="narration" lang="ms">'+escaped(line.text)+'</p>';
+   assert(page.includes(pair),'the human board keeps each Chinese meaning with its original Malay line');
+  }
   assert(page.includes('核对现行稿件')&&page.includes('class="version-note"'));
   assert.equal(networks,0);
  });

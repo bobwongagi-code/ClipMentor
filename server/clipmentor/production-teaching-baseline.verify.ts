@@ -367,6 +367,14 @@ try{
   unit.internal_review[unit.internal_review.current_script_candidate].lines[0].narration_ms+=' changed';
   assert.throws(()=>assertTeachingRepairScope(scope,touched),/第 1 组 U-01 .*已冻结/u);
   assert.throws(()=>createTeachingRepairScope(old,'changed','policy','copy_review',report,'new-review',[],findings,scope),/同一讲解缺口重复出现/u);
+  const repeatedWords={unitId:'U-03',reason:'「Orangnya sama.」这句重复可见动作。'};
+  const firstOccurrence={...repeatedWords,spokenEditKey:'U-03:spoken_edit:U03-L1:2:0'};
+  const secondOccurrence={...repeatedWords,spokenEditKey:'U-03:spoken_edit:U03-L1:3:0'};
+  const editorialScope=createTeachingRepairScope(old,'original','policy','copy_review',report,'first-edit',[],[firstOccurrence]);
+  const nextOccurrence=createTeachingRepairScope(old,'changed','policy','copy_review',report,'second-edit',[],[secondOccurrence],editorialScope);
+  assert.deepEqual(nextOccurrence.seen,[firstOccurrence,secondOccurrence],'identical words at a different selected position can be edited');
+  assert.throws(()=>createTeachingRepairScope(old,'changed-again','policy','copy_review',report,'same-edit',[],
+   [{...secondOccurrence,reason:secondOccurrence.reason.slice(0,-1)}],nextOccurrence),/同一讲解缺口重复出现/u);
   const selected=structuredClone(baseline.units[2]);selected.revisit_purpose='只修第三组回看。';
   const part={units:[selected],points:[],segments:[]};
   const merged=mergeTeachingRepairBreakdown(scope,old,part);
@@ -571,6 +579,85 @@ try{
   assert.deepEqual(expanded.plan.lines,expanded.lines.map((line:Record<string,unknown>)=>({...line,picture:'保留画面说明',source_range_seconds:[0,3]})),
    'legacy mirrors sync only the copy fields, preserving other data');
   assert.equal(expanded.lines[0].caption_lines.join(' '),allowed.record.narration_ms);
+  // Both compared copies passed the old reader. Replay the edit against the actual Malay line,
+  // keeping its existing picture and teaching bindings, with no extra author fields.
+  const {creatorReviewIssues}=await import('./production-creator-quality');
+  const applySpokenEdit=(original:string,position:{sentence:number;part?:number;words?:[number,number];quote:string},newText:string,
+   alsoRejectBoundary=false,listenerCase?:{cue:string;factQuote:string;separateUnlocated?:boolean})=>{
+   const candidate=structuredClone(local);
+   const unit=candidate.clipMentorAnalysis!.blueprint[0] as unknown as typeof current;
+   const review=unit.internal_review;
+   review[review.current_script_candidate].lines[0].narration_ms=original;
+   const note={line:1,line_id:firstLine,kind:'repeat' as const,reason:'重复眼前画面。',...position};
+   const creator:NonNullable<typeof report.creator_checks>={film:[],groups:[{unit_id:unitId,
+    analogy:{status:'ok',answer:'已审核。'},spoken_edits:[note],checks:alsoRejectBoundary?
+     [{question:'evidence_boundary',status:'fix',answer:'本行还越过了原片证据。',line_id:firstLine}]:[]}]};
+   const {reason,key}=creatorReviewIssues(creator).find(issue=>issue.key.includes(':spoken_edit:'))!;
+   const findings=[{unitId,reason,spokenEditKey:key},...(alsoRejectBoundary?[{unitId,reason:creator.groups[0].checks[0].answer}]:[])];
+   const factReason=listenerCase?.separateUnlocated?'另一项事实退回。':'本行还越过了原片证据。';
+   if(listenerCase)findings.push({unitId,reason:factReason});
+   const narration_checks=listenerCase?[{unit_id:unitId,point_id:'fixture-first',status:'fix' as const,
+    reason:factReason,line_id:firstLine,quote:listenerCase.factQuote}]:[];
+   const spokenReadingSources=listenerCase?[{unit_id:unitId,effectKey:'fixture',ordinal:0,cues:[
+    {lineId:firstLine,sentence:1,start:0,end:listenerCase.cue.length}]}]:[];
+   const repair=createTeachingRepairScope(candidate,'original','policy','copy_review',
+    {...report,affected_unit_ids:[],narration_checks,spokenReadingSources,creator_checks:creator},'edit-readback',[],findings);
+   const targets=teachingEditTargets(repair,candidate)!;
+   assert.equal(targets.length,1);
+   const submission={...allowed,record:{...allowed.record,narration_ms:newText}};
+   const accepted=resolveTeachingEdit(submission,targets,candidate,'brief');
+   if(accepted.failure)return accepted.failure.code;
+   const edited=prepareTeachingEdit(candidate,accepted.args,targets);
+   if(edited.failure)return edited.failure.code;
+   const saved=edited.write.record as typeof expanded;
+   assert.equal(saved.lines[0].caption_lines.join(' '),newText);
+   assert.deepEqual(saved.lines[0].point_ids,currentLines[0].point_ids);
+   assert.deepEqual(saved.lines.slice(1),currentLines.slice(1));
+   assert.deepEqual(saved.plan.phases,currentPlan.phases);
+   return saved.lines[0].narration_ms;
+  };
+  const reason='Kita tak boleh hidu dari skrin';
+  const clause='tapi dah tahu botol mana yang dipuji.';
+  const repeated='Orangnya sama.';
+  const ordered='Botol muncul sebelum reaksi.';
+  const line=reason+', '+clause;
+  const secondClause={sentence:1,part:2,quote:clause};
+  assert.equal(applySpokenEdit(line,secondClause,reason+'.'),reason+'.','dropping only the repeated clause may finish the retained clause');
+  assert.equal(applySpokenEdit(line,secondClause,clause),'frozen_speech','the screen cannot convey scent remains part of the teaching');
+  assert.equal(applySpokenEdit(line,secondClause,clause,true),clause,'a separate source rejection on the same line allows revising its teaching');
+  const noComma='Bunga pada kotak menghubungkan botol dengan kotaknya dan kotak itu nampak.';
+  const words={sentence:1,words:[8,11] as [number,number],quote:'dan kotak itu nampak.'};
+  const onlyTeaching='Bunga pada kotak menghubungkan botol dengan kotaknya.';
+  assert.equal(applySpokenEdit(noComma,words,onlyTeaching),onlyTeaching,'a repeat within an unpunctuated sentence is individually editable');
+  assert.equal(applySpokenEdit(noComma,words,'Bunga pada kotak nampak.'),'frozen_speech');
+  const middle={sentence:1,words:[2,4] as [number,number],quote:'dan masih jelas'};
+  assert.equal(applySpokenEdit('Bunga dan masih jelas memadankan botol dengan kotak.',middle,
+   'Bunga memadankan botol dengan kotak.'),'Bunga memadankan botol dengan kotak.');
+  assert.equal(applySpokenEdit('Bunga dan masih jelas memadankan botol dengan kotak.',middle,
+   'Bunga memadankan botol dengan kotak. Tengok.'),'frozen_speech');
+  const opener={sentence:1,words:[1,2] as [number,number],quote:'Dalam gambar'};
+  assert.equal(applySpokenEdit('Dalam gambar corak bunga membezakan botol.',opener,
+   'Corak bunga membezakan botol.'),'Corak bunga membezakan botol.');
+  assert.equal(applySpokenEdit('Dalam gambar Dr.Lan ditulis pada kotak.',opener,
+   'Dr. Lan ditulis pada kotak.'),'frozen_speech','product name punctuation and spacing are preserved inside a retained span');
+  const lastSentence={sentence:2,quote:repeated};
+  const mixture=ordered+' '+repeated+' Mereka semua mencubanya.';
+  const elsewhere={cue:ordered,factQuote:'Mereka semua mencubanya.'};
+  assert.equal(applySpokenEdit(mixture,lastSentence,ordered+' Kata dia sahaja.',true,elsewhere),ordered+' Kata dia sahaja.');
+  assert.equal(applySpokenEdit(mixture,lastSentence,'Kata dia sahaja.',true,elsewhere),'frozen_speech',
+   'a separately located fact rejection cannot erase the clue the listener actually used');
+  assert.equal(applySpokenEdit(mixture,lastSentence,'Kata dia sahaja.',true,{cue:ordered,factQuote:ordered}),'Kata dia sahaja.',
+   'a fact error precisely at the cue can still be corrected');
+  assert.equal(applySpokenEdit(mixture,lastSentence,'Kata dia sahaja.',true,{...elsewhere,separateUnlocated:true}),'Kata dia sahaja.',
+   'a distinct, unlocated whole-line rejection cannot be narrowed by guessing which words it concerns');
+  assert.equal(applySpokenEdit(ordered+' '+ordered+' '+repeated,{...lastSentence,sentence:3},repeated,false,
+   {cue:ordered,factQuote:ordered}),repeated,'an ambiguous factual excerpt does not accidentally lock the wrong occurrence');
+  assert.equal(applySpokenEdit(ordered+' '+repeated,lastSentence,ordered),ordered);
+  assert.equal(applySpokenEdit(ordered+' '+repeated,lastSentence,'Muka orang itu.'),'frozen_speech');
+  assert.equal(applySpokenEdit(ordered+' '+repeated,lastSentence,ordered.replace('.','?')),'frozen_speech');
+  assert.equal(applySpokenEdit(repeated,{sentence:1,quote:repeated},ordered),ordered,'the only redundant sentence may be replaced in its bound row');
+  assert.equal(applySpokenEdit(repeated,{sentence:1,quote:repeated},''),'copy_text','a bound row still needs narration and its picture binding');
+  console.log('PASS repeat-only local edits retain unmarked Malay and bindings, with whole-line access for a separate evidence rejection');
   assert.equal(resolveTeachingEdit(null,targets!,local,'brief').failure?.code,'operation');
   const aliased={...allowed,record:{lineId:firstLine,extra:true}};
   const stillExtra={...allowed,record:{...allowed.record,other:true}};
@@ -1434,6 +1521,79 @@ try{
    Object.assign(publication.creator_checks.groups[0].checks[2],{source_choices:[1]});
    assert.throws(()=>panelNarrationPublication(doc,layerTask,digest,requirements),/human_blueprint_creator_teaching_not_passed/,
     'an otherwise passing review cannot publish when only one sentence has a checked source');
+   // A passed teaching decision and an independently located redundant clause can coexist.
+   Object.assign(publication.creator_checks.groups[0].checks[2],{source_choices:[1,1,1]});
+   layerTask.input.blueprintGeneration!.spokenReview='three-layers-v4';
+   const editSource=teachingBaselineSource(doc,layerTask,[]);
+   assert.equal(editSource.creatorWorksheet!.replayEditing,true);
+   const editSubject=digestValue({targets:editSource.narrationTargets,teaching:confirmedTeachingDigest(doc),requirementsDigest:requirements,
+    purpose:editSource.purpose,brief:editSource.task,feedback:editSource.feedback,sourceCriteria:layerTask.input.doneCriteria,
+    ...(editSource.selection?.timingRisks?{timingRisks:editSource.selection.timingRisks}:{}),
+    creatorWorksheet:editSource.creatorWorksheet,...(editSource.revisitPlans?{revisitPlans:editSource.revisitPlans}:{})});
+   assert.notEqual(editSubject,subject);
+   const key='copy_review:initial:0:teaching-baseline:'+digest;
+   const saved=layerTask.effects[key].result as {narrationSubject:string};
+   saved.narrationSubject=editSubject;
+   const mark={line:2,sentence:1,kind:'notice',reason:'指出当下刷头的位置。'};
+   const markedGroup=publication.creator_checks.groups[0];
+   const readNotes=(notes:unknown,images=paired)=>{
+    Object.assign(markedGroup,{spoken_edits:notes});
+    return validateTeachingBaselineReview(publication,editSource,true,true,false,images).creator_checks!;
+   };
+   Object.assign(publication.creator_checks,{suggestions:['建议一','建议二','建议三','建议四']});
+   const normalized=readNotes([mark]);
+   assert.deepEqual(normalized.suggestions,['建议一','建议二','建议三']);
+   delete (publication.creator_checks as {suggestions?:string[]}).suggestions;
+   assert.equal(normalized.groups[0].spoken_edits![0].quote,'Dia gerakkan berus.');
+   assert(panelNarrationPublication(doc,layerTask,digest,requirements).independentNarrationAnswers.length);
+   const edits=readNotes([{...mark,kind:'repeat',reason:'前句已经交代位置，这里又念了一遍动作。'}]);
+   assert.equal(teachingRepairWork({...visual.review,creator_checks:edits},true,[],'three-layers-v2').issues.at(-1)!.key,
+    markedGroup.unit_id+':spoken_edit:'+wrongId+':1:0');
+   assert.throws(()=>panelNarrationPublication(doc,layerTask,digest,requirements),/human_blueprint_creator_teaching_not_passed/);
+   assert.throws(()=>readNotes([mark],[frame]),/creator_review_criteria_invalid/);
+   assert.throws(()=>readNotes([{...mark,quote:'Teks lama.'}]),/creator_review_criteria_invalid/);
+   assert.throws(()=>readNotes([mark,mark]),/creator_review_criteria_invalid/);
+   assert.throws(()=>readNotes(undefined),/creator_review_criteria_invalid/);
+   assert.throws(()=>readNotes([mark],[]),/creator_review_criteria_invalid/);
+   assert.deepEqual(readNotes([]).groups[0].spoken_edits,[]);
+   const editWorksheet=structuredClone(editSource.creatorWorksheet!);
+   const editOptions=boundarySourceOptions(editSource,paired)!;
+   const mixed='Kita tak boleh hidu dari skrin, tapi dah tahu botol mana yang dipuji.';
+   editWorksheet.copy![0].lines[1].narration=mixed;
+   editOptions[0].lines[1].sentences=[mixed];
+   const verdictWith=(notes:unknown)=>{
+    Object.assign(markedGroup,{spoken_edits:notes});
+    return readCreatorChecks(publication.creator_checks,editWorksheet,editOptions).groups[0].spoken_edits!;
+   };
+   const repeat={...mark,kind:'repeat',reason:'后半句重复了前一处指路。'};
+   assert.throws(()=>verdictWith([repeat]),/creator_review_criteria_invalid/,'one useful clause prevents erasing the whole sentence');
+   const anchored=verdictWith([{...repeat,part:2}]);
+   assert.equal(anchored[0].quote,'tapi dah tahu botol mana yang dipuji.');
+   assert.deepEqual(verdictWith(anchored),anchored,'saved edits reopen on the exact same slice of this version');
+   assert.throws(()=>verdictWith([{...repeat,part:3}]),/creator_review_criteria_invalid/);
+   assert.throws(()=>verdictWith([mark,{...repeat,part:2}]),/creator_review_criteria_invalid/,'incompatible overlapping locations');
+   const unpunctuated='Tengok corak di kotak untuk cam botolnya dan orangnya masih sama.';
+   editWorksheet.copy![0].lines[1].narration=unpunctuated;
+   editOptions[0].lines[1].sentences=[unpunctuated];
+   const exactWords=verdictWith([{...repeat,words:[8,11]}]);
+   assert.equal(exactWords[0].quote,'dan orangnya masih sama.');
+   assert.deepEqual(verdictWith(exactWords),exactWords);
+   assert.throws(()=>verdictWith([{...repeat,words:[11,12]}]),/creator_review_criteria_invalid/);
+   assert.throws(()=>verdictWith([{...repeat,part:1,words:[8,11]}]),/creator_review_criteria_invalid/);
+   const {retainListenerCues,creatorReviewIssues,assertEditorMarkKinds}=await import('./production-creator-quality');
+   const blindCues=[{unit_id:markedGroup.unit_id,protectedSpans:[{line:2,sentence:1,start:0,end:29}]}];
+   verdictWith([]);
+   const conflicting=readCreatorChecks(publication.creator_checks,editWorksheet,editOptions);
+   // Pointing the listener to the pattern is distinct from reporting a person who is still visible.
+   conflicting.groups[0].spoken_edits=verdictWith([{...repeat,words:[1,4]},{...repeat,words:[8,11]}]);
+   retainListenerCues(conflicting,editWorksheet,blindCues);
+   assert.deepEqual(conflicting.groups[0].spoken_edits.map(mark=>mark.kind),['listen','repeat']);
+   assert.throws(()=>assertEditorMarkKinds({creator_checks:conflicting}),/creator_review_criteria_invalid/,'an editor cannot impersonate an earlier listener');
+   assert.equal(creatorReviewIssues(conflicting).filter(issue=>issue.key.includes(':spoken_edit:')).length,1);
+   assert.deepEqual(verdictWith(conflicting.groups[0].spoken_edits),conflicting.groups[0].spoken_edits,
+    'the reopened verdict keeps reader/editor disagreements available to audition without ordering a rewrite');
+   layerTask.input.blueprintGeneration!.spokenReview='three-layers-v2';
+   saved.narrationSubject=subject;
    console.log('PASS layered review separates teaching and factual failures and checks every spoken line against its own source or paired image');
   }
   const visualEffect=Object.values(task.effects).find(effect=>effect.operationId==='creator-v3-inline-pictures')!;

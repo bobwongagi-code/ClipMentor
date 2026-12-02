@@ -1,5 +1,5 @@
 import {applyEndingWords,inheritedEndingWords,isConfirmedEndings,isEndingRequests} from './production-ending-copy';
-import {panelSpokenReadings,recoverReadingSources,spokenReaderDigest,spokenReaderMessage,spokenTeachingComparison} from './production-spoken-readback';
+import {panelSpokenReadings,readSpokenAnswers,recoverReadingSources,spokenReaderDigest,spokenReaderMessage,spokenTeachingComparison} from './production-spoken-readback';
 import {firstCopySchemaForModel} from './production-first-copy';
 import Ajv from 'ajv';
 import {creatorEditingAdvisories,creatorEditingFacts} from './creator-edit-calibration';
@@ -133,6 +133,25 @@ assert(canSubmit(section));assert(!canSubmit({...section,section_id:'existing_pa
 assert(canSubmit({...section,section_id:'existing_partner',line:partner}));
 const spoken=[{unit_id:'hidden-teaching-purpose',decision:'confirmed-choice',lines:[{narration:'Rakam dekat ikut bahagian muka.'}]}];
 assert.deepEqual(spokenReaderMessage(spoken),[{group:1,lines:['Rakam dekat ikut bahagian muka.']}]);
+{
+ const script=[{unit_id:'confirmed-decision-hidden',decision:'never reveal the answer',
+  lines:[{narration:'Pada kotak dan botol.'},{narration:'Tengok bunganya, bukan warna pink saja. Corak itu sama.'}]}];
+ const rule='three-layers-v4';
+ assert.deepEqual(spokenReaderMessage(script,rule),[{group:1,phrases:[
+  {line:1,choice:1,text:'Pada kotak dan botol.'},{line:2,choice:2,text:'Tengok bunganya,'},
+  {line:2,choice:3,text:'bukan warna pink saja.'},{line:2,choice:4,text:'Corak itu sama.'}]}]);
+ const heard='下次我会先找盒瓶共同花纹，再来认款。';
+ const reply=JSON.stringify([{group:1,heard,notice_choices:[2,2,99,{choice:3,words:[2,3]},{choice:4,words:[0,12]}]}]);
+ const selected=readSpokenAnswers(reply,script,true,rule);
+ const wordStart=script[0].lines[1].narration.indexOf('warna pink');
+ assert.deepEqual(selected,[{unit_id:script[0].unit_id,heard,protectedSpans:[
+   {line:2,sentence:1,start:0,end:'Tengok bunganya,'.length},{line:2,sentence:1,start:wordStart,end:wordStart+'warna pink'.length},
+   {line:2,sentence:2,start:0,end:'Corak itu sama.'.length}]}],'the chosen phrase stands when a narrower word range cannot be located');
+ assert.deepEqual(readSpokenAnswers(JSON.stringify([{group:1,heard,notice_choices:[{choice:99,words:[1,2]}]}]),script,true,rule)[0].protectedSpans,[]);
+ assert.deepEqual(readSpokenAnswers(reply,script,true,'three-layers-v3'),[{unit_id:script[0].unit_id,heard}]);
+ assert.deepEqual(readSpokenAnswers(JSON.stringify([{group:1,heard}]),script,true,rule)[0].protectedSpans,[]);
+ assert.notEqual(spokenReaderDigest(script,rule),spokenReaderDigest([{...script[0],lines:script[0].lines.toReversed()}],rule));
+}
 // Same words can be reviewed twice. Only the sealed answer from this review's blind request belongs on its board.
 {
  const {digestValue}=await import('../agent-runs/store-values');
@@ -149,10 +168,14 @@ assert.deepEqual(spokenReaderMessage(spoken),[{group:1,lines:['Rakam dekat ikut 
  const historicalDigest='5c2be415772f266639d84470f26e6aab35bef1e1788f3ea40f0bf02c8062cb58';
  assert.equal(spokenReaderDigest(transcript,'three-layers-v2'),historicalDigest);
  const editorialDigest=spokenReaderDigest(transcript,'three-layers-v3');
+ assert.equal(editorialDigest,'7c9f5e6cad973129923bcbbaf15c86b6a511240186b0ea17ce0f46a59438a190');
  assert.notEqual(editorialDigest,historicalDigest);
  const editorialKey=epoch+'blind-spoken:'+editorialDigest;
  const editorialTask={...task,input:{...task.input,blueprintGeneration:{spokenReview:'three-layers-v3'}},effects:{[editorialKey]:task.effects[key]}};
  assert.equal(recoverReadingSources(editorialTask as never,reviewKey,transcript).length,2);
+ const newer={...editorialTask,input:{...task.input,blueprintGeneration:{spokenReview:'three-layers-v4'}}};
+ assert.notEqual(spokenReaderDigest(transcript,'three-layers-v4'),editorialDigest);
+ assert.equal(recoverReadingSources(newer as never,reviewKey,transcript).length,2,'an already sealed v4 free read remains readable');
  assert.equal(recoverReadingSources({...editorialTask,effects:task.effects} as never,reviewKey,transcript).length,0);
  const sources=recoverReadingSources(task as never,reviewKey,transcript);
  assert.equal(sources.length,2);

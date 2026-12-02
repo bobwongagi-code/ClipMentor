@@ -1,3 +1,4 @@
+import {creatorSpokenSentences,spokenEditFinding,spokenEditKey,spokenEditRange} from './production-creator-quality';
 import {randomUUID} from 'node:crypto';
 import type {ProjectDoc} from '../../src/editor/types';
 import type {AgentToolSchema} from '../../src/agent/tool-schema';
@@ -47,7 +48,9 @@ type PictureChoices = (unitId:string, phaseIndex:number)=>number[]|undefined;
 const repairStop = 'production_teaching_write_no_progress';
 export const teachingWriteStopped = (error:string|undefined) => error?.startsWith('Error: '+repairStop+' ')===true;
 
-type Target = {unitId:string;location:string} & ({action:typeof copy;lineId:string}|{action:typeof picture;phaseIndex:number});
+type SpokenPart = {sentence:number;text:string;editable:boolean};
+type SpokenNote = Parameters<typeof spokenEditKey>[1];
+type Target = {unitId:string;location:string} & ({action:typeof copy;lineId:string;spokenParts?:SpokenPart[]}|{action:typeof picture;phaseIndex:number});
 type WriteFailure = {error:string;code:string;location:string;scope_location?:string;fields?:string[];allowed_fields?:string[]};
 type FailureReceipt = {key:string;stage:string;revision:string;request:RecordFields;failure:WriteFailure};
 export type TeachingWriteFailures = {epoch:number;feedbackUsed:boolean;first:FailureReceipt[];second?:FailureReceipt};
@@ -72,21 +75,127 @@ function reportedCuts(phases:RecordFields[],lines:RecordFields[],unitId:string){
   .map(cut=>({...cut,phase_index:cut.phase_index+1}))??[];
 }
 
+// Read positions against the copy the reader actually heard, including after a resumed edit.
+type SpeechRange={sentence:number;start:number;end:number};
+function scopedSpeechParts(sentences:string[],ranges:SpeechRange[],editableInside:boolean) {
+ const result:SpokenPart[]=[];
+ for(const [index,sentence] of sentences.entries()){
+  let cursor=0;
+  const add=(start:number,end:number,editable:boolean)=>{
+   const text=sentence.slice(start,end).trim();
+   if(text)result.push({sentence:index+1,text,editable});
+  };
+  const cuts=ranges.filter(range=>range.sentence===index+1).sort((a,b)=>a.start-b.start);
+  for(const cut of cuts){
+   if(cut.end<=cursor)continue;
+   add(cursor,Math.max(cursor,cut.start),!editableInside);
+   add(Math.max(cursor,cut.start),cut.end,editableInside);
+   cursor=cut.end;
+  }
+  add(cursor,sentence.length,!editableInside);
+ }
+ return result;
+}
+
+function repeatEditParts(narration:string,notes:readonly SpokenNote[]) {
+ const sentences=creatorSpokenSentences(narration);
+ const ranges:SpeechRange[]=[];
+ for(const note of notes){
+  const sentence=sentences[note.sentence-1];
+  if(!sentence)return;
+  const [start,end]=spokenEditRange(sentence,note);
+  if(sentence.slice(start,end)!==note.quote)return;
+  ranges.push({sentence:note.sentence,start,end});
+ }
+ return scopedSpeechParts(sentences,ranges,true);
+}
+
+function keepListenerCues(narration:string,cues:SpeechRange[],rejectedQuotes:readonly (string|undefined)[]) {
+ const fixes:Array<{start:number;end:number}>=[];
+ for(const quote of rejectedQuotes){
+  if(!quote)return;
+  const start=narration.indexOf(quote);
+  if(start<0||start!==narration.lastIndexOf(quote))return; // A repeated excerpt cannot locate one specific defect.
+  fixes.push({start,end:start+quote.length});
+ }
+ const sentences=creatorSpokenSentences(narration);
+ let cursor=0;
+ const sentenceStarts=sentences.map(sentence=>{
+  const start=narration.indexOf(sentence,cursor);
+  cursor=start+sentence.length;
+  return start;
+ });
+ const retained=cues.filter(cue=>{
+  const at=sentenceStarts[cue.sentence-1];
+  return at!==undefined&&cue.start>=0&&cue.end>cue.start&&cue.end<=sentences[cue.sentence-1].length
+   &&!fixes.some(fix=>at+cue.start<fix.end&&at+cue.end>fix.start);
+ });
+ return retained.length?scopedSpeechParts(sentences,retained,false):undefined;
+}
+
+function preservesUnmarkedSpeech(parts:SpokenPart[],narration:string) {
+ const tokenize=(value:string)=>Array.from(value.matchAll(/[\p{L}\p{M}\p{N}]+|[^\s]/gu),match=>({
+  word:match[0],joined:match.index>0&&!/\s/u.test(value[match.index-1]),
+ }));
+ const before=parts.flatMap((part,i)=>{
+  const previous=parts[i-1],next=parts[i+1];
+  const afterCut=previous?.editable&&previous.sentence===part.sentence;
+  const beforeCut=next?.editable&&next.sentence===part.sentence;
+  const tokens=tokenize(part.text);
+  return tokens.map(({word,joined},j)=>{
+   // Only punctuation at the cut can move, e.g. finishing a retained clause with a full stop.
+   const atCut=(afterCut&&j===0)||(beforeCut&&j===tokens.length-1);
+   return {word,joined,editable:part.editable||atCut&&/^[.,;:!?，。；：！？]$/u.test(word),
+    capitalize:afterCut&&j===(/^[,;:，；：]$/u.test(tokens[0].word)?1:0)};
+  });
+ });
+ const after=tokenize(narration);
+ let cursor=0;
+ for(let start=0;start<before.length;){
+  if(before[start].editable){start++;continue;}
+  let end=start+1;
+  while(end<before.length&&!before[end].editable)end++;
+  const locked=before.slice(start,end);
+  const matches=(at:number)=>locked.every(({word,joined,capitalize},j)=>{
+   const next=after[at+j];
+   return next&&(j===0||joined===next.joined)
+    &&(word===next.word||capitalize&&word.replace(/^\p{Ll}/u,letter=>letter.toUpperCase())===next.word);
+  });
+  let at=cursor;
+  if(end===before.length)at=after.length-locked.length;
+  else if(start>0)while(at<=after.length-locked.length&&!matches(at))at++;
+  if(at<cursor||!matches(at))return false;
+  cursor=at+locked.length;
+  start=end;
+ }
+ return true;
+}
+
 /** Locate only from the original receipt's structured sentence or frame binding. */
 export function teachingEditTargets(scope:TeachingRepairScope,doc:ProjectDoc):Target[]|undefined {
  if(scope.stage!=='copy_review'||!scope.editable.length)return;
+ const hasFinding=(id:string,reason:string)=>scope.findings.some(entry=>entry.unitId===id&&!entry.spokenEditKey&&entry.reason===reason);
  const relevantPicture=(id:string)=>scope.review.creator_checks?.groups.find(entry=>entry.unit_id===id)
   ?.checks.find(check=>check.question==='picture_support'&&check.status==='fix'
-   &&scope.findings.some(entry=>entry.unitId===id&&entry.reason===check.answer));
+   &&hasFinding(id,check.answer));
  const relevantNarration=(id:string)=>scope.review.narration_checks?.filter(check=>check.unit_id===id&&check.status!=='ok'
-  &&scope.findings.some(entry=>entry.unitId===id&&entry.reason===check.reason))??[];
+  &&hasFinding(id,check.reason))??[];
  const conclusionFinding=(id:string)=>scope.review.creator_checks?.groups.find(entry=>entry.unit_id===id)
   ?.checks.find(check=>check.question==='narration_why'&&check.status==='fix'
-   &&scope.findings.some(entry=>entry.unitId===id&&entry.reason===check.answer));
- const layerLines=(id:string)=>scope.review.creator_checks?.groups.find(group=>group.unit_id===id)?.checks.flatMap(check=>
+   &&hasFinding(id,check.answer));
+ const layerFixes=(id:string)=>scope.review.creator_checks?.groups.find(group=>group.unit_id===id)?.checks.filter(check=>
   check.status==='fix'&&check.line_id&&(check.question==='teaching_readback'||check.question==='evidence_boundary')
-  &&scope.findings.some(entry=>entry.unitId===id&&entry.reason===check.answer)?[check.line_id]:[])??[];
- const local=scope.editable.some(id=>relevantPicture(id)||relevantNarration(id).length||conclusionFinding(id)||layerLines(id).length);
+  &&hasFinding(id,check.answer))??[];
+ const repeats=new Map<string,SpokenNote[]>();
+ for(const finding of scope.findings){
+  if(!finding.spokenEditKey)continue;
+  const notes=scope.review.creator_checks?.groups.find(group=>group.unit_id===finding.unitId)?.spoken_edits;
+  const note=notes?.find(entry=>entry.kind==='repeat'&&spokenEditKey(finding.unitId,entry)===finding.spokenEditKey
+   &&spokenEditFinding(entry)===finding.reason);
+  if(!note)return [];
+  repeats.set(finding.unitId,[...repeats.get(finding.unitId)??[],note]);
+ }
+ const local=scope.editable.some(id=>relevantPicture(id)||relevantNarration(id).length||conclusionFinding(id)||layerFixes(id).length||repeats.has(id));
  if(!local)return;
  const targets:Target[]=[];
  for(const id of scope.editable){
@@ -95,19 +204,39 @@ export function teachingEditTargets(scope:TeachingRepairScope,doc:ProjectDoc):Ta
   const location='第 '+(scope.groups.findIndex(entry=>entry.id===id)+1)+' 组 '+id;
   const verdict=scope.review.creator_checks?.groups.find(entry=>entry.unit_id===id);
   const finding=relevantPicture(id);
-  const narration=relevantNarration(id);
-  const lines=layerLines(id);
-  const hasCopy=narration.length>0||!!conclusionFinding(id)||lines.length>0;
+  const narration=relevantNarration(id),layers=layerFixes(id),conclusion=conclusionFinding(id);
+  const fullLineFixes=new Set([...narration.map(check=>check.line_id),...layers.map(check=>check.line_id),
+   ...(conclusion?[current.plan.creator_conclusion_line_id]:[])]);
+  const repeatNotes=repeats.get(id)??[];
+  const ids=new Set([...fullLineFixes,...repeatNotes.map(note=>note.line_id)]);
+  const hasCopy=ids.size>0;
   if(hasCopy){
-   const ids=new Set([...narration.map(check=>check.line_id),...lines,...(conclusionFinding(id)?[current.plan.creator_conclusion_line_id]:[])]);
    for(const lineId of ids){
     if(!text(lineId)||current.lines.filter(line=>line.id===lineId).length!==1)return [];
-    targets.push({unitId:id,action:copy,lineId,location:location+' '+lineId});
+    const target={unitId:id,action:copy,lineId,location:location+' '+lineId} as const;
+    const reviewed=scope.groups.find(entry=>entry.id===id)?.lines.find(line=>line.id===lineId)?.text;
+    if(fullLineFixes.has(lineId)){
+     const cues=scope.review.spokenReadingSources?.find(entry=>entry.unit_id===id)?.cues?.filter(cue=>cue.lineId===lineId);
+     if(reviewed&&cues?.length){
+      const lineFindings=narration.filter(check=>check.line_id===lineId);
+      const judgments=[...layers.filter(check=>check.line_id===lineId),
+       ...(conclusion&&current.plan.creator_conclusion_line_id===lineId?[conclusion]:[])];
+      // A line-level judgment with no matching, located narration finding remains editable.
+      if(lineFindings.length&&judgments.every(check=>lineFindings.some(finding=>finding.reason===check.answer))){
+       const spokenParts=keepListenerCues(reviewed,cues,lineFindings.map(finding=>finding.quote));
+       if(spokenParts){targets.push({...target,spokenParts});continue;}
+      }
+     }
+     targets.push(target);continue;
+    }
+    const spokenParts=reviewed&&repeatEditParts(reviewed,repeatNotes.filter(note=>note.line_id===lineId));
+    if(!spokenParts)return [];
+    targets.push({...target,spokenParts});
    }
    if(!finding)continue;
   }
   if(!finding?.frame_index||!hasCopy&&verdict?.checks.some(check=>check.status!=='ok'&&check!==finding
-   &&scope.findings.some(entry=>entry.unitId===id&&entry.reason===check.answer)))return [];
+   &&hasFinding(id,check.answer)))return [];
   if(!Array.isArray(current.plan.phases))return []; // Historical nested plans remain readable.
   const frame=scope.frames.find(entry=>entry.index===finding.frame_index&&entry.unit===id);
   if(!frame)return [];
@@ -142,7 +271,7 @@ export function teachingEditMaterial(doc:ProjectDoc,targets:Target[]){
 
 export function teachingEditSchema(schema:AgentToolSchema,targets:Target[],pictureChoices?:PictureChoices):AgentToolSchema {
  if(schema.name!==tool)return schema;
- return {...schema,description:'只改本轮点名的一句口播或一个现有画面窗口。宿主继承原画面、证据和未修改内容。',
+ return {...schema,description:'只改本轮点名的一行口播或一个现有画面窗口。目标给出 spokenParts 时，保留 editable 为 false 的文字及顺序，只删改其余部分。整行都被点名时可改写为有用的非空口播。宿主继承原画面、证据和未修改内容。',
   input_schema:{type:'object',additionalProperties:false,required:rootFields,properties:{
    action:{type:'string',enum:[...new Set(targets.map(target=>target.action))]},
    id:{type:'string',enum:[...new Set(targets.map(target=>target.unitId))]},record:{type:'object'}},
@@ -229,6 +358,8 @@ export function prepareTeachingEdit(before:ProjectDoc,args:RecordFields,targets:
   const narration=(record.narration_ms as string).trim(),zh=(record.zh as string).trim();
   if(typeof line.narration_ms==='string'&&line.narration_ms.trim().replace(/\s+/gu,' ')===narration.replace(/\s+/gu,' '))
    return fail('unchanged','点名句的马来语口播没有改动。');
+  if(target.spokenParts&&!preservesUnmarkedSpeech(target.spokenParts,narration))
+   return fail('frozen_speech','保留本行标为不可改的原文及顺序，改写审核点名的文字。');
   const prior={narration_ms:line.narration_ms,zh:line.zh,caption_lines:line.caption_lines};
   const changed={narration_ms:narration,zh,caption_lines:teachingCaptionLines(narration)};
   Object.assign(line,changed);
