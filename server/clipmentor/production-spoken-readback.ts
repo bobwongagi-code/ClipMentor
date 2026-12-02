@@ -79,7 +79,9 @@ export function panelSpokenReadings(task:ProductionTask,runs:readonly AgentRunRe
     if(!groups.every(group=>group&&typeof group.unit_id==='string'&&typeof group.heard==='string')
       ||new Set(groups.map(group=>group.unit_id)).size!==groups.length)continue;
     const run=selectAuthorSelfCheckReceipt(runs,task,effect.operationId,match[1],task.createdAt,false)?.run;
-    if(!run||run.createdAt>reviewStartedAt)continue;
+    // Every recorded event, including the verified terminal event, must already be sealed.
+    if(!run||!Number.isFinite(reviewStartedAt)||!run.events.every(event=>
+      Number.isFinite(event.createdAt)&&event.createdAt>=run.createdAt&&event.createdAt<reviewStartedAt))continue;
     try{
       const original=authorSelfCheckReceiptText(run);
       if(!original.verified)continue;

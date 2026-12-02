@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { DerivativeQueue } from '../derivative-queue.ts';
 import {
   selectMultipartGcVictims,
   type MultipartGcLimits,
@@ -11,6 +12,34 @@ import {
 } from './media-preview.ts';
 
 const now = 100_000;
+
+// A disconnected viewer can immediately reopen the same media while the old writer drains.
+{
+  const queue = new DerivativeQueue(2);
+  const started = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  const old = queue.acquire('frame', async signal => {
+    started.resolve();
+    await finish.promise;
+    signal.throwIfAborted();
+  });
+  await started.promise;
+  old.release();
+  let writes = 0;
+  const reopened = queue.acquire('frame', async () => ++writes);
+  const secondViewer = queue.acquire('frame', async () => ++writes);
+  assert.notEqual(reopened.promise, old.promise);
+  assert.equal(secondViewer.promise, reopened.promise);
+  const unrelated = queue.acquire('other', async () => 'ready');
+  assert.equal(await unrelated.promise, 'ready');
+  assert.equal(writes, 0, 'the replacement waits until the old writer exits');
+  const aborted = assert.rejects(old.promise, { name: 'AbortError' });
+  finish.resolve();
+  await aborted;
+  assert.equal(await reopened.promise, 1);
+  assert.equal(await secondViewer.promise, 1);
+  unrelated.release(); reopened.release(); secondViewer.release();
+}
 const limits: MultipartGcLimits = {
   idleTtlMs: 10_000,
   absoluteTtlMs: 60_000,

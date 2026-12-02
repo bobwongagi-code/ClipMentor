@@ -20,6 +20,8 @@ import {confirmedTeachingDigest} from './production-teaching-baseline';
 import {confirmedOutputCopyLocks} from './production-blueprint-opinions';
 import {boundVisualCriteria,plannedVisualCriteria,visualCriteriaPlanApproved} from './visual-done-criteria';
 import type {ProjectDoc} from '../../src/editor/types';
+import {collectExportMediaPlan} from '../../src/export/exportMediaPlan';
+import {resolveTimelineRenderPlan} from '../../src/editor/sequenceGraph';
 import {revisionOf} from '../../src/agent/external-edit-session';
 import {HANDOFF_TEMPLATE_VERSION,handoffDigest,type HandoffPolicy} from '../../shared/clipmentor-handoff';
 import {createProductionTask,latestPanelProductionTask,productionCopyRequirements,productionTaskStore,saveProductionCheckpoint,saveProductionControl,compactProductionCheckpoints,type EntryPreconditions,confirmedGroupsFromBlueprint,type ProductionTask} from './production-task';
@@ -368,15 +370,34 @@ async function queueConfirmedOutputs(parent:ProductionTask){
  return children;
 }
 
-/** Hash actual common timeline inputs, including shared assets, rather than just blueprint text. */
-export function commonProductionDigest(doc:ProjectDoc,endFrame:number){
+/** Select the common prefix and the timelines it will render. Flat snapshots retain their original digest. */
+function commonProductionBody(doc:ProjectDoc,endFrame:number){
  const timeline=doc.timelines.find(t=>t.id===doc.activeTimelineId);
  if(!timeline||!Number.isSafeInteger(endFrame)||endFrame<=0)throw Error('shared_body_boundary_missing');
  const items=timeline.items.filter(i=>i.startFrame<endFrame);
  if(!items.length||items.some(i=>i.startFrame+i.durationInFrames>endFrame))throw Error('shared_body_item_crosses_ending');
  const refs=new Set(items.map(i=>i.sourceAssetId).filter(Boolean));
- return digestValue({timeline:{...timeline,selectedId:null,selectedIds:[],items},
-  assets:doc.assets.filter(a=>refs.has(a.id))});
+ const root={...timeline,selectedId:null,selectedIds:[],items};
+ const byId=(a:{id:string},b:{id:string})=>a.id<b.id?-1:a.id>b.id?1:0;
+ let nested:ProjectDoc['timelines']=[];
+ if(items.some(item=>item.kind==='sequence')){
+  const timelines=doc.timelines.map(t=>t===timeline?root:t);
+  const plan=resolveTimelineRenderPlan({timelines,assets:doc.assets},root.id);
+  const dependencies=new Set(plan.timelineIds);
+  for(const id of plan.assetIds)refs.add(id);
+  nested=timelines.filter(t=>t!==root&&dependencies.has(t.id))
+   .map(t=>({...t,selectedId:null,selectedIds:[]})).sort(byId);
+ }
+ const media=collectExportMediaPlan({timelines:[root,...nested],activeTimelineId:root.id,assets:doc.assets});
+ const mediaIds=new Set(media.references.map(ref=>ref.assetId));
+ const assets=doc.assets.filter(a=>refs.has(a.id)||mediaIds.has(a.id));
+ // Preserve the stored order of previously covered flat snapshots.
+ if(nested.length||assets.some(a=>!refs.has(a.id)))assets.sort(byId);
+ return {timeline:root,assets,...(nested.length?{nested}:{})};
+}
+
+export function commonProductionDigest(doc:ProjectDoc,endFrame:number){
+ return digestValue(commonProductionBody(doc,endFrame));
 }
 
 export function assertSharedProduction(task:ProductionTask,doc:ProjectDoc){
@@ -398,7 +419,7 @@ export async function sharedProductionDocument(first:ProjectDoc,next:ProjectDoc)
  const slots=timeline?.items.filter(i=>i.kind==='audio'&&i.sourceAssetId===audio.id)??[];
  if(!timeline||slots.length!==1||timeline.transitions?.length||timeline.captions)throw Error('shared_ending_boundary_ambiguous');
  const endFrame=slots[0].startFrame;
- commonProductionDigest(first,endFrame);
+ const body=commonProductionBody(first,endFrame);
  const doc=structuredClone(next);
  for(const asset of first.assets){
   const old=doc.assets.find(a=>a.id===asset.id);
@@ -407,9 +428,12 @@ export async function sharedProductionDocument(first:ProjectDoc,next:ProjectDoc)
  }
  if(doc.activeTimelineId!==first.activeTimelineId)throw Error('shared_timeline_mismatch');
  const index=doc.timelines.findIndex(t=>t.id===doc.activeTimelineId);
- doc.timelines[index]={...structuredClone(timeline),items:structuredClone(timeline.items.filter(i=>i.startFrame<endFrame)),selectedId:null,selectedIds:[]};
- const digest=commonProductionDigest(doc,endFrame);
- if(digest!==commonProductionDigest(first,endFrame))throw Error('shared_body_copy_mismatch');
+ doc.timelines[index]=structuredClone(body.timeline);
+ for(const child of body.nested??[]){
+  if(!doc.timelines.some(t=>t.id===child.id))doc.timelines.push(structuredClone(child));
+ }
+ const digest=digestValue(body);
+ if(digest!==commonProductionDigest(doc,endFrame))throw Error('shared_body_copy_mismatch');
  return {doc,endFrame,digest};
 }
 

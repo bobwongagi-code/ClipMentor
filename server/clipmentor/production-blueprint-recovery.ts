@@ -241,6 +241,7 @@ async function verifyBlueprintRecoveryObservation(task:ProductionTask,gatewayObs
 async function reconcileBlueprintAuthorCheckpoint(task:ProductionTask,failure:AuthorCheckpointFailure){
  const {failedObservation,gatewayObservationUnavailable,failedStoryboardDraftRead,failedSourceRead,failedDeliveryWrite,failedPlanWrite}=failure;
  const recoveringDeliveryWrite=failedDeliveryWrite&&!gatewayObservationUnavailable&&!failedObservation&&!failedStoryboardDraftRead&&!failedSourceRead;
+ if(recoveringDeliveryWrite&&task.input.budget.routine&&remainingContentRepairs(task)===0)return;
  let {savedShapeIssue}=failure;
  const analysis=task.completed.analysis;
  const prefix=`blueprint:${task.feedbackUsed?'feedback':'initial'}:${task.repairs}:`;

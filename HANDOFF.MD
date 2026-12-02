@@ -2,6 +2,10 @@
 
 ## 当前入口
 
+- 2026-12-02 四项不变量修复经三轮对抗复核。常规工作台按保存的内容返修上限停机，3 次和首轮 0 次已从任务入口复验。人工派发和可核实的技术接续分别计数。历史检查点只抵扣有记录的人工派发。工作台仅采纳独审开始前已完整落盘的盲读，同毫秒无法判序。SugarBomb 四份旧回执各 6 条均能读回，迟到时两份真实稿的三组通过、三组需修改及理由仍保留。共用主体冻结覆盖嵌套时间线及导出依赖，旧平面工程原来已纳入的依赖保持相同摘要；缺失依赖的旧摘要不能自动用于确认。预览重开会等同一缓存的旧写入退出，隔离 HTTP 实测重新打开返回 200 和可解码的 JPEG，后续命中缓存。100 个普通片段的主体摘要取 200 次样本，修前、修后中位数分别约 0.13、0.24 毫秒。正式任务未启动。[返修回归](server/clipmentor/production-task.verify.ts) · [盲读回归](server/clipmentor/production-creator-quality.verify.ts) · [双版主体回归](server/plugins/clipmentor-production.verify.ts) · [预览并发回归](server/plugins/storage-lifecycle.verify.ts)
+
+- 2026-12-02 在 `2a6e4ccf` 对素材、审核、制作和交付做了离线不变量审计。常规任务的返修上限写为 3，实际任务推进能进入第 4 次，单轮任务则守住 0。盲读的历史回读只检查启动时刻，子序列换素材可保持共用主体摘要却改变导出输入，取消中的预览也可牵连刚重新打开的请求。四项分别复现到任务推进、工作台回读、导出规划和预览队列。后续验收应在对应的下游边界复现，生产发生频率和完整成片影响待核。[逐项证据与证明](/Users/wangbo5/.codex/visualizations/2026/11/27/01a21c9d-2005-7e13-a0a2-f1d755678fdf/ClipMentor-invariants-2a6e4ccf.pAouIZ/不变量审计.md) · [离线回放](/Users/wangbo5/.codex/visualizations/2026/11/27/01a21c9d-2005-7e13-a0a2-f1d755678fdf/ClipMentor-invariants-2a6e4ccf.pAouIZ/results.json)
+
 - 2026-12-02 SugarBomb 口播改稿。新任务按已冻结的口播版本向作者、盲读和图文独审提出同一编辑问题：达人重看时容易错过什么。仅改画面不派发写稿要求。保留必要的拍摄顺序和指路句，表达意见留在对应组。原稿、首稿、压短稿和纯动作反例使用同一批 14 张图做隔离独审。压短稿 `v3-e371ca10` 的四条马来语已保存并读回，3/3 组讲解通过，12 句事实依据可读回。反例事实均成立，3/3 组仍因缺教学理由退回。原稿三组口播也获通过，这组实验尚不能证明会自动识别所有生硬写法。品类对照与配音声画待验。本次只操作隔离副本。[原稿与改稿](/Users/wangbo5/.openchatcut/clipmentor-spoken-edit.eiDKSyCJ/SugarBomb-三组口播改稿对照.md) · [独审原判](/Users/wangbo5/.openchatcut/clipmentor-spoken-edit.eiDKSyCJ/edited-full-original.txt) · [反例原判](/Users/wangbo5/.openchatcut/clipmentor-spoken-edit.eiDKSyCJ/actions-full-original.txt)
 
 - 2026-12-02 SugarBomb 同版首稿编辑复读。三组共四条马来语讲解都先叙述镜头动作。第 1 组分析里已有「屏幕传不出香味」这个选镜理由，口播只交代喷嘴、人脸、字幕与粉瓶。第 2 组的共同花纹确实给出了认款依据，可以保留。第 3 组保住了评价归属，却把两个字幕入点及构图读成了剪辑说明。独审原判三组口播通过，封存盲读能复述拍法；两份记录只支持这一点。维护侧编辑判断为首稿仍需改稿，未听真实配音。此次只复读保存材料，未改候选或原判。[实际送审稿](/Users/wangbo5/.openchatcut/clipmentor-sugarbomb-fresh.OcHJzWLN/续跑/实际审核证据/独立审核-8ad64588-实际送审稿.json) · [封存盲读](/Users/wangbo5/.openchatcut/clipmentor-sugarbomb-fresh.OcHJzWLN/续跑/实际审核证据/口播盲读-4bd2aa7e.txt)

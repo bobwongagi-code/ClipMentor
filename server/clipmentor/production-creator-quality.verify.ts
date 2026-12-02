@@ -144,7 +144,7 @@ assert.deepEqual(spokenReaderMessage(spoken),[{group:1,lines:['Rakam dekat ikut 
  const task={projectId:'isolated',createdAt:1,input:{author:{model:'test',provider:'test'}},
   effects:{[key]:{kind:'model',status:'completed',operationId:'reader',result:sealed}}};
  const run={projectId:task.projectId,runId:'reader',createdAt:2,context:{transportStatus:'completed'},askOnly:true,
-  backend:'api',provider:'test',modelId:'test',userInputDigest:digest,events:events.map(serverEvent=>({summary:JSON.stringify({serverEvent})}))};
+  backend:'api',provider:'test',modelId:'test',userInputDigest:digest,events:events.map(serverEvent=>({createdAt:3,summary:JSON.stringify({serverEvent})}))};
  // Previously signed blind readings must still resolve after updating the service.
  const historicalDigest='5c2be415772f266639d84470f26e6aab35bef1e1788f3ea40f0bf02c8062cb58';
  assert.equal(spokenReaderDigest(transcript,'three-layers-v2'),historicalDigest);
@@ -156,9 +156,17 @@ assert.deepEqual(spokenReaderMessage(spoken),[{group:1,lines:['Rakam dekat ikut 
  assert.equal(recoverReadingSources({...editorialTask,effects:task.effects} as never,reviewKey,transcript).length,0);
  const sources=recoverReadingSources(task as never,reviewKey,transcript);
  assert.equal(sources.length,2);
- const read=()=>panelSpokenReadings(task as never,[run] as never,sources,3);
+ const read=()=>panelSpokenReadings(task as never,[run] as never,sources,4);
  assert.deepEqual([...read().values()],sealed.map(r=>r.heard));
  assert.equal(panelSpokenReadings(task as never,[run] as never,sources,1).size,0);
+ for(const event of run.events){
+  for(const timestamp of [4,5,NaN,1]){
+   event.createdAt=timestamp;
+   assert.equal(read().size,0,'an unsealed or undatable blind answer cannot establish prior knowledge');
+  }
+  event.createdAt=3;
+ }
+ assert.equal(read().size,2);
  assert.equal(recoverReadingSources(task as never,reviewKey,transcript.toReversed()).length,0);
  assert.equal(recoverReadingSources(task as never,reviewKey.replace('initial:2','initial:3'),transcript).length,0);
  sealed.reverse();assert.equal(read().size,0);

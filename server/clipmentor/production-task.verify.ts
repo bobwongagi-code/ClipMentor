@@ -281,6 +281,7 @@ assert.deepEqual(pending.repairContext?.pending_review_repair,{status:'bound'});
  reviewed.input.humanBlueprintReview=true;
  reviewed.status='awaiting_blueprint';reviewed.stage='copy_review';reviewed.projectRevision='reviewed-draft';
  reviewed.completed.copy_review={at:1,artifact:{revision:'reviewed-draft',authorSelfCheck:'passed',gate:{allowed:true}}};
+ reviewed.input.budget.routine={...reviewed.attempts};
  reviewed.error='old blocked stage';
  reviewed.focusedBlueprintIssues=['old finding'];reviewed.focusedAuthorChecks=['S1'];
  reviewed.blueprintFeedbackSummary={sourceDigest:'old',points:['old summary']};
@@ -291,6 +292,7 @@ assert.deepEqual(pending.repairContext?.pending_review_repair,{status:'bound'});
  assert.equal(expiredReview.status,'awaiting_blueprint');
  await production.resolveHumanBlueprint(reviewed,'reviewed-draft','reviewed-draft','只改字幕',store);
  assert.equal(reviewed.status,'queued');
+ assert.equal(production.remainingContentRepairs(saved),reviewed.input.budget.maxRepairs,'an explicitly dispatched edit does not spend an automatic repair');
  assert.equal(reviewed.error,undefined,'the live task passed to dispatch must not keep a cleared error');
  assert.equal(reviewed.focusedBlueprintIssues,undefined);
  assert.equal(reviewed.focusedAuthorChecks,undefined);
@@ -677,6 +679,24 @@ assert.equal(mismatchedPreview,1);
 console.log('Gateway recovery: free pre-dispatch retries, charged uncertain outcomes, replay-safe accounting, bounded backoff and bound receipts verified.');
 
 const {recordTechnicalRecovery,remainingContentRepairs,legacyTechnicalRecoveryEpochs}=await import('./production-task');
+{
+ const checkpoint=fresh();
+ checkpoint.input.budget.routine={...checkpoint.attempts};
+ checkpoint.input.budget.maxRepairs=3;checkpoint.repairs=3;
+ checkpoint.blueprintFeedbackRepair=2;
+ assert.equal(remainingContentRepairs(checkpoint),1,'the last proven human dispatch survives upgrading');
+ checkpoint.blueprintFeedbackRepair=-1;
+ assert.equal(remainingContentRepairs(checkpoint),0);
+ checkpoint.manualBlueprintRepairs=123;
+ assert.equal(remainingContentRepairs(checkpoint),0,'invalid saved counts cannot create repair allowance');
+ checkpoint.technicalRecoveryEpochs=[1,2];
+ checkpoint.manualBlueprintRepairs=2;
+ assert.equal(remainingContentRepairs(checkpoint),0,'overlapping counts must not gain credit on the next automatic transition');
+ checkpoint.technicalRecoveryEpochs=[2];
+ delete checkpoint.manualBlueprintRepairs;
+ checkpoint.blueprintFeedbackRepair=2;
+ assert.equal(remainingContentRepairs(checkpoint),1,'one epoch cannot restore two allowances');
+}
 const separate=fresh();separate.input.budget.maxRepairs=1;
 recordTechnicalRecovery(separate);
 assert.equal(separate.repairs,1,'technical continuation receives a new effect namespace');
@@ -843,8 +863,11 @@ await advanceProductionTask(automatic,async(t,c)=>{
  }
  return {artifact:{revision:'batch-r',authorSelfCheck:'passed',gate:{allowed:true}}};
 },store);
-assert.equal(automatic.status,'awaiting_blueprint',automatic.error);
-assert.equal(repairRuns,5,'routine three repairs must not stop a batch within its hard ceiling');
+assert.equal(automatic.status,'blocked');
+assert.match(automatic.error!,/已用完自动返修额度/);
+assert.equal(automatic.repairs,3);
+assert.equal(repairRuns,4,'one initial draft and exactly three scheduled repairs');
+assert.equal(automatic.attempts.model,4);
 const ceiling=fresh();ceiling.input.humanBlueprintReview=true;
 ceiling.input.budget={...automatic.input.budget,model:2,routine:{model:1,review:3,observation:0,tts:1,render:1}};
 await advanceProductionTask(ceiling,async(t,c)=>{await c.effect('model','repair',async()=>null);return {artifact:{issue:'fixture'},repair:'analysis'};},store);

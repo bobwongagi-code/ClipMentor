@@ -169,12 +169,26 @@ try{
  }
  // A saved gateway timeout can coexist with a real draft write and a later
  // storyboard asset edit. Resume authoring, never reissue the observation.
+ {
+  const exhausted=taskFor('delivery-content-cap','saved');
+  exhausted.input.budget.routine={...exhausted.attempts};
+  exhausted.repairs=exhausted.input.budget.maxRepairs;
+  exhausted.error='Error: tool failed (revise_clipmentor_analysis: delivery_sections_invalid).';
+  const before=authority(exhausted);
+  await reconcileBlockedBlueprint(exhausted);
+  assert.equal(exhausted.repairs,exhausted.input.budget.maxRepairs);
+  assert.equal(exhausted.status,'blocked');
+  assert.equal(exhausted.deliveryDraftRecoveryUsed,undefined);
+  assert.deepEqual(authority(exhausted),before,'a rejected delivery rewrite cannot start another content repair');
+ }
  for(const mode of ['gateway-timeout','wrong-source','missing-receipt','wrong-write'] as const){
   const id='coordinator-'+mode,source=fixture.clipMentorAnalysis!.source;
   await setStoredEntry('project:'+id,fixture);
   const snapshot=(await loadOfflineStoredProject(id))!;
   const task=taskFor(id,snapshot.revision),operationId=randomUUID();
   task.error='Error: tool failed (observe_clipmentor_source_video: source_observation_failed_or_unknown; revise_clipmentor_analysis: delivery_sections_invalid).';
+  task.input.budget.routine={...task.attempts};
+  task.input.budget.maxRepairs=0;
   task.attempts.observation=1;task.input.budget.observation=2;
   const subject={revision:fixture.clipMentorAnalysis!.revision,digest:'a'.repeat(64),units:[]};
   task.effects['blueprint:initial:0:'+operationId]={kind:'observation',status:'completed',operationId,result:{body:{receipt:{

@@ -37,7 +37,7 @@ export class DerivativeQueue {
   readonly concurrency: number;
   private readonly jobs = new Map<string, Job<unknown>>();
   private readonly pending: Job<unknown>[] = [];
-  private active = 0;
+  private readonly activeKeys = new Set<string>();
 
   constructor(concurrency = configuredConcurrency()) {
     const normalized = Number.isFinite(concurrency) ? Math.floor(concurrency) : DEFAULT_DERIVATIVE_CONCURRENCY;
@@ -46,7 +46,7 @@ export class DerivativeQueue {
 
   acquire<T>(key: string, work: DerivativeWork<T>): DerivativeLease<T> {
     const running = this.jobs.get(key) as Job<T> | undefined;
-    if (running) {
+    if (running && !running.controller.signal.aborted) {
       running.consumers += 1;
       return this.lease(running);
     }
@@ -90,9 +90,11 @@ export class DerivativeQueue {
   }
 
   private pump(): void {
-    while (this.active < this.concurrency) {
-      const job = this.pending.shift();
-      if (!job) return;
+    while (this.activeKeys.size < this.concurrency) {
+      // A cancelled writer retains its key until cleanup finishes. Other keys can proceed.
+      const index = this.pending.findIndex(job => !this.activeKeys.has(job.key));
+      if (index < 0) return;
+      const [job] = this.pending.splice(index, 1);
       if (job.state !== 'queued') continue;
       this.start(job);
     }
@@ -100,14 +102,14 @@ export class DerivativeQueue {
 
   private start(job: Job<unknown>): void {
     job.state = 'running';
-    this.active += 1;
+    this.activeKeys.add(job.key);
     void Promise.resolve()
       .then(() => job.work(job.controller.signal))
       .then(job.resolve, job.reject)
       .finally(() => {
         job.state = 'done';
         if (this.jobs.get(job.key) === job) this.jobs.delete(job.key);
-        this.active -= 1;
+        this.activeKeys.delete(job.key);
         this.pump();
       });
   }

@@ -710,8 +710,45 @@ try{
  assertSharedProduction(locked,tail);
  tail.timelines[0].items[0].volume=0.5;
  assert.throws(()=>assertSharedProduction(locked,tail),/shared_body_changed/);
+ // Reachable nested timelines belong to the common body, even when the waiting variant has none yet.
+ const nestedDoc=structuredClone(firstDoc),root=nestedDoc.timelines[0];
+ const child={...structuredClone(root),id:'shared-child',items:[structuredClone(root.items[0])]};
+ const grandchild={...structuredClone(child),id:'shared-grandchild'};
+ const productPic={...nestedDoc.assets.find(a=>a.kind==='image')!,id:'nested-product-pic',src:'/media/uploads/product.png'};
+ nestedDoc.assets.push(productPic);
+ grandchild.items.push({...grandchild.items[0],id:'product-overlay',kind:'motion-graphic',sourceAssetId:undefined,
+  src:undefined,props:{imageAssetId:productPic.id}});
+ const sequence={...root.items[0],kind:'sequence' as const,timelineId:child.id,src:undefined,sourceAssetId:undefined};
+ root.items[0]=sequence;
+ child.items=[{...sequence,timelineId:grandchild.id}];
+ nestedDoc.timelines.push(child,grandchild);
+ const originalDigest=commonProductionDigest(nestedDoc,100);
+ const nestedCopy=await sharedProductionDocument(nestedDoc,secondDoc);
+ assert.equal(nestedCopy.digest,originalDigest);
+ const grand=nestedCopy.doc.timelines.find(t=>t.id===grandchild.id)!;
+ assert.ok(grand,'the follower receives the grandchild timeline');
+ assert.deepEqual(grand.items,grandchild.items);
+ nestedCopy.doc.assets.reverse();
+ assert.equal(commonProductionDigest(nestedCopy.doc,100),originalDigest,'pool order does not change a nested composition');
+ const {collectExportMediaPlan}=await import('../../src/export/exportMediaPlan');
+ const changedPicture=structuredClone(nestedCopy.doc);
+ changedPicture.assets.find(a=>a.id===productPic.id)!.src='/media/uploads/another-product.png';
+ const pictureInput=(doc:typeof changedPicture)=>collectExportMediaPlan(doc).references.find(ref=>ref.assetId===productPic.id)?.source;
+ assert.equal(pictureInput(nestedCopy.doc),productPic.src);
+ assert.equal(pictureInput(changedPicture),'/media/uploads/another-product.png');
+ assert.notEqual(commonProductionDigest(changedPicture,100),originalDigest);
+ grand.items[0].src='/media/uploads/another.mp4';
+ assert.throws(()=>assertSharedProduction({...locked,sharedProduction:{...locked.sharedProduction,digest:originalDigest}},nestedCopy.doc),/shared_body_changed/);
  const cross=structuredClone(firstDoc);cross.timelines[0].items[0].durationInFrames=101;
  assert.throws(()=>commonProductionDigest(cross,100),/crosses_ending/);
+ const flat=structuredClone(firstDoc),flatRoot=flat.timelines[0];
+ flat.assets=[{...flat.assets[0],id:'zzz'},{...flat.assets[0],id:'aaa'}];
+ flatRoot.items=flat.assets.map(a=>({...flatRoot.items[0],id:'clip-'+a.id,sourceAssetId:a.id,src:a.src,
+  effects:[{id:'grade',assetId:'custom:lut',overrides:{}}]}));
+ Object.assign(flatRoot,{fxDefs:{'custom:lut':{cube:'/luts/look.cube'}}});
+ assert.ok(collectExportMediaPlan(flat).references.some(ref=>ref.source==='/luts/look.cube'));
+ const oldFlatDigest=requirementHash({timeline:{...flatRoot,selectedId:null,selectedIds:[]},assets:flat.assets});
+ assert.equal(commonProductionDigest(flat,100),oldFlatDigest,'an effect definition outside the pool preserves the old flat digest');
  const changedCopy=structuredClone(secondDoc);(changedCopy.clipMentorAnalysis!.blueprint[0].internal_review as Record<string,any>)[String(changedCopy.clipMentorAnalysis!.blueprint[0].internal_review!.current_script_candidate)].lines[0].narration_ms+=' changed';
  await assert.rejects(sharedProductionDocument(firstDoc,changedCopy),/shared_body_blueprint_changed/);
  // The untouched second output follows the latest producer plan; its own

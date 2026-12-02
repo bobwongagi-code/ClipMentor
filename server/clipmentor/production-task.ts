@@ -128,6 +128,7 @@ export interface ProductionTask {
  blueprintFeedbackRevision?:string;
  blueprintFeedbackUnitIds?:string[];
  blueprintFeedbackRepair?:number;
+ manualBlueprintRepairs?:number;
  blueprintFeedbackSummary?:{sourceDigest:string;points:string[]};
  previousBlueprintTeaching?:{revision:string;selection?:string;narration?:string};
  executionGenerations?:Array<ProductionGeneration&{loadedCreatorRules?:ProductionGeneration['creatorRules'];checkpoint:number;repairEpoch:number;stage:ProductionStage;kind:'start'|'resume'}>;
@@ -410,12 +411,19 @@ export function isSettledSiblingReview(stale:ProductionTask,settled:ProductionTa
   &&result.body.receipt?.content_digest===digest&&result.body.receipt.verdict===verdict;
 }
 const maxTechnicalRecoveries=3;
+function manualBlueprintRepairCount(task:ProductionTask){
+ if(task.manualBlueprintRepairs!==undefined)return task.manualBlueprintRepairs;
+ // Older checkpoints can prove their most recently dispatched human edit, not every saved opinion.
+ const epoch=task.blueprintFeedbackRepair;
+ return epoch!==undefined&&Number.isSafeInteger(epoch)&&epoch>0&&epoch<=task.repairs&&!task.technicalRecoveryEpochs?.includes(epoch)?1:0;
+}
 export function remainingContentRepairs(task:ProductionTask){
  if(task.input.budget.firstPassOnly)return 0;
  const technical=new Set(task.technicalRecoveryEpochs?.filter(epoch=>Number.isSafeInteger(epoch)&&epoch>0&&epoch<=task.repairs));
- // Panel batches spend from the saved hard cap; old explicit one-off budgets keep their contract.
- const limit=task.input.budget.routine?task.input.budget.model:task.input.budget.maxRepairs;
- return Math.max(0,limit-(task.repairs-technical.size));
+ const manual=task.input.budget.routine?manualBlueprintRepairCount(task):0;
+ const content=task.repairs-technical.size;
+ if(!Number.isSafeInteger(manual)||manual<0||manual>content)return 0;
+ return Math.max(0,task.input.budget.maxRepairs-(content-manual));
 }
 /** After the general repair window, continue only against a concrete and shrinking defect list. */
 export function grantFocusedBlueprintRepair(task:ProductionTask,issue:unknown){
@@ -817,7 +825,7 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
      if(result.repair==='edit'&&remaining('render')<=0)throw new Error('render budget exhausted');
     }
     if(task.input.budget.firstPassOnly||remainingContentRepairs(task)===0
-     &&(result.repair!=='blueprint'||(!grantFocusedBlueprintRepair(task,result.artifact.blueprint_structure_issue)
+     &&(task.input.budget.routine||result.repair!=='blueprint'||(!grantFocusedBlueprintRepair(task,result.artifact.blueprint_structure_issue)
       &&!grantFocusedAuthorRepair(task,result.artifact.author_self_check)
       &&!grantFocusedIndependentRepair(task,result.artifact.repair)))){
      const check=(result.artifact.author_self_check as {reason?:string;teaching_units?:Array<{status:string;unit_id:string;reason:string}>}[]|undefined)?.[0];
@@ -1023,6 +1031,7 @@ async function saveBlueprintFeedback(task:ProductionTask,revision:string,text:st
   next.stage='blueprint';
   next.status='queued';
   next.repairs++;
+  if(task.input.budget.routine)next.manualBlueprintRepairs=manualBlueprintRepairCount(task)+1;
   next.blueprintFeedbackRepair=next.repairs;
   clearProductionStagesFrom(next,'blueprint');
   next.editPublication=undefined;
@@ -1052,6 +1061,7 @@ export async function resolveHumanBlueprint(task:ProductionTask,displayedRevisio
  next.blueprintOpinions=undefined;
  next.blueprintFeedbackRevision=undefined;
  next.blueprintFeedbackUnitIds=undefined;
+ if(task.input.budget.routine&&task.blueprintFeedbackRepair)next.manualBlueprintRepairs=manualBlueprintRepairCount(task);
  next.blueprintFeedbackRepair=undefined;
  next.blueprintFeedbackSummary=undefined;
  if(review)next.blueprintReview=review;

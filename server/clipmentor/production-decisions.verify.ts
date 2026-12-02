@@ -18,6 +18,10 @@ fallback.attempts.observation=2;assert.deepEqual(routes(fallback),['visual_revie
 const focused=fresh();focused.stage='copy_review';focused.error='Error: 已用完自动返修额度';focused.repairContext={revision:'current',author_self_check:[{id:'S2',status:'fix'}],repair:{status:'bound'}};
 assert.deepEqual(routes(focused),['source_evidence_import','focused_independent']);focused.sourceEvidenceRecoveryOperation='saved';assert.deepEqual(routes(focused),['focused_author','focused_independent']);focused.repairContext.revision='stale';assert.deepEqual(routes(focused),[]);
 const structural=fresh();structural.error='Error: 已用完自动返修额度';structural.repairContext={revision:'current'};assert.deepEqual(routes(structural),['focused_structure'],'missing issue must not fall through to an unrelated checkpoint recovery');
+assert.deepEqual(routes({...picture,attempts:fresh().attempts},0),[]);
+assert.deepEqual(routes({...fallback,attempts:fresh().attempts},0),['continuation_brief']);
+assert.deepEqual(routes({...focused,repairContext:{revision:'current',repair:{status:'bound'}}},0),[]);
+assert.deepEqual(routes(structural,0),[]);
 const checkpoint=fresh();checkpoint.error='Error: copy_scope_incomplete';const before=structuredClone(checkpoint);assert.deepEqual(routes(checkpoint),['author_checkpoint']);assert.deepEqual(checkpoint,before,'selection cannot mutate counters/authority');
 checkpoint.error='Error: picture_plan_revisits_mismatch';assert.deepEqual(routes(checkpoint,0),[]);assert.deepEqual(routes(checkpoint,1),['author_checkpoint']);checkpoint.error='Error: picture_plan_unknown';assert.deepEqual(routes(checkpoint),[]);
 checkpoint.error='Error: tool failed (revise_clipmentor_analysis: delivery_sections_invalid)';assert.deepEqual(routes(checkpoint,0),['author_checkpoint']);checkpoint.deliveryDraftRecoveryUsed=true;assert.deepEqual(routes(checkpoint),[]);

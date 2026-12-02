@@ -137,14 +137,16 @@ export function blockedProductionDecision(task:ProductionTask,contentRepairsRema
  const routes:RecoveryRoute[]=[];
  if(task.status!=='blocked')return {routes};
  const error=task.error??'',moreModel=task.attempts.model<task.input.budget.model,moreReview=task.attempts.review<task.input.budget.review;
- if(task.stage==='edit'&&task.input.humanBlueprintReview&&error.startsWith('Error: Actual sequence mapping incomplete:')
+ // Historical one-off tasks can earn focused repairs. Panel batches keep their saved content cap.
+ const canRepair=!task.input.budget.routine||contentRepairsRemaining>0;
+ if(canRepair&&task.stage==='edit'&&task.input.humanBlueprintReview&&error.startsWith('Error: Actual sequence mapping incomplete:')
   &&!task.repairContext?.audio_picture_repair&&moreModel&&moreReview)routes.push('picture_capacity');
  if(task.stage==='copy_review'){
-  if(task.input.budget.routine&&['Error: review budget exhausted','Error: 蓝图返修未改变送审内容'].includes(error)
+  if(canRepair&&task.input.budget.routine&&['Error: review budget exhausted','Error: 蓝图返修未改变送审内容'].includes(error)
    &&moreReview&&moreModel&&task.attempts.observation<task.input.budget.observation)routes.push('review_source_observation');
-  if(task.input.budget.routine&&error==='Error: 蓝图返修未改变送审内容'&&moreReview)routes.push('visual_review_contract');
+  if(canRepair&&task.input.budget.routine&&error==='Error: 蓝图返修未改变送审内容'&&moreReview)routes.push('visual_review_contract');
   if(error==='Error: 蓝图返修未改变送审内容'&&task.blueprintApproval&&moreModel)routes.push('continuation_brief');
-  if(error.startsWith('Error: 已用完自动返修额度')&&task.repairContext?.revision===task.projectRevision){
+  if(canRepair&&error.startsWith('Error: 已用完自动返修额度')&&task.repairContext?.revision===task.projectRevision){
    if(task.input.humanBlueprintReview&&!task.sourceEvidenceRecoveryOperation&&moreModel&&Array.isArray(task.repairContext?.author_self_check)
     &&task.repairContext.author_self_check.some(c=>c?.id==='S2'&&c.status==='fix'))routes.push('source_evidence_import');
    if(task.sourceEvidenceRecoveryOperation)routes.push('focused_author');
@@ -156,7 +158,7 @@ export function blockedProductionDecision(task:ProductionTask,contentRepairsRema
   &&error.includes(`(read_clipmentor_source_video: ${savedSourceReceiptUnavailable}).`)){
   routes.push('approved_source_receipt');return {routes};
  }
- if(error.startsWith('Error: 已用完自动返修额度')&&task.repairContext?.revision===task.projectRevision){routes.push('focused_structure');return {routes};}
+ if(error.startsWith('Error: 已用完自动返修额度')&&task.repairContext?.revision===task.projectRevision){if(canRepair)routes.push('focused_structure');return {routes};}
  // Historical message decoding lives here; it selects inspection, not authority.
  const failedObservation=error.includes('observe_clipmentor_source_video: Source observation failed; read the saved receipt, do not retry');
  const gatewayObservationUnavailable=!task.sourceObservationUnavailableOperation&&error.includes('observe_clipmentor_source_video: source_observation_failed_or_unknown');
