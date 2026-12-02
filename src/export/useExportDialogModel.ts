@@ -9,7 +9,7 @@ import {
   type TrackId,
 } from '../editor/types';
 import { useT } from '../i18n/locale';
-import { sanitizeFileName } from '../media/fileName';
+import { sanitizeFileName } from '../../shared/file-name';
 import {
   DEFAULT_CUSTOM_BITRATE_MBPS,
   requestedVideoBitrateBps,

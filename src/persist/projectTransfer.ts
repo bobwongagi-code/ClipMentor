@@ -17,7 +17,7 @@ import {
   createMediaBlobImportNamespace, discardMediaBlobImport, stageMediaBlobImport,
   type StagedMediaBlobImportEntry,
 } from './mediaBlobStore';
-import { sanitizeFileName } from '../media/fileName';
+import { sanitizeFileName } from '../../shared/file-name';
 import { sanitizePortableProjectDoc } from './portableProject';
 import {
   loadAgentRuntimeTransfer, publishTransferredAgentRuntime,

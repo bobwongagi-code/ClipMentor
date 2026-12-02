@@ -6,7 +6,7 @@ import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { Plugin } from 'vite';
 import { resolveExportDirectoryGrant } from '../export-destinations.ts';
-import { sanitizeFileName } from '../file-name.ts';
+import { sanitizeFileName } from '../../shared/file-name.ts';
 import { exportAttemptIdFromFilename, resolveUploadFile } from '../media-dir.ts';
 import { createExportFailure, type ExportCleanupStatus } from '../../src/export/exportFailure.ts';
 import { resolveCommittedExport } from './export-delivery.ts';

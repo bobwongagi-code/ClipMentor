@@ -9,7 +9,7 @@ import {
 } from '../../editor/types';
 import type { Tpl } from '../../types';
 import { bakeClipToVideo, bakeClipToAlphaWebm, exportClipMov } from '../../media/clipExport';
-import { sanitizeFileName } from '../../media/fileName';
+import { sanitizeFileName } from '../../../shared/file-name';
 import { motionGraphicRenderFilename, motionGraphicRenderKey } from '../../export/motionGraphicRefs';
 import { fetchRenderJob } from './export-tools';
 import { resolveTimeline } from './timeline-target';

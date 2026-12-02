@@ -11,7 +11,7 @@ import {
   type ExportResolution,
 } from '../../src/export/mediaSettings.ts';
 import { MAX_VIDEO_BITRATE_BPS, MIN_VIDEO_BITRATE_BPS } from '../../src/export/bitrate.ts';
-import { sanitizeFileName } from '../file-name.ts';
+import { sanitizeFileName } from '../../shared/file-name.ts';
 
 export { EXPORT_FPS_OPTIONS, EXPORT_RESOLUTIONS, exportScale } from '../../src/export/mediaSettings.ts';
 export type { ExportResolution } from '../../src/export/mediaSettings.ts';

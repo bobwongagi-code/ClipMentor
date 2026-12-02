@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ViteDevServer } from 'vite';
 import { exportFailureFrom } from '../../src/export/exportFailure.ts';
-import { sanitizeFileName } from '../file-name.ts';
+import { sanitizeFileName } from '../../shared/file-name.ts';
 import { formatFrameLabel, tileContactSheet } from '../frame-grid.ts';
 import { uploadDir } from '../media-dir.ts';
 import { assertCurrentStorageProfile, runtimeProfile } from '../runtime-profile.ts';

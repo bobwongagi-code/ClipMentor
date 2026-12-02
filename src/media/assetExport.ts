@@ -1,7 +1,7 @@
 import type { MediaAsset, TimelineItem, TimelineState } from '../editor/types';
 import { t } from '../i18n/locale';
 import { exportClipMov } from './clipExport';
-import { sanitizeFileName } from './fileName';
+import { sanitizeFileName } from '../../shared/file-name';
 
 const DEFAULT_CANVAS = { width: 1920, height: 1080 };
 const FILE_EXTENSION = /\.[a-z0-9]{1,8}$/i;

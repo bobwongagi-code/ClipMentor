@@ -1,7 +1,7 @@
 import { useRef, useState, type CSSProperties } from 'react';
 import type { DesignStyle } from '../../editor/types';
 import { useT } from '../../i18n/locale';
-import { sanitizeFileName } from '../../media/fileName';
+import { sanitizeFileName } from '../../../shared/file-name';
 import {
   buildDesignStyleRecipe,
   parseDesignStyleRecipe,

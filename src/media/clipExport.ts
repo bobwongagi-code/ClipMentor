@@ -1,6 +1,6 @@
 import type { TimelineItem, TimelineState } from '../editor/types';
 import { t } from '../i18n/locale';
-import { sanitizeFileName } from './fileName';
+import { sanitizeFileName } from '../../shared/file-name';
 
 // Single-clip render helpers for exporting MG animation or baking it to video. Build a one-item
 // sub-timeline (the clip at frame 0, on the project's canvas) and POST it to
