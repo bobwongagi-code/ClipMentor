@@ -182,17 +182,6 @@ async function poll(
   }
 }
 
-/** Transcribe an audio Blob: upload → create → poll to completion. */
-export async function transcribeBlob(
-  blob: Blob,
-  onWait?: () => void,
-  opts: TranscribeOptions = {},
-): Promise<TranscriptResult> {
-  const url = await uploadBlob(blob);
-  const id = await createTranscript(url, opts);
-  return poll(id, onWait);
-}
-
 /** Read a media source, falling back to the local-first IndexedDB copy. */
 export async function loadTranscriptionSource(path: string): Promise<Blob> {
   let responseError: Error | null = null;

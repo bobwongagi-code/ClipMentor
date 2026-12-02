@@ -81,9 +81,6 @@ export type AgentEvent =
   | { type: 'context-usage'; usage: AgentContextUsage }
   | { type: 'error'; message: string };
 
-export function initialMessages(): LLMMessage[] {
-  return [];
-}
 export async function validateCheckpointHistory(
   messages: readonly ModelMessage[],
   projectId: string | undefined,
@@ -425,4 +422,3 @@ export async function runAgent(
     return conv;
   }
 }
-

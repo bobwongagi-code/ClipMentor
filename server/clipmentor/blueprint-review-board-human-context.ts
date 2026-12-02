@@ -1,7 +1,6 @@
 /** Human-only reading context. No translation, matching judgment or review input. */
 import type {readBlueprint} from '../../src/clipmentor/blueprint-lint';
 import type {ReviewBoardRow} from './blueprint-review-board';
-import type {ProjectDoc} from '../../src/editor/types';
 import {labelTranslationsShape} from '../../src/clipmentor/author-translations';
 import {sourceFrameSeekMs} from '../../shared/source-frame-seek';
 import type {SourceReviewView} from '../../shared/clipmentor-handoff';
@@ -108,16 +107,4 @@ export function stageTranslations(data:Data,row:ReviewBoardRow){
  const cues=object(plan.viewer_stage_cues??object(plan.execution_plan).viewer_stage_cues);
  return(row.stage==='original'?[object(cues.original)]:array(cues.revisit).map(object).filter(c=>array(c.line_ids).some(id=>row.line_ids.includes(string(id)))))
   .filter(c=>string(c.text)).map(c=>({ms:string(c.text),zh:string(c.zh)}));
-}
-export function deliveryFacts(row:ReviewBoardRow,materials:ProjectDoc[]){
- const facts:Array<{id:string;text:string;provenance:string}>=[];
- for(const doc of materials)for(const unit of doc.clipMentorAnalysis?.blueprint??[]){
-  const internal=object(object(unit).internal_review),plan=object(internal[string(internal.current_picture_plan)]);
-  for(const s of array(plan.delivery_sections).map(object))if(row.line_ids.includes(string(object(s.line).line_id)))
-   for(const id of array(s.evidence_ids)){
-    const e=doc.clipMentorAnalysis?.evidence.find(e=>e.evidence_id===id&&e.kind==='operator_supplied');
-    if(e&&!facts.some(f=>f.id===id&&f.text===e.text))facts.push({id:e.evidence_id,text:e.text,provenance:e.provenance??''});
-   }
- }
- return facts;
 }

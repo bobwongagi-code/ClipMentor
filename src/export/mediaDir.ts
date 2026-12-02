@@ -27,9 +27,3 @@ export async function exportMediaDir(): Promise<string | undefined> {
   });
   return inflight;
 }
-
-/** For testing: clear the in-process cache. */
-export function resetExportMediaDirCache(): void {
-  cached = undefined;
-  inflight = undefined;
-}

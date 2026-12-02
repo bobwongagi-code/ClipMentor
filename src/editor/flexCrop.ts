@@ -139,11 +139,6 @@ export function flexCropPxToFraction(px: number, axis: number): number {
   return Math.round(Math.max(0, px)) / axis;
 }
 
-/** Snap a stored 0–1 inset to a whole composition pixel on that axis. */
-export function flexCropSnapFraction(fraction: number, axis: number): number {
-  return flexCropPxToFraction(flexCropFractionToPx(fraction, axis), axis);
-}
-
 export const FLEX_CROP_EDGES: readonly FlexCropEdge[] = ['left', 'right', 'top', 'bottom'];
 
 /** Inspector / per-edge crop: clamp one inset and compact the stored crop. */

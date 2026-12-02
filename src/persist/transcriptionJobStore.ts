@@ -1,4 +1,4 @@
-import { kvDel, kvGet, kvSet } from './sharedKv';
+import { kvGet, kvSet } from './sharedKv';
 import {
   isTranscriptionProviderId,
   type TranscriptionProviderId,
@@ -114,11 +114,6 @@ export function updateTranscriptionCheckpoint(
     await kvSet(storageKey, { ...next, retry: { ...next.retry } });
     return next;
   });
-}
-
-export function clearTranscriptionCheckpoint(key: TranscriptionCheckpointKey): Promise<void> {
-  const storageKey = checkpointKey(key);
-  return serialize(storageKey, () => kvDel(storageKey));
 }
 
 export function resetTranscriptionCheckpointQueues(): void {

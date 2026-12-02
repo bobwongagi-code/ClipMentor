@@ -180,24 +180,3 @@ export function createBeatThisWorker(): Worker {
     ? new NativeBeatThisWorkerAdapter() as unknown as Worker
     : browserBeatThisWorker();
 }
-
-export async function warmUpDesktopNativeRhythm(): Promise<void> {
-  if (!nativeAvailable()) return;
-  const bridge = inferenceBridge();
-  if (!bridge) return;
-  try {
-    const capabilities = await bridge.getCapabilities();
-    if (!validCapabilities(capabilities)) return;
-    const requestId = nextRequestId();
-    const response = await bridge.rhythm({
-      requestId,
-      contractId: RHYTHM_INFERENCE_CONTRACT.id,
-      action: 'load',
-    });
-    if (response.requestId !== requestId || response.result.type !== 'loaded') {
-      throw new Error('native rhythm returned an invalid preload response');
-    }
-  } catch {
-    nativeDisabledForSession = true;
-  }
-}

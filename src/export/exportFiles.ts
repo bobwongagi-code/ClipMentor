@@ -26,14 +26,3 @@ export async function selectExportDirectory(): Promise<ExportDirectoryHandle | n
   if (!picker) return null;
   return picker.call(window, { mode: 'readwrite' });
 }
-
-export async function writeExportFile(
-  directory: ExportDirectoryHandle,
-  name: string,
-  data: Blob | string,
-): Promise<void> {
-  const handle = await directory.getFileHandle(name, { create: true });
-  const writable = await handle.createWritable();
-  await writable.write(data);
-  await writable.close();
-}

@@ -1,6 +1,4 @@
 import { isHandoffStoreKey } from '../../shared/clipmentor-handoff.ts';
-import { readdir, rm } from 'node:fs/promises';
-import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import {
   classifyAgentRuntimeStoreValue,
@@ -348,14 +346,4 @@ export function mergeProjectEntries(
     }
   }
   return result;
-}
-
-export async function purgeProjectEntryFiles(storeDir: string, projectId: string): Promise<void> {
-  for (const file of await readdir(storeDir)) {
-    if (!file.endsWith('.json')) continue;
-    const key = decodeURIComponent(file.slice(0, -'.json'.length));
-    if (projectIdFromProjectStoreKey(key) === projectId) {
-      await rm(join(storeDir, file), { force: true });
-    }
-  }
 }

@@ -76,10 +76,6 @@ export function resolveMediaReference(directory: string, name: string): string |
   }
 }
 
-export function hasMediaReference(directory: string, name: string): boolean {
-  return readMediaReference(directory, name) !== null;
-}
-
 export async function deleteMediaReference(directory: string, name: string): Promise<boolean> {
   try {
     await unlink(mediaReferenceManifestPath(directory, name));

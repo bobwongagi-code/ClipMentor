@@ -258,7 +258,3 @@ export function createExportJobStore(now: () => number = Date.now): ExportJobSto
     },
   };
 }
-
-export function countActiveExportJobs(snapshot: BackgroundExportSnapshot): number {
-  return snapshot.jobs.filter((job) => !TERMINAL_PHASE[job.progress.phase]).length;
-}

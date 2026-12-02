@@ -45,31 +45,6 @@ export function markNativeClapWorkerFailed(worker: Worker, reason: unknown): voi
   if (typeof reason === 'object' && reason !== null && Reflect.get(reason, 'name') === 'AbortError') return;
   if (nativeClapWorkers.has(worker)) nativeClapAvailable = false;
 }
-export async function warmUpDesktopNativeClap(): Promise<boolean> {
-  if (!nativeClapAvailable || !desktopNativeInferenceEnabled() || typeof window === 'undefined') {
-    return false;
-  }
-  const inference = window.openChatCutDesktop?.inference as unknown as Partial<DesktopClapApi> | undefined;
-  if (typeof inference?.clap !== 'function') return false;
-  const requestId = nextDesktopRequestId();
-  try {
-    const response = await inference.clap({
-      requestId,
-      contractId: CLAP_INFERENCE_CONTRACT.id,
-      action: 'load',
-    });
-    if (!isDesktopClapResponse(response)
-      || response.requestId !== requestId
-      || response.result.type !== 'loaded') {
-      throw new Error('native CLAP returned an invalid preload response');
-    }
-    return true;
-  } catch {
-    nativeClapAvailable = false;
-    return false;
-  }
-}
-
 class NativeClapWorkerAdapter {
   onmessage: ((event: MessageEvent<unknown>) => void) | null = null;
   onerror: ((event: ErrorEvent) => void) | null = null;

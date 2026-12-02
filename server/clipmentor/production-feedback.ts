@@ -30,11 +30,6 @@ export function captureBlueprintFeedbackSummary(task:ProductionTask,source:strin
  if(!blocks.length)return false;
  try{return bindBlueprintFeedbackSummary(task,source,JSON.parse(blocks.at(-1)![1]));}catch{return false;}
 }
-export interface ProductionFeedbackInput {
- text:string;kind:'content'|'execution';
- preview:{revision:string;renderId:string;facts_digest:string;timelineId:string};
- unit_ids:string[];item_ids:string[];output_range_seconds?:[number,number];
-}
 /** Selection is editor state, not a change to the rendered preview. All other saved data remain bound. */
 export function feedbackProjectDigest(doc:ProjectDoc){
  return previewFactsDigest({...doc,timelines:doc.timelines.map(t=>({...t,selectedId:null,selectedIds:[]}))});

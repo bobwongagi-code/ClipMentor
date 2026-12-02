@@ -4,8 +4,6 @@ import { effectiveCatalog } from './keymap';
 import { invokeAction } from './actionRegistry';
 import { shortcutAllowedForSurface, shortcutSurfaceFromTarget } from './shortcutScope';
 
-export type ShortcutHandler = (ctx: { shift: boolean; alt: boolean; mod: boolean }) => void;
-
 /**
  * Global keydown dispatcher for the default preset.
  * Keyboard matching is only an input adapter. Every surface dispatches through

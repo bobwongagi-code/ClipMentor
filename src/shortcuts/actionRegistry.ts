@@ -34,7 +34,3 @@ export function invokeAction(
   for (const handler of handlers) handler(context, trigger);
   return true;
 }
-
-export function clearActionRegistry(): void {
-  boundActions.clear();
-}

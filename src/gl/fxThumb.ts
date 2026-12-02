@@ -287,8 +287,3 @@ export async function fxThumbUrlAsync(def: FxDef): Promise<string> {
     if (activeRuntimeUsers === 0) disposeFxThumbRuntime();
   }
 }
-
-export function clearFxThumbStillCache(): void {
-  stills.clear();
-  stillBytes = 0;
-}

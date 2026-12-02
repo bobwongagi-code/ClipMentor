@@ -70,14 +70,6 @@ export function exportScale(
   return renderPlan(state, resolution).serverScale;
 }
 
-export function scaledExportDimensions(
-  state: { width?: unknown; height?: unknown },
-  resolution?: ExportResolution,
-): ExportDimensions {
-  const plan = renderPlan(state, resolution);
-  return { width: plan.width, height: plan.height, scale: plan.serverScale };
-}
-
 export function webScaledExportDimensions(
   state: { width?: unknown; height?: unknown },
   resolution?: ExportResolution,

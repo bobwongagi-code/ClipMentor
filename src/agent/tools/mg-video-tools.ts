@@ -158,18 +158,6 @@ const strs = (v: unknown): string[] =>
   (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : typeof v === 'string' ? [v] : [])
     .map((s) => s.trim()).filter(Boolean);
 
-/** resolve one or many MG clips from itemId/itemIds (preferred) or assetId/assetIds. */
-export function resolveMgItems(items: TimelineItem[], args: Args): TimelineItem[] {
-  const out: TimelineItem[] = [];
-  const seen = new Set<string>();
-  const push = (it: TimelineItem | undefined) => { if (it && !seen.has(it.id)) { seen.add(it.id); out.push(it); } };
-  for (const q of [...strs(args.itemId), ...strs(args.itemIds)]) push(items.find((it) => it.id === q || it.id.startsWith(q)));
-  for (const q of [...strs(args.assetId), ...strs(args.assetIds)]) {
-    push(items.find((it) => it.templateId === q || it.templateId?.startsWith(q) || it.src === q || it.src?.startsWith(q)));
-  }
-  return out;
-}
-
 export interface MotionGraphicExportTarget {
   item: TimelineItem;
   assetId: string;

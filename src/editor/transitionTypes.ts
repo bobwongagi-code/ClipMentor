@@ -50,10 +50,6 @@ export function isAudioTransition(type: TransitionType): type is AudioTransition
   return AUDIO_TRANSITION_TYPES.has(type as AudioTransitionType);
 }
 
-export function isVisualTransition(type: TransitionType): type is GlslTransitionType {
-  return !isAudioTransition(type);
-}
-
 // en labels for the transition library cards (Resource Library·Transition·Screen Transition).
 // Shared by the inspector select + the resource-library grid.
 export const TRANSITION_LABELS: Record<TransitionType, string> = {

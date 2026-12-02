@@ -7,7 +7,6 @@ import {
   type LlmProvider,
 } from '../shared/llm-providers.ts';
 
-export type ServerLlmProvider = LlmProvider;
 export const normalizeServerLlmProvider = normalizeLlmProvider;
 
 /**

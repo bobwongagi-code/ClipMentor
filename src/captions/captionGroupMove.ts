@@ -82,13 +82,6 @@ export function captionDragMoveMode(
     : 'manual-cue';
 }
 
-export function captionSelectionsForItemDrag(
-  itemWasSelected: boolean,
-  captionSelections: readonly CaptionSelectionRef[],
-): CaptionSelectionRef[] {
-  return itemWasSelected ? [...captionSelections] : [];
-}
-
 export function resolveItemDragSelection(
   primaryItemId: string,
   selectedItemIds: readonly string[],

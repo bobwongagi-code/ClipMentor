@@ -205,7 +205,3 @@ export function routedToolSelection(request: string, readOnly: boolean): RoutedT
     overflow: matching.length > MAX_ROUTING_GROUPS,
   };
 }
-
-export function routedToolNames(request: string, readOnly: boolean): ReadonlySet<string> {
-  return routedToolSelection(request, readOnly).names;
-}

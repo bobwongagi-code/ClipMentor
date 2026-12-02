@@ -86,18 +86,6 @@ export interface UseExportWorkflowOptions {
   onClose: () => void;
 }
 
-export interface WorkflowStateSetters {
-  setBusy: StateSetter<string | null>;
-  setClock: StateSetter<number>;
-  setError: StateSetter<string | null>;
-  setFailure: StateSetter<ExportFailure | null>;
-  setProgress: StateSetter<ExportProgress | null>;
-  setQa: StateSetter<ExportQaUiState | null>;
-  setRenderEngine: StateSetter<RenderEngine>;
-  setEngineInfo: StateSetter<ExportEngineInfo | null>;
-  setEngineReason: StateSetter<ExportEngineReason>;
-}
-
 export interface ExportOperationResult {
   targetCommitted: true;
 }

@@ -1,4 +1,4 @@
-import { kvDel, kvGet, kvSet } from './sharedKv';
+import { kvGet, kvSet } from './sharedKv';
 
 export interface VadTimeSpan {
   startMs: number;
@@ -82,11 +82,6 @@ export function saveVadEvidence(evidence: VadEvidence): Promise<void> {
     threshold: Number(thresholdKey(evidence.threshold)),
     speechSpans: evidence.speechSpans.map((span) => ({ ...span })),
   }));
-}
-
-export function clearVadEvidence(key: VadEvidenceKey): Promise<void> {
-  const storageKey = evidenceKey(key);
-  return serialize(storageKey, () => kvDel(storageKey));
 }
 
 export function resetVadEvidenceQueues(): void {

@@ -91,11 +91,6 @@ function loadKind(kind: SampleFrameKind): Promise<HTMLCanvasElement> {
   return settled;
 }
 
-/** Kick off bounded sample-frame loads for preview consumers. */
-export function preloadSampleFrames(): Promise<void> {
-  return Promise.all((Object.keys(SRC) as SampleFrameKind[]).map(loadKind)).then(() => undefined);
-}
-
 /** sync access after load; null if not ready yet */
 export function getSampleFrame(kind: SampleFrameKind): HTMLCanvasElement | null {
   const canvas = canvases.get(kind);

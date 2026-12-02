@@ -89,11 +89,6 @@ export function detectLabelBackend(): LabelBackend {
   return cachedBackend;
 }
 
-/** Test helper — reset cached probe. */
-export function __resetLabelBackendCache(): void {
-  cachedBackend = null;
-}
-
 function escapeDrawtext(text: string): string {
   return text
     .replace(/\\/g, '\\\\')

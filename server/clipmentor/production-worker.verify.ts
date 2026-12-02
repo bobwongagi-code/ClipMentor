@@ -1,7 +1,7 @@
 import './native-execution.verify';
 import './production-format.verify';
 import './production-source-evidence.verify';
-import './production-first-copy-window.verify';
+import './production-first-copy-window.verify-suite';
 import assert from 'node:assert/strict';
 import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';

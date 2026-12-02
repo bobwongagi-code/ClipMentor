@@ -6,7 +6,7 @@ import {
   shouldPreferMasterPreview,
   subscribeQualityMode,
 } from './qualityPolicy';
-import type { ProjectDoc, TimelineState } from '../editor/types';
+import type { ProjectDoc } from '../editor/types';
 import { resolveTimelineRenderPlan } from '../editor/sequenceGraph';
 import { isPreviewable } from './clipPreview';
 
@@ -197,31 +197,6 @@ export function usePreviewMediaSource(src: string | undefined, enabled = true) {
       if (source) reportPreviewPlaybackFailure(source);
     }, [source]),
     revision,
-  };
-}
-
-export function usePreviewTimelineState(state: TimelineState) {
-  const sources = useMemo(() => [...new Set(state.items
-    .filter((item) => item.kind === 'video' && isPreviewable(item.src))
-    .map((item) => item.src!))].sort(), [state.items]);
-  const revision = useProxySources(sources);
-  const previewState = useMemo<TimelineState>(() => {
-    void revision; // recompute when the proxy cache bumps (proxies live in module state)
-    return {
-      ...state,
-      items: state.items.map((item) => {
-        if (item.kind !== 'video' || !item.src) return item;
-        const proxy = stateFor(item.src, shouldAutoRequestPreviewProxy());
-        const previewSrc = resolvePreviewSrc(item.src, proxy);
-        return previewSrc && previewSrc !== item.src ? { ...item, src: previewSrc } : item;
-      }),
-    };
-  }, [state, revision]);
-  const proxies = sources.map((src) => ({ src, proxy: stateFor(src, shouldAutoRequestPreviewProxy()) }));
-  return {
-    state: previewState,
-    proxies,
-    requestFallback: (src: string) => { reportPreviewPlaybackFailure(src); },
   };
 }
 

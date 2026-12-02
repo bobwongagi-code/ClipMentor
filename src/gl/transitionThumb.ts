@@ -248,8 +248,3 @@ export async function transitionThumbUrlAsync(type: GlslTransitionType): Promise
     disposeIdleTransitionThumbRuntime();
   }
 }
-
-export function clearTransitionThumbStillCache(): void {
-  stills.clear();
-  stillBytes = 0;
-}

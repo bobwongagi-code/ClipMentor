@@ -1,6 +1,5 @@
 // Shared drag payload between resource library cards and the timeline.
 // MIME is private so OS file drops still work on other surfaces.
-import { t } from '../i18n/locale';
 import { setEditorDrag } from '../editor/editorDrag';
 
 export const LIBRARY_DRAG_MIME = 'application/x-openchatcut-library';
@@ -64,22 +63,4 @@ export function hasLibraryDrag(e: React.DragEvent): boolean {
   const types = Array.from(e.dataTransfer.types ?? []);
   // Prefer our private MIME; some browsers only expose text/plain during dragover
   return types.includes(LIBRARY_DRAG_MIME) || types.includes('text/plain');
-}
-
-/** true when drop payload is ours (not a random text/file drag) */
-export function isLibraryPayload(p: LibraryDragPayload | null): p is LibraryDragPayload {
-  return !!p && p.v === 1 && typeof p.kind === 'string' && typeof p.id === 'string';
-}
-
-/** Human label for drop-target highlight / toast title */
-export function libraryDragLabel(kind: LibraryDragKind): string {
-  switch (kind) {
-    case 'transition': return t('转场');
-    case 'fx': return t('特效');
-    case 'lut': return 'LUT';
-    case 'zoom': return t('缩放');
-    case 'sound': return t('音效');
-    case 'template': return 'MG';
-    case 'audio-fx': return t('音频效果');
-  }
 }

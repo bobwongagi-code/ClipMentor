@@ -138,8 +138,3 @@ export function installSileroVad(): void {
   installed = true;
   registerVadRunner(runSileroVad);
 }
-
-export async function ensureSileroVad(): Promise<void> {
-  installSileroVad();
-  await loadSession().catch(() => undefined);
-}

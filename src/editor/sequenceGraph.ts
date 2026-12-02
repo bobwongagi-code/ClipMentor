@@ -91,11 +91,6 @@ export function isSequenceGraphError(error: unknown): error is SequenceGraphErro
   return error instanceof SequenceGraphError;
 }
 
-export type SequenceItem = TimelineItem & { kind: 'sequence'; timelineId: string };
-
-export function isSequenceItem(item: TimelineItem): item is SequenceItem {
-  return item.kind === 'sequence' && typeof item.timelineId === 'string' && item.timelineId.length > 0;
-}
 
 /** Place a nested Remotion Sequence so its frame equals the mapped source frame. */
 export function nestedSequenceFrom(parentFrame: number, sourceFrame: number): number {

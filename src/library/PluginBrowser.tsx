@@ -2,7 +2,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { sampleEnvelope } from '../editor/zoom';
 import { ensureSampleFrame, getSampleFrame, SAMPLE_H, SAMPLE_W } from '../gl/sampleFrames';
-import { theme } from '../theme';
 
 /** Plugin scaling curve: real sample + envelope driven scaling, hover playback 0→1 (same look and feel as built-in ZoomThumb) */
 export function EnvelopeThumb({
@@ -85,25 +84,6 @@ export function EnvelopeThumb({
         height={SAMPLE_H}
         aria-hidden
       />
-    </div>
-  );
-}
-
-/** plugin item preview card (pack.thumb data URL / URL)*/
-export function PluginImgThumb({ src, name }: { src: string; name: string }) {
-  // impeccable-disable-next-line broken-image -- src comes from the installed and verified plugin package (data:image/* or URL)
-  return <img src={src} alt={name} draggable={false} style={{ width: '100%', height: '100%', minHeight: 56, objectFit: 'cover', borderRadius: 6, display: 'block' }} />;
-}
-
-/** plugin transition thumbnail: the first letter of the name (built-in TransitionThumb only recognizes the registry GLSL type)*/
-export function PluginNameThumb({ name }: { name: string }) {
-  return (
-    <div style={{
-      width: '100%', height: '100%', minHeight: 56, display: 'grid', placeItems: 'center',
-      background: theme.panelAlt, border: `0.5px solid ${theme.border}`, borderRadius: 4,
-      fontSize: 20, color: theme.textMuted, fontWeight: 700,
-    }}>
-      {name.slice(0, 1)}
     </div>
   );
 }

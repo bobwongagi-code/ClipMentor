@@ -329,16 +329,6 @@ export function uniformScaleAxesPreviewTransform(
     : { scaleX, scaleY };
 }
 
-const projectOnAxis = (
-  center: PreviewPoint,
-  point: PreviewPoint,
-  axis: PreviewPoint,
-): number => {
-  const dx = point.x - center.x;
-  const dy = point.y - center.y;
-  return dx * axis.x + dy * axis.y;
-};
-
 /**
  * Edge drag: crop (cover/hide) the dragged-over region — not stretch.
  * Pointer is inverse-transformed into layer space; that edge of the crop window
@@ -381,34 +371,6 @@ export function edgeCropPreviewTransform(
     top = fy / state.height;
   }
   return { crop: compactFlexCrop({ left, top, right, bottom }) };
-}
-
-/** @deprecated Prefer edgeCropPreviewTransform — edge handles crop, they do not stretch. */
-export function edgeScalePreviewTransform(
-  start: Pick<EffectivePreviewTransform, 'scaleX' | 'scaleY' | 'rotation'>,
-  center: PreviewPoint,
-  startPoint: PreviewPoint,
-  currentPoint: PreviewPoint,
-  edge: PreviewScaleEdge,
-): Pick<ClipTransform, 'scaleX' | 'scaleY'> {
-  const rad = start.rotation * Math.PI / 180;
-  const cos = Math.cos(rad);
-  const sin = Math.sin(rad);
-  const axisX = { x: cos, y: sin };
-  const axisY = { x: -sin, y: cos };
-  const horizontal = edge === 'e' || edge === 'w';
-  const axis = horizontal ? axisX : axisY;
-  const startProj = Math.abs(projectOnAxis(center, startPoint, axis));
-  if (startProj < 1e-6) {
-    return horizontal
-      ? { scaleX: Math.max(0.05, start.scaleX) }
-      : { scaleY: Math.max(0.05, start.scaleY) };
-  }
-  const factor = Math.abs(projectOnAxis(center, currentPoint, axis)) / startProj;
-  if (horizontal) {
-    return { scaleX: Math.max(0.05, coerceKeyframeValue('scaleX', start.scaleX * factor)) };
-  }
-  return { scaleY: Math.max(0.05, coerceKeyframeValue('scaleY', start.scaleY * factor)) };
 }
 
 const angle = (center: PreviewPoint, point: PreviewPoint): number => (

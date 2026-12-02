@@ -312,14 +312,6 @@ export async function localTranscribePathResumable(
   return toTranscriptResult(result);
 }
 
-export async function localTranscribePath(
-  path: string,
-  onWait?: () => void,
-  opts: TranscribeOptions = {},
-): Promise<TranscriptResult> {
-  return localTranscribePathResumable(path, {}, () => {}, onWait, opts);
-}
-
 /** Test seam: drop the shared worker (used by checks; not part of the app flow). */
 export function __resetLocalAsrClient(): void {
   sharedClient?.dispose();

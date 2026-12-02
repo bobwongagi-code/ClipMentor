@@ -79,41 +79,6 @@ function markNativeSemanticReady(): void {
     // Native inference remains usable when renderer storage is unavailable.
   }
 }
-function nativeSemanticWasReady(): boolean {
-  try {
-    return globalThis.localStorage?.getItem(DESKTOP_NATIVE_SEMANTIC_READY_KEY)
-      === SEMANTIC_INFERENCE_CONTRACT.id;
-  } catch {
-    return false;
-  }
-}
-
-export async function warmUpDesktopNativeSemantic(): Promise<boolean> {
-  if (!nativeSemanticAvailable || !desktopNativeInferenceEnabled() || !nativeSemanticWasReady()) {
-    return false;
-  }
-  const api = desktopSemanticApi();
-  if (!api) return false;
-  nativeRequestSequence += 1;
-  const requestId = `semantic_warm_${Date.now().toString(36)}_${nativeRequestSequence.toString(36)}`;
-  try {
-    const response = await api.semantic({
-      requestId,
-      contractId: SEMANTIC_INFERENCE_CONTRACT.id,
-      action: 'load',
-    });
-    if (!isDesktopSemanticResponse(response)
-      || response.requestId !== requestId
-      || response.result.type !== 'loaded') {
-      throw new Error('Desktop semantic API returned an invalid preload response');
-    }
-    markNativeSemanticReady();
-    return true;
-  } catch {
-    nativeSemanticAvailable = false;
-    return false;
-  }
-}
 
 class NativeSemanticWorkerAdapter {
   onmessage: Worker['onmessage'] = null;

@@ -438,21 +438,6 @@ export function deliverToolResult(
   }) === 'accepted';
 }
 
-export function failToolResult(
-  run: ServerRun,
-  toolCallId: string,
-  message: string,
-  argsDigest?: string,
-): boolean {
-  const request = run.toolRequests.get(toolCallId);
-  return settleToolResult(run, {
-    toolCallId,
-    argsDigest: argsDigest ?? request?.argsDigest ?? '',
-    ...(request?.claimId ? { claimId: request.claimId } : {}),
-    error: message,
-  }) === 'accepted';
-}
-
 export async function recoverServerRun(
   projectId: string,
   runId: string,

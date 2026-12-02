@@ -95,8 +95,6 @@ export function setPreferredTranscriptionProvider(provider: TranscriptionProvide
 export type { AssemblyAiProviderStatus, AssemblyAiResumeCheckpoint, AssemblyAiCheckpointWriter, TranscribeOptions };
 export { TranscriptionError, extractAudioForAsr, transcriptionSourceForPath } from './assemblyai';
 
-export type TranscriptionCheckpointWriter = AssemblyAiCheckpointWriter;
-
 /**
  * Route one immutable provider attempt. Callers that persist work pass the
  * provider captured at job start so a settings change cannot switch it midway.

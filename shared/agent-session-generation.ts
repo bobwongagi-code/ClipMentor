@@ -49,9 +49,3 @@ export const agentSessionArtifactPrefix = (projectId: string, generation: string
   generation === LEGACY_AGENT_SESSION_GENERATION
     ? `agent-artifact:${projectId}:`
     : `agent-session-artifact:${projectId}:${generation}:`;
-
-export const agentSessionArtifactKey = (
-  projectId: string,
-  artifactId: string,
-  generation: string,
-): string => `${agentSessionArtifactPrefix(projectId, generation)}${artifactId}`;

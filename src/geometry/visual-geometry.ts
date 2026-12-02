@@ -223,29 +223,3 @@ export async function analyzeAssetGeometry(
     return { geometry: null, reason: 'unavailable' };
   }
 }
-
-/** Drop a cached geometry for one asset (e.g. after a failed partial analysis). */
-export async function clearAssetGeometry(assetId: string): Promise<void> {
-  try {
-    const db = await openDb();
-    await new Promise<void>((resolve) => {
-      const tx = db.transaction(STORE_NAME, 'readwrite');
-      const store = tx.objectStore(STORE_NAME);
-      const req = store.openCursor();
-      req.onsuccess = () => {
-        const cursor = req.result;
-        if (cursor) {
-          const value = cursor.value as VisualGeometryAsset | undefined;
-          if (value?.assetId === assetId) cursor.delete();
-          cursor.continue();
-        } else {
-          resolve();
-        }
-      };
-      req.onerror = () => resolve();
-    });
-  } catch {
-    /* best-effort */
-  }
-}
-

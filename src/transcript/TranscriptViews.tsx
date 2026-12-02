@@ -9,7 +9,7 @@ import {
   type IndexedWord,
   type WordGroup,
 } from './segment';
-import { msToFrame, type TranscriptWord } from './types';
+import type { TranscriptWord } from './types';
 import { Icon } from '../components/icons';
 import { useT } from '../i18n/locale';
 
@@ -240,28 +240,6 @@ export function ScriptView({
           </div>
         );
       })}
-    </div>
-  );
-}
-
-/** @deprecated prefer ScriptView */
-export function SegmentView({ groups, deleted, editMode, onWord, fps }: ViewProps & { fps: number }) {
-  return (
-    <div className="cc-tx-script">
-      {groups.map((s, i) => (
-        <div key={i} className="cc-tx-speech">
-          <div className="cc-tx-speech-label" style={{ color: speakerColor(s.speaker) }}>
-            {speakerLabel(s.speaker)}
-            <span className="cc-tx-muted" style={{ marginLeft: 8, fontWeight: 400 }}>
-              {msToFrame(s.words[0]!.start, fps)}f
-            </span>
-          </div>
-          <div className="cc-tx-speech-body">
-            <span className="cc-tx-grip" aria-hidden>⋮⋮</span>
-            <WordRow words={s.words} deleted={deleted} editMode={editMode} onWord={onWord} />
-          </div>
-        </div>
-      ))}
     </div>
   );
 }

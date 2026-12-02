@@ -677,15 +677,6 @@ function teachingDirectionGroups(feedback:string|undefined){
 }
 export const rejectsTeachingDirection=(feedback:string|undefined)=>teachingDirectionGroups(feedback).length>0;
 
-/** Resolve group numbers against the actual board's ordered picture plans while its revision is checked. */
-export function bindTeachingFeedbackUnits(doc:ProjectDoc,feedback:string){
- const groups=[...new Set(teachingDirectionGroups(feedback).filter(number=>number!==0))];
- if(!groups.length)return;
- const plans=readBlueprint(doc).selectedPlans;
- const unitIds=groups.map(number=>plans[number-1]?.unit.unit_id);
- return unitIds.every((id):id is string=>typeof id==='string')?unitIds:[];
-}
-
 function reviewedPoints(value:unknown,unit:BaselineSource['units'][number],source:BaselineSource):PointDecision[]{
  if(!Array.isArray(value)||value.length!==unit.points.length)throw Error('teaching_baseline_point_review_incomplete');
  return unit.points.map(point=>{

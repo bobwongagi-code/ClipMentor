@@ -26,7 +26,6 @@ const SEG_MODEL = '/mediapipe/selfie_segmenter.tflite';
 const FACE_MODEL = '/mediapipe/blaze_face_short_range.tflite';
 
 import { GEOM_GRID_H, GEOM_GRID_W, type GeomRect } from './geometry-math';
-import type { FrameGeom } from './geometry-math';
 import type { FaceDetector, ImageSegmenter } from '@mediapipe/tasks-vision';
 
 export interface MediaPipeRuntime {
@@ -270,14 +269,4 @@ export function inferFrameFromPixels(
   const image = new ImageData(new Uint8ClampedArray(pixels.data), pixels.width, pixels.height);
   ctx.putImageData(image, 0, 0);
   return runtime.segment(canvas);
-}
-
-/** Convert FrameGeom to a JSON-serializable shape (cache-friendly). */
-export function serializeFrameGeoms(frames: readonly FrameGeom[]): unknown[] {
-  return frames.map((f) => ({ t: f.t, face: f.face, occ: Array.from(f.occ) }));
-}
-
-/** Restore serialized frames back to FrameGeom. */
-export function deserializeFrameGeoms(raw: readonly { t: number; face: GeomRect | null; occ: number[] }[]): FrameGeom[] {
-  return raw.map((f) => ({ t: f.t, face: f.face, occ: Uint8Array.from(f.occ) }));
 }

@@ -148,9 +148,6 @@ export const ASR_MODELS: readonly AsrModelEntry[] = [
   },
 ];
 
-export const ASR_MODEL_FILES: readonly string[] = ASR_MODELS[0].files.map((file) => file.path);
-export const ASR_MODEL_TIERS: readonly string[] = ['', 'tiny', 'base', 'small', 'medium', 'large-v3-turbo'] as const;
-
 export function asrModelEntry(id: string): AsrModelEntry | undefined {
   return ASR_MODELS.find((entry) => entry.id === id);
 }

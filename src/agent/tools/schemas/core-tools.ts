@@ -169,5 +169,3 @@ export const CORE_TOOL_SCHEMAS: AgentToolSchema[] = [
     },
   },
 ];
-
-export const CORE_TOOL_NAMES = new Set(CORE_TOOL_SCHEMAS.map((tool) => tool.name));
