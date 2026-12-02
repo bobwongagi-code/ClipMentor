@@ -455,7 +455,13 @@ export function readCreatorChecks(value: unknown, input: ReturnType<typeof creat
         if(!options||options.length!==copy.lines.length||options.some((line,index)=>line.line_id!==copy.lines[index].id))
           throw invalid();
         const sentences=options.flatMap(line=>line.sentences.map(sentence=>({...line,sentence})));
-        const selected=Array.isArray(selections)?selections:[];
+        let selected = Array.isArray(selections) ? selections : [];
+        if (selected.some(Array.isArray)) {
+          const rows = selected;
+          const matchesLines = rows.length === options.length && options.every((line, index) =>
+            Array.isArray(rows[index]) && rows[index].length === line.sentences.length);
+          selected = matchesLines ? rows.flat() : [];
+        }
         const missing=sentences.find(({choices},index)=>!Number.isSafeInteger(selected[index])||selected[index]<1||selected[index]>choices.length);
         if(missing||selected.length!==sentences.length||!sentences.length){
           boundary.status='unresolved';

@@ -1399,6 +1399,13 @@ try{
    assert.deepEqual(grounded.source_choices,[1,1,1]);
    assert.deepEqual(grounded.source_locations!.map(item=>item.line_id),[goodId,goodId,wrongId]);
    assert.deepEqual(grounded.source_locations![2],{line_id:wrongId,sentence:'Dia gerakkan berus.',kind:'picture',range:[4,4]});
+   Object.assign(layerReport.creator_checks.groups[0].checks[2],{source_choices:[[1,1],[1]]});
+   assert.deepEqual(verify(paired).creator_checks!.groups[0].checks[2],grounded,
+    'one source row per narration line binds the same sentences as the historical flat form');
+   Object.assign(layerReport.creator_checks.groups[0].checks[2],{source_choices:[[1],[1,1]]});
+   assert.equal(verify(paired).creator_checks!.groups[0].checks[2].status,'unresolved',
+    'equal total length cannot shift a source choice onto a different narration line');
+
    Object.assign(layerReport.creator_checks.groups[0].checks[2],{status:'fix',line_id:wrongId,answer:'第 2 句的色号没有可核的原片依据。'});
    assert.equal(verify([frame]).creator_checks!.groups[0].checks[2].line_id,wrongId);
    const pictureOnly=structuredClone(v2.creatorWorksheet!);

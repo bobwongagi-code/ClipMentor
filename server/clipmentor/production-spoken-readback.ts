@@ -1,4 +1,4 @@
-import {usesThreeTeachingLayers} from './production-generation';
+import {type ProductionGeneration,usesThreeTeachingLayers} from './production-generation';
 import type {AgentRunRecord} from '../../src/persist/agentRuntimeTypes';
 import {hasReaderDecision} from '../../src/clipmentor/teaching-layers';
 import type {CreatorConfirmedReference} from './production-creator-quality';
@@ -12,9 +12,11 @@ import {productionWorkDeadline} from './production-shared-clock';
 import type {ProductionTask,StageContext} from './production-task';
 
 type SpokenGroup={unit_id:string;lines:readonly {narration:string}[]};
-export const spokenReaderInstruction='你是第一次接触这些口播的达人。每组只根据听到的马来语，用中文复述你学到了什么，下一条会据此作哪个具体拍摄选择。区分原句明确说的、你自己推测的。若听到的是片头或片尾，只复述听到的事实或邀请。听不出选镜依据时直说；保留说话人是在描述原作者、指导听众还是介绍产品的区别。只返回 JSON 数组，每组一项 {group:序号,heard:"复述"}。';
+const previousReaderInstruction='你是第一次接触这些口播的达人。每组只根据听到的马来语，用中文复述你学到了什么，下一条会据此作哪个具体拍摄选择。区分原句明确说的、你自己推测的。若听到的是片头或片尾，只复述听到的事实或邀请。听不出选镜依据时直说；保留说话人是在描述原作者、指导听众还是介绍产品的区别。只返回 JSON 数组，每组一项 {group:序号,heard:"复述"}。';
 
+export const spokenReaderInstruction='你是第一次接触这些口播的达人。只根据马来语，用中文说哪句让你留意到容易错过的东西，下一条会据此作什么拍摄选择。若只听出分镜顺序，就说还没听懂什么。组里有哪句拿掉也不影响理解，可以指出；必要的指路、过渡和选镜条件要保留。把本次听到的教学组连起来听。若连续几组都在报镜头，指出听起来重复的那两句。保留确有用处的先后和细节。不猜画面。分清原句、你自己的推测和对听众的指令。只报成绩或联络邀请的段落复述事实或邀请；讲解原片开场拍法的组仍按教学来读。只返回 JSON 数组，每组一项 {group:序号,heard:"复述"}。';
 export const spokenComparisonInstruction='对照每组的 heard（封存复述）、current（这次实际听到的原句）和 confirmed（如有，同源人审原句）。逐条找出确认稿教过的拍摄选择，例如按什么条件选镜、镜头怎样组织、构图能让人判断什么。用当前口播原句核对各项是否仍能学到。听者自己补的做法、在附图中猜到的动作不能给口播加分。一个选择讲清不能替另一个选择得分。在 teaching_readback 的理由写明保住和丢掉的具体选择。遗漏影响下一条怎么拍时判 fix；有证据的等价表达可通过。画面另核，单帧能证明构图，运动要有过程证据。';
+export const editorialComparisonInstruction='结合本组完整口播和实际画面，检查去掉某句会少学什么。只剩动作顺序、听者仍不知道为什么这样选镜，点名缺少的判断和原句，判 fix。能听懂具体取舍时保留必要的指路、过渡和关系句；有重复或听起来像念分镜，在本组 teaching_readback.answer 指出具体措辞及原因，作为表达建议，不改变已听懂的拍法判定。通读本次所审的教学组开头。若连续几组都在报镜头再补用途，把听起来重复的原句举在对应组，说明其中哪处拍法仍值得保留。只送一组就只评本组。片级 suggestions 如有，整份最多三条。';
 export const spokenEndingInstruction='分别核对两种受众的实际邀请。海报能证明条件真实。新增口播商业条件还须能指到本任务明确要求念出的原话。只要求展示就额外念出，ending_speech 判 fix；明确要求口播且有材料支持，允许报出。';
 
 export function spokenTeachingComparison(groups:readonly (SpokenGroup & {decision?:string})[],
@@ -38,8 +40,12 @@ export function spokenReaderMessage(groups:readonly SpokenGroup[]) {
 
 export type SpokenReadingSource={unit_id:string; effectKey:string; ordinal:number};
 
-export function spokenReaderDigest(groups:readonly SpokenGroup[]){
-  return digestValue({instruction:spokenReaderInstruction,message:spokenReaderMessage(groups),units:groups.map(group=>group.unit_id)});
+export function spokenReaderDigest(groups:readonly SpokenGroup[],rule?:ProductionGeneration['spokenReview']){
+  return digestValue({instruction:readerInstruction(rule),message:spokenReaderMessage(groups),units:groups.map(group=>group.unit_id)});
+}
+
+function readerInstruction(rule:ProductionGeneration['spokenReview']){
+  return rule==='three-layers-v3'?spokenReaderInstruction:previousReaderInstruction;
 }
 
 type SpokenWorksheet={opening?:{narration:string};copy?:readonly (SpokenGroup&{narrated:boolean})[];endings?:readonly {section_id:string;narration:string}[]};
@@ -58,7 +64,7 @@ export function recoverReadingSources(task:ProductionTask,reviewKey:string|undef
   if(!reviewKey?.includes(':teaching-baseline:'))return [];
   const prefix=reviewKey.slice(0,reviewKey.indexOf(':teaching-baseline:'))+':blind-spoken:';
   const keys=Object.keys(task.effects).filter(key=>key.startsWith(prefix));
-  if(keys.length!==1||keys[0]!==prefix+spokenReaderDigest(transcript))return [];
+  if(keys.length!==1||keys[0]!==prefix+spokenReaderDigest(transcript,task.input.blueprintGeneration?.spokenReview))return [];
   return readingSources(transcript,keys[0]);
 }
 
@@ -102,8 +108,10 @@ function readAnswers(text:string,groups:readonly SpokenGroup[],threeLayers:boole
 /** A fresh, text-only reader. The later comparison can cite this receipt but cannot rewrite it. */
 export async function readSpokenGroups(task:ProductionTask,stage:StageContext,groups:readonly SpokenGroup[]){
   const message=spokenReaderMessage(groups);
-  const threeLayers=usesThreeTeachingLayers(task.input.blueprintGeneration?.spokenReview);
-  const digest=spokenReaderDigest(groups);
+  const rule=task.input.blueprintGeneration?.spokenReview;
+  const threeLayers=usesThreeTeachingLayers(rule);
+  const instructions=readerInstruction(rule);
+  const digest=spokenReaderDigest(groups,rule);
   const backend=task.input.authorBackend??'api',author=task.input.author;
   return stage.effect('model','blind-spoken:'+digest,async operationId=>{
     const run=createRun({id:operationId,userInputDigest:digest,projectId:task.projectId,sessionGeneration:await currentAgentSessionGeneration(task.projectId),
@@ -111,7 +119,7 @@ export async function readSpokenGroups(task:ProductionTask,stage:StageContext,gr
     await flushRunPersistence(run);
     let submitted=false;
     await executeRun(run,{backend,provider:author.provider,model:author.model,origin:author.origin,openAiApiMode:author.apiMode,tools:[],cacheMode:'short',
-      ...(backend==='codex'?{localProductionCodex:true as const}:{}),instructions:spokenReaderInstruction,
+      ...(backend==='codex'?{localProductionCodex:true as const}:{}),instructions,
       messages:[{role:'user',content:JSON.stringify(message)}],maxOutputTokens:2000,autonomousAcceptance:false,maxAcceptanceIterations:1,
       host:{signal:stage.signal,maxTurns:1,deadlineAt:productionWorkDeadline(task),
         async beforeRequest(){if(submitted)throw Error('spoken_readback_already_submitted');submitted=true;},

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {productionPreviewFacts,productionAuthorTaskData,productionStageToolAllowed,loadProductionAuthorGuidance,executionMappingDiagnostic,productionGatewayDecisionArtifact,teachingRepairWork,wholeFindingLocatedInCopy,teachingSelectionWork} from './production-worker';
+import {spokenWritingDirection,productionPreviewFacts,productionAuthorTaskData,productionStageToolAllowed,loadProductionAuthorGuidance,executionMappingDiagnostic,productionGatewayDecisionArtifact,teachingRepairWork,wholeFindingLocatedInCopy,teachingSelectionWork} from './production-worker';
 import {isValidAgentArtifactRecord} from '../../src/persist/agentRuntimeCodec';
 import {sha256Text} from '../../src/persist/agentRuntimeStore';
 import {projectDoc} from '../external-agent/offline-runtime.verify-fixtures';
@@ -269,6 +269,15 @@ assert.match(firstGlanceInput.narrationBrief!.instruction,/原片只能让人尝
 const firstGlanceCopy=await productionAuthorTaskData({...firstGlanceTask,stage:'blueprint',input:{...firstGlanceTask.input,
  panelDelivery:{...firstGlanceTask.input.panelDelivery!,audience:'new_contact'}}},firstGlanceDoc,{policy:null,references:[]});
 assert.match(firstGlanceCopy.narrationBrief!.instruction,/讲解回看要分别给出这两个对象/u);
+const editorialTask:ProductionTask={...firstGlanceTask,stage:'blueprint',input:{...firstGlanceTask.input,
+ blueprintGeneration:{...firstGlanceTask.input.blueprintGeneration!,spokenReview:'three-layers-v3'}}};
+const editorialDirection=spokenWritingDirection(editorialTask,false);
+assert.match(editorialDirection,/最容易错过什么/u);
+assert.equal(spokenWritingDirection(editorialTask,false,[{action:'set_copy_candidate'}]),editorialDirection);
+assert.equal(spokenWritingDirection(editorialTask,false,[{action:'set_picture_plan'}]),'');
+assert.equal(spokenWritingDirection(editorialTask,true),'');
+assert.equal(spokenWritingDirection({...editorialTask,stage:'edit'},false),'');
+assert.equal(spokenWritingDirection({...editorialTask,input:firstGlanceTask.input},false),'');
 assert.match(firstGlanceInput.narrationBrief!.instruction,/teaching_selection\.hook_curiosity 写 \{point_id,question\}/u);
 assert.deepEqual(firstGlanceInput.narrationBrief!.groups,[],'fresh analysis must not import another source\'s teaching choices');
 const legacyFirstGlanceInput=await productionAuthorTaskData({...firstGlanceTask,input:{

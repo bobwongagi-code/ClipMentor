@@ -1,3 +1,4 @@
+import {usesBoundTeachingWindows} from './production-generation';
 import type {ProjectDoc} from '../../src/editor/types';
 import type {ProductionTask} from './production-task';
 import type {SourceBreakdown} from '../../src/clipmentor/source-breakdown';
@@ -68,7 +69,7 @@ export function approvedSourcePictures(doc?:ProjectDoc,task?:Pick<ProductionTask
   const phases=confirmedPicturePhases(pictures,source.duration_seconds);
   const differences=confirmedTeachingDifferences(comparison,source.duration_seconds);
   // Older approvals identified containing segments; a v2 reader must not take their full length as observed.
-  const legacyContext=task.input.blueprintGeneration?.spokenReview==='three-layers-v2'&&!comparison?.windowBasis;
+  const legacyContext=usesBoundTeachingWindows(task.input.blueprintGeneration?.spokenReview)&&!comparison?.windowBasis;
   const approvedDifferences=legacyContext?differences.map(({windows,...difference})=>({...difference,windows:[],contextSegments:windows})):differences;
   return phases.length||claimLimits?.length||differences.length?[{confirmedDecisionId:id,phases,
    ...(comparison?{comparison:{...comparison,differences:approvedDifferences}}:{}),...(claimLimits?.length?{claimLimits}:{})}]:[];

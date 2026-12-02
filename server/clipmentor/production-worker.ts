@@ -2,7 +2,7 @@ import {teachingVisualWindows} from '../../src/clipmentor/teaching-source-eviden
 import {groupTeachingLayers,teachingLayerQuestions} from '../../src/clipmentor/teaching-layers';
 import {applyEndingWords,inheritedEndingWords} from './production-ending-copy';
 import {intactAsset} from './material-intake';
-import {usesCreatorRubric,usesThreeTeachingLayers} from './production-generation';
+import {usesCreatorRubric,usesThreeTeachingLayers,usesBoundTeachingWindows} from './production-generation';
 import {creatorAuthorInstruction,creatorBlueprintFacts,creatorNarrationRelationships,creatorOpeningMetricsValid,creatorRegressionGaps,creatorRubricFindings,creatorReviewIssues,creatorSharedTeaching,creatorWorksheetGaps} from './production-creator-quality';
 import {productionWorkDeadline} from './production-shared-clock';
 import {recoveredAnalysisWrite,restoreTeachingAnalysis,sourceBreakdownFailures,teachingAnalysisAuthority} from './production-analysis-recovery';
@@ -122,6 +122,11 @@ export function productionStageToolAllowed(stage:ProductionTask['stage'],name:st
  return (stage==='analysis'||stage==='blueprint')&&['observe_clipmentor_source','observe_clipmentor_source_video'].includes(name);
 }
 const shotSelectionCopy='用第三人称讲她选了什么镜头，买家借此看清什么。多段示范要讲短镜头按什么选；结果只由定帧支持时讲保留这个角度的条件，动作过程要有连续画面支持。';
+export function spokenWritingDirection(task:ProductionTask,pictureOnly:boolean,targets?:readonly {action:string}[]){
+ if(task.stage!=='blueprint'||task.input.blueprintGeneration?.spokenReview!=='three-layers-v3'||pictureOnly)return '';
+ if(targets&&!targets.some(target=>target.action==='set_copy_candidate'))return '';
+ return ' 达人正和你一起看这段回放。她自己看这段最容易错过什么？把那个发现直接用马来语说给她听。可以从疑问、反应或一个不起眼的细节说起，按这一组的素材选讲法。分镜表已经交代先拍什么、再拍什么；只把听懂这个发现所需的动作、顺序和选镜条件说出口。把本轮可改的讲解连起来读，若都像在念分镜，把多余的动作叙述换成这组真正值得回看的那一点。';
+}
 const blueprintWritingGoal='成绩与学习过渡缺资料时明确记录原因，不静默删掉；按完整话意和动作决定看一组讲一组或其他组织，不固定四组。按 planning.md 的 Before drafting the narration 从本组事实与回看安排起稿。对有口播的主讲，只读实际马来语，达人就能听出原作者的拍摄选择，以及观众当场得到的具体信息或想弄清的问题。'+shotSelectionCopy+'原消费者促单与达人阶段邀请分开。每组用既有unit表达原声与解释，必要条件、画面承担、回看进出和视觉继承明确。未配音仅填语义锚点，不编实测秒数；先检查最终审核投影。不得自签审核或剪辑。';
 const firstCopyGoal='回读现行选题与口播，沿用已核验的组和顺序。按当前首稿工具选择组、证据与画面窗，逐组保存口播和逐句画面。候选版本、句子绑定和阶段样式由宿主负责。'+blueprintWritingGoal;
 const goals={
@@ -1529,9 +1534,9 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
   await executeRun(run,{backend:task.input.authorBackend??'api',provider:task.input.author.provider,model:task.input.author.model,openAiApiMode:task.input.author.apiMode,cacheMode:'short',maxOutputTokens:8192,
    autonomousAcceptance:false,maxAcceptanceIterations:1,origin:task.input.author.origin,tools,
    messages:[{role:'user',content:authorPictures?.content(authorInput)??JSON.stringify(authorInput)}],
-   instructions:editTargets?'读整组的拍摄决定、马来语、实际播放顺序与证据。让达人明白下一条怎么拍和为什么。只用工具清单里的局部写入格式。给出点名位置和实际改动，现行画面、字幕和证据由宿主继承或派生。可用备注说明取舍，不自行送审或宣布通过。'+sourceVisualGuidance
+   instructions:(editTargets?'读整组的拍摄决定、马来语、实际播放顺序与证据。让达人明白下一条怎么拍和为什么。只用工具清单里的局部写入格式。给出点名位置和实际改动，现行画面、字幕和证据由宿主继承或派生。可用备注说明取舍，不自行送审或宣布通过。'+sourceVisualGuidance
     :firstCopy?`${guidance}\n${firstCopyInstruction}${sourceVisualGuidance} 按已核选题完成本轮口播和画面，保存后回读各组现行稿。只使用可用工具，不自行换服务、送审或批准。`
-    :`${guidance}\n服务端制作任务；只使用可用工具。临时网关故障由系统在额度内处理；不要自行换服务或重提同一技术故障。不要等待逐阶段人工指令，不能调用本机Codex、文件脚本或自签审核。先读当前工程与现行稿，不读旧稿替代当前指针。阶段目标：${scopedAuthorData.goal}${sourceVisualGuidance}${recoveredSourceOperation?' 本轮已经完成连续观察，直接使用任务所附的只读回执。':''}${feedbackSource?' 完成本轮后，在最终回复末尾附 <feedback_summary>["位置：用户希望的效果", "另一位置：另一项要求"]</feedback_summary>。用中文归并本次意见的独立修改目标，通常2至5点，每点短句；保留范围、否定和条件，不逐句照抄口语，不添加要求或声称已解决。只用于页面显示，原始意见始终是修改与审核依据。不要为摘要追加模型调用或工具。':''}`,
+    :`${guidance}\n服务端制作任务；只使用可用工具。临时网关故障由系统在额度内处理；不要自行换服务或重提同一技术故障。不要等待逐阶段人工指令，不能调用本机Codex、文件脚本或自签审核。先读当前工程与现行稿，不读旧稿替代当前指针。阶段目标：${scopedAuthorData.goal}${sourceVisualGuidance}${recoveredSourceOperation?' 本轮已经完成连续观察，直接使用任务所附的只读回执。':''}${feedbackSource?' 完成本轮后，在最终回复末尾附 <feedback_summary>["位置：用户希望的效果", "另一位置：另一项要求"]</feedback_summary>。用中文归并本次意见的独立修改目标，通常2至5点，每点短句；保留范围、否定和条件，不逐句照抄口语，不添加要求或声称已解决。只用于页面显示，原始意见始终是修改与审核依据。不要为摘要追加模型调用或工具。':''}`)+spokenWritingDirection(task,pictureOnlyRepair,editTargets),
    ...(task.input.humanBlueprintReview&&task.input.authorBackend==='codex'?{localProductionCodex:true as const}:{}),
    host:{signal:teachingAnalysis||referenceSelection||editTargets||authorPictures||firstCopy||storyboardRows?AbortSignal.any([stage.signal,breakdownStop.signal]):stage.signal,
     ...(firstCopy&&task.input.authorBackend==='codex'?{codexDirectTools:true as const}:{}),
@@ -1859,7 +1864,7 @@ export async function productionAuthorTaskData(task:ProductionTask,doc:ProjectDo
  const baseline=doc.clipMentorAnalysis?.source_breakdown;
  const {creatorReference:_registeredCopy,...deliveryBindings}=task.input.panelDelivery??{};
  const writingReference=task.stage==='blueprint'&&task.input.panelDelivery?.firstGlanceWriting?approvedSourcePictures(doc,task):undefined;
- const visualWindows=task.input.blueprintGeneration?.spokenReview==='three-layers-v2'&&doc.clipMentorAnalysis&&['blueprint','analysis'].includes(task.stage)
+ const visualWindows=usesBoundTeachingWindows(task.input.blueprintGeneration?.spokenReview)&&doc.clipMentorAnalysis&&['blueprint','analysis'].includes(task.stage)
   ?teachingVisualWindows(doc.clipMentorAnalysis):undefined;
  const currentVisualDraft=task.stage==='blueprint'&&task.input.blueprintGeneration?.visualReview==='candidate-frames-v1';
  const {teaching_repair_scope:_hostRepairScope,...repairContext}=task.repairContext??{};

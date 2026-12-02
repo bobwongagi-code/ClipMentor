@@ -145,6 +145,15 @@ assert.deepEqual(spokenReaderMessage(spoken),[{group:1,lines:['Rakam dekat ikut 
   effects:{[key]:{kind:'model',status:'completed',operationId:'reader',result:sealed}}};
  const run={projectId:task.projectId,runId:'reader',createdAt:2,context:{transportStatus:'completed'},askOnly:true,
   backend:'api',provider:'test',modelId:'test',userInputDigest:digest,events:events.map(serverEvent=>({summary:JSON.stringify({serverEvent})}))};
+ // Previously signed blind readings must still resolve after updating the service.
+ const historicalDigest='5c2be415772f266639d84470f26e6aab35bef1e1788f3ea40f0bf02c8062cb58';
+ assert.equal(spokenReaderDigest(transcript,'three-layers-v2'),historicalDigest);
+ const editorialDigest=spokenReaderDigest(transcript,'three-layers-v3');
+ assert.notEqual(editorialDigest,historicalDigest);
+ const editorialKey=epoch+'blind-spoken:'+editorialDigest;
+ const editorialTask={...task,input:{...task.input,blueprintGeneration:{spokenReview:'three-layers-v3'}},effects:{[editorialKey]:task.effects[key]}};
+ assert.equal(recoverReadingSources(editorialTask as never,reviewKey,transcript).length,2);
+ assert.equal(recoverReadingSources({...editorialTask,effects:task.effects} as never,reviewKey,transcript).length,0);
  const sources=recoverReadingSources(task as never,reviewKey,transcript);
  assert.equal(sources.length,2);
  const read=()=>panelSpokenReadings(task as never,[run] as never,sources,3);
