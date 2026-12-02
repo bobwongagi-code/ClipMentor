@@ -26,11 +26,11 @@ const questionKey=(r:ReviewBoardRow)=>r.stage==='opening'||r.stage==='closing'?r
 function displayCopy(value:unknown,labels?:ReadonlyMap<string,string>){
   const copy=text(value).trim();
   const readable=copy.replace(/(?<![\w-])[\w]+(?:-[\w]+)*(?![\w-])/gu,id=>labels?.get(id)??id);
-  if(/^[{\[]|```|(?:^|\W)(?:[a-z]+_[a-z_]+|selection-v\d+|author-evidence-[\w-]+|[a-f0-9]{16,})(?![\w-])|\/(?:Users|home|var)\//iu.test(readable))return '';
+  if(/^[{\[]|\{\s*"[^"]+"\s*:|(?:creator-teaching|picture-phases|blind-spoken|three-layers)-v\d+|(?:调用|返修)(?:预算|额度|上限)|规则版本|维护日志|```|(?:^|\W)(?:[a-z]+_[a-z_]+|selection-v\d+|author-evidence-[\w-]+|[a-f0-9]{16,})(?![\w-])|\/(?:Users|home|var)\//iu.test(readable))return '';
   return /\b(?:[UPLSVE](?:-\w+)+|(?:source|asset|point|segment|frame|line|group|evidence)-[\w-]+|v\d+-[a-f\d]{8,}|[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12})\b/iu.test(readable)?'':readable;
 }
 
-function independentReviewSummary(judgment:unknown,rows:readonly ReviewBoardRow[],unitIds:readonly string[],pendingPictures:readonly unknown[]=[]){
+function independentReviewSummary(judgment:unknown,rows:readonly ReviewBoardRow[],unitIds:readonly string[],pendingPictures:readonly unknown[]=[],firstReadings?:ReadonlyMap<string,string>){
  const review=obj(judgment);
  const whole=obj(review.whole_film),worksheet=obj(review.creator_checks);
  const verdict=(status:unknown)=>status==='ok'?'通过':status==='fix'?'需修改':'待核';
@@ -69,7 +69,16 @@ function independentReviewSummary(judgment:unknown,rows:readonly ReviewBoardRow[
    const windows=[...new Set(locationRows.map(row=>sourceTime(...row.range!)+'秒'))];
    const spoken=locationRows.flatMap(row=>row.lines).find(line=>line.id===check.line_id);
    const location=[labels.get(String(check.line_id)),windows.join('、')].filter(Boolean).join(' · ');
-   return `<p><strong>${names[check.question as keyof typeof names]} · ${verdict(pending?'unresolved':check.status)}</strong>　${esc(location)}　${pending?'画面依据待核。':esc(publicCopy(check.answer))}</p>${spoken?`<blockquote lang="ms">${esc(displayCopy(spoken.ms,labels))}</blockquote>`:''}`;
+   const answer=publicCopy(check.answer);
+   const heard=check.question==='teaching_readback'?publicCopy(firstReadings?.get(id)):'';
+   const quote=spoken&&displayCopy(spoken.ms,labels);
+   const title=names[check.question as keyof typeof names]+' · '+verdict(pending?'unresolved':check.status);
+   const heading=`<p><strong>${esc(title)}</strong>　${esc(location)}</p>`;
+   if(heard&&answer&&quote&&!pending){
+    const corrected=check.corrects_readback===true&&check.pending_for!=='picture';
+    return heading+(corrected?'':`<p>${esc(answer)}</p>`)+`<details class="picture-note"${corrected?' open':''}><summary>${corrected?'复审纠正了首次理解':'对照首次理解与复审'}</summary><h4>只读口播时的理解</h4><p>${esc(heard)}</p> ${corrected?`<h4>复审意见</h4><p>${esc(answer)}</p>`:''}<h4>对应的口播原句</h4><blockquote lang="ms">${esc(quote)}</blockquote></details>`;
+   }
+   return `<p><strong>${esc(title)}</strong>　${esc(location)}　${pending?'画面依据待核。':esc(answer)}</p>${quote?`<blockquote lang="ms">${esc(quote)}</blockquote>`:''}`;
   }).join('');
   const notes=concerns(outcomes.filter(check=>!layers.includes(check)));
   const takeaway=publicCopy(checks.find(check=>check.question==='teaching_readback')?.answer)||publicCopy(unit.takeaway)||publicCopy(unit.reason);
@@ -390,7 +399,7 @@ export function humanReviewBoardPage(board:ReviewBoardPlan,data:Data,lint:Lint,_
  const endingsHtml=endings.length?`<section class="delivery" data-card="endings"><h2>片尾</h2>${!embedded&&sharedCrop?'<aside class="questions"><p>两个达人结尾使用同一张原图与同一裁切。请分别核对合作条件与开拍参考是否已经体现。</p></aside>':''}<div class="ending-grid">${endingCards}</div></section>`:'';
  const durationSummary=lint.durations.map((d,i)=>`${audiences.get(d.variant)??endingLabel('',i)}约${d.estimated_total_seconds===null?'未知':Math.round(d.estimated_total_seconds)+'秒'}`).join('；');
  const review=generation?.independentReview;
- const reviewHtml=review?`<section class="delivery" data-card="independent-review"><h2>独立审核</h2>${review.notice?`<p>${esc(review.notice)}</p>`:''}${independentReviewSummary(review.judgment,body,unitIds,review.pendingPictures)}</section>`:'';
+ const reviewHtml=review?`<section class="delivery" data-card="independent-review"><h2>独立审核</h2>${review.notice?`<p>${esc(review.notice)}</p>`:''}${independentReviewSummary(review.judgment,body,unitIds,review.pendingPictures,review.firstReadings)}</section>`:'';
  const payload=json({hash:board.candidate_sha256,mode:board.hash_mode}),pictures=json(board.rows.map(r=>r.frames.map((f,i)=>({jpeg:f.jpeg,label:frameLabel(r,i)}))));
  return`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; ${excerptUnit?'media-src blob:; ':''}script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'"><title>${embedded?`审核蓝图 · ${esc(title)}`:`人审版 · ${esc(title)} · ${revision}`}</title><style>
 .source-speech{margin:0 0 30px;padding:22px 24px;background:#f5f6f0;border-left:3px solid #a1ae95}.provenance-note{font-size:12px;color:#72806c}.speech-record{scroll-margin-top:24px;padding:14px 0;border-top:1px solid #dde3d5}.speech-time{font-size:12px;color:#64745e;margin-bottom:7px}.speech-meaning{font-size:18px;line-height:1.8;margin-bottom:8px}.source-ms{font-size:13px;color:#64745e}.source-ms p{margin:10px 0 0;white-space:pre-wrap}.source-link,.stage-translations{font-size:13px;color:#687565}.source-link a{color:#3f6d54;text-underline-offset:4px}.stage-translations{margin-bottom:14px}.label-copy h4{font-size:12px;font-weight:500;margin:0 0 6px}.label-copy ul{list-style:none;padding:0;margin:0}.label-copy li{margin:4px 0}.input-notice,.missing-translation{color:#8b591d;font-size:13px}.evidence-boundaries{font-size:13px;border-top:1px solid #e1e5da;padding-top:14px;margin-top:22px;color:#687565}.evidence-boundaries ul{padding-left:20px}.delivery-check{display:grid;grid-template-columns:1fr 1fr;gap:24px;border-top:1px solid #e1e5da;padding-top:20px;margin-top:20px;font-size:14px;overflow-wrap:anywhere}.delivery-check blockquote{margin:0;padding:0}.delivery-check blockquote>span{font-size:11px;color:#75826e}.delivery-check p{white-space:pre-wrap}.ending .delivery-check{grid-template-columns:1fr;gap:12px}.thumb-strip figure{margin:0;min-width:0}.thumb-strip figcaption{font-size:11px;color:#718069;margin-top:5px;text-align:center}.speech-record:target{background:#fff8e8;outline:2px solid #d5aa3e;outline-offset:6px}

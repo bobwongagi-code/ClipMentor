@@ -1,3 +1,4 @@
+import type {AgentRunRecord} from '../../src/persist/agentRuntimeTypes';
 import {hasReaderDecision} from '../../src/clipmentor/teaching-layers';
 import type {CreatorConfirmedReference} from './production-creator-quality';
 import {currentAgentSessionGeneration} from '../../src/persist/agentSessionGeneration';
@@ -34,6 +35,58 @@ export function spokenReaderMessage(groups:readonly SpokenGroup[]) {
   return groups.map((group,index)=>({group:index+1,lines:group.lines.map(line=>line.narration)}));
 }
 
+export type SpokenReadingSource={unit_id:string; effectKey:string; ordinal:number};
+
+export function spokenReaderDigest(groups:readonly SpokenGroup[]){
+  return digestValue({instruction:spokenReaderInstruction,message:spokenReaderMessage(groups),units:groups.map(group=>group.unit_id)});
+}
+
+type SpokenWorksheet={opening?:{narration:string};copy?:readonly (SpokenGroup&{narrated:boolean})[];endings?:readonly {section_id:string;narration:string}[]};
+export function spokenReviewGroups(sheet:SpokenWorksheet|undefined,whole:boolean){
+  return [...(whole&&sheet?.opening?[{unit_id:'opening',lines:[sheet.opening]}]:[]),
+    ...(sheet?.copy??[]).filter(group=>group.narrated&&group.lines.length),
+    ...(whole?(sheet?.endings??[]).map(ending=>({unit_id:ending.section_id,lines:[ending]})):[])];
+}
+
+export function readingSources(groups:readonly SpokenGroup[],effectKey:string){
+  return groups.map(({unit_id},ordinal)=>({unit_id,effectKey,ordinal}));
+}
+
+/** A historical review has no links. Recover only its one exact request, including the order and text of every group. */
+export function recoverReadingSources(task:ProductionTask,reviewKey:string|undefined,transcript:readonly SpokenGroup[]){
+  if(!reviewKey?.includes(':teaching-baseline:'))return [];
+  const prefix=reviewKey.slice(0,reviewKey.indexOf(':teaching-baseline:'))+':blind-spoken:';
+  const keys=Object.keys(task.effects).filter(key=>key.startsWith(prefix));
+  if(keys.length!==1||keys[0]!==prefix+spokenReaderDigest(transcript))return [];
+  return readingSources(transcript,keys[0]);
+}
+
+/** Project only the signed reader's answer, with the group ordering used in that request. */
+export function panelSpokenReadings(task:ProductionTask,runs:readonly AgentRunRecord[],sources:readonly SpokenReadingSource[],reviewStartedAt:number){
+  const readings=new Map<string,string>();
+  for(const key of new Set(sources.map(source=>source.effectKey))){
+    const match=/^copy_review:(?:initial|feedback):\d+:blind-spoken:([a-f0-9]{64})$/u.exec(key);
+    const effect=task.effects[key];
+    if(!match||effect?.kind!=='model'||effect.status!=='completed'||!Array.isArray(effect.result))continue;
+    const groups=effect.result;
+    if(!groups.every(group=>group&&typeof group.unit_id==='string'&&typeof group.heard==='string')
+      ||new Set(groups.map(group=>group.unit_id)).size!==groups.length)continue;
+    const run=selectAuthorSelfCheckReceipt(runs,task,effect.operationId,match[1],task.createdAt,false)?.run;
+    if(!run||run.createdAt>reviewStartedAt)continue;
+    try{
+      const original=authorSelfCheckReceiptText(run);
+      if(!original.verified)continue;
+      const answers=readAnswers(original.text,groups,false);
+      if(!answers.every((item,i)=>item.heard===groups[i].heard))continue;
+      for(const source of sources.filter(source=>source.effectKey===key)){
+        const answer=answers[source.ordinal];
+        if(answer?.unit_id===source.unit_id)readings.set(source.unit_id,answer.heard);
+      }
+    }catch{/* An unavailable blind reading leaves the independent verdict readable. */}
+  }
+  return readings;
+}
+
 function readAnswers(text:string,groups:readonly SpokenGroup[],threeLayers:boolean) {
   const rows:unknown=JSON.parse(text.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/u,'$1'));
   if(!Array.isArray(rows)||rows.length!==groups.length)throw Error('spoken_readback_groups_incomplete');
@@ -49,7 +102,7 @@ function readAnswers(text:string,groups:readonly SpokenGroup[],threeLayers:boole
 export async function readSpokenGroups(task:ProductionTask,stage:StageContext,groups:readonly SpokenGroup[]){
   const message=spokenReaderMessage(groups);
   const threeLayers=task.input.blueprintGeneration?.spokenReview==='three-layers-v1';
-  const digest=digestValue({instruction:spokenReaderInstruction,message,units:groups.map(group=>group.unit_id)});
+  const digest=spokenReaderDigest(groups);
   const backend=task.input.authorBackend??'api',author=task.input.author;
   return stage.effect('model','blind-spoken:'+digest,async operationId=>{
     const run=createRun({id:operationId,userInputDigest:digest,projectId:task.projectId,sessionGeneration:await currentAgentSessionGeneration(task.projectId),

@@ -385,7 +385,7 @@ export function creatorReviewWorksheet(doc: ProjectDoc, copy: boolean, evidence:
   };
 }
 
-type Criterion<Q> = { question: Q; status: 'ok' | 'fix' | 'unresolved'; answer: string; frame_index?:number; line_id?:string; pending_for?:'category_comparison'|'picture' };
+type Criterion<Q> = { question: Q; status: 'ok' | 'fix' | 'unresolved'; answer: string; frame_index?:number; line_id?:string; corrects_readback?:true; pending_for?:'category_comparison'|'picture' };
 export type CreatorChecks = {
   film: Criterion<FilmQuestion>[];
   groups: { unit_id: string; checks: Criterion<GroupQuestion|typeof readbackQuestion>[]; analogy: Omit<Criterion<'analogy'>,'question'> & { evidence_id?: string; reference_only?: true }; conclusion_line_id?: string }[];
@@ -406,6 +406,7 @@ function readCriteria<Q extends string>(value: unknown, questions: readonly Q[],
       ?item.pending_for as 'category_comparison'|'picture':undefined;
     return { question, status: pendingFor?'unresolved':item.status, answer: item.answer,
       ...(pendingFor?{pending_for:pendingFor}:{}),
+      ...(lines?.length&&question==='teaching_readback'&&pendingFor!=='picture'&&item.corrects_readback===true?{corrects_readback:true as const}:{}),
       ...(lines?.length?{line_id:item.line_id as string}:{}),
       ...(question==='picture_support'&&Number.isSafeInteger(item.frame_index)&&Number(item.frame_index)>0
         ?{frame_index:Number(item.frame_index)}:{}) };

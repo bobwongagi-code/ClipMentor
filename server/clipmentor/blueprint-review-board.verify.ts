@@ -54,8 +54,8 @@ try{
   assert.doesNotMatch(structure,/蓝图规则|启动提交|未提交改动/u);
   const review={units:[{unit_id:unit.unit_id,status:'ok',takeaway:'看清工具落在哪一带。'}],
    creator_checks:{groups:[{unit_id:unit.unit_id,checks:[{question:'teaching_readback',status:'fix',answer:'少了看哪个部位的判断。'}]}]}};
-  const reviewPage=(judgment:unknown,pendingPictures:string[]=[])=>humanReviewBoardPage(projected,data,lint,[],[],true,undefined,[],{
-   independentReview:{judgment,pendingPictures}});
+  const reviewPage=(judgment:unknown,pendingPictures:string[]=[],firstReadings?:ReadonlyMap<string,string>)=>humanReviewBoardPage(projected,data,lint,[],[],true,undefined,[],{
+   independentReview:{judgment,pendingPictures,firstReadings}});
   assert.match(reviewPage(review),/<h3>第 1 组 · 需修改<\/h3><p>少了看哪个部位的判断。<\/p>/u);
   assert.match(reviewPage({units:review.units},[unit.unit_id]),/<h3>第 1 组 · 待核<\/h3><p>本组有画面待核。<\/p>/u);
   const layerReview={units:review.units,creator_checks:{groups:[{unit_id:unit.unit_id,checks:[
@@ -67,6 +67,21 @@ try{
   assert.match(pending,/原片的不同点 · 待核/u);
   assert.match(pending,/达人学到的决定 · 待核/u);
   assert.match(pending,/口播的依据 · 通过/u);
+  const reading=new Map([[unit.unit_id,'我听懂了该把工具和落点拍进同一个镜头。']]);
+  const disagreement=structuredClone(layerReview);
+  const judgment=disagreement.creator_checks.groups[0].checks[1];
+  Object.assign(judgment,{line_id:unit.lines[0].id,corrects_readback:true,status:'fix',answer:'原句只说明景别，选短镜头是读者自己补的。'});
+  const corrected=reviewPage(disagreement,[],reading);
+  assert.match(corrected,/<details class="picture-note" open><summary>复审纠正了首次理解/u);
+  assert(corrected.includes(reading.get(unit.unit_id)!)&&corrected.includes('对应的口播原句'));
+  assert(!reviewPage(disagreement).includes('纠正了首次理解'));
+  assert(!reviewPage(disagreement,[],new Map([[unit.unit_id,'规则版本 creator-teaching-v3；调用预算 0 次。']])).includes('调用预算'));
+  assert(!reviewPage(disagreement,[],new Map([[unit.unit_id,'分析结果 {"message":"维护日志"}。']])).includes('维护日志'));
+  Object.assign(judgment,{corrects_readback:false});
+  const agreed=reviewPage(disagreement,[],reading);
+  assert(agreed.includes(judgment.answer+'</p><details')&&agreed.includes('对照首次理解与复审')&&!agreed.includes('纠正了首次理解'));
+  Object.assign(judgment,{line_id:'foreign-line',corrects_readback:true});
+  assert(!reviewPage(disagreement,[],reading).includes('纠正了首次理解'));
   const technical={units:[{unit_id:unit.unit_id,status:'fix',reason:'reference_protocol: selection-v1'}]};
   assert.match(reviewPage(technical),/<h3>第 1 组 · 需修改<\/h3>/u);
   assert.doesNotMatch(reviewPage(technical),/reference_protocol|selection-v1|本版审核原判/u);

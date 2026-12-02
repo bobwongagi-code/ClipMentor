@@ -1,5 +1,5 @@
 import {applyEndingWords,inheritedEndingWords,isConfirmedEndings,isEndingRequests} from './production-ending-copy';
-import {spokenReaderMessage,spokenTeachingComparison} from './production-spoken-readback';
+import {panelSpokenReadings,recoverReadingSources,spokenReaderDigest,spokenReaderMessage,spokenTeachingComparison} from './production-spoken-readback';
 import {firstCopySchemaForModel} from './production-first-copy';
 import Ajv from 'ajv';
 import {creatorEditingAdvisories,creatorEditingFacts} from './creator-edit-calibration';
@@ -105,6 +105,28 @@ assert(canSubmit(section));assert(!canSubmit({...section,section_id:'existing_pa
 assert(canSubmit({...section,section_id:'existing_partner',line:partner}));
 const spoken=[{unit_id:'hidden-teaching-purpose',decision:'confirmed-choice',lines:[{narration:'Rakam dekat ikut bahagian muka.'}]}];
 assert.deepEqual(spokenReaderMessage(spoken),[{group:1,lines:['Rakam dekat ikut bahagian muka.']}]);
+// Same words can be reviewed twice. Only the sealed answer from this review's blind request belongs on its board.
+{
+ const {digestValue}=await import('../agent-runs/store-values');
+ const transcript=[...spoken,{unit_id:'another-group',lines:[{narration:'Lihat bahagian itu.'}]}];
+ const digest=spokenReaderDigest(transcript),epoch='copy_review:initial:2:',key=epoch+'blind-spoken:'+digest,reviewKey=epoch+'teaching-baseline:original';
+ const sealed=[{unit_id:spoken[0].unit_id,heard:'我能定位工具。'},{unit_id:'another-group',heard:'我能看清部位。'}];
+ const raw=JSON.stringify(sealed.map((item,i)=>({group:i+1,heard:item.heard})));
+ const events=[{id:1,type:'text-delta',data:{text:raw},rawTextDigest:digestValue(raw)},{id:2,type:'done',data:{status:'completed'}}];
+ const task={projectId:'isolated',createdAt:1,input:{author:{model:'test',provider:'test'}},
+  effects:{[key]:{kind:'model',status:'completed',operationId:'reader',result:sealed}}};
+ const run={projectId:task.projectId,runId:'reader',createdAt:2,context:{transportStatus:'completed'},askOnly:true,
+  backend:'api',provider:'test',modelId:'test',userInputDigest:digest,events:events.map(serverEvent=>({summary:JSON.stringify({serverEvent})}))};
+ const sources=recoverReadingSources(task as never,reviewKey,transcript);
+ assert.equal(sources.length,2);
+ const read=()=>panelSpokenReadings(task as never,[run] as never,sources,3);
+ assert.deepEqual([...read().values()],sealed.map(r=>r.heard));
+ assert.equal(panelSpokenReadings(task as never,[run] as never,sources,1).size,0);
+ assert.equal(recoverReadingSources(task as never,reviewKey,transcript.toReversed()).length,0);
+ assert.equal(recoverReadingSources(task as never,reviewKey.replace('initial:2','initial:3'),transcript).length,0);
+ sealed.reverse();assert.equal(read().size,0);
+ sealed.reverse();run.events[0].summary=JSON.stringify({serverEvent:{...events[0],rawTextDigest:'x'}});assert.equal(read().size,0);
+}
 const referenceLines=[{confirmedDecisionId:'confirmed-choice',phases:[{narration:{text:'Dia pilih syot pendek ikut bahagian.'}}]}];
 assert.deepEqual(spokenTeachingComparison(spoken,[{unit_id:spoken[0].unit_id,heard:'按部位拍近景'}],referenceLines)[0],
  {unit_id:spoken[0].unit_id,current:['Rakam dekat ikut bahagian muka.'],heard:'按部位拍近景',confirmed:['Dia pilih syot pendek ikut bahagian.']});
@@ -456,8 +478,11 @@ console.log('Creator quality replay passed: canonical narration, required conclu
     delete reading.pending_for;
     assert(!waitingOnTeachingPicture({key:id+':teaching_readback'},[id],combined));
     checks[1].line_id=line;
+    Object.assign(checks[1],{corrects_readback:true});
     const noImage=read();
+    assert.equal(noImage.groups[0].checks[1].corrects_readback,true);
     verifyTeachingReadbackPictures(noImage,[],true);
+    assert.equal(noImage.groups[0].checks[1].corrects_readback,undefined);
     assert.equal(noImage.groups[0].checks[1].status,'unresolved');
     checks[1].answer='能理解';
     assert.throws(read,/creator_review_readback_missing/);

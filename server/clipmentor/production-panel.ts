@@ -1,4 +1,5 @@
-import {creatorOpeningMetricsValid} from './production-creator-quality';
+import {panelSpokenReadings,spokenReviewGroups,recoverReadingSources,type SpokenReadingSource} from './production-spoken-readback';
+import {creatorBlueprintFacts,creatorOpeningMetricsValid} from './production-creator-quality';
 import {productionWorkDeadline} from './production-shared-clock';
 import {loadedProductionGeneration} from './production-generation';
 import {canContinueTeachingAnalysis,failedInitialBreakdownWrite} from './production-analysis-recovery';
@@ -70,7 +71,7 @@ function needsSourceRequirementsMaintenance(task:ProductionTask){
 type PanelSettings = { unavailable: string } | { provider:'openai'; model:string; apiMode:'chat'|'responses'; backend:'api'|'codex' };
 
 export const panelServiceUnavailable = '制作服务暂时不可用。';
-const boardPresentationVersion='panel-opinions-v17';
+const boardPresentationVersion='panel-opinions-v18';
 function boardPresentation(doc:import('../../src/editor/types').ProjectDoc){
   return doc.clipMentorAnalysis?.source_breakdown?.units?.some(unit=>unit.teaching_selection?.first_glance?.trim())
     ?boardPresentationVersion:undefined;
@@ -83,7 +84,7 @@ function candidateTeachingReview(task:ProductionTask,revision:string){
   const epoch=`copy_review:${task.feedbackUsed?'feedback':'initial'}:${task.repairs}:teaching-baseline:`;
   const matches=Object.entries(task.effects).flatMap(([key,effect])=>{
     if(!key.startsWith('copy_review:')||effect.kind!=='model')return [];
-    const locator={operationId:effect.operationId};
+    const locator={operationId:effect.operationId,effectKey:key};
     if(effect.status==='completed'){
       const result=effect.result as {digest?:string;runId?:string;visualBinding?:{revision?:string};review?:unknown}|undefined;
       return result?.digest&&result.runId===effect.operationId&&key.endsWith(':teaching-baseline:'+result.digest)
@@ -103,8 +104,8 @@ function candidateTeachingReview(task:ProductionTask,revision:string){
   const preferred=task.status==='blocked'&&current.length?current
     :typeof digest==='string'?matches.filter(match=>match.completed&&match.digest===digest):current;
   if(preferred.length===1){
-    const [{operationId,digest}]=preferred;
-    return {operationId,digest,judgment:'judgment' in preferred[0]?preferred[0].judgment:undefined};
+    const [{operationId,digest,effectKey}]=preferred;
+    return {operationId,digest,effectKey,judgment:'judgment' in preferred[0]?preferred[0].judgment:undefined};
   }
 }
 
@@ -611,18 +612,32 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
             input.narrationDecisions=narrationDecisions;
             if(independentReview||notice){
               let verifiedOriginal=false;
+              let firstReadings:ReadonlyMap<string,string>|undefined;
               if(independentReview)try{
                 const {runs}=await loadAgentRuntimeSidecar(projectId);
                 const run=selectAuthorSelfCheckReceipt(runs,task,independentReview.operationId,independentReview.digest,task.createdAt,false)?.run;
                 if(run){
                   const receipt=authorSelfCheckReceiptText(run);
                   verifiedOriginal=receipt.verified&&!!receipt.text.trim();
+                  if(verifiedOriginal&&independentReview.judgment&&task.input.blueprintGeneration?.spokenReview==='three-layers-v1'){
+                    const judgment=independentReview.judgment as {spokenReadingSources?:SpokenReadingSource[]};
+                    let sources=judgment.spokenReadingSources;
+                    if(!sources){
+                      // Older full reviews preceded explicit per-group links. Match the entire blind transcript in the same attempt.
+                      const sections=deliverySectionsFromDoc(saved.doc);
+                      const opening=sections.find(section=>section.kind==='performance_opening');
+                      const transcript=spokenReviewGroups({opening:opening&&{narration:opening.line.narration_ms},copy:creatorBlueprintFacts(saved.doc),
+                        endings:sections.filter(section=>section.kind==='creator_invitation').map(section=>({section_id:section.section_id,narration:section.line.narration_ms}))},true);
+                      sources=recoverReadingSources(task,independentReview.effectKey,transcript);
+                    }
+                    if(sources?.length)firstReadings=panelSpokenReadings(task,runs,sources,run.createdAt);
+                  }
                 }
               }catch{/* A damaged original does not hide the saved board. */}
               const board=task.completed.blueprint?.artifact;
               const pendingPictures=board?.revision===revision&&Array.isArray(board.blueprint_picture_review_pending)
                 ?board.blueprint_picture_review_pending:undefined;
-              input.independentReview={judgment:verifiedOriginal?independentReview?.judgment:undefined,pendingPictures,
+              input.independentReview={judgment:verifiedOriginal?independentReview?.judgment:undefined,pendingPictures,firstReadings,
                 notice:notice??(!verifiedOriginal?'独立审核结果待核。':undefined)};
             }
             input.qualityRules=task.input.panelDelivery?.blueprintQuality;
