@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { createReadStream } from 'node:fs';
 import { lstat, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -7,7 +8,7 @@ import type { TimelineItem } from '../../src/editor/types.ts';
 import { sha256File } from '../../shared/node-content-hash.ts';
 import { collectExportMediaPlan } from '../../src/export/exportMediaPlan.ts';
 import { ffmpegBin, ffprobeBin } from '../media-binaries.ts';
-import { isSafeUploadName, resolveUploadFile, resolveUploadReference } from '../media-dir.ts';
+import { isSafeUploadName } from '../media-dir.ts';
 import type { H264EncoderOutcome } from '../media-acceleration.ts';
 import type { ExportPlan } from './export-plan.ts';
 
@@ -48,22 +49,21 @@ async function fileStamp(path: string) {
   return [info.dev, info.ino, info.size, info.mtimeNs, info.ctimeNs].join(':');
 }
 
-export async function captureTailReuseInput(plan: ExportPlan) {
+export async function captureTailReuseInput(plan: ExportPlan, uploadDirectory: string) {
   if (!plan.project || !plan.timelineId || plan.format !== 'video' || plan.media.codec !== 'h264'
     || plan.frameRange || plan.retimeFps || !Number.isInteger(plan.state.fps)
     || plan.state.transitions?.length || plan.state.items.some(item => item.kind === 'sequence')
     || !plan.state.items.some(item => item.kind === 'image' && item.startFrame > 0
       && item.startFrame + item.durationInFrames === plan.totalFrames)) return;
-  const media = collectExportMediaPlan(plan.project);
+  const media = collectExportMediaPlan({ ...plan.project, activeTimelineId: plan.timelineId });
   if (media.issues.length) return;
   const paths = new Set<string>();
   for (const { source } of media.references) {
     const name = source.startsWith(uploadPrefix) ? source.slice(uploadPrefix.length) : '';
-    // Linked or remote media is not immutable under this local file identity.
-    if (!isSafeUploadName(name) || resolveUploadReference(name)) return;
-    const path = resolveUploadFile(name);
-    if (!path) return;
-    paths.add(path);
+    // Restrict reuse to plain local paths. Escaped URLs are normalized by the media server.
+    if (!isSafeUploadName(name) || /[%?#]/.test(name)) return;
+    // Remotion serves this writable root only. lstat rejects missing files and links.
+    paths.add(join(uploadDirectory, name));
   }
   const files = await Promise.all([...paths].sort().map(async path => ({ path, stamp: await fileStamp(path) })));
   return { plan, files };
@@ -74,11 +74,17 @@ export type TailReuseSource = { input: TailInput; jobId: string; path: string; s
 async function filesUnchanged(input: TailInput) {
   return (await Promise.all(input.files.map(async ({ path, stamp }) => await fileStamp(path) === stamp))).every(Boolean);
 }
-export async function publishTailReuseSource(input: TailInput, jobId: string, path: string): Promise<TailReuseSource | undefined> {
+export async function captureTailReuseSource(
+  input: TailInput, jobId: string, path: string, signal: AbortSignal,
+): Promise<TailReuseSource | undefined> {
   if (!await filesUnchanged(input)) return;
   const stamp = await fileStamp(path);
-  const sha256 = await sha256File(path);
+  const sha256 = await hashExport(path, signal);
   if (await fileStamp(path) === stamp) return { input, jobId, path, stamp, sha256 };
+}
+
+function hashExport(path: string, signal: AbortSignal) {
+  return sha256File(path, file => createReadStream(file, { signal }));
 }
 
 type VideoStream = {
@@ -107,6 +113,36 @@ async function ffmpeg(args: string[], signal: AbortSignal) {
   return exec(ffmpegBin(), ['-nostdin', '-loglevel', 'error', '-y', ...args], { signal, timeout: 30_000 });
 }
 
+const packetProbeOptions = (signal: AbortSignal) => ({
+  signal, timeout: 30_000, maxBuffer: 8 * 1024 * 1024,
+});
+
+async function audioPacketProof(path: string, signal: AbortSignal) {
+  const { stdout } = await exec(ffprobeBin(), ['-v', 'error', '-select_streams', 'a:0',
+    '-show_packets', '-show_streams', '-show_data_hash', 'sha256', '-show_entries',
+    'stream=codec_name,time_base,start_pts,duration_ts,nb_frames,sample_rate,channels,channel_layout,extradata_hash'
+      + ':packet=pts,dts,duration,flags,data_hash',
+    '-of', 'json', path], packetProbeOptions(signal));
+  const proof = JSON.parse(stdout) as {
+    packets?: { pts?: number; dts?: number; duration?: number; data_hash?: string }[];
+    streams?: unknown[];
+  };
+  if (proof.streams?.length !== 1 || !proof.packets?.length || proof.packets.some(packet =>
+    !Number.isSafeInteger(packet.pts) || !Number.isSafeInteger(packet.dts)
+    || !Number.isSafeInteger(packet.duration) || !packet.data_hash)) return;
+  return proof;
+}
+
+async function hasContinuousVideoPackets(path: string, stream: VideoStream, totalFrames: number, signal: AbortSignal) {
+  const ticks = stream.duration_ts / totalFrames;
+  if (!Number.isSafeInteger(ticks) || ticks <= 0) return false;
+  const { stdout } = await exec(ffprobeBin(), ['-v', 'error', '-select_streams', 'v:0',
+    '-show_packets', '-show_entries', 'packet=pts,dts,duration', '-of', 'json', path], packetProbeOptions(signal));
+  const { packets } = JSON.parse(stdout) as { packets?: { pts: number; dts: number; duration: number }[] };
+  return packets?.length === totalFrames
+    && packets.every(({ pts, dts, duration }, i) => pts === i * ticks && dts === pts && duration === ticks);
+}
+
 export async function reuseExportTail(
   previous: TailReuseSource,
   next: TailInput,
@@ -118,7 +154,7 @@ export async function reuseExportTail(
   if (!changed || !isDeepStrictEqual(previous.input.files, next.files)) return;
   const baseStamp = await fileStamp(previous.path);
   // Publishing the downloadable hardlink changes ctime without changing bytes.
-  if (baseStamp !== previous.stamp && await sha256File(previous.path) !== previous.sha256) return;
+  if (baseStamp !== previous.stamp && await hashExport(previous.path, signal) !== previous.sha256) return;
   if (await fileStamp(previous.path) !== baseStamp || !await filesUnchanged(next)) return;
   const fps = next.plan.state.fps;
   const base = await video(previous.path, signal);
@@ -151,15 +187,12 @@ export async function reuseExportTail(
     const result = await video(output, signal);
     if (Number(result.stream.nb_frames) !== next.plan.totalFrames || result.stream.duration_ts !== base.stream.duration_ts
       || !isDeepStrictEqual(videoFormat(result.stream), videoFormat(base.stream))) return;
-    const audioHash = async (file: string) => (await ffmpeg(['-i', file, '-map', '0:a:0', '-c', 'copy',
-      '-f', 'streamhash', '-hash', 'sha256', '-'], signal)).stdout;
-    const audioTiming = async (file: string) => (await exec(ffprobeBin(), ['-v', 'error', '-select_streams', 'a:0',
-      '-show_entries', 'stream=time_base,start_pts,duration_ts,nb_frames,sample_rate,channels',
-      '-of', 'json', file], { signal, timeout: 30_000 })).stdout;
-    const [beforeAudio, afterAudio, beforeTiming, afterTiming] = await Promise.all([
-      audioHash(previous.path), audioHash(output), audioTiming(previous.path), audioTiming(output),
+    const [beforeAudio, afterAudio, continuousVideo] = await Promise.all([
+      audioPacketProof(previous.path, signal),
+      audioPacketProof(output, signal),
+      hasContinuousVideoPackets(output, result.stream, next.plan.totalFrames, signal),
     ]);
-    if (!beforeAudio.trim() || beforeAudio !== afterAudio || beforeTiming !== afterTiming
+    if (!beforeAudio || !isDeepStrictEqual(beforeAudio, afterAudio) || !continuousVideo
       || await fileStamp(previous.path) !== baseStamp
       || !await filesUnchanged(next)) return;
     return { encoding, cut };

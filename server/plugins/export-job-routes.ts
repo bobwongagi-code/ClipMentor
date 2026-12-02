@@ -53,7 +53,7 @@ import {
   renderExportPlan,
   renderTimeline,
 } from './export-rendering.ts';
-import { captureTailReuseInput, publishTailReuseSource, reuseExportTail, type TailReuseSource } from './export-tail-reuse.ts';
+import { captureTailReuseInput, captureTailReuseSource, reuseExportTail, type TailReuseSource } from './export-tail-reuse.ts';
 
 function isExportCapabilitiesPath(url: string | undefined): boolean {
   const path = (url ?? '').split('?')[0].replace(/\/+$/, '');
@@ -204,8 +204,7 @@ export function registerExportJobRoute(server: ViteDevServer): void {
       const reuseProject = body?.tailReuseProjectId;
       const reuseKey = typeof reuseProject === 'string' && /^[A-Za-z0-9_-]{1,160}$/.test(reuseProject)
         && plan.timelineId ? JSON.stringify([outDir, reuseProject, plan.timelineId]) : undefined;
-      let tailInput: Awaited<ReturnType<typeof captureTailReuseInput>>;
-      let outputJobId: string | undefined;
+      let reuseSource: TailReuseSource | undefined;
       controller.signal.throwIfAborted();
       // The request owns preflight. Once admission starts, only explicit
       // cancellation can stop the asynchronous job, even if its reply is lost.
@@ -226,8 +225,7 @@ export function registerExportJobRoute(server: ViteDevServer): void {
         async (_jobId, update) => {
           try {
             if (outDir !== uploadDir()) throw new Error('media directory changed before rendering');
-            outputJobId = _jobId;
-            tailInput = reuseKey ? await captureTailReuseInput(originalPlan).catch(() => undefined) : undefined;
+            const tailInput = reuseKey ? await captureTailReuseInput(originalPlan, outDir).catch(() => undefined) : undefined;
             const prior = reuseKey ? recentEndingExports.get(reuseKey) : undefined;
             let reused;
             if (tailInput && prior && getGenerationJobSnapshot(prior.jobId)?.status === 'succeeded') {
@@ -236,6 +234,7 @@ export function registerExportJobRoute(server: ViteDevServer): void {
                 return renderExportPlan({ ...plan, frameRange: [cut, plan.totalFrames - 1],
                   totalFrames: plan.totalFrames - cut }, output, async () => {}, controller.signal);
               }).catch(() => undefined);
+              if (outDir !== uploadDir()) reused = undefined;
               if (!reused) await cleanupExportOutputs([stagedFilepath]);
             }
             controller.signal.throwIfAborted();
@@ -246,6 +245,9 @@ export function registerExportJobRoute(server: ViteDevServer): void {
             }
             const { size } = await stat(stagedFilepath);
             assertNonEmptyExportBytes(size);
+            if (tailInput && outDir === uploadDir()) {
+              reuseSource = await captureTailReuseSource(tailInput, _jobId, stagedFilepath, controller.signal).catch(() => undefined);
+            }
             controller.signal.throwIfAborted();
             const sourceFps = plan.state.fps;
             const outputSize = plan.format === 'video' ? exportOutputSize(plan.state, plan.scale) : undefined;
@@ -305,13 +307,12 @@ export function registerExportJobRoute(server: ViteDevServer): void {
               const info = await stat(filepath).catch(() => null);
               if ((error as NodeJS.ErrnoException).code !== 'ENOENT' || !info?.isFile() || info.size !== result.sizeBytes) throw error;
             }
-            if (reuseKey && tailInput && outputJobId) {
-              const source = await publishTailReuseSource(tailInput, outputJobId, filepath).catch(() => undefined);
-              if (source) {
-                recentEndingExports.delete(reuseKey);
-                recentEndingExports.set(reuseKey, source);
-                if (recentEndingExports.size > 4) recentEndingExports.delete(recentEndingExports.keys().next().value!);
-              }
+            if (reuseKey && reuseSource && outDir === uploadDir()) {
+              // Keep the verified staging stamp. If rename or download changes ctime,
+              // the next reuse checks the saved digest against the published bytes.
+              recentEndingExports.delete(reuseKey);
+              recentEndingExports.set(reuseKey, { ...reuseSource, path: filepath });
+              if (recentEndingExports.size > 4) recentEndingExports.delete(recentEndingExports.keys().next().value!);
             }
           },
           onCancelled: async () => { await cleanupExportOutputs([stagedFilepath, filepath]); },

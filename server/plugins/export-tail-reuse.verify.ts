@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { copyFile, link, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, link, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { ffmpegBin } from '../media-binaries.ts';
 import { planExport } from './export-plan.ts';
-import { changedEndingFrame, publishTailReuseSource, reuseExportTail } from './export-tail-reuse.ts';
+import { captureTailReuseInput, captureTailReuseSource, changedEndingFrame, reuseExportTail } from './export-tail-reuse.ts';
 import type { ProjectDoc, TimelineItem } from '../../src/editor/types.ts';
 
 const items: TimelineItem[] = [
@@ -46,6 +46,27 @@ const signal = AbortSignal.timeout(30_000);
 const directory = await mkdtemp(join(tmpdir(), 'export-tail-reuse-test-'));
 const encode = promisify(execFile);
 try {
+  const uploads = join(directory, 'media', 'uploads');
+  await mkdir(uploads, { recursive: true });
+  for (const name of ['body.png', 'alternate.png', 'tail.png', 'voice.mp3']) {
+    await writeFile(join(uploads, name), name);
+  }
+  const alternate = structuredClone(doc);
+  alternate.timelines.push({ ...alternate.timelines[0]!, id: 'alternate', name: 'Alternate',
+    items: structuredClone(items) });
+  const alternateBody = alternate.timelines[1]!.items[0]!;
+  alternateBody.src = '/media/uploads/alternate.png';
+  const alternatePlan = () => planExport({ project: alternate, state: alternate.timelines[0], timelineId: 'alternate' });
+  const selected = await captureTailReuseInput(alternatePlan(), uploads);
+  assert(selected);
+  assert.deepEqual(selected.files.map(file => file.path), ['alternate.png', 'tail.png', 'voice.mp3']
+    .map(name => join(uploads, name)));
+  await writeFile(join(uploads, 'alternate.png'), 'replacement');
+  assert.notDeepEqual((await captureTailReuseInput(alternatePlan(), uploads))?.files, selected.files);
+  alternateBody.src = '/media/uploads/body%2Epng';
+  await writeFile(join(uploads, 'body%2Epng'), 'literal different path');
+  assert.equal(await captureTailReuseInput(alternatePlan(), uploads), undefined);
+
   const baseline = join(directory, 'before.mp4');
   const suffix = join(directory, 'tail.mp4');
   const output = join(directory, 'after.mp4');
@@ -55,7 +76,7 @@ try {
     '-f', 'lavfi', '-i', 'sine=440:sample_rate=48000:duration=3', ...codec, '-c:a', 'aac', baseline], { signal });
   await encode(ffmpegBin(), [...args, '-f', 'lavfi', '-i', 'color=green:size=128x128:rate=30:duration=1',
     ...codec, suffix], { signal });
-  const saved = await publishTailReuseSource({ plan: old, files: [] }, 'fixture', baseline);
+  const saved = await captureTailReuseSource({ plan: old, files: [] }, 'fixture', baseline, signal);
   assert(saved);
   await link(baseline, join(directory, 'download.mp4'));
   let calls = 0;
@@ -69,10 +90,24 @@ try {
   assert.equal((await reuseExportTail(saved, next, output, signal, render))?.cut, 60);
   assert.equal(calls, 1, 'download publication by hard link must not block reuse');
 
+  await rm(output);
+  const malformedTail = join(directory, 'gapped-tail.mp4');
+  await encode(ffmpegBin(), [...args, '-i', suffix, '-c', 'copy', '-bsf:v',
+    'setts=pts=PTS+if(eq(N\\,10)\\,128\\,0):dts=DTS+if(eq(N\\,10)\\,128\\,0)', malformedTail], { signal });
+  assert.equal(await reuseExportTail(saved, next, output, signal, async (_cut, path) => {
+    await copyFile(malformedTail, path);
+    return undefined;
+  }), undefined, 'a tail with unchanged frame count and duration can still have packet gaps');
+  assert((await readFile(output)).length > 0, 'the check must reject an assembled output, not the input encoder');
+
+  await assert.rejects(reuseExportTail(saved, next, output, AbortSignal.abort(), render),
+    { name: 'AbortError' });
+  assert.equal(calls, 1, 'cancelled reuse must not start the suffix render');
+
   const bytes = await readFile(baseline);
   bytes[0]! ^= 1;
   await writeFile(baseline, bytes);
   assert.equal(await reuseExportTail(saved, next, output, signal, render), undefined);
   assert.equal(calls, 1, 'same-size modification must not reuse the earlier export');
 } finally { await rm(directory, { recursive: true, force: true }); }
-console.log('real remux, hard-link publication and same-size mutation checks passed');
+console.log('selected media, continuous remux, cancellation, hard link and same-size mutation checks passed');
