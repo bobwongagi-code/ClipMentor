@@ -344,6 +344,11 @@ try{
     evidence_ids:[],source_role:'fixture',takeaway:'fixture',reason:'fixture reason'})),affected_unit_ids:['U-02']};
   const findings=[{unitId:'U-03',reason:'fixture reason'}];
   const scope=createTeachingRepairScope(old,'original','policy','copy_review',report,'prior-review',[],findings);
+  const heldReport:typeof report={...report,whole_film:{status:'unresolved',focus:'尚无法确认第一组',reason:'第一组还需要原片佐证',main_point_id:null,
+   alternative:'只完成第三组修稿',evidence_id:null,source_quote:null,affected_unit_ids:['U-01']}};
+  const heldScope=createTeachingRepairScope(old,'original','policy','copy_review',heldReport,'pending-review',[],findings,undefined,false,false);
+  assert.deepEqual(heldScope.editable,['U-03'],'an unresolved whole-film finding cannot thaw another group during local repair');
+  assert.equal(heldScope.review.whole_film?.status,'unresolved','the archived reader verdict remains available');
   const analysisScope=selectionTeachingRepairScope(scope,{review:report,operationId:'prior-selection'});
   assert.equal(analysisScope.stage,'blueprint');
   assert.equal(teachingSelectionReviewScope(analysisScope)?.operationId,'prior-selection');
@@ -415,6 +420,20 @@ try{
    'a scoped review never receives the frozen group’s comparison pictures, including with older verdicts');
   assert.throws(()=>mergeTargetReview({units:[],whole_film:{status:'fix',affected_unit_ids:['U-01']}},
    source,target,scope,0),/无法定位返修范围/u,'a scoped whole-film rejection cannot unlock an unreviewed group');
+  const currentLayers={...source,creatorWorksheet:{...source.creatorWorksheet,groups:source.creatorWorksheet?.groups??[],layerVersion:'three-layers-v2'}} as typeof source;
+  const localPass={units:[],whole_film:{status:'ok'}};
+  const heldDecision={id:'U-01',status:'missing' as const,reason:'这个决定仍在范围外待核。'};
+  heldScope.review.confirmed_teaching_checks=[heldDecision];
+  const localSource=reviewTargetSource({...currentLayers,confirmedDecisions:[
+   {category:'teaching_decision',text:'这项确认判断仍要核。',confirmedDecisionId:'U-01'},
+  ]},heldScope);
+  assert(!localSource.confirmedDecisions?.some(decision=>decision.confirmedDecisionId===heldDecision.id));
+  const mergedHeld=mergeTargetReview(localPass,currentLayers,localSource,heldScope,0);
+  assert.deepEqual(mergedHeld.confirmed_teaching_checks,[heldDecision]);
+  assert.deepEqual(mergedHeld.whole_film,heldReport.whole_film,'a local pass cannot clear an unreviewed group’s whole-film uncertainty');
+  assert.deepEqual(heldScope.editable,['U-03']);
+  assert.deepEqual(mergeTargetReview(localPass,source,{...target,confirmedDecisions:undefined},heldScope,0).whole_film,localPass.whole_film,
+   'a frozen v1 receipt keeps its previous scoped merge contract');
   const firstHop=createTeachingRepairScope(old,'edited','policy','copy_review',
     {...report,affected_unit_ids:['U-02']},'review-third',[],[],
     {...scope,reviewUnits:['U-03']},true);
@@ -1296,6 +1315,120 @@ try{
   const wrongVisual=validateTeachingBaselineReview(wrongVisualLine,teachingBaselineSource(doc,task,[]),true,true);
   assert.equal(wrongVisual.creator_checks?.groups[0].checks.find(check=>check.question==='narration_why')?.status,'fix',
    'an explicit contradictory conclusion still fails with a picture rejection');
+  {
+   const layerTask=structuredClone(task);
+   layerTask.input.blueprintGeneration!.spokenReview='three-layers-v1';
+   const source=teachingBaselineSource(doc,layerTask,[]);
+   const worksheet=source.creatorWorksheet!;
+   const group=visual.review.creator_checks!.groups[0];
+   const shooting='我会等刷头离开才保留鼻侧近景，让观众看清颜色。';
+   const forbidden='原句额外把鼻侧色痕归给特定盘号，原片没有该依据。';
+   const layerReport={...structuredClone(visual.review),creator_checks:{film:visual.review.creator_checks!.film,groups:[{
+    ...group,conclusion_line_id:goodId,checks:[
+     {question:'picture_support',status:'ok',line_id:goodId,frame_index:1,answer:'当前帧能看清鼻侧与刷头。'},
+     {question:'teaching_readback',status:'ok',line_id:goodId,answer:shooting},
+     {question:'evidence_boundary',status:'ok',line_id:goodId,answer:'有原片可核。',source_choices:[1,1,1]},
+    ],
+   }]}};
+   if(worksheet.questions.ending_speech)layerReport.creator_checks.film=[...layerReport.creator_checks.film,
+    {question:'ending_speech',status:'ok',answer:'现行片尾只邀请联系。'}];
+   const pointCheck=layerReport.narration_checks![0];
+   Object.assign(pointCheck,{status:'fix',reason:forbidden,baseline_criterion:{field:'claim_limit',quote:ledger.points[0].teaching_basis!.claim_limit}});
+   const old=validateTeachingBaselineReview(layerReport,source,true,true);
+   assert.equal(old.creator_checks!.groups[0].checks[1].status,'fix','old frozen receipt uses its original interpretation');
+   layerTask.input.blueprintGeneration!.spokenReview='three-layers-v2';
+   const v2=structuredClone(teachingBaselineSource(doc,layerTask,[]));
+   const preselection=teachingBaselineSource(doc,{...layerTask,stage:'blueprint'},[]).creatorWorksheet!;
+   assert.equal(preselection.layerVersion,'three-layers-v2');
+   assert.equal(preselection.copy,undefined);assert.equal(preselection.threeLayers,undefined);
+   const {teachingRepairWork}=await import('./production-worker');
+   const waiting=teachingRepairWork({feedback_scope:'none',units:[],creator_checks:{film:[],groups:[{
+    unit_id:preselection.groups[0].unit_id,checks:[],analogy:{status:'unresolved',answer:'强范例缺少本组来源，可迁移性待核。'},
+   }]}},false,[],preselection.layerVersion!);
+   assert.deepEqual(waiting.issues,[]);assert.ok(waiting.pause,'unknown analogy at preselection cannot dispatch a selection rewrite');
+   const {boundarySourceOptions}=await import('./production-teaching-baseline');
+   const paired=[frame,{...secondFrame,lineIds:[wrongId],seconds:4,window:[3.5,4.5] as [number,number]}];
+   const judgments=()=>validateTeachingBaselineReview(layerReport,v2,true,true,false,paired).creator_checks!.groups[0].checks;
+   assert.deepEqual(judgments().map(item=>[item.status,item.answer]),[
+    ['ok','当前帧能看清鼻侧与刷头。'],['ok',shooting],['fix',forbidden],
+   ],'a rejected factual attribution must not erase the reader’s valid camera decision');
+   pointCheck.line_id=wrongId;
+   pointCheck.quote=action.narration_ms;
+   assert.equal(judgments()[1].status,'ok','a factual error in a supporting sentence cannot invalidate the main teaching');
+   assert.equal(judgments()[2].line_id,wrongId,'the fact check names the actual offending sentence');
+   Object.assign(pointCheck,{line_id:goodId,quote:actionable,reason:'此句没说何时收镜。',
+    baseline_criterion:{field:'method',quote:ledger.points[0].teaching_basis!.method}});
+   Object.assign(layerReport.creator_checks.groups[0].checks[2],{status:'fix',answer:forbidden,line_id:wrongId});
+   assert.deepEqual(judgments().slice(1).map(item=>[item.status,item.answer,item.line_id]),[
+    ['fix','此句没说何时收镜。',goodId],['fix',forbidden,wrongId],
+   ],'a separate boundary rejection cannot suppress a bound rejection of the shooting decision');
+   // Two lines share a group. Only the first has a registered picture. The other points to an
+   // author's claim without a source, then gains its own actual image as the positive control.
+   const second=v2.narrationTargets![0].lines.find(line=>line.line_id===wrongId)!;
+   second.source_windows=[[0,.5],[3.5,4.5]];
+   const {creatorSpokenSentences}=await import('./production-creator-quality');
+   assert.deepEqual(creatorSpokenSentences('Rujuk Dr.Lan dan Dr. Lan, RM5.31k. “Apa bezanya?”'),
+    ['Rujuk Dr.Lan dan Dr. Lan, RM5.31k.','“Apa bezanya?”']);
+
+   const registered=v2.evidence.find(e=>e.id===keptEvidence)!;
+   registered.range=[.6,3.4];
+   const firstTarget=v2.narrationTargets![0].lines.find(line=>line.line_id===goodId)!;
+   firstTarget.source_windows=[[0,1],[3,4.5]];
+   const actualWindows=boundarySourceOptions(v2,[])![0].lines[0].choices.map(choice=>choice.range);
+   assert.deepEqual(actualWindows,[[.6,1],[3,3.4]],'a gap in this sentence’s actual replay is never advertised as visible evidence');
+   v2.units[0].points[0].teaching_basis!.evidence_ids.push('author-inference-without-original-evidence');
+   const choices=boundarySourceOptions(v2,[frame])![0].lines;
+   assert(choices[0].choices.length);
+   assert.deepEqual(choices[1],{line_id:wrongId,sentences:['Dia gerakkan berus.'],choices:[]});
+   Object.assign(layerReport.creator_checks.groups[0].checks[2],{status:'ok',source_choices:[1,1,1]});
+   const verify=(images:typeof paired)=>validateTeachingBaselineReview(layerReport,v2,true,true,false,images);
+   const incomplete=verify([frame]);
+   assert.deepEqual(incomplete.creator_checks!.groups[0].checks.slice(1).map(check=>[check.status,check.line_id]),[
+    ['fix',goodId],['unresolved',wrongId],
+   ],'a missing source in the second line cannot consume the valid teaching rejection');
+   assert.deepEqual(validateTeachingBaselineReview(incomplete,v2,true,true,false,[frame]).creator_checks,incomplete.creator_checks,
+    'rereading the saved partial judgment preserves the reader verdict and the exact missing source');
+   Object.assign(layerReport.creator_checks.groups[0].checks[2],{source_choices:[1]});
+   const skipped=verify(paired).creator_checks!.groups[0].checks[2];
+   assert.equal(skipped.status,'unresolved');
+   assert.equal(skipped.line_id,goodId);
+   assert.match(skipped.answer,/Tahan syot/, 'the second sentence in the same saved line still needs its own checked source');
+   Object.assign(layerReport.creator_checks.groups[0].checks[2],{source_choices:[1,1,1]});
+   assert.deepEqual(boundarySourceOptions(v2,paired)![0].lines[1].choices,[{frame_index:2,kind:'picture',range:[4,4]}]);
+   const grounded=verify(paired).creator_checks!.groups[0].checks[2];
+   assert.deepEqual(grounded.source_choices,[1,1,1]);
+   assert.deepEqual(grounded.source_locations!.map(item=>item.line_id),[goodId,goodId,wrongId]);
+   assert.deepEqual(grounded.source_locations![2],{line_id:wrongId,sentence:'Dia gerakkan berus.',kind:'picture',range:[4,4]});
+   Object.assign(layerReport.creator_checks.groups[0].checks[2],{status:'fix',line_id:wrongId,answer:'第 2 句的色号没有可核的原片依据。'});
+   assert.equal(verify([frame]).creator_checks!.groups[0].checks[2].line_id,wrongId);
+   const pictureOnly=structuredClone(v2.creatorWorksheet!);
+   Object.assign(pictureOnly.copy![0],{narrated:false,conclusion:undefined,lines:[]});
+   const visualOnlyReport=structuredClone(layerReport.creator_checks);
+   delete visualOnlyReport.groups[0].conclusion_line_id;
+   const {readCreatorChecks}=await import('./production-creator-quality');
+   const imageBoundary=visualOnlyReport.groups[0].checks[2];
+   Object.assign(imageBoundary,{status:'ok',answer:'本组仅凭实际画面示范。'});
+   assert.equal(readCreatorChecks(visualOnlyReport,pictureOnly).groups[0].checks[2].source_choices,undefined);
+
+   // Supply an isolated saved review to the same publication validator as the workbench.
+   const currentSource=teachingBaselineSource(doc,layerTask,[]);
+   const {digestValue}=await import('../agent-runs/store-values');
+   const publication=structuredClone(layerReport);
+   Object.assign(publication.creator_checks.groups[0].checks[2],{status:'ok',source_choices:[1,1,1]});
+   publication.narration_checks=structuredClone(visual.review.narration_checks);
+   const subject=digestValue({targets:currentSource.narrationTargets,teaching:confirmedTeachingDigest(doc),requirementsDigest:requirements,
+    purpose:currentSource.purpose,brief:currentSource.task,feedback:currentSource.feedback,sourceCriteria:layerTask.input.doneCriteria,
+    ...(currentSource.selection?.timingRisks?{timingRisks:currentSource.selection.timingRisks}:{}),
+    creatorWorksheet:currentSource.creatorWorksheet,...(currentSource.revisitPlans?{revisitPlans:currentSource.revisitPlans}:{})});
+   const digest='isolated-publication-boundary';
+   layerTask.effects['copy_review:initial:0:teaching-baseline:'+digest]={kind:'model',status:'completed',operationId:digest,
+    result:{digest,runId:digest,narrationSubject:subject,review:publication,visualBinding:{revision:layerTask.projectRevision,frames:paired}}};
+   assert(panelNarrationPublication(doc,layerTask,digest,requirements).independentNarrationAnswers.length);
+   Object.assign(publication.creator_checks.groups[0].checks[2],{source_choices:[1]});
+   assert.throws(()=>panelNarrationPublication(doc,layerTask,digest,requirements),/human_blueprint_creator_teaching_not_passed/,
+    'an otherwise passing review cannot publish when only one sentence has a checked source');
+   console.log('PASS layered review separates teaching and factual failures and checks every spoken line against its own source or paired image');
+  }
   const visualEffect=Object.values(task.effects).find(effect=>effect.operationId==='creator-v3-inline-pictures')!;
   assert.deepEqual((visualEffect.result as {visualBinding:{revision:string;frames:Array<{sha256:string}>}}).visualBinding.frames.map(f=>f.sha256),
    visuals.frames.map(frame=>frame.sha256));

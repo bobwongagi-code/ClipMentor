@@ -131,7 +131,7 @@ export interface BoardInput {
  teachingExcerptUnit?:string;
  narrationDecisions?:readonly PublishedNarrationDecision[];
  qualityRules?:'v1';
- independentReview?:{notice?:string;judgment?:unknown;pendingPictures?:readonly unknown[];firstReadings?:ReadonlyMap<string,string>};
+ independentReview?:{notice?:string;judgment?:unknown;frames?:readonly unknown[];pendingPictures?:readonly unknown[];firstReadings?:ReadonlyMap<string,string>};
 }
 export async function loadReviewBoardInput(input:string,options:{bindings?:string[];mediaDir?:string}={}):Promise<BoardInput>{
  let value:unknown,sha256:string,hashMode:'file'|'project',assertUnchanged:()=>Promise<void>,projectRevision:string|undefined;

@@ -96,12 +96,12 @@ export type TeachingRepairScope={
 };
 
 export function createTeachingRepairScope(doc:ProjectDoc,revision:string,requirements:string,stage:TeachingRepairScope['stage'],
- review:BaselineReview,operationId:string,frames:readonly ReviewFrame[],findings:Finding[],previous?:TeachingRepairScope,reviewOnly=false){
+ review:BaselineReview,operationId:string,frames:readonly ReviewFrame[],findings:Finding[],previous?:TeachingRepairScope,reviewOnly=false,includeWholeFinding=true){
  const groups=currentGroupMaterial(doc,review);
  const ids=groups.map(group=>group.id);
  const affected=review.affected_unit_ids??[];
  const finding=review.whole_film;
- const whole=finding&&finding.status!=='ok'&&!supplementalWholeFilmFinding(finding)?finding.affected_unit_ids:[];
+ const whole=includeWholeFinding&&finding&&finding.status!=='ok'&&!supplementalWholeFilmFinding(finding)?finding.affected_unit_ids:[];
  if(whole.length)findings=[...findings,...whole.map(unitId=>({unitId,reason:review.whole_film!.reason}))];
  if((!findings.length&&(!reviewOnly||!affected.length))||findings.some(finding=>!ids.includes(finding.unitId))||affected.some(id=>!ids.includes(id)))
   throw Error(unlocatedTeachingRepair);

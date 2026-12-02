@@ -1,3 +1,4 @@
+import {usesThreeTeachingLayers} from './production-generation';
 import type {AgentRunRecord} from '../../src/persist/agentRuntimeTypes';
 import {hasReaderDecision} from '../../src/clipmentor/teaching-layers';
 import type {CreatorConfirmedReference} from './production-creator-quality';
@@ -101,7 +102,7 @@ function readAnswers(text:string,groups:readonly SpokenGroup[],threeLayers:boole
 /** A fresh, text-only reader. The later comparison can cite this receipt but cannot rewrite it. */
 export async function readSpokenGroups(task:ProductionTask,stage:StageContext,groups:readonly SpokenGroup[]){
   const message=spokenReaderMessage(groups);
-  const threeLayers=task.input.blueprintGeneration?.spokenReview==='three-layers-v1';
+  const threeLayers=usesThreeTeachingLayers(task.input.blueprintGeneration?.spokenReview);
   const digest=spokenReaderDigest(groups);
   const backend=task.input.authorBackend??'api',author=task.input.author;
   return stage.effect('model','blind-spoken:'+digest,async operationId=>{

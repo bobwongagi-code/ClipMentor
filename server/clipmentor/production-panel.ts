@@ -1,7 +1,7 @@
 import {panelSpokenReadings,spokenReviewGroups,recoverReadingSources,type SpokenReadingSource} from './production-spoken-readback';
 import {creatorBlueprintFacts,creatorOpeningMetricsValid} from './production-creator-quality';
 import {productionWorkDeadline} from './production-shared-clock';
-import {loadedProductionGeneration} from './production-generation';
+import {loadedProductionGeneration,usesThreeTeachingLayers} from './production-generation';
 import {canContinueTeachingAnalysis,failedInitialBreakdownWrite} from './production-analysis-recovery';
 import {panelProductionBudget} from './production-budget';
 import { open, readFile, stat } from 'node:fs/promises';
@@ -71,7 +71,7 @@ function needsSourceRequirementsMaintenance(task:ProductionTask){
 type PanelSettings = { unavailable: string } | { provider:'openai'; model:string; apiMode:'chat'|'responses'; backend:'api'|'codex' };
 
 export const panelServiceUnavailable = '制作服务暂时不可用。';
-const boardPresentationVersion='panel-opinions-v18';
+const boardPresentationVersion='panel-opinions-v19';
 function boardPresentation(doc:import('../../src/editor/types').ProjectDoc){
   return doc.clipMentorAnalysis?.source_breakdown?.units?.some(unit=>unit.teaching_selection?.first_glance?.trim())
     ?boardPresentationVersion:undefined;
@@ -86,10 +86,10 @@ function candidateTeachingReview(task:ProductionTask,revision:string){
     if(!key.startsWith('copy_review:')||effect.kind!=='model')return [];
     const locator={operationId:effect.operationId,effectKey:key};
     if(effect.status==='completed'){
-      const result=effect.result as {digest?:string;runId?:string;visualBinding?:{revision?:string};review?:unknown}|undefined;
+      const result=effect.result as {digest?:string;runId?:string;visualBinding?:{revision?:string}}|undefined;
       return result?.digest&&result.runId===effect.operationId&&key.endsWith(':teaching-baseline:'+result.digest)
         &&(!result.visualBinding||result.visualBinding.revision===revision)
-        ?[{...locator,digest:result.digest,judgment:result.review,current:key.startsWith(epoch)
+        ?[{...locator,digest:result.digest,current:key.startsWith(epoch)
           &&(result.visualBinding?.revision===revision||task.repairContext?.revision===revision),completed:true}]:[];
     }
     if(!key.startsWith(epoch))return [];
@@ -104,8 +104,13 @@ function candidateTeachingReview(task:ProductionTask,revision:string){
   const preferred=task.status==='blocked'&&current.length?current
     :typeof digest==='string'?matches.filter(match=>match.completed&&match.digest===digest):current;
   if(preferred.length===1){
-    const [{operationId,digest,effectKey}]=preferred;
-    return {operationId,digest,effectKey,judgment:'judgment' in preferred[0]?preferred[0].judgment:undefined};
+    const [{operationId,digest,effectKey,completed}]=preferred;
+    const result=completed?task.effects[effectKey].result as {review?:unknown;narrationSubject?:string;visualBinding?:{baselineDigest?:string;frames?:unknown[]}}:undefined;
+    const binding=result?.visualBinding;
+    const frames=binding&&Array.isArray(binding.frames)&&digest===digestValue({
+      baselineDigest:binding.baselineDigest,narrationSubject:result?.narrationSubject,visualBinding:binding
+    })?binding.frames:undefined;
+    return {operationId,digest,effectKey,judgment:result?.review,frames};
   }
 }
 
@@ -619,7 +624,7 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
                 if(run){
                   const receipt=authorSelfCheckReceiptText(run);
                   verifiedOriginal=receipt.verified&&!!receipt.text.trim();
-                  if(verifiedOriginal&&independentReview.judgment&&task.input.blueprintGeneration?.spokenReview==='three-layers-v1'){
+                  if(verifiedOriginal&&independentReview.judgment&&usesThreeTeachingLayers(task.input.blueprintGeneration?.spokenReview)){
                     const judgment=independentReview.judgment as {spokenReadingSources?:SpokenReadingSource[]};
                     let sources=judgment.spokenReadingSources;
                     if(!sources){
@@ -637,7 +642,8 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
               const board=task.completed.blueprint?.artifact;
               const pendingPictures=board?.revision===revision&&Array.isArray(board.blueprint_picture_review_pending)
                 ?board.blueprint_picture_review_pending:undefined;
-              input.independentReview={judgment:verifiedOriginal?independentReview?.judgment:undefined,pendingPictures,firstReadings,
+              input.independentReview={judgment:verifiedOriginal?independentReview?.judgment:undefined,
+                frames:verifiedOriginal?independentReview?.frames:undefined,pendingPictures,firstReadings,
                 notice:notice??(!verifiedOriginal?'独立审核结果待核。':undefined)};
             }
             input.qualityRules=task.input.panelDelivery?.blueprintQuality;

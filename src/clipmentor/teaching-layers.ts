@@ -8,16 +8,39 @@ export const teachingLayerQuestions = {
 } as const;
 export const teachingLayerOrder = ['picture_support','teaching_readback','evidence_boundary'] as const;
 
+/** Moving windows are half-open; a still denotes one exact instant on either side. */
+export function teachingWindowIntersection(first:readonly [number,number],second:readonly [number,number]):[number,number]|undefined {
+  const [a,b]=first,[c,d]=second;
+  if(a===b&&c===d)return a===c?[a,a]:undefined;
+  if(a===b)return c<=a&&a<d?[a,a]:undefined;
+  if(c===d)return a<=c&&c<b?[c,c]:undefined;
+  const from=Math.max(a,c),to=Math.min(b,d);
+  if(from<to)return [from,to];
+}
+
 /** Source windows and limits are read from the selected point, never re-entered by the author. */
-export function groupTeachingLayers(baseline:SourceBreakdown,unit:SourceBreakdown['units'][number]){
+export function groupTeachingLayers(baseline:SourceBreakdown,unit:SourceBreakdown['units'][number],
+  visible?:ReadonlyMap<string,readonly [number,number]>){
   const selected=new Set(unit.coverage.filter(item=>item.treatment!=='omit').map(item=>item.point_id));
   const points=baseline.points.filter(point=>selected.has(point.point_id));
   const differences=points.flatMap(point=>{
     const basis=point.teaching_basis;
     if(!basis?.method||!basis.selling_point||!basis.connection||!basis.evidence_ids?.length)return [];
-    const windows=baseline.segments.filter(segment=>point.segment_ids.includes(segment.segment_id)
-      &&[...segment.visible_evidence_ids,...segment.claim_evidence_ids].some(id=>basis.evidence_ids.includes(id)))
-      .map(segment=>segment.source_range_seconds);
+    const segments=baseline.segments.filter(segment=>point.segment_ids.includes(segment.segment_id));
+    const windows:Array<[number,number]>=[];
+    for(const segment of segments){
+      if(!visible){
+        // Existing v1 review receipts bind the original segment-level projection.
+        if([...segment.visible_evidence_ids,...segment.claim_evidence_ids].some(id=>basis.evidence_ids.includes(id)))windows.push(segment.source_range_seconds);
+        continue;
+      }
+      for(const id of segment.visible_evidence_ids){
+        const range=visible.get(id);
+        if(!range||!basis.evidence_ids.includes(id))continue;
+        const overlap=teachingWindowIntersection(range,segment.source_range_seconds);
+        if(overlap&&!windows.some(([a,b])=>a===overlap[0]&&b===overlap[1]))windows.push(overlap);
+      }
+    }
     return [{method:basis.method,comparison:basis.category_comparison,product:basis.selling_point,
       effect:basis.connection,windows}];
   });

@@ -1,9 +1,11 @@
+import {teachingVisualWindows} from '../../src/clipmentor/teaching-source-evidence';
+import {isClipMentorAnalysis} from '../../src/clipmentor/analysis';
 import {groupTeachingLayers,teachingLayerOrder} from '../../src/clipmentor/teaching-layers';
 import {isSourceBreakdown} from '../../src/clipmentor/source-breakdown';
 import {BLUEPRINT_OPINION_MAX_LENGTH} from '../../shared/clipmentor-blueprint-opinions';
 import {supplementalWholeFilmFinding} from '../../shared/clipmentor-review-feedback';
 /** Human presentation of the same saved plan. No new source selection or judgment. */
-import type {ReviewBoardPlan,ReviewBoardRow} from './blueprint-review-board';
+import type {BoardInput,ReviewBoardPlan,ReviewBoardRow} from './blueprint-review-board';
 import type {ProjectDoc} from '../../src/editor/types';
 import {sourceSpeech,unitUnknowns,translatedLabels,stageTranslations,overlaps,inspectReviewReplay} from './blueprint-review-board-human-context';
 import type {readBlueprint,lintBlueprint} from '../../src/clipmentor/blueprint-lint';
@@ -19,6 +21,14 @@ const esc=(s:unknown)=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&l
 const json=(v:unknown)=>JSON.stringify(v).replace(/</g,'\\u003c');
 const n=(v:number)=>Number(v.toFixed(1)).toString();
 const sourceTime=(start:number,end:number)=>start===end?n(start):n(start)===n(end)?`${start}–${end}`:`${n(start)}–${n(end)}`;
+function plannedWindows(row:ReviewBoardRow):[number,number][]{
+ if(row.stage!=='explanation'||!row.range)return [];
+ const selected=row.replayFrames?.flatMap(({selection}):[number,number][]=>selection?.end===undefined?[]:[[selection.start,selection.end]]);
+ if(selected?.length||row.replayIncomplete)return selected??[];
+ return [row.range];
+}
+const windowText=(ranges:readonly [number,number][])=>[...new Set(ranges.map(([a,b])=>sourceTime(a,b)+'秒'))].join('、');
+const reviewSecond=(seconds:number)=>Number(seconds.toFixed(2)).toString();
 const selectedFrameTime=(frame:ReviewBoardRow['frames'][number])=>
  `原片 ${n(frame.seconds)}秒${frame.selection?.start===frame.selection?.end&&frame.selection?.end!==undefined?'（定格）':''}`;
 const questionKey=(r:ReviewBoardRow)=>r.stage==='opening'||r.stage==='closing'?r.key:r.unit_id;
@@ -30,7 +40,7 @@ function displayCopy(value:unknown,labels?:ReadonlyMap<string,string>){
   return /\b(?:[UPLSVE](?:-\w+)+|(?:source|asset|point|segment|frame|line|group|evidence)-[\w-]+|v\d+-[a-f\d]{8,}|[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12})\b/iu.test(readable)?'':readable;
 }
 
-function independentReviewSummary(judgment:unknown,rows:readonly ReviewBoardRow[],unitIds:readonly string[],pendingPictures:readonly unknown[]=[],firstReadings?:ReadonlyMap<string,string>){
+function independentReviewSummary({judgment,frames,pendingPictures=[],firstReadings}:NonNullable<BoardInput['independentReview']>,rows:readonly ReviewBoardRow[],unitIds:readonly string[]){
  const review=obj(judgment);
  const whole=obj(review.whole_film),worksheet=obj(review.creator_checks);
  const verdict=(status:unknown)=>status==='ok'?'通过':status==='fix'?'需修改':'待核';
@@ -57,23 +67,47 @@ function independentReviewSummary(judgment:unknown,rows:readonly ReviewBoardRow[
   const analogy=obj(group?.analogy);
   const narration=arr(review.narration_checks).map(obj).filter(check=>check.unit_id===id);
   const outcomes=[unit,...checks,...narration,...(analogy.status&&!analogy.reference_only?[analogy]:[])];
+  const groupRows=rows.filter(row=>row.unit_id===id&&row.stage==='explanation');
+  const groupLines=new Map(groupRows.flatMap(row=>row.lines.map(line=>[line.id,line] as const)));
+  const picture=checks.find(check=>check.question==='picture_support');
+  const frameIndex=picture?.frame_index;
+  const frame=typeof frameIndex==='number'&&Number.isSafeInteger(frameIndex)?obj(frames?.[frameIndex-1]):undefined;
+  const line=picture?.line_id;
+  const citedTime=frame?.unit===id&&!frame.contextOnly&&(!line||arr(frame.lineIds).includes(line)&&groupLines.has(String(line)))
+   &&typeof frame.seconds==='number'&&Number.isFinite(frame.seconds)&&frame.seconds>=0
+   ?`审核画面 ${reviewSecond(frame.seconds)} 秒`:'';
   const picturePending=pendingPictures.includes(id);
-  const status=outcomes.some(check=>check.status==='fix'&&!(picturePending&&check.question==='picture_support'))?'fix'
+  const waitingForFrame=(check:Record<string,unknown>)=>picturePending&&(
+   check===picture&&!citedTime&&check.status!=='unresolved'||check.question==='teaching_readback'&&check.status==='ok'
+  );
+  const status=outcomes.some(check=>check.status==='fix'&&!waitingForFrame(check))?'fix'
    :picturePending||outcomes.some(check=>check.status!=='ok')?'unresolved':'ok';
   const layers=checks.length===teachingLayerOrder.length&&teachingLayerOrder.every(key=>checks.some(check=>check.question===key))
    ?teachingLayerOrder.map(key=>checks.find(check=>check.question===key)!):[];
   const names={picture_support:'原片的不同点',teaching_readback:'达人学到的决定',evidence_boundary:'口播的依据'};
   const layerResults=layers.map(check=>{
-   const pending=picturePending&&check.question!=='evidence_boundary'&&check.status==='ok';
-   const locationRows=rows.filter(row=>row.unit_id===id&&row.stage==='explanation'&&row.range&&(!check.line_id||row.line_ids.includes(String(check.line_id))));
-   const windows=[...new Set(locationRows.map(row=>sourceTime(...row.range!)+'秒'))];
-   const spoken=locationRows.flatMap(row=>row.lines).find(line=>line.id===check.line_id);
-   const location=[labels.get(String(check.line_id)),windows.join('、')].filter(Boolean).join(' · ');
+   const pending=waitingForFrame(check);
+   const locationRows=groupRows.filter(row=>row.line_ids.includes(String(check.line_id)));
+   const spoken=groupLines.get(String(check.line_id));
+   const planned=check.question==='picture_support'?'':windowText(locationRows.flatMap(plannedWindows));
+   const location=[spoken&&labels.get(spoken.id),check===picture&&citedTime,planned&&'本句画面 '+planned].filter(Boolean).join(' · ');
    const answer=publicCopy(check.answer);
    const heard=check.question==='teaching_readback'?publicCopy(firstReadings?.get(id)):'';
    const quote=spoken&&displayCopy(spoken.ms,labels);
    const title=names[check.question as keyof typeof names]+' · '+verdict(pending?'unresolved':check.status);
    const heading=`<p><strong>${esc(title)}</strong>　${esc(location)}</p>`;
+   if(check.question==='evidence_boundary'&&check.status==='ok'){
+    const sources=arr(check.source_locations).map(obj).flatMap(({line_id,sentence,kind,range})=>{
+     const original=groupLines.get(text(line_id));
+     const words=typeof sentence==='string'&&original?.ms.includes(sentence)?displayCopy(sentence,labels):'';
+     const source=kind==='picture'?'原片画面':kind==='original_claim'?'原片表述':'';
+     if(!original||!words||!source||!Array.isArray(range)||range.length!==2||!range.every(Number.isFinite)
+      ||range[0]<0||range[0]>range[1])return [];
+     const time=range[0]===range[1]?reviewSecond(range[0]):sourceTime(range[0],range[1]);
+     return [`<p>${esc(labels.get(original.id))} · ${source} ${esc(time)} 秒</p><blockquote lang="ms">${esc(words)}</blockquote>`];
+    }).join('');
+    if(sources)return `<p><strong>${esc(title)}</strong>　${esc(answer)}</p><details class="picture-note"><summary>逐句查看原片依据</summary>${sources}</details>`;
+   }
    if(heard&&answer&&quote&&!pending){
     const corrected=check.corrects_readback===true&&check.pending_for!=='picture';
     return heading+(corrected?'':`<p>${esc(answer)}</p>`)+`<details class="picture-note"${corrected?' open':''}><summary>${corrected?'复审纠正了首次理解':'对照首次理解与复审'}</summary><h4>只读口播时的理解</h4><p>${esc(heard)}</p> ${corrected?`<h4>复审意见</h4><p>${esc(answer)}</p>`:''}<h4>对应的口播原句</h4><blockquote lang="ms">${esc(quote)}</blockquote></details>`;
@@ -117,7 +151,8 @@ export function humanReviewBoardPage(board:ReviewBoardPlan,data:Data,lint:Lint,_
  const revision=version?`第${version}版候选`:'现行保存候选';
  const breakdown=obj(data.analysis.source_breakdown);
  const ledger=data.analysis.source_breakdown;
- const layerGroups=isSourceBreakdown(ledger)?new Map(ledger.units.map(unit=>[unit.unit_id,groupTeachingLayers(ledger,unit)])):undefined;
+ const visualWindows=isClipMentorAnalysis(data.analysis)?teachingVisualWindows(data.analysis):new Map<string,readonly [number,number]>();
+ const layerGroups=isSourceBreakdown(ledger)?new Map(ledger.units.map(unit=>[unit.unit_id,groupTeachingLayers(ledger,unit,visualWindows)])):undefined;
  const materialLabels=new Map<string,string>();
  for(const segment of arr(breakdown.segments).map(obj)){
   const range=segment.source_range_seconds;
@@ -133,16 +168,16 @@ export function humanReviewBoardPage(board:ReviewBoardPlan,data:Data,lint:Lint,_
  const teachingNotes=(id:string,rows:ReviewBoardRow[])=>{
   const layers=layerGroups?.get(id);
   if(!layers)return '';
-  const windows=(ranges:readonly [number,number][])=>[...new Set(ranges.map(([a,b])=>sourceTime(a,b)+'秒'))].join('、');
   const facts=layers.differences.map(fact=>{
    const comparison=cleanLayerText(fact.comparison);
    const detail=[comparison,cleanLayerText(fact.method),cleanLayerText(fact.product),cleanLayerText(fact.effect),
-    windows(fact.windows)].filter(Boolean).map(esc).join(' · ');
+    windowText(fact.windows)].filter(Boolean).map(esc).join(' · ');
    return detail?`<p>${detail}${!comparison?'（同类对照待核）':''}</p>`:'';
   }).join('');
   const limits=layers.boundaries.map(value=>cleanLayerText(value)).filter(Boolean);
-  const paired=rows.filter(row=>row.stage==='explanation'&&row.range).map(row=>row.range!);
-  return `<details class="picture-note"><summary>本组的拍法与依据</summary><h4>原片的不同点</h4>${facts||'<p>暂无可核的不同点。</p>'}<h4>下一条怎么拍</h4><p>${esc(cleanLayerText(layers.decision))} ${esc(windows(paired))}</p><h4>这组不能断言什么</h4>${limits.map(limit=>`<p>${esc(limit)}</p>`).join('')||'<p>尚未登记。</p>'}</details>`;
+  const conclusion=text(data.selectedPlans.find(selected=>selected.unit.unit_id===id)?.plan.creator_conclusion_line_id);
+  const paired=windowText(rows.filter(row=>!conclusion||row.line_ids.includes(conclusion)).flatMap(plannedWindows));
+  return `<details class="picture-note"><summary>本组的拍法与依据</summary><h4>原片的不同点</h4>${facts||'<p>暂无可核的不同点。</p>'}<h4>下一条怎么拍</h4><p>${esc(cleanLayerText(layers.decision))}</p>${paired?`<p>${conclusion?'结论句画面':'本组讲解画面'} ${esc(paired)}</p>`:''}<h4>这组不能断言什么</h4>${limits.map(limit=>`<p>${esc(limit)}</p>`).join('')||'<p>尚未登记。</p>'}</details>`;
  };
  const teachingGroup=(id:string)=>arr(breakdown.units).map(obj).find(unit=>unit.unit_id===id);
  const conciseChoice=(id:string)=>{
@@ -399,7 +434,7 @@ export function humanReviewBoardPage(board:ReviewBoardPlan,data:Data,lint:Lint,_
  const endingsHtml=endings.length?`<section class="delivery" data-card="endings"><h2>片尾</h2>${!embedded&&sharedCrop?'<aside class="questions"><p>两个达人结尾使用同一张原图与同一裁切。请分别核对合作条件与开拍参考是否已经体现。</p></aside>':''}<div class="ending-grid">${endingCards}</div></section>`:'';
  const durationSummary=lint.durations.map((d,i)=>`${audiences.get(d.variant)??endingLabel('',i)}约${d.estimated_total_seconds===null?'未知':Math.round(d.estimated_total_seconds)+'秒'}`).join('；');
  const review=generation?.independentReview;
- const reviewHtml=review?`<section class="delivery" data-card="independent-review"><h2>独立审核</h2>${review.notice?`<p>${esc(review.notice)}</p>`:''}${independentReviewSummary(review.judgment,body,unitIds,review.pendingPictures,review.firstReadings)}</section>`:'';
+ const reviewHtml=review?`<section class="delivery" data-card="independent-review"><h2>独立审核</h2>${review.notice?`<p>${esc(review.notice)}</p>`:''}${independentReviewSummary(review,body,unitIds)}</section>`:'';
  const payload=json({hash:board.candidate_sha256,mode:board.hash_mode}),pictures=json(board.rows.map(r=>r.frames.map((f,i)=>({jpeg:f.jpeg,label:frameLabel(r,i)}))));
  return`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; ${excerptUnit?'media-src blob:; ':''}script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'"><title>${embedded?`审核蓝图 · ${esc(title)}`:`人审版 · ${esc(title)} · ${revision}`}</title><style>
 .source-speech{margin:0 0 30px;padding:22px 24px;background:#f5f6f0;border-left:3px solid #a1ae95}.provenance-note{font-size:12px;color:#72806c}.speech-record{scroll-margin-top:24px;padding:14px 0;border-top:1px solid #dde3d5}.speech-time{font-size:12px;color:#64745e;margin-bottom:7px}.speech-meaning{font-size:18px;line-height:1.8;margin-bottom:8px}.source-ms{font-size:13px;color:#64745e}.source-ms p{margin:10px 0 0;white-space:pre-wrap}.source-link,.stage-translations{font-size:13px;color:#687565}.source-link a{color:#3f6d54;text-underline-offset:4px}.stage-translations{margin-bottom:14px}.label-copy h4{font-size:12px;font-weight:500;margin:0 0 6px}.label-copy ul{list-style:none;padding:0;margin:0}.label-copy li{margin:4px 0}.input-notice,.missing-translation{color:#8b591d;font-size:13px}.evidence-boundaries{font-size:13px;border-top:1px solid #e1e5da;padding-top:14px;margin-top:22px;color:#687565}.evidence-boundaries ul{padding-left:20px}.delivery-check{display:grid;grid-template-columns:1fr 1fr;gap:24px;border-top:1px solid #e1e5da;padding-top:20px;margin-top:20px;font-size:14px;overflow-wrap:anywhere}.delivery-check blockquote{margin:0;padding:0}.delivery-check blockquote>span{font-size:11px;color:#75826e}.delivery-check p{white-space:pre-wrap}.ending .delivery-check{grid-template-columns:1fr;gap:12px}.thumb-strip figure{margin:0;min-width:0}.thumb-strip figcaption{font-size:11px;color:#718069;margin-top:5px;text-align:center}.speech-record:target{background:#fff8e8;outline:2px solid #d5aa3e;outline-offset:6px}

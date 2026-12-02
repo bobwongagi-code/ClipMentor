@@ -53,6 +53,34 @@ assert.equal(creatorRegressionGaps(creatorBlueprintFacts(strictDoc)).length,0);
 
 const before=captureCreatorReference(strictDoc,'v3-00000000','a'.repeat(64),{[unit.unit_id]:'fixture-decision'});
 assert(before.groups[0].pictures?.some(picture=>picture.stage==='explanation'&&picture.picture.trim()));
+// The approved JUDYDOLL box is visible at 5–7 s within the 3.5–8 s segment.
+{
+ const doc=structuredClone(strictDoc),analysis=doc.clipMentorAnalysis!,ledger=analysis.source_breakdown!;
+ const group=ledger.units[0],point=ledger.points[0],segment=ledger.segments.find(s=>s.segment_id===point.segment_ids[0])!;
+ point.segment_ids=[segment.segment_id];
+ segment.source_range_seconds=[3.5,8];
+ segment.visible_evidence_ids=['box','still','failed'];
+ segment.claim_evidence_ids=['speech'];
+ point.teaching_basis={method:'举盒认产品',selling_point:'双盘',connection:'观众认出包装',exemplar:'buyer-first',
+  must_capture:'包装',claim_limit:'不归属上脸色号',difference:'沿用本片包装',evidence_ids:['box','still','speech','failed']};
+ const observation={observation_id:'frames',method:'source_frames_for_main_agent' as const,status:'images_returned' as const,
+  source_hash:analysis.source.sourceContentHash!,requested_times_seconds:[7.5],frame_evidence_ids:['still'],at:1};
+ analysis.observations=[observation];
+ const records={status:'registered',supporting_evidence_ids:[],source_ids:[],text:'fixture'};
+ analysis.evidence.push({...records,evidence_id:'box',kind:'visible_action',source_range_seconds:[5,7]},
+  {...records,evidence_id:'still',kind:'source_frame',observation_id:'frames',time_seconds:7.5,call_status:'succeeded'},
+  {...records,evidence_id:'speech',kind:'original_claim',source_range_seconds:[3.5,8]},
+  {...records,evidence_id:'failed',kind:'visible_action',source_range_seconds:[3.5,8],call_status:'failed'});
+ const read=(contract:true|'three-layers-v2')=>creatorReviewWorksheet(doc,true,registeredEvidence(doc),
+  undefined,undefined,true,true,true,true,contract).groups[0].layers!.differences[0].windows;
+ assert.deepEqual(read(true),[[3.5,8]],'the frozen first contract keeps its signed review subject');
+ assert.deepEqual(read('three-layers-v2'),[[5,7],[7.5,7.5]],'new review receives only the observed interval or exact returned frame');
+ const approval=captureCreatorReference(doc,'v3-00000000','a'.repeat(64),{[group.unit_id]:'approved'});
+ assert.deepEqual(approval.groups[0].comparison!.differences[0].windows,read('three-layers-v2'));
+ point.teaching_basis.evidence_ids=['speech','failed'];assert.deepEqual(read('three-layers-v2'),[]);
+ point.teaching_basis.evidence_ids=['still'];observation.requested_times_seconds=[7.8];assert.deepEqual(read('three-layers-v2'),[]);
+ observation.requested_times_seconds=[7.5];observation.source_hash='0'.repeat(64);assert.deepEqual(read('three-layers-v2'),[]);
+}
 const withDetail=structuredClone(strictDoc);
 const detailPhase=current(withDetail,unit.unit_id).plan.phases.find((phase:Row)=>phase.mode==='explanation');
 const detailWindow={segment_id:unit.explanation_segment_ids[0],source_range_seconds:detailPhase.source_range_seconds,
@@ -147,6 +175,12 @@ compared.groups[0].comparison={decision:'用近景看清落点',differences:[{
  method:'工具和脸入镜',product:'展示用法',effect:'能定位',comparison:'不同于只拍盘面',windows:[[1,2],[8,9]]}]};
 assert(panelBlueprintConfirmation(compared,[matchingCriterion],4).fields.includes('同品类做法对照'));
 assert(!panelBlueprintConfirmation(compared,[matchingCriterion],1).fields.includes('原片做法、产品依据与窗口'));
+const v2Context=localAdvice(strictDoc,{...panelInput,panelDelivery:{...panelInput.panelDelivery,creatorReference:compared},
+ blueprintGeneration:{qualityRules:'v1',spokenReview:'three-layers-v2'}} as typeof panelInput);
+assert('approvedPictures' in v2Context);
+const historic=v2Context.approvedPictures?.groups[0].comparison?.differences[0];
+assert(historic&&'contextSegments' in historic);
+assert.deepEqual(historic.windows,[]);assert.deepEqual(historic.contextSegments,[[1,2],[8,9]]);
 const otherOriginal=structuredClone(strictDoc);
 otherOriginal.clipMentorAnalysis!.source.sourceContentHash='b'.repeat(64);
 assert(!('approvedPictures' in localAdvice(otherOriginal)));

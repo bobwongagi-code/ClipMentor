@@ -67,6 +67,58 @@ try{
   assert.match(pending,/原片的不同点 · 待核/u);
   assert.match(pending,/达人学到的决定 · 待核/u);
   assert.match(pending,/口播的依据 · 通过/u);
+  const cited=structuredClone(layerReview);
+  Object.assign(cited.creator_checks.groups[0].checks[0],{line_id:unit.lines[0].id,frame_index:2});
+  const citedFrame={unit:unit.unit_id,lineIds:[unit.lines[0].id],seconds:54.733333};
+  const citedLocation=(frames:unknown[])=>humanReviewBoardPage(projected,data,lint,[],[],true,undefined,[],{
+   independentReview:{judgment:cited,frames}
+  }).split('原片的不同点 · 通过</strong>')[1].split('同一画面可见')[0];
+  assert.match(citedLocation([{...citedFrame,seconds:7.5},citedFrame]),/审核画面 54.73 秒/u);
+  for(const frame of [undefined,{...citedFrame,unit:'another-unit'},{...citedFrame,lineIds:['another-line']},{...citedFrame,contextOnly:true}]){
+   assert.doesNotMatch(citedLocation([citedFrame,frame]),/审核画面|[\d.]+–[\d.]+秒/u,'a missing cited frame cannot turn other planned windows into review evidence');
+  }
+  const onlyDecisionPending=structuredClone(cited);
+  Object.assign(onlyDecisionPending.creator_checks.groups[0].checks[1],{status:'unresolved',pending_for:'picture'});
+  const pendingPage=(frames:unknown[])=>humanReviewBoardPage(projected,data,lint,[],[],true,undefined,[],{
+   independentReview:{judgment:onlyDecisionPending,pendingPictures:[unit.unit_id],frames}
+  });
+  assert.match(pendingPage([null,citedFrame]),/原片的不同点 · 通过/u,'a verified source picture keeps its verdict when the decision awaits a different picture');
+  onlyDecisionPending.creator_checks.groups[0].checks[0].status='fix';
+  assert.match(pendingPage([null,citedFrame]),/第 1 组 · 需修改/u);
+  assert.match(pendingPage([]),/原片的不同点 · 待核/u);
+  const sourced=structuredClone(layerReview);
+  const twoLines=[{...unit.lines[0],ms:'Lihat dua warna. Bandingkan keduanya.'},{...unit.lines[0],id:'another-line',ms:'Kod tertulis pada skrin.'}];
+  Object.assign(sourced.creator_checks.groups[0].checks[2],{line_id:twoLines[0].id,source_locations:[
+   {line_id:twoLines[0].id,sentence:'Lihat dua warna.',kind:'picture',range:[2.75,2.75]},
+   {line_id:twoLines[0].id,sentence:'Bandingkan keduanya.',kind:'picture',range:[3.5,3.5]},
+   {line_id:twoLines[1].id,sentence:twoLines[1].ms,kind:'original_claim',range:[5,6]},
+   {line_id:'foreign-line',sentence:'Lihat dua warna.',kind:'picture',range:[99,100]},
+   {line_id:twoLines[0].id,sentence:'Kod tertulis pada skrin.',kind:'original_claim',range:[55,60]}
+  ]});
+  const linePage=humanReviewBoardPage({...projected,rows:[{...unit,line_ids:twoLines.map(line=>line.id),lines:twoLines}]},data,lint,[],[],true,undefined,[],{
+   independentReview:{judgment:sourced}
+  });
+  const lineSources=linePage.split('<summary>逐句查看原片依据</summary>')[1]?.split('</details>')[0];
+  assert(lineSources?.includes('原片画面 2.75 秒</p><blockquote lang="ms">Lihat dua warna.</blockquote>'));
+  assert(lineSources.includes('原片画面 3.5 秒</p><blockquote lang="ms">Bandingkan keduanya.</blockquote>'));
+  assert(lineSources.includes('原片表述 5–6 秒')&&lineSources.includes('Kod tertulis pada skrin.'));
+  assert.doesNotMatch(lineSources,/foreign-line|99–100|55–60|source_locations/u);
+  assert(!reviewPage(layerReview).includes('逐句查看原片依据'));
+  const oneMissing=structuredClone(sourced);
+  Object.assign(oneMissing.creator_checks.groups[0].checks[2],{status:'unresolved',answer:'第二句的原片位置还需核对。'});
+  const waitingEvidence=reviewPage(oneMissing);
+  assert.match(waitingEvidence,/第 1 组 · 待核/u);
+  assert.match(waitingEvidence,/达人学到的决定 · 通过/u);
+  assert.match(waitingEvidence,/口播的依据 · 待核/u);
+  assert(!waitingEvidence.includes('逐句查看原片依据')&&!waitingEvidence.includes('复审纠正了'));
+  const decisionData={...data,selectedPlans:data.selectedPlans.map(selected=>({...selected,
+   plan:{...selected.plan,creator_conclusion_line_id:unit.lines[0].id}}))};
+  const disjoint={...projected,rows:[{...unit,range:[0,30] as [number,number],replayFrames:[named[0],named[3]]},
+   {...unit,line_ids:['other-spoken-line'],range:[70,80] as [number,number],replayFrames:undefined}]};
+  const decisionPage=humanReviewBoardPage(disjoint,decisionData,lint,[],[],true);
+  const decision=decisionPage.split('<h4>下一条怎么拍</h4>')[1].split('<h4>')[0];
+  assert.match(decision,/结论句画面 2–3秒、5–6秒/u);
+  assert.doesNotMatch(decision,/0–30秒|70–80秒/u);
   const reading=new Map([[unit.unit_id,'我听懂了该把工具和落点拍进同一个镜头。']]);
   const disagreement=structuredClone(layerReview);
   const judgment=disagreement.creator_checks.groups[0].checks[1];

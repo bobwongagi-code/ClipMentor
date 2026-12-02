@@ -6,7 +6,7 @@ export interface ProductionGeneration {
  qualityRules:'v1';
  referenceRules?:'registered-v1';
  creatorRules?:'creator-teaching-v1'|'creator-teaching-v2'|'creator-teaching-v3';
- spokenReview?:'blind-v1'|'three-layers-v1';
+ spokenReview?:'blind-v1'|'three-layers-v1'|'three-layers-v2';
  visualReview?:'candidate-frames-v1';
  analysisRegistration?:'source-breakdown-v1';
  revisitPolicy?:'picture-phases-v1';
@@ -18,7 +18,7 @@ declare const __CLIPMENTOR_PRODUCTION_BUILD__: ProductionGeneration | undefined;
 
 /** Capture the service's source/build identity once, when this module loads. */
 export const loadedProductionGeneration:Promise<ProductionGeneration>=(async()=>{
- const rules={spokenReview:'three-layers-v1',qualityRules:'v1',referenceRules:'registered-v1',creatorRules:'creator-teaching-v3',visualReview:'candidate-frames-v1',
+ const rules={spokenReview:'three-layers-v2',qualityRules:'v1',referenceRules:'registered-v1',creatorRules:'creator-teaching-v3',visualReview:'candidate-frames-v1',
   analysisRegistration:'source-breakdown-v1',revisitPolicy:'picture-phases-v1'} as const;
  if(typeof __CLIPMENTOR_PRODUCTION_BUILD__!=='undefined')return {...__CLIPMENTOR_PRODUCTION_BUILD__,...rules};
  const built=process.env.OPENCHATCUT_BUILD_COMMIT;
@@ -39,4 +39,8 @@ export const loadedProductionGeneration:Promise<ProductionGeneration>=(async()=>
 /** A paused task retains the contract frozen at admission. */
 export function usesCreatorRubric(input: {blueprintGeneration?: ProductionGeneration; panelDelivery?: {creatorQuality?: 'v1'}}) {
  return input.panelDelivery?.creatorQuality === 'v1' && input.blueprintGeneration?.creatorRules === 'creator-teaching-v3';
+}
+
+export function usesThreeTeachingLayers(rule:ProductionGeneration['spokenReview']){
+ return rule==='three-layers-v1'||rule==='three-layers-v2';
 }

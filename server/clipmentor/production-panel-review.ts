@@ -19,6 +19,9 @@ export function panelReviewIssue(error:unknown){
  if(error instanceof PanelReviewIssue)return readReviewIssue(error);
  if(typeof error!=='string'&&!(error instanceof Error))return;
  const message=typeof error==='string'?error:error.message;
+ const held=[copy.categoryComparisonPending,copy.teachingEvidencePending,copy.endingSpeechPending,copy.filmTeachingPending]
+  .find(item=>message===item||message==='Error: '+item);
+ if(held)return {kind:'content',message:held} as const;
  if(message.endsWith(copy.repairScopeUnlocated))return {kind:'content',message:copy.repairScopeUnlocated} as const;
  if(/^(?:Error: )?已用完自动返修额度(?:。|$)/u.test(message))return {kind:'content',message:copy.paused} as const;
  if(/^(?:Error: )?production_reference_retry_no_progress$/.test(message)

@@ -2,6 +2,10 @@
 
 ## 当前入口
 
+- 2026-12-02 三层复盘。原片的一整段曾被写成细节全程可见，点对点分镜又被展示成独审实际引用的帧。新工作台任务按原片登记的可见证据与所选窗口的交集给作者、审核和人审读回。仅有听写可支撑原话；旧确认档案只登记了整段时，保留为回看线索。人工确认工程的外盒在 5–7 秒有依据，历史登记的 3.5–8 秒仍可追溯。[人工稿、现行稿和登记对照](/Users/wangbo5/.openchatcut/clipmentor-layer-visual.Nfossmhu/实稿窗口核对.json)
+- 复审先封存实际口播的首次理解。原片事实不足与漏教选镜分别判。每句马来语通过事实核对时，读者从本句可用的原片依据中选择；漏选只留该处待核，明确的其他退回继续生效。整片退回的每一项都有已通过的分组选题，且口播退回能逐项对应同组同句时，只派发被点名的句子。补同类参照、核片尾商业条件均不授予重写选题或其他组的权限。用旧稿 v3-f297d47b 的三组原判和 25 张随审图回放，可改位置为第 1 组第 2 句、第 2 和 3 组各第 1 句。片尾额外报佣金的退回保留。[原判与实际可写位置](/Users/wangbo5/.openchatcut/clipmentor-three-layer-routing.SMDCsLMX/原判派发对照.json) · [整片待核和局部退回并存](/Users/wangbo5/.openchatcut/clipmentor-layer-visual.Nfossmhu/待核与局部返修对照.json)
+- 工作台按本次审核实际引用的图展示位置。旧稿第 2 组所引为原片 54.73 秒；新版受控回执中，同一行两句口播可分别展开核对选中的依据。旧版用真实回执读回，新版的逐句选择取自隔离对照，两者均未调用模型。该稿的 4 行共 5 句，序列化的逐句选项增加约 3.4 KiB 文本，沿用原有附图和审核请求。新规则随新任务冻结，历史任务保留原规则。本轮未派发正式任务，未测新素材首稿质量与线上审核耗时。[旧稿人审页](/Users/wangbo5/.openchatcut/clipmentor-three-layer-board-o6a0oumh/核对.json) · [新版隔离页](/Users/wangbo5/.openchatcut/clipmentor-three-v2-board-4qqaf4sv/核对.json) · [第二句缺依据的读回](/Users/wangbo5/.openchatcut/clipmentor-three-v2-board-4qqaf4sv/缺一句依据-受控停机.json) · [本机投影开销](/Users/wangbo5/.openchatcut/clipmentor-three-layer-routing.SMDCsLMX/逐句证据开销.json)
+
 - 2026-12-02 人审页现在能对照同组首次只读马来语口播的复述、复审理由和依据的实际原句。独审明确纠正读者理解时默认展开；退回稿件本身不代表纠正了读者。画面待核不能冒充复审纠正。两轮对抗复审核实冻结组在纯画面局部复审后仍沿用原盲读，不能从其他轮次、工程或句子借用首次理解。历史整稿缺少组级关联时，只在同一轮的请求与整份口播按原顺序匹配、原始回执可验证时展示。
 - 用 JUDYDOLL 已保存的真实首次复述和完整审核结果在隔离工作台读回 v3-f297d47b。第 2 组的首次读者听懂了工具和脸部参照同框，复审指出还漏教按部位选短段。页面保留可见的退回理由，展开可看首次原话与本句马来语，没有误标为纠正。另以受控分歧验证默认展开和原句，保留历史原判。桌面和 390 像素手机宽度核实。无新增模型请求或正式任务派发，一次本机整页生成 2.10 秒，缓存再打开 37 毫秒。[手机实图](/Users/wangbo5/.openchatcut/clipmentor-reading-compare.YpO0XYoS/手机-第2组.png) · [隔离工作台读回](/Users/wangbo5/.openchatcut/clipmentor-reading-compare.YpO0XYoS/核对.json) · [明确纠正的受控示例](/Users/wangbo5/.openchatcut/clipmentor-reading-compare.YpO0XYoS/明确纠正-受控示例.png)
 

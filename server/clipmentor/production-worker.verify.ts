@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {productionPreviewFacts,productionAuthorTaskData,productionStageToolAllowed,loadProductionAuthorGuidance,executionMappingDiagnostic,productionGatewayDecisionArtifact} from './production-worker';
+import {productionPreviewFacts,productionAuthorTaskData,productionStageToolAllowed,loadProductionAuthorGuidance,executionMappingDiagnostic,productionGatewayDecisionArtifact,teachingRepairWork,wholeFindingLocatedInCopy,teachingSelectionWork} from './production-worker';
 import {isValidAgentArtifactRecord} from '../../src/persist/agentRuntimeCodec';
 import {sha256Text} from '../../src/persist/agentRuntimeStore';
 import {projectDoc} from '../external-agent/offline-runtime.verify-fixtures';
@@ -19,6 +19,90 @@ import {isBoundCanvasReflow,assertCanvasReflowPreservation,prepareProductionCopy
 import {digestValue} from '../agent-runs/store-values';
 import type {ProductionTask,StageContext} from './production-task';
 import type {ProjectDoc} from '../../src/editor/types';
+{
+ const {default:excerpts}=await import('./fixtures/teaching-layer-receipt-excerpts.json');
+ const saved=excerpts.cases[0].threeQuestionReview.groups[0];
+ const review:import('./production-teaching-baseline').BaselineReview={feedback_scope:'none',units:[],creator_checks:{
+  groups:[{unit_id:saved.unit_id,analogy:{status:'ok',answer:'本组有原片依据。'},checks:[
+   {question:'picture_support',status:'unresolved',pending_for:'category_comparison',answer:saved.picture_support.reason},
+   {question:'teaching_readback',status:'fix',answer:saved.teaching_readback.reason,line_id:'U-use-L1'}]}],
+  film:[{question:'ending_speech',status:'fix',answer:excerpts.cases[0].ending.verdict.reason}]}};
+ const original=structuredClone(review);
+ const work=teachingRepairWork(review,true,[],'three-layers-v2');
+ assert.deepEqual(work.issues.map(issue=>issue.key),['U-use:teaching_readback'],
+  'a missing category reference or a film ending cannot dispatch an analysis or a group rewrite');
+ assert.deepEqual(work.comparisons,[]);
+ assert.ok(work.pause,'the outstanding verdict remains blocking after actionable work');
+ assert.deepEqual(review,original,'routing must preserve the full independent verdict');
+ const frozen=teachingRepairWork(review,true,[],true);
+ assert.deepEqual(frozen.comparisons,['U-use']);
+ assert.equal(frozen.pause,undefined);
+ const {reviewMessages}=await import('../../shared/clipmentor-review-feedback');
+ const {panelReviewIssue}=await import('./production-panel-review');
+ const group=review.creator_checks!.groups[0];
+ review.creator_checks!.film=[];
+ group.checks=group.checks.filter(check=>check.question==='picture_support');
+ const comparisonOnly=teachingRepairWork(review,true,[],'three-layers-v2');
+ assert.deepEqual(comparisonOnly,{issues:[],comparisons:[],narration:[],pause:reviewMessages.categoryComparisonPending});
+ assert.deepEqual(panelReviewIssue(new Error(comparisonOnly.pause)),{kind:'content',message:comparisonOnly.pause});
+ group.checks=[{question:'teaching_readback',status:'unresolved',pending_for:'picture',answer:'本句的入点还看不清。'}];
+ assert.equal(teachingRepairWork(review,true,[saved.unit_id],'three-layers-v2').pause,undefined,
+  'actual picture waits stay on the existing picture review path');
+ group.checks=[{question:'evidence_boundary',status:'unresolved',line_id:'U-use-L1',answer:'缺少可核的原片依据。'}];
+ review.narration_checks=[{unit_id:saved.unit_id,point_id:'P-use',line_id:'U-use-L1',status:'unresolved',reason:'尚未能判定。'}];
+ const evidenceOnly=teachingRepairWork(review,true,[],'three-layers-v2');
+ assert.equal(evidenceOnly.pause,reviewMessages.teachingEvidencePending);
+ assert.deepEqual([evidenceOnly.issues,evidenceOnly.narration],[[],[]]);
+ group.checks=[];
+ delete review.narration_checks;
+ group.analogy={status:'unresolved',answer:'缺少对照来源。'};
+ assert.equal(teachingRepairWork(review,true,[],'three-layers-v2').pause,reviewMessages.teachingEvidencePending);
+ group.analogy.reference_only=true;
+ assert.equal(teachingRepairWork(review,true,[],'three-layers-v2').pause,undefined);
+ group.analogy={status:'fix',answer:'原片实际展示的判断与所选范例不同。'};
+ assert.deepEqual(teachingRepairWork(review,true,[],'three-layers-v2').issues.map(issue=>issue.key),[saved.unit_id+':analogy']);
+ const fullyPassed=teachingRepairWork({feedback_scope:'none',units:[]},true,[],'three-layers-v2');
+ assert.equal(fullyPassed.pause,undefined);
+
+ // The registered JUDYDOLL take was selected correctly, while the spoken line lost its shot-selection decision.
+ const {narration,readback}=excerpts.registeredRepair;
+ const scope={feedback_scope:'none',units:[{unit_id:saved.unit_id,status:'ok',
+  point_checks:[{point_id:narration.point_id,status:'ok'}]}],
+  whole_film:{status:'fix',finding_kind:'confirmed_gap',affected_unit_ids:[saved.unit_id],
+   baseline_criteria:[{unit_id:saved.unit_id,point_id:narration.point_id,field:'decision',decision_id:'show-tool-and-placement'}]},
+  confirmed_teaching_checks:[{status:'missing',id:'show-tool-and-placement'}],
+  narration_checks:[narration],creator_checks:{groups:[{unit_id:saved.unit_id,checks:[readback]}]}} as unknown as import('./production-teaching-baseline').BaselineReview;
+ assert.ok(wholeFindingLocatedInCopy(scope));
+ const unbound=structuredClone(scope);
+ unbound.creator_checks!.groups[0].checks[0].line_id='another-line';
+ assert.equal(wholeFindingLocatedInCopy(unbound),false);
+ const omitted=structuredClone(scope);
+ omitted.confirmed_teaching_checks![0].id='uncovered-other-decision';
+ assert.equal(wholeFindingLocatedInCopy(omitted),false);
+ const selection=structuredClone(scope);
+ selection.units[0].point_checks![0].status='fix';
+ assert.equal(wholeFindingLocatedInCopy(selection),false);
+ const pendingSelection=structuredClone(scope);
+ pendingSelection.whole_film!.status='unresolved';
+ pendingSelection.whole_film!.reason='第一组画面证据尚待核对。';
+ pendingSelection.units[0].status='unresolved';
+ pendingSelection.units[0].point_checks![0].status='unresolved';
+ const pendingWork=teachingSelectionWork(pendingSelection,true);
+ assert.equal(pendingWork.pause,reviewMessages.filmTeachingPending);
+ assert.deepEqual(pendingWork.units,[]);assert.equal(pendingWork.whole,undefined);assert.equal(pendingWork.confirmed,undefined);
+ const frozenSelection=teachingSelectionWork(pendingSelection,false);
+ assert.equal(frozenSelection.units.length,1);assert.equal(frozenSelection.whole,pendingSelection.whole_film!.reason);
+ pendingSelection.units.push({...pendingSelection.units[0],unit_id:'bare-group-fix',status:'fix'});
+ pendingSelection.units.push({...pendingSelection.units[0],unit_id:'separate-rejected-group',status:'fix',point_checks:selection.units[0].point_checks});
+ assert.deepEqual(teachingSelectionWork(pendingSelection,true).units.map(unit=>unit.unit_id),['separate-rejected-group']);
+ const groupFix=structuredClone(pendingSelection.units[0]);groupFix.status='fix';groupFix.point_checks![0].status='ok';
+ assert.equal(teachingSelectionWork({feedback_scope:'none',units:[groupFix]},true).units.length,1,'a clear group-level selection rejection at pre-review stays actionable');
+ selection.whole_film!.reason='已确认的选题确实漏掉。';selection.units[0].status='fix';
+ assert.equal(teachingSelectionWork(selection,true).whole,selection.whole_film!.reason);
+ const closing=structuredClone(scope);
+ closing.whole_film!.frozen_topic_checks={closing_status:'fail'};
+ assert.equal(wholeFindingLocatedInCopy(closing),false);
+}
 const recoveryArtifact=productionGatewayDecisionArtifact({taskId:'fixture',projectId:'fixture',stage:'blueprint',
  input:{budget:{observation:3}}} as import('./production-task').ProductionTask,'v3-fixture','observation',
  {operation_id:'a24963be-10e4-4738-83f8-b15d03f8bc78',action:'retry_charged',reason:'部分上传，保留次数'},2);
