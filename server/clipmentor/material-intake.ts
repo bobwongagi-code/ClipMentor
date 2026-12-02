@@ -184,6 +184,8 @@ export function createMaterialIntakeHandler({ hashFile = sha256File }: { hashFil
       return;
     }
     uploading.add(projectId);
+    let status = 200;
+    let response: unknown;
     const written: string[] = [];
     let commitUncertain = false;
     let retained: string[] = [];
@@ -201,7 +203,7 @@ export function createMaterialIntakeHandler({ hashFile = sha256File }: { hashFil
       const registered = registeredAssets(initial.doc.assets);
       if (registered && (started || [...form.keys()].length < slots.length
         || registered.some(asset => !resolveUploadFile(localName(asset)!)))) {
-        send(200, await restoreRegisteredFiles(projectId, initial.revision, registered, form, written, hashFile));
+        response = await restoreRegisteredFiles(projectId, initial.revision, registered, form, written, hashFile);
         return;
       }
       if (started) throw new UploadFeedback('alreadySaved');
@@ -251,7 +253,7 @@ export function createMaterialIntakeHandler({ hashFile = sha256File }: { hashFil
         if (current.length === slots.length && intact.every(Boolean)) {
           // A byte-identical resubmission reads the saved receipt without editing.
           if ((await loadOfflineStoredProject(projectId))?.revision !== initial.revision) throw new UploadFeedback('changed');
-          send(200, { projectId, revision: initial.revision, assets: receiptAssets(current) });
+          response = { projectId, revision: initial.revision, assets: receiptAssets(current) };
           return;
         }
         added = assets.filter((_asset, index) => index >= current.length || !intact[index]);
@@ -294,15 +296,17 @@ export function createMaterialIntakeHandler({ hashFile = sha256File }: { hashFil
         || (await loadOfflineStoredProject(projectId))?.revision !== result.revision) {
         throw new Error('已提交，回读未核实。请查看工程素材');
       }
-      send(200, { projectId, revision: saved.revision, assets: receiptAssets(next) });
+      response = { projectId, revision: saved.revision, assets: receiptAssets(next) };
     } catch (error) {
       if(!(error instanceof UploadFeedback))console.error('ClipMentor material intake failed',projectId,error);
       const reason=error instanceof UploadFeedback?error.reason:'unavailable';
-      send(409, { error:uploadFeedback[reason],reason,...(commitUncertain ? { commitUncertain: true } : {}) });
+      status = 409;
+      response = { error:uploadFeedback[reason],reason,...(commitUncertain ? { commitUncertain: true } : {}) };
     } finally {
       await Promise.allSettled(written.filter(file => !commitUncertain || !retained.includes(file)).map(file => unlink(file)));
       if (ownership?.status === 'claimed') await releaseProjectEditOwnership(ownership.claim).catch(() => undefined);
       uploading.delete(projectId);
+      send(status, response);
     }
   };
 }
