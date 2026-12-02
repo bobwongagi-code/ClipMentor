@@ -2,6 +2,8 @@
 
 ## 当前入口
 
+- 2026-12-03 修正片尾改位导出。代码动效可在渲染时从任意属性取图，色块的 CSS 背景也可引用文件。导出该时间线时，这两类无法列全素材的画面走完整渲染。普通图片和纯色填充仍可复用；未选中时间线里的动效不影响当前导出。隔离 HTTP 导出中，同名背景从红换蓝后，两种工程的 120 帧主体均显示蓝色，移动后的 30 帧片尾也与完整重导一致。普通图片工程只移动片尾时，沿用前 120 帧，耗时 1.40 秒，首次完整导出 3.37 秒。NIUMO V7 当前时间线含 40 个代码动效，隔离副本首次导出 43.00 秒，片尾移位后完整重导 40.03 秒，成片保有 2176 帧和音轨。[NIUMO 导出计时](/Users/wangbo5/.openchatcut/clipmentor-tail-fix-yl5wxmtx/niumo/results.json)[片尾回归](server/plugins/export-tail-reuse.verify.ts) · [已导出文件逐帧对照](/Users/wangbo5/.openchatcut/clipmentor-tail-fix-yl5wxmtx/frame-comparison.json)
+
 - 2026-12-02 四项不变量修复经三轮对抗复核。常规工作台按保存的内容返修上限停机，3 次和首轮 0 次已从任务入口复验。人工派发和可核实的技术接续分别计数。历史检查点只抵扣有记录的人工派发。工作台仅采纳独审开始前已完整落盘的盲读，同毫秒无法判序。SugarBomb 四份旧回执各 6 条均能读回，迟到时两份真实稿的三组通过、三组需修改及理由仍保留。共用主体冻结覆盖嵌套时间线及导出依赖，旧平面工程原来已纳入的依赖保持相同摘要；缺失依赖的旧摘要不能自动用于确认。预览重开会等同一缓存的旧写入退出，隔离 HTTP 实测重新打开返回 200 和可解码的 JPEG，后续命中缓存。100 个普通片段的主体摘要取 200 次样本，修前、修后中位数分别约 0.13、0.24 毫秒。正式任务未启动。[返修回归](server/clipmentor/production-task.verify.ts) · [盲读回归](server/clipmentor/production-creator-quality.verify.ts) · [双版主体回归](server/plugins/clipmentor-production.verify.ts) · [预览并发回归](server/plugins/storage-lifecycle.verify.ts)
 
 - 2026-12-02 在 `2a6e4ccf` 对素材、审核、制作和交付做了离线不变量审计。常规任务的返修上限写为 3，实际任务推进能进入第 4 次，单轮任务则守住 0。盲读的历史回读只检查启动时刻，子序列换素材可保持共用主体摘要却改变导出输入，取消中的预览也可牵连刚重新打开的请求。四项分别复现到任务推进、工作台回读、导出规划和预览队列。后续验收应在对应的下游边界复现，生产发生频率和完整成片影响待核。[逐项证据与证明](/Users/wangbo5/.codex/visualizations/2026/11/27/01a21c9d-2005-7e13-a0a2-f1d755678fdf/ClipMentor-invariants-2a6e4ccf.pAouIZ/不变量审计.md) · [离线回放](/Users/wangbo5/.codex/visualizations/2026/11/27/01a21c9d-2005-7e13-a0a2-f1d755678fdf/ClipMentor-invariants-2a6e4ccf.pAouIZ/results.json)

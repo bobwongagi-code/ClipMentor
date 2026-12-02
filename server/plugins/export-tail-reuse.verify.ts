@@ -67,6 +67,27 @@ try {
   await writeFile(join(uploads, 'body%2Epng'), 'literal different path');
   assert.equal(await captureTailReuseInput(alternatePlan(), uploads), undefined);
 
+  const template: TimelineItem = {
+    id: 'background', name: 'Background', track: 'V1', kind: 'motion-graphic', startFrame: 0, durationInFrames: 60,
+    code: 'const Background = ({item}) => <Img src={item.props.bgImage} />;',
+    props: { bgImage: '/media/uploads/body.png' },
+  };
+  alternate.timelines[1]!.items[0] = template;
+  assert.equal(await captureTailReuseInput(alternatePlan(), uploads), undefined,
+    'template code can read a file outside the media manifest');
+  assert(await captureTailReuseInput(plan(alternate), uploads),
+    'a template on an unselected timeline must not disable reuse');
+
+  const solid: TimelineItem = {
+    id: 'fill', kind: 'solid', name: 'Fill', track: 'V1', startFrame: 0, durationInFrames: 60,
+    props: { color: 'url("/media/uploads/body.png")' },
+  };
+  alternate.timelines[1]!.items[0] = solid;
+  assert.equal(await captureTailReuseInput(alternatePlan(), uploads), undefined,
+    'a CSS background can load an untracked file too');
+  solid.props = { color: 'rgba(15, 25, 35, 0.5)' };
+  assert(await captureTailReuseInput(alternatePlan(), uploads), 'a plain fill is safe to reuse');
+
   const baseline = join(directory, 'before.mp4');
   const suffix = join(directory, 'tail.mp4');
   const output = join(directory, 'after.mp4');

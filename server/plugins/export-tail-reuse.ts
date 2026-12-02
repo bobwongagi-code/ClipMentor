@@ -49,10 +49,19 @@ async function fileStamp(path: string) {
   return [info.dev, info.ino, info.size, info.mtimeNs, info.ctimeNs].join(':');
 }
 
+function mayReadUntrackedMedia(item: TimelineItem) {
+  // A template can compute its image or audio URL at render time.
+  if (item.kind === 'motion-graphic' || item.kind === 'sequence') return true;
+  if (item.kind !== 'solid' || item.props?.color == null) return false;
+  // The solid renderer accepts CSS background shorthand, including image URLs.
+  const color = item.props.color;
+  return typeof color !== 'string' || !/^(?:[a-z]+|#[\da-f]+|(?:rgba?|hsla?)\([\d.%+,/\s-]+\))$/i.test(color.trim());
+}
+
 export async function captureTailReuseInput(plan: ExportPlan, uploadDirectory: string) {
   if (!plan.project || !plan.timelineId || plan.format !== 'video' || plan.media.codec !== 'h264'
     || plan.frameRange || plan.retimeFps || !Number.isInteger(plan.state.fps)
-    || plan.state.transitions?.length || plan.state.items.some(item => item.kind === 'sequence')
+    || plan.state.transitions?.length || plan.state.items.some(mayReadUntrackedMedia)
     || !plan.state.items.some(item => item.kind === 'image' && item.startFrame > 0
       && item.startFrame + item.durationInFrames === plan.totalFrames)) return;
   const media = collectExportMediaPlan({ ...plan.project, activeTimelineId: plan.timelineId });
