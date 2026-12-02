@@ -1,0 +1,78 @@
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { copyFile, link, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+import { ffmpegBin } from '../media-binaries.ts';
+import { planExport } from './export-plan.ts';
+import { changedEndingFrame, publishTailReuseSource, reuseExportTail } from './export-tail-reuse.ts';
+import type { ProjectDoc, TimelineItem } from '../../src/editor/types.ts';
+
+const items: TimelineItem[] = [
+  { id: 'body', kind: 'image', name: 'body', track: 'V1', startFrame: 0, durationInFrames: 60, src: '/media/uploads/body.png' },
+  { id: 'tail', kind: 'image', name: 'tail', track: 'V1', startFrame: 60, durationInFrames: 30, src: '/media/uploads/tail.png', transform: { x: 0, y: 0, scale: 1 } },
+  { id: 'voice', kind: 'audio', name: 'voice', track: 'A1', startFrame: 0, durationInFrames: 90, src: '/media/uploads/voice.mp3' },
+];
+const doc = {
+  version: 3, activeTimelineId: 'main', assets: [], mediaFolders: [],
+  timelines: [{ id: 'main', name: 'Main', order: 0, fps: 30, width: 720, height: 1280, fit: 'cover', items,
+    selectedId: null, trackOrder: ['V1','A1'], tracks: { V1:{ kind:'video' }, A1:{ kind:'audio' } } }],
+} satisfies ProjectDoc;
+const plan = (project: ProjectDoc) => planExport({ project, state: project.timelines[0], timelineId: 'main', fps: 30 });
+const old = plan(doc);
+const changed = structuredClone(doc);
+changed.timelines[0]!.items[1]!.transform!.x = 32;
+assert.equal(changedEndingFrame(old, plan(changed)), 60);
+
+const audio = structuredClone(changed);
+audio.timelines[0]!.items[2]!.volume = 0.5;
+assert.equal(changedEndingFrame(old, plan(audio)), undefined);
+const body = structuredClone(changed);
+body.timelines[0]!.items[0]!.transform = { x: 1 };
+assert.equal(changedEndingFrame(old, plan(body)), undefined);
+const duration = structuredClone(changed);
+duration.timelines[0]!.items[1]!.durationInFrames -= 1;
+assert.equal(changedEndingFrame(old, plan(duration)), undefined);
+const media = structuredClone(changed);
+media.timelines[0]!.items[1]!.src = '/media/uploads/other.png';
+assert.equal(changedEndingFrame(old, plan(media)), undefined);
+const scale = structuredClone(changed);
+scale.timelines[0]!.items[1]!.transform!.scale = 0.8;
+assert.equal(changedEndingFrame(old, plan(scale)), undefined);
+console.log('export tail reuse: ending position allowed; body, voice, length, media and scale changes excluded');
+
+const signal = AbortSignal.timeout(30_000);
+const directory = await mkdtemp(join(tmpdir(), 'export-tail-reuse-test-'));
+const encode = promisify(execFile);
+try {
+  const baseline = join(directory, 'before.mp4');
+  const suffix = join(directory, 'tail.mp4');
+  const output = join(directory, 'after.mp4');
+  const args = ['-nostdin', '-v', 'error', '-y'];
+  const codec = ['-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-g', '30', '-bf', '0', '-threads', '1'];
+  await encode(ffmpegBin(), [...args, '-f', 'lavfi', '-i', 'color=red:size=128x128:rate=30:duration=3',
+    '-f', 'lavfi', '-i', 'sine=440:sample_rate=48000:duration=3', ...codec, '-c:a', 'aac', baseline], { signal });
+  await encode(ffmpegBin(), [...args, '-f', 'lavfi', '-i', 'color=green:size=128x128:rate=30:duration=1',
+    ...codec, suffix], { signal });
+  const saved = await publishTailReuseSource({ plan: old, files: [] }, 'fixture', baseline);
+  assert(saved);
+  await link(baseline, join(directory, 'download.mp4'));
+  let calls = 0;
+  const render = async (cut: number, path: string) => {
+    assert.equal(cut, 60);
+    calls++;
+    await copyFile(suffix, path);
+    return undefined;
+  };
+  const next = { plan: plan(changed), files: [] };
+  assert.equal((await reuseExportTail(saved, next, output, signal, render))?.cut, 60);
+  assert.equal(calls, 1, 'download publication by hard link must not block reuse');
+
+  const bytes = await readFile(baseline);
+  bytes[0]! ^= 1;
+  await writeFile(baseline, bytes);
+  assert.equal(await reuseExportTail(saved, next, output, signal, render), undefined);
+  assert.equal(calls, 1, 'same-size modification must not reuse the earlier export');
+} finally { await rm(directory, { recursive: true, force: true }); }
+console.log('real remux, hard-link publication and same-size mutation checks passed');

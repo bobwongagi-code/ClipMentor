@@ -9,6 +9,7 @@ import {
 
 export interface AcceptedExportSubmission {
   readonly plan: ExportPlan;
+  readonly originalPlan: ExportPlan;
   readonly materializedPaths: readonly string[];
   cleanup(): Promise<void>;
 }
@@ -46,6 +47,7 @@ export async function acceptExportSubmission(
     mediaOptions.signal?.throwIfAborted();
     return Object.freeze({
       plan: Object.freeze({ ...plan, state, project }),
+      originalPlan: plan,
       materializedPaths: materialized.localPaths,
       cleanup: materialized.cleanup,
     });

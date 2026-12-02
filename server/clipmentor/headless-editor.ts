@@ -277,7 +277,7 @@ export async function openHeadlessEditor(options:HeadlessOptions) {
     options.assertCanvas?.(before);
     if(revisionOf(before)!==revision)throw new Error('export_requires_committed_project');
     const result=await options.effect('render',callId,async(operationId)=>{
-     const response=await local('/export/job',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...args,operationId,format:'video',state:ctx.getState(),project:committed,timelineId:committed.activeTimelineId})});
+     const response=await local('/export/job',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...args,operationId,tailReuseProjectId:options.projectId,format:'video',state:ctx.getState(),project:committed,timelineId:committed.activeTimelineId})});
      const result=await response.json();if(!response.ok||!result.renderId)throw new Error(result.error??'Render submission failed');
      if(result.renderId!==operationId||result.projectRevision!==revision||result.timelineId!==committed.activeTimelineId)
       throw new Error('Render snapshot binding mismatch; inspect original job, no resubmission');

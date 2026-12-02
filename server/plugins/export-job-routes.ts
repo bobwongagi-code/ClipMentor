@@ -53,6 +53,7 @@ import {
   renderExportPlan,
   renderTimeline,
 } from './export-rendering.ts';
+import { captureTailReuseInput, publishTailReuseSource, reuseExportTail, type TailReuseSource } from './export-tail-reuse.ts';
 
 function isExportCapabilitiesPath(url: string | undefined): boolean {
   const path = (url ?? '').split('?')[0].replace(/\/+$/, '');
@@ -60,6 +61,7 @@ function isExportCapabilitiesPath(url: string | undefined): boolean {
 }
 
 export function registerExportJobRoute(server: ViteDevServer): void {
+  const recentEndingExports = new Map<string, TailReuseSource>();
   server.middlewares.use('/export/job', async (req, res) => {
     const path = (req.url ?? '/').split('?')[0];
     const segments = path.replace(/^\/+|\/+$/g, '').split('/').filter(Boolean);
@@ -191,7 +193,7 @@ export function registerExportJobRoute(server: ViteDevServer): void {
         return;
       }
       acceptedSubmission = await acceptExportSubmission(body, { signal: controller.signal });
-      const { plan } = acceptedSubmission;
+      const { plan, originalPlan } = acceptedSubmission;
       const cleanupRenderMedia = acceptedSubmission.cleanup;
       const uuid = randomUUID();
       const outDir = uploadDir();
@@ -199,6 +201,11 @@ export function registerExportJobRoute(server: ViteDevServer): void {
       const filepath = join(outDir, filename);
       const stagedFilepath = join(outDir, '.' + filename);
       const publicPath = `/media/uploads/${filename}`;
+      const reuseProject = body?.tailReuseProjectId;
+      const reuseKey = typeof reuseProject === 'string' && /^[A-Za-z0-9_-]{1,160}$/.test(reuseProject)
+        && plan.timelineId ? JSON.stringify([outDir, reuseProject, plan.timelineId]) : undefined;
+      let tailInput: Awaited<ReturnType<typeof captureTailReuseInput>>;
+      let outputJobId: string | undefined;
       controller.signal.throwIfAborted();
       // The request owns preflight. Once admission starts, only explicit
       // cancellation can stop the asynchronous job, even if its reply is lost.
@@ -219,7 +226,24 @@ export function registerExportJobRoute(server: ViteDevServer): void {
         async (_jobId, update) => {
           try {
             if (outDir !== uploadDir()) throw new Error('media directory changed before rendering');
-            const encoding = await renderExportPlan(plan, stagedFilepath, update, controller.signal);
+            outputJobId = _jobId;
+            tailInput = reuseKey ? await captureTailReuseInput(originalPlan).catch(() => undefined) : undefined;
+            const prior = reuseKey ? recentEndingExports.get(reuseKey) : undefined;
+            let reused;
+            if (tailInput && prior && getGenerationJobSnapshot(prior.jobId)?.status === 'succeeded') {
+              reused = await reuseExportTail(prior, tailInput, stagedFilepath, controller.signal, async (cut, output) => {
+                await update({ phase: 'rendering', progress: 8, processedFrames: 0, totalFrames: plan.totalFrames });
+                return renderExportPlan({ ...plan, frameRange: [cut, plan.totalFrames - 1],
+                  totalFrames: plan.totalFrames - cut }, output, async () => {}, controller.signal);
+              }).catch(() => undefined);
+              if (!reused) await cleanupExportOutputs([stagedFilepath]);
+            }
+            controller.signal.throwIfAborted();
+            const encoding = reused ? reused.encoding : await renderExportPlan(plan, stagedFilepath, update, controller.signal);
+            if (reused) {
+              await update({ phase: 'finalizing', progress: 99, processedFrames: plan.totalFrames, totalFrames: plan.totalFrames });
+              server.config.logger.info(`[export] reused ${reused.cut} opening frames`);
+            }
             const { size } = await stat(stagedFilepath);
             assertNonEmptyExportBytes(size);
             controller.signal.throwIfAborted();
@@ -280,6 +304,14 @@ export function registerExportJobRoute(server: ViteDevServer): void {
               // before a failed ledger acknowledgement.
               const info = await stat(filepath).catch(() => null);
               if ((error as NodeJS.ErrnoException).code !== 'ENOENT' || !info?.isFile() || info.size !== result.sizeBytes) throw error;
+            }
+            if (reuseKey && tailInput && outputJobId) {
+              const source = await publishTailReuseSource(tailInput, outputJobId, filepath).catch(() => undefined);
+              if (source) {
+                recentEndingExports.delete(reuseKey);
+                recentEndingExports.set(reuseKey, source);
+                if (recentEndingExports.size > 4) recentEndingExports.delete(recentEndingExports.keys().next().value!);
+              }
             }
           },
           onCancelled: async () => { await cleanupExportOutputs([stagedFilepath, filepath]); },

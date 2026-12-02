@@ -22,6 +22,7 @@ export type ExportRequest = {
   timelineId?: unknown;
   operationId?: unknown;
   submissionId?: unknown;
+  tailReuseProjectId?: unknown;
   format?: 'video' | 'audio';
   codec?: 'h264' | 'vp8' | 'prores' | 'mp3' | 'wav';
   name?: string;
