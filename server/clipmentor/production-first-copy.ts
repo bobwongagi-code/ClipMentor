@@ -237,7 +237,7 @@ const firstCopyModelDescription = [
   'List phases in playback order.',
 ].join('\n');
 
-export function firstCopySchemaForModel(schema: AgentToolSchema, endings:ConfirmedEndings={}): AgentToolSchema {
+export function firstCopySchemaForModel(schema: AgentToolSchema, endings:ConfirmedEndings={}, listenerDraft=false): AgentToolSchema {
   if (schema.name !== tool) return schema;
   const audiences=Object.keys(endings);
   const item=audiences.length?{...delivery,required:delivery.required.filter(key=>key!=='line'),
@@ -246,7 +246,8 @@ export function firstCopySchemaForModel(schema: AgentToolSchema, endings:Confirm
   const contract={...firstCopySchema,properties:{...firstCopySchema.properties,record:copyRecord}};
   const description=audiences.length?firstCopyModelDescription.replace(describeFirstCopyFields(firstCopySchema),describeFirstCopyFields(contract))
     +'\n'+audiences.join('、')+' 的 line 由宿主从确认稿填入。其他交付段仍须提交 line。':firstCopyModelDescription;
-  return {...schema, description,
+  return {...schema, description: description+(listenerDraft
+    ?'\nWrite what the creator hears in lines[].narration_ms. Put directions for the editor in phases[].picture.':''),
     input_schema: {type: 'object', properties: {...schema.input_schema.properties, ...firstCopySchema.properties,
       action: {type: 'string', enum: [copy, 'import', 'revise', 'append', 'set_source_breakdown']},
       record: {type: 'object', properties: copyRecord.properties, description: 'Group copy and pictures for set_copy_candidate. Other actions use their existing evidence fields.'}},

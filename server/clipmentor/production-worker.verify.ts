@@ -290,6 +290,41 @@ const lineEditInput=await productionAuthorTaskData(lineEditTask,firstGlanceDoc,{
 assert.doesNotMatch(JSON.stringify(lineEditInput),/用第三人称讲她选了什么镜头|讲解写 creatorLesson：原作者选什么镜头|口播以简明第三人称解释取舍/u);
 assert.match(spokenWritingDirection(lineEditTask,false),/拿掉/u);
 assert.equal(spokenWritingDirection(lineEditTask,false,[{action:'set_picture_plan'}]),'');
+// Exercise the saved analysis -> writing projection. A shooting decision belongs
+// to the picture plan once; the listener still gets the concrete purpose and limits.
+{
+ const {default:fixture}=await import('./fixtures/judydoll-teaching-baseline-r9.json');
+ const analysis={...structuredClone(fixture),schema_version:1,analysis_id:'speech-test',revision:1,
+  audit:[],reviews:[]} as unknown as NonNullable<ProjectDoc['clipMentorAnalysis']>;
+ const baseline=analysis.source_breakdown!;
+ const point=baseline.points.find(point=>point.role==='primary')!;
+ const unit=baseline.units.find(unit=>unit.coverage.some(c=>c.point_id===point.point_id&&c.treatment==='explain'))!;
+ const choice='工具和落点一起入镜',payoff='观众知道下手在哪一带',limit='只能辨认区域';
+ unit.teaching_selection={decision:choice,first_glance:payoff,omission_loss:'少学按部位选短镜头'} as typeof unit.teaching_selection;
+ point.teaching_basis={...point.teaching_basis,method:'近拍',connection:payoff,selling_point:'可区分落点',
+  claim_limit:limit,must_capture:'能认出工具和脸部位置',evidence_ids:baseline.segments.find(s=>point.segment_ids.includes(s.segment_id))!.visible_evidence_ids} as typeof point.teaching_basis;
+ const doc={...firstGlanceDoc,clipMentorAnalysis:analysis};
+ const task={...lineEditTask,input:{...lineEditTask.input,
+  panelDelivery:{...lineEditTask.input.panelDelivery!,creatorQuality:'v1',editorialPolicy:'exemplar-v1'} as const,
+  blueprintGeneration:{...lineEditTask.input.blueprintGeneration!,creatorRules:'creator-teaching-v3',spokenReview:'three-layers-v5'} as const}};
+ const writer=await productionAuthorTaskData(task,doc,{policy:null,references:[],firstCopy:true});
+ const handoff=writer.narrationBrief!.groups.find(group=>group.unit_id===unit.unit_id)!;
+ assert('picturePlan' in handoff&&handoff.picturePlan);
+ assert.equal(handoff.picturePlan.choice,choice);
+ assert.equal(JSON.stringify(handoff).split(choice).length-1,1);
+ assert.equal(handoff.first_glance,payoff);
+ assert(handoff.buyerQuestions.some(q=>q.point_id===point.point_id&&q.question===point.buying_concern));
+ const evidence=handoff.picturePlan.evidence.find(d=>d.point_id===point.point_id)!;
+ assert.equal(evidence.mustCapture,point.teaching_basis.must_capture);
+ assert.equal(evidence.claimLimit,limit);
+ assert.equal(writer.creatorQuality,undefined);
+ assert.equal(writer.teachingExemplars,undefined);
+ assert.equal(writer.narrationBrief!.compositionRule,undefined);
+ assert.equal(spokenWritingDirection(task,false,[{action:'set_picture_plan'}]),'');
+ const analyst=await productionAuthorTaskData({...task,stage:'analysis'},doc,{policy:null,references:[]});
+ assert(analyst.creatorQuality?.groups?.length);
+ assert(analyst.teachingExemplars);
+}
 const editorialDirection=spokenWritingDirection(editorialTask,false);
 assert.match(editorialDirection,/最容易错过什么/u);
 assert.equal(spokenWritingDirection(editorialTask,false,[{action:'set_copy_candidate'}]),editorialDirection);

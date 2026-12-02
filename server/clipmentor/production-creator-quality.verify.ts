@@ -1,5 +1,5 @@
 import {applyEndingWords,inheritedEndingWords,isConfirmedEndings,isEndingRequests} from './production-ending-copy';
-import {panelSpokenReadings,readSpokenAnswers,recoverReadingSources,spokenReaderDigest,spokenReaderMessage,spokenTeachingComparison} from './production-spoken-readback';
+import {panelSpokenReadings,readSpokenAnswers,editorSpokenReadback,recoverReadingSources,spokenReaderDigest,spokenReaderMessage,spokenTeachingComparison} from './production-spoken-readback';
 import {firstCopySchemaForModel} from './production-first-copy';
 import Ajv from 'ajv';
 import {creatorEditingAdvisories,creatorEditingFacts} from './creator-edit-calibration';
@@ -151,6 +151,26 @@ assert.deepEqual(spokenReaderMessage(spoken),[{group:1,lines:['Rakam dekat ikut 
  assert.deepEqual(readSpokenAnswers(reply,script,true,'three-layers-v3'),[{unit_id:script[0].unit_id,heard}]);
  assert.deepEqual(readSpokenAnswers(JSON.stringify([{group:1,heard}]),script,true,rule)[0].protectedSpans,[]);
  assert.notEqual(spokenReaderDigest(script,rule),spokenReaderDigest([{...script[0],lines:script[0].lines.toReversed()}],rule));
+ const v5='three-layers-v5';
+ const message=spokenReaderMessage([...script,...script],v5);
+ const expected={transcript:'Pada kotak dan botol.\nTengok bunganya, bukan warna pink saja. Corak itu sama.',choices:[[[1]],[[2,3],[4]]]};
+ assert.deepEqual(message,[{group:1,...expected},{group:2,...expected}],'each group has one continuous transcript and a local, text-free locator');
+ assert.deepEqual(readSpokenAnswers(reply,script,true,v5),selected,'the numeric choices still protect the exact spoken words');
+ assert.notEqual(spokenReaderDigest(script,v5),spokenReaderDigest(script,rule));
+ const echo='Botol itu, botol itu, botol itu masih kelihatan.';
+ const repeated=[{unit_id:'repeated',lines:[{narration:echo}]}];
+ const chosen=readSpokenAnswers(JSON.stringify([{group:1,heard,notice_choices:[{choice:3,words:[1,2]}]}]),repeated,true,v5)[0];
+ const basis=[{sentences:[echo]}];
+ assert.deepEqual(editorSpokenReadback(chosen,basis,v5).noticed,[{line:1,sentence:1,words:[5,6],quote:'botol itu'}]);
+ assert.deepEqual(editorSpokenReadback(chosen,basis,rule).noticed,['botol itu'],'an archived reader uses its original editor projection');
+ // Green Makes T: the two surfaces are visible before the narration explains what the buyer can check.
+ const visible='Gelas tu mula-mula didekatkan ke bibir, tapi bila gelas beralih ke tepi, baru nampak semula bibir yang berkilat bersama rim gelas.';
+ const purpose='Dua bahagian itulah yang pembeli boleh perhatikan untuk cari kesan warna,';
+ const boundary='tapi tangan menutup bahagian yang mungkin bersentuh, jadi kita tak boleh pastikan gelas kena bibir atau warna berpindah.';
+ const green={unit_id:'U03',lines:[{narration:visible+' '+purpose+' '+boundary}]};
+ const greenRead=readSpokenAnswers(JSON.stringify([{group:1,heard:'我会等露出唇面和杯沿，让人找是否留色。',notice_choices:[4]}]),[green],true,v5)[0];
+ assert.deepEqual(editorSpokenReadback(greenRead,[{sentences:[visible,purpose+' '+boundary]}],v5).noticed,
+  [{line:1,sentence:2,words:[1,11],quote:purpose}],'the buyer’s observation purpose reaches the editor separately from the objects and the claim limit');
 }
 // Same words can be reviewed twice. Only the sealed answer from this review's blind request belongs on its board.
 {
@@ -175,6 +195,13 @@ assert.deepEqual(spokenReaderMessage(spoken),[{group:1,lines:['Rakam dekat ikut 
  assert.equal(recoverReadingSources(editorialTask as never,reviewKey,transcript).length,2);
  const newer={...editorialTask,input:{...task.input,blueprintGeneration:{spokenReview:'three-layers-v4'}}};
  assert.notEqual(spokenReaderDigest(transcript,'three-layers-v4'),editorialDigest);
+ const v4Digest=spokenReaderDigest(transcript,'three-layers-v4');
+ assert.equal(v4Digest,'dc9d432e9600b8d5ef47e182570bbe6f85f013fd009c779ffa7744e3d6817183');
+ const v5Task={...newer,input:{...task.input,blueprintGeneration:{spokenReview:'three-layers-v5'}}};
+ assert.equal(recoverReadingSources({...v5Task,effects:{[epoch+'blind-spoken:'+v4Digest]:task.effects[key]}} as never,reviewKey,transcript).length,0,
+  'a new continuous reading cannot use an earlier indexed reading as its original verdict');
+ const v5Key=epoch+'blind-spoken:'+spokenReaderDigest(transcript,'three-layers-v5');
+ assert.equal(recoverReadingSources({...v5Task,effects:{[v5Key]:task.effects[key]}} as never,reviewKey,transcript).length,2);
  assert.equal(recoverReadingSources(newer as never,reviewKey,transcript).length,2,'an already sealed v4 free read remains readable');
  assert.equal(recoverReadingSources({...editorialTask,effects:task.effects} as never,reviewKey,transcript).length,0);
  const sources=recoverReadingSources(task as never,reviewKey,transcript);

@@ -98,9 +98,15 @@ const host=createServer(async(req,res)=>{
    let tool:{name:string;args:Record<string,unknown>}|undefined;
    if(draftAttempt.projected){
     assert.equal(data.firstCopyGroups[0].group,1);
-    assert.match(data.goal,/短镜头按什么选/);
+    if(draftAttempt.projected==='save'){
+     const system=body.messages.filter(m=>m.role==='system').map(m=>m.content).join('\n');
+     assert.match(data.goal,/下一条怎么拍，由听的人用自己的话复述/);
+     assert.match(system,/把执行镜头的说明放进画面安排/);
+     assert.doesNotMatch(system,/按 narrationBrief 本组的拍摄选择写口播/);
+    }else assert.match(data.goal,/短镜头按什么选/);
     assert.match(data.deliveryRequirements.instructions,/只有制作任务明确要求口播报出时/);
     const saveTool=body.tools?.find(tool=>tool.function.name==='revise_clipmentor_analysis');
+    assert.equal(saveTool?.function.description.includes('directions for the editor in phases[].picture'),draftAttempt.projected==='save');
     assert.match(saveTool?.function.description??'',/label_choice: For a named demonstration.*chosen sentence/);
     assert.doesNotMatch(JSON.stringify([data.goal,data.revisitPlanning,data.teachingPresentation,data.creatorEditRubric,
       data.sourceObservationPlan,data.narrationBrief?.instruction,data.selectionAdviceInstruction,
@@ -930,7 +936,8 @@ try{
   unit.revisit_purpose='让买家看清刷子在鼻侧的位置。';
   const task=await taskFor('projected-first-copy-'+projected,doc,0,'exemplar-v1');
   const originalRevision=task.projectRevision;
-  task.input.blueprintGeneration={qualityRules:'v1',revisitPolicy:'picture-phases-v1'};
+  task.input.blueprintGeneration={qualityRules:'v1',revisitPolicy:'picture-phases-v1',
+   ...(projected==='save'?{spokenReview:'three-layers-v5'}:{})};
   await productionTaskStore.save(task);
   draftAttempt={projected,receipts:[],...(projected==='superseded'?{async concurrentSave(){
    const stored=await loadOfflineStoredProject(task.projectId);
@@ -1546,6 +1553,11 @@ try{
    delete (publication.creator_checks as {suggestions?:string[]}).suggestions;
    assert.equal(normalized.groups[0].spoken_edits![0].quote,'Dia gerakkan berus.');
    assert(panelNarrationPublication(doc,layerTask,digest,requirements).independentNarrationAnswers.length);
+   const nextEdition=structuredClone(layerTask);
+   nextEdition.input.blueprintGeneration!.spokenReview='three-layers-v5';
+   assert.equal(teachingBaselineSource(doc,nextEdition,[]).creatorWorksheet?.replayEditing,true);
+   assert.throws(()=>panelNarrationPublication(doc,nextEdition,digest,requirements),/human_blueprint_narration_receipt_missing/,
+    'the prior editorial verdict cannot qualify a new whole-group listening contract');
    const edits=readNotes([{...mark,kind:'repeat',reason:'前句已经交代位置，这里又念了一遍动作。'}]);
    assert.equal(teachingRepairWork({...visual.review,creator_checks:edits},true,[],'three-layers-v2').issues.at(-1)!.key,
     markedGroup.unit_id+':spoken_edit:'+wrongId+':1:0');
@@ -1666,6 +1678,14 @@ try{
   const compareSource=teachingBaselineSource(doc,task,[]);
   assert.deepEqual(compareSource.approvedPictures?.groups.map(group=>group.confirmedDecisionId),[decision]);
   const authorData=await productionAuthorTaskData({...task,stage:'blueprint'},doc,{policy:null,references:[]});
+  const listenerData=await productionAuthorTaskData({...task,stage:'blueprint',input:{...task.input,
+   panelDelivery:{...task.input.panelDelivery!,firstGlanceWriting:true},
+   blueprintGeneration:{...task.input.blueprintGeneration!,visualReview:'candidate-frames-v1',spokenReview:'three-layers-v5'}}},doc,{policy:null,references:[],firstCopy:true});
+  const listenerGroup=listenerData.narrationBrief?.groups.find(group=>group.unit_id===ledger.units[0].unit_id);
+  assert(listenerGroup&&'requiredRelationship' in listenerGroup);
+  assert.equal(listenerGroup.requiredRelationship,'说明刷头离开后，观众据近景能判断鼻侧色痕。');
+  assert.deepEqual(listenerData.selectionAdvice&&'approvedPictures' in listenerData.selectionAdvice
+   ?listenerData.selectionAdvice.approvedPictures:undefined,compareSource.approvedPictures);
   assert.deepEqual(authorData.selectionAdvice&&'approvedPictures' in authorData.selectionAdvice
    ?authorData.selectionAdvice.approvedPictures:undefined,compareSource.approvedPictures);
   calls=[];

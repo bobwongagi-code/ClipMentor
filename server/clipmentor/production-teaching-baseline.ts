@@ -2,8 +2,8 @@ import {teachingSourceEvidence} from '../../src/clipmentor/teaching-source-evide
 export {teachingSourceEvidence} from '../../src/clipmentor/teaching-source-evidence';
 import {teachingLayerQuestions,teachingWindowIntersection} from '../../src/clipmentor/teaching-layers';
 import {inheritedEndingWords} from './production-ending-copy';
-import {type SpokenReadingSource,readingSources,recoverReadingSources,spokenReviewGroups,spokenReaderDigest,readSpokenGroups,spokenTeachingComparison,spokenComparisonInstruction,editorialComparisonInstruction,replayEditingInstruction,spokenEndingInstruction} from './production-spoken-readback';
-import {usesCreatorRubric,usesThreeTeachingLayers,usesBoundTeachingWindows} from './production-generation';
+import {type SpokenReadingSource,readingSources,recoverReadingSources,spokenReviewGroups,spokenReaderDigest,readSpokenGroups,editorSpokenReadback,spokenTeachingComparison,spokenComparisonInstruction,editorialComparisonInstruction,replayEditingInstruction,groupReplayEditingInstruction,spokenEndingInstruction} from './production-spoken-readback';
+import {usesCreatorRubric,usesThreeTeachingLayers,usesBoundTeachingWindows,usesReplayEditing} from './production-generation';
 import {supplementalWholeFilmFinding} from '../../shared/clipmentor-review-feedback';
 import {creatorAnalogyEvidenceIssues,creatorBlueprintFacts,assertEditorMarkKinds,retainListenerCues,creatorSpokenSentences,creatorSpokenParts,creatorNarrationRelationships,creatorRelationshipGaps,creatorRubricFindings,creatorReviewWorksheet,reviewWorksheetQuestions,readCreatorChecks,creatorReviewIssues,hasBoundCreatorRejection,type BoundarySourceOption,type CreatorChecks} from './production-creator-quality';
 import {productionWorkDeadline} from './production-shared-clock';
@@ -238,7 +238,7 @@ export function teachingBaselineSource(doc: ProjectDoc, task: ProductionTask, re
   ...(strictQuality?{strictQuality:true as const}:{}),
   ...(task.input.panelDelivery?.creatorQuality==='v1'?{creatorWorksheet:creatorReviewWorksheet(doc,reviewNarration,new Set(evidence.map(item=>item.id)),
    task.input.openingComparison?.results,creatorNarrationRelationships(confirmedDecisions),usesCreatorRubric(task.input),
-   task.input.panelDelivery.creatorReference?.originalSha256===analysis.source.sourceContentHash,compareConfirmedTeaching,blindSpoken,usesCreatorRubric(task.input)&&usesBoundTeachingWindows(spokenRule)?'three-layers-v2':threeLayers,spokenRule==='three-layers-v4')}:{}),
+   task.input.panelDelivery.creatorReference?.originalSha256===analysis.source.sourceContentHash,compareConfirmedTeaching,blindSpoken,usesCreatorRubric(task.input)&&usesBoundTeachingWindows(spokenRule)?'three-layers-v2':threeLayers,usesReplayEditing(spokenRule))}:{}),
   ...(reviewNarration?{narrationTargets:finalNarrationTargets(doc,baseline,requireFirstGlance,strictQuality,usesBoundTeachingWindows(spokenRule)),...(selectionRationale.length?{selectionRationale}:{})}:{}),
   ...(revisitPlans.length?{revisitPlans}:{}),
   ...(task.input.panelDelivery?.selectionPolicy==='v1'?{selection:{
@@ -356,7 +356,8 @@ function narrationReviewSubject(task:ProductionTask,targets:NonNullable<Baseline
  requirementsDigest:string|undefined,{purpose,task:brief,feedback}=teachingReviewContext(task),timingRisks?:ReturnType<typeof teachingReplayRisks>,
  creatorWorksheet?:ReturnType<typeof creatorReviewWorksheet>,revisitPlans?:BaselineSource['revisitPlans']){
  return digestValue({targets,teaching,requirementsDigest,purpose,brief,feedback,sourceCriteria:task.input.doneCriteria,
-  ...(timingRisks?{timingRisks}:{}),...(creatorWorksheet?{creatorWorksheet}:{}),...(revisitPlans?{revisitPlans}:{})});
+  ...(timingRisks?{timingRisks}:{}),...(creatorWorksheet?{creatorWorksheet}:{}),
+  ...(creatorWorksheet?.replayEditing&&task.input.blueprintGeneration?.spokenReview==='three-layers-v5'?{spokenReview:'three-layers-v5'}:{}),...(revisitPlans?{revisitPlans}:{})});
 }
 
 type SubmittedTeachingFrame={unit:string;seconds?:number;contextOnly?:true;lineIds?:readonly string[]};
@@ -1524,15 +1525,8 @@ export async function checkTeachingBaseline(task:ProductionTask,stage:StageConte
  const teachingComparison=(heard||worksheet?.threeLayers)?spokenTeachingComparison((worksheet?.copy??[]).filter(group=>group.narrated||worksheet?.threeLayers).map(group=>({...group,
   decision:modelSource.units.find(unit=>unit.unit_id===group.unit_id)?.teaching_selection?.creator_quality?.confirmed_decision_id})),heard??[],modelSource.approvedPictures?.groups,worksheet?.threeLayers,modelSource.confirmedDecisions):undefined;
  const lineSources=boundarySourceOptions(modelSource,visuals?.frames);
- const spokenReadback=heard?.map(({unit_id,heard,protectedSpans})=>{
-  if(!protectedSpans?.length)return {unit_id,heard};
-  const lines=lineSources?.find(group=>group.unit_id===unit_id)?.lines;
-  const noticed=protectedSpans.flatMap(span=>{
-   const words=lines?.[span.line-1]?.sentences[span.sentence-1];
-   return words?[words.slice(span.start,span.end)]:[];
-  });
-  return {unit_id,heard,...(noticed.length?{noticed}:{})};
- });
+ const spokenReadback=heard?.map(reading=>editorSpokenReadback(reading,
+  lineSources?.find(group=>group.unit_id===reading.unit_id)?.lines,task.input.blueprintGeneration?.spokenReview));
  const modelInput={...baselineReviewInput(modelSource),...(lineSources?{lineSources}:{}),...(spokenReadback?{spokenReadback}:{}),...(teachingComparison?{teachingComparison}:{}),
   ...(worksheet?.threeLayers?{approvedPictures:undefined}:{})};
  const retainedWhole=scope?retainedWholeFilm(source,scope):undefined;
@@ -1545,8 +1539,9 @@ export async function checkTeachingBaseline(task:ProductionTask,stage:StageConte
    ...(retainedWhole.status==='unresolved'?{retainedWholeNote:'整片还有送审范围外的组待核。本轮只审所列组，整片沿用待核原判。'}:{})}
    :source.pointReview?{wholeFilmBindingRequired:true}:{})}:modelInput;
  const poster=modelSource.invitationPicture?await authorSelfCheckMessage('这是本任务新建联片尾的合作海报，用来核对可见事实。哪些条件要念出，请对照任务的口播要求。',modelSource.invitationPicture,stage.signal):undefined;
+ const editingInstructions=task.input.blueprintGeneration?.spokenReview==='three-layers-v5'?groupReplayEditingInstruction:replayEditingInstruction;
  const pictureMessage:UserContent|undefined=visuals||poster?[
-  {type:'text',text:(worksheet?.replayEditing?replayEditingInstruction:'')+'先看本版实际画面和马来语口播。'+JSON.stringify(modelSource.narrationTargets?.map(({unit_id,lines})=>({
+  {type:'text',text:(worksheet?.replayEditing?editingInstructions:'')+'先看本版实际画面和马来语口播。'+JSON.stringify(modelSource.narrationTargets?.map(({unit_id,lines})=>({
    unit_id,lines:lines.map(({line_id,narration})=>({line_id,narration})),
   })))+'。每张图片紧跟本图的编号、所属组和原片位置。引用时对照该图的可见对象。'},
   ...(visuals?.frames??[]).flatMap((frame,index)=>[
@@ -1578,7 +1573,7 @@ export async function checkTeachingBaseline(task:ProductionTask,stage:StageConte
     +(lineSources?' 第三问 evidence_boundary 判 ok 时，按 lineSources 中本组的行顺序交 source_choices 二维数组，每行一个数组。逐行读 sentences，数组内每个句子对应一个整数，从 1 开始选本行 choices 中能支持该句的一项。多句可选同一项。整组证据通过时不用再写第三项的 line_id。有一处缺依据就判 fix，line_id 点名该行并说明哪句话无据；看不清可判 unresolved。这两种情况无需重复选依据。拍摄建议可引对应原片作示例，无须声称建议的动作已发生。纯画面组没有口播行。':'')
     +(!worksheet?.threeLayers&&modelSource.creatorWorksheet?.questions.teaching_readback&&!heard?' 逐组另答 teaching_readback，和关系句、事实边界分开判。先只读本版马来语和实际附图，在 answer 复述她怎么拍、哪张图中哪个可见动作或对象让观众看懂什么、达人下条具体改哪一个镜头决定。再用 approvedPictures 中本组确认稿的画面、原句和事实边界核对具体程度。分别指出现行马来语哪一句教了这个取舍、哪张附图支撑它。能从画面猜出来的拍法不能补足口播中缺掉的教学判断；遮住备注后，若口播只指挥达人做动作，读不出原作者按什么条件选镜，在 teaching_readback 指出少教的选择；若选择已讲清，仅叙述人称不合适，留在 copy_form。把斜侧构图讲成转脸过程时，核对所引连续画面。仅靠看图就能读懂的辅助细节仍可由画面交代。只提主题、泛称动作或只有关系词，漏掉具体拍法时判 fix 并指出本组实际句子或窗口及少教的判断。没有实际图可支持复述时判 unresolved。允许达到同等教学用途的不同措辞和同源画面。此项是独立读者判断，供用户抽查。':'')
     +(heard&&!scope&&worksheet?.endings?.length?' film 另答 ending_speech。'+spokenEndingInstruction:'')
-    +(heard?' whole_film.alternative 有备选时只填一条简短字符串，没有备选按现有约定填 null。片尾口播的授权问题在 ending_speech 核对，不改变整片教学选题。各组另答 teaching_readback。'+spokenComparisonInstruction+(task.input.blueprintGeneration?.spokenReview==='three-layers-v3'?editorialComparisonInstruction:worksheet?.replayEditing&&!pictureMessage?replayEditingInstruction:'')+(worksheet?.threeLayers?' 只有复审明确纠正了封存复述中的某个理解，才在 teaching_readback 写 corrects_readback=true，选出依据的本组 line_id，并在 answer 用白话说明哪里理解不同和原句实际怎么说。只发现稿子比确认稿少教了一步，而首次读者也没听出这一步，属于意见一致。补充画面、措辞不同、退回稿件都不能单独算作纠正读者。 有 required_relationship 的组，关系需在本组马来语正文讲清；听到关系还须另判能否复述具体决定。':'')+' spokenReadback 是未见附图、原稿和作者问卷时封存的口播复述。以它为起点核对现行马来语和实际画面；有同源确认稿时对照具体拍摄选择。若读者只听出产品用法或拍摄命令、漏掉选镜依据，把缺口落到 teaching_readback 和本组原句。若复述有误可引本版口播原句说明；不得用后见的画面或确认稿代填听到的内容。先有可信拍摄选择，再独立判画面是否支持，尤其区分结果构图与实际运动。':'')
+    +(heard?' whole_film.alternative 有备选时只填一条简短字符串，没有备选按现有约定填 null。片尾口播的授权问题在 ending_speech 核对，不改变整片教学选题。各组另答 teaching_readback。'+spokenComparisonInstruction+(task.input.blueprintGeneration?.spokenReview==='three-layers-v3'?editorialComparisonInstruction:worksheet?.replayEditing&&!pictureMessage?editingInstructions:'')+(worksheet?.threeLayers?' 只有复审明确纠正了封存复述中的某个理解，才在 teaching_readback 写 corrects_readback=true，选出依据的本组 line_id，并在 answer 用白话说明哪里理解不同和原句实际怎么说。只发现稿子比确认稿少教了一步，而首次读者也没听出这一步，属于意见一致。补充画面、措辞不同、退回稿件都不能单独算作纠正读者。 有 required_relationship 的组，关系需在本组马来语正文讲清；听到关系还须另判能否复述具体决定。':'')+' spokenReadback 是未见附图、原稿和作者问卷时封存的口播复述。以它为起点核对现行马来语和实际画面；有同源确认稿时对照具体拍摄选择。若读者只听出产品用法或拍摄命令、漏掉选镜依据，把缺口落到 teaching_readback 和本组原句。若复述有误可引本版口播原句说明；不得用后见的画面或确认稿代填听到的内容。先有可信拍摄选择，再独立判画面是否支持，尤其区分结果构图与实际运动。':'')
     +(source.confirmedDecisions?' confirmedDecisions 是本次编辑确认的教学决定。顶层 confirmed_teaching_checks 每项返回 {id:confirmedDecisionId,status:covered/missing,reason,unit_id?,point_id?,evidence_id?}。covered 要选择实际讲到该决定的现行点和本点的原片证据。只出现相关画面、属于同一商品，或者藏在备注中时标 missing。missing 说明切实漏掉的教学决定，不要求特定用词或旧窗口。':'')
     +' 引用协议 selection-v1：输出 reference_protocol:"selection-v1"。选已有 point_id、source_evidence_id、evidence_id、line_id 和 baseline_criterion.field。不要输出 question_quote、source_quote、quote 或 baseline_criterion.quote，宿主从本版材料按编号还原。判断和理由仍按以上要求。没有可引落点的实质遗漏仍可只说明缺失和相应判据。'
     +(visuals&&!worksheet?.threeLayers?' 先看对应附图与本版马来语，自己说明这组教哪一个拍摄决定、下条会改什么，再用作者说明核对证据。picture_support 的 ok 或 fix 都要同时填 JSON 字段 frame_index，选一张本组直接支持或反证的附图编号，使用整数。该条的结构为 {question:"picture_support",status:"ok"|"fix",answer:具体可见对象,frame_index:整数}。frame_index 与 answer 同级。注意入点是否已出现口播所讲的对象，示范镜头不能充当结果画面。缺图、静帧不足以确认切点时判 unresolved，依据只到实际能看到的画面。句数和措辞属于随稿表达意见，只在 copy_form 说明，不据此更改教学和画面判决。':'')

@@ -20,7 +20,7 @@ export function teachingWindowIntersection(first:readonly [number,number],second
 
 /** Source windows and limits are read from the selected point, never re-entered by the author. */
 export function groupTeachingLayers(baseline:SourceBreakdown,unit:SourceBreakdown['units'][number],
-  visible?:ReadonlyMap<string,readonly [number,number]>){
+  visible?:ReadonlyMap<string,readonly [number,number]>, forPicturePlan=false){
   const selected=new Set(unit.coverage.filter(item=>item.treatment!=='omit').map(item=>item.point_id));
   const points=baseline.points.filter(point=>selected.has(point.point_id));
   const differences=points.flatMap(point=>{
@@ -41,7 +41,7 @@ export function groupTeachingLayers(baseline:SourceBreakdown,unit:SourceBreakdow
         if(overlap&&!windows.some(([a,b])=>a===overlap[0]&&b===overlap[1]))windows.push(overlap);
       }
     }
-    return [{method:basis.method,comparison:basis.category_comparison,product:basis.selling_point,
+    return [{...(forPicturePlan?{point_id:point.point_id,mustCapture:basis.must_capture,claimLimit:basis.claim_limit}:{}),method:basis.method,comparison:basis.category_comparison,product:basis.selling_point,
       effect:basis.connection,windows}];
   });
   const segmentIds=new Set([...unit.original_segment_ids,...unit.explanation_segment_ids]);

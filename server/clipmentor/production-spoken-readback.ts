@@ -1,4 +1,4 @@
-import {type ProductionGeneration,usesThreeTeachingLayers} from './production-generation';
+import {type ProductionGeneration,usesReplayEditing,usesThreeTeachingLayers} from './production-generation';
 import type {AgentRunRecord} from '../../src/persist/agentRuntimeTypes';
 import {hasReaderDecision} from '../../src/clipmentor/teaching-layers';
 import {creatorSpokenParts,creatorSpokenSentences,spokenEditRange,type CreatorConfirmedReference} from './production-creator-quality';
@@ -20,7 +20,14 @@ const spokenReaderTask='你是第一次接触这些口播的达人。只根据�
 export const spokenReaderInstruction=spokenReaderTask+'只返回 JSON 数组，每组一项 {group:序号,heard:"复述"}。';
 export const spokenComparisonInstruction='对照每组的 heard（封存复述）、current（这次实际听到的原句）和 confirmed（如有，同源人审原句）。逐条找出确认稿教过的拍摄选择，例如按什么条件选镜、镜头怎样组织、构图能让人判断什么。用当前口播原句核对各项是否仍能学到。听者自己补的做法、在附图中猜到的动作不能给口播加分。一个选择讲清不能替另一个选择得分。在 teaching_readback 的理由写明保住和丢掉的具体选择。遗漏影响下一条怎么拍时判 fix；有证据的等价表达可通过。画面另核，单帧能证明构图，运动要有过程证据。';
 export const editorialComparisonInstruction='结合本组完整口播和实际画面，检查去掉某句会少学什么。只剩动作顺序、听者仍不知道为什么这样选镜，点名缺少的判断和原句，判 fix。能听懂具体取舍时保留必要的指路、过渡和关系句；有重复或听起来像念分镜，在本组 teaching_readback.answer 指出具体措辞及原因，作为表达建议，不改变已听懂的拍法判定。通读本次所审的教学组开头。若连续几组都在报镜头再补用途，把听起来重复的原句举在对应组，说明其中哪处拍法仍值得保留。只送一组就只评本组。片级 suggestions 如有，整份最多三条。';
-export const replayEditingInstruction='封存复述只判教会了什么。你另担当随画面听稿的编辑，在各教学组的 creator_checks.groups 项返回 spoken_edits 数组。对着 lineSources 本行的实际附图与马来语边看边读，只标两种位置：notice 是点醒了容易忽略的参照、区别或归属；repeat 是删去或压掉这句话仍知道看哪里、怎么判断，只重念眼前动作或上一句。先把疑似多余的半句静音，连读前后两句并看图：如果下一句已讲清认什么、怎么认，前一句只是报同框，就单独点出前一句。要在该帧出现时仍知道看哪里。后文会解释，不能替代当下的指路。去掉后只剩半个对照、会误认对象、顺序或判断依据时，保留原话。若两句在说同件事，先对照首次听者在 noticed 选出的原话。保住当时的提醒，再看相邻那句是否仍有独立作用。组内可以同时有点睛句和重复句。保留解释为什么要看、所能判断的买家疑问和无法证实的边界。两个定格只证明各自时点的构图，把中间全程说成一样要另核连续画面。两种都可空，没把握不要求改。每处写 {line:本组第几行,sentence:本行第几句,part:该句第几小句（只在选小句时填）,kind:"notice"或"repeat",reason:具体中文理由}，序号从 1 开始，以 lineSources.sentences 分句为准。lineSources.clauses 给出有多个小句的句子编号和小句清单。repeat 只选理由覆盖的文字。有多个小句时用 part。若同一小句还有须保留的判断，可改用 words:[全句第一个要改的词序号,最后一个要改的词序号]，按空格分词，从 1 开始，两种选法择一。无法精确指出就保留。无图的组交空数组。只选本行有实际配图的位置。表达重复用 repeat 单独点名，教学、选题和事实仍按各自依据判。';
+const editMarkFormat='每处写 {line:本组第几行,sentence:本行第几句,part:该句第几小句（只在选小句时填）,kind:"notice"或"repeat",reason:具体中文理由}，序号从 1 开始，以 lineSources.sentences 分句为准。lineSources.clauses 给出有多个小句的句子编号和小句清单。repeat 只选理由覆盖的文字。有多个小句时用 part。若同一小句还有须保留的判断，可改用 words:[全句第一个要改的词序号,最后一个要改的词序号]，按空格分词，从 1 开始，两种选法择一。无法精确指出就保留。无图的组交空数组。只选本行有实际配图的位置。表达重复用 repeat 单独点名，教学、选题和事实仍按各自依据判。';
+export const replayEditingInstruction='封存复述只判教会了什么。你另担当随画面听稿的编辑，在各教学组的 creator_checks.groups 项返回 spoken_edits 数组。对着 lineSources 本行的实际附图与马来语边看边读，只标两种位置：notice 是点醒了容易忽略的参照、区别或归属；repeat 是删去或压掉这句话仍知道看哪里、怎么判断，只重念眼前动作或上一句。先把疑似多余的半句静音，连读前后两句并看图：如果下一句已讲清认什么、怎么认，前一句只是报同框，就单独点出前一句。要在该帧出现时仍知道看哪里。后文会解释，不能替代当下的指路。去掉后只剩半个对照、会误认对象、顺序或判断依据时，保留原话。若两句在说同件事，先对照首次听者在 noticed 选出的原话。保住当时的提醒，再看相邻那句是否仍有独立作用。组内可以同时有点睛句和重复句。保留解释为什么要看、所能判断的买家疑问和无法证实的边界。两个定格只证明各自时点的构图，把中间全程说成一样要另核连续画面。两种都可空，没把握不要求改。'+editMarkFormat;
+export const groupReplayEditingInstruction='封存复述回答达人学到了什么。'
+  +'现在随图听本组完整口播，从第一句连到最后一句，判断哪半句在它响起时有用。在 creator_checks.groups 的 spoken_edits 标 notice（点醒了容易遗漏的参照、区别或归属）或 repeat。'
+  +'发现两处用不同说法回答同一个问题时，把可疑的半句静音，按原顺序再听整组。对象或动作可由当时清楚的画面交代。若本组选题要教一种关系或观察用途，只有余下的马来语口播仍讲清同一层意思，才可把它标为 repeat。理由写明余下哪句话仍讲清了它；看见对象、听到结果尚未证实，都未必听懂为什么要看。'
+  +'首次认出对象、第一次解开买家疑问、反应发生的先后、事实的限度，以及理解下一句所需的提示，都可能值得留下。后文才揭晓的答案不能代替此刻的指路；提出疑问和真正答出它各有作用。'
+  +'首读复述和 noticed 保留听者用到的原话，另一半是否多余须结合这段画面另判。'
+  +'单帧只证明该时点，连续过程须有连续证据。遣词若另加了说话时机、语气或确定程度，在 evidence_boundary 核该行的画面、屏字或已听核的声音，指出证据能支持到哪一层。每组可同时有点醒处和重复处，也可以都空。'+editMarkFormat;
 export const spokenEndingInstruction='分别核对两种受众的实际邀请。海报能证明条件真实。新增口播商业条件还须能指到本任务明确要求念出的原话。只要求展示就额外念出，ending_speech 判 fix；明确要求口播且有材料支持，允许报出。';
 
 export function spokenTeachingComparison(groups:readonly (SpokenGroup & {decision?:string})[],
@@ -39,7 +46,7 @@ export function spokenTeachingComparison(groups:readonly (SpokenGroup & {decisio
 }
 
 function readerPhrases(group:SpokenGroup){
-  return group.lines.flatMap((line,lineIndex)=>creatorSpokenSentences(line.narration).flatMap((sentence,sentenceIndex)=>
+  return group.lines.map((line,lineIndex)=>creatorSpokenSentences(line.narration).map((sentence,sentenceIndex)=>
     creatorSpokenParts(sentence).map((text,index)=>{
       const [start,end]=spokenEditRange(sentence,{part:index+1});
       return {text,span:{line:lineIndex+1,sentence:sentenceIndex+1,start,end}};
@@ -47,8 +54,13 @@ function readerPhrases(group:SpokenGroup){
 }
 
 export function spokenReaderMessage(groups:readonly SpokenGroup[],rule?:ProductionGeneration['spokenReview']) {
+  if(rule==='three-layers-v5')return groups.map((group,index)=>{
+    let choice=0;
+    const choices=readerPhrases(group).map(line=>line.map(sentence=>sentence.map(()=>++choice)));
+    return {group:index+1,transcript:group.lines.map(line=>line.narration).join('\n'),choices};
+  });
   if(rule==='three-layers-v4')return groups.map((group,index)=>({group:index+1,
-    phrases:readerPhrases(group).map(({text,span},i)=>({line:span.line,choice:i+1,text}))}));
+    phrases:readerPhrases(group).flat(2).map(({text,span},i)=>({line:span.line,choice:i+1,text}))}));
   return groups.map((group,index)=>({group:index+1,lines:group.lines.map(line=>line.narration)}));
 }
 
@@ -56,10 +68,11 @@ export type SpokenReadingSource={unit_id:string; effectKey:string; ordinal:numbe
 
 export function spokenReaderDigest(groups:readonly SpokenGroup[],rule?:ProductionGeneration['spokenReview']){
   return digestValue({instruction:readerInstruction(rule),message:spokenReaderMessage(groups,rule),units:groups.map(group=>group.unit_id),
-    ...(rule==='three-layers-v4'?{lines:groups.map(group=>group.lines.map(line=>line.narration))}:{})});
+    ...(usesReplayEditing(rule)?{lines:groups.map(group=>group.lines.map(line=>line.narration))}:{})});
 }
 
 function readerInstruction(rule:ProductionGeneration['spokenReview']){
+  if(rule==='three-layers-v5')return spokenReaderTask+'先将每组 transcript 当作一段话连续读完，独立复述。若有让你留意到原本会错过的提示，读完再看 choices：按原稿每行、每句、每个小句的次序列出可选编号。在 notice_choices 选真正用到的编号；只有几个词起作用时可填 {choice:编号,words:[小句首词序号,末词序号]}，按空格从 1 数。没听出就留空。只返回 JSON 数组，每组一项 {group:序号,heard:"首次复述",notice_choices:[所选编号]}。';
   if(rule==='three-layers-v4')return spokenReaderTask+'按顺序读每组的马来语小句，先独立复述。如果某处确实让你留意到原本会错过的东西，在本组 notice_choices 选它的 choice 序号。只选亲自听出的提示。若只有其中几个词起作用，可以填 {choice:序号,words:[小句首词序号,末词序号]}，按空格从 1 数。没有就留空数组，毋须凑数。只返回 JSON 数组，每组一项 {group:序号,heard:"首次复述",notice_choices:[所选序号]}。';
   return rule==='three-layers-v3'?spokenReaderInstruction:previousReaderInstruction;
 }
@@ -116,7 +129,7 @@ export function panelSpokenReadings(task:ProductionTask,runs:readonly AgentRunRe
 
 function selectedReaderSpans(group:SpokenGroup,selections:unknown):ProtectedSpokenSpan[] {
   if(!Array.isArray(selections))return [];
-  const phrases=readerPhrases(group);
+  const phrases=readerPhrases(group).flat(2);
   const spans:ProtectedSpokenSpan[]=[];
   for(const selection of selections){
     const choice=typeof selection==='number'?selection:selection?.choice;
@@ -142,8 +155,25 @@ export function readSpokenAnswers(text:string,groups:readonly SpokenGroup[],thre
     const item=rows.find(row=>row?.group===i+1);
     if(typeof item?.heard!=='string'||!item.heard.trim())throw Error('spoken_readback_group_missing');
     if(threeLayers&&!hasReaderDecision(item.heard))throw Error('spoken_readback_decision_missing');
-    return {unit_id:group.unit_id,heard:item.heard.trim(),...(rule==='three-layers-v4'?{protectedSpans:selectedReaderSpans(group,item.notice_choices)}:{})};
+    return {unit_id:group.unit_id,heard:item.heard.trim(),...(usesReplayEditing(rule)?{protectedSpans:selectedReaderSpans(group,item.notice_choices)}:{})};
   });
+}
+
+export function editorSpokenReadback(reading:SpokenReading,lines:readonly {sentences:readonly string[]}[]|undefined,rule:ProductionGeneration['spokenReview']){
+  const {unit_id,heard,protectedSpans}=reading;
+  const noticed=[];
+  for(const span of protectedSpans??[]){
+    const sentence=lines?.[span.line-1]?.sentences[span.sentence-1];
+    if(!sentence)continue;
+    const quote=sentence.slice(span.start,span.end);
+    if(rule==='three-layers-v5'){
+      // The same words can occur twice, even within one sentence. Pass the position the reader chose.
+      const first=(sentence.slice(0,span.start).match(/\S+/gu)?.length??0)+1;
+      const last=first+(quote.match(/\S+/gu)?.length??0)-1;
+      noticed.push({line:span.line,sentence:span.sentence,words:[first,last],quote});
+    }else noticed.push(quote);
+  }
+  return {unit_id,heard,...(noticed.length?{noticed}:{})};
 }
 
 /** A fresh, text-only reader. The later comparison can cite this receipt but cannot rewrite it. */
