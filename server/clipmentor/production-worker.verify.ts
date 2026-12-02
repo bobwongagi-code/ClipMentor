@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {spokenWritingDirection,productionPreviewFacts,productionAuthorTaskData,productionStageToolAllowed,loadProductionAuthorGuidance,executionMappingDiagnostic,productionGatewayDecisionArtifact,teachingRepairWork,wholeFindingLocatedInCopy,teachingSelectionWork} from './production-worker';
+import {spokenWritingDirection,productionPreviewFacts,productionAuthorTaskData,productionStageToolAllowed,loadProductionAuthorGuidance,executionMappingDiagnostic,productionGatewayDecisionArtifact,teachingRepairWork,wholeFindingLocatedInCopy,teachingSelectionWork,usesFirstCopyAuthor} from './production-worker';
 import {isValidAgentArtifactRecord} from '../../src/persist/agentRuntimeCodec';
 import {sha256Text} from '../../src/persist/agentRuntimeStore';
 import {projectDoc} from '../external-agent/offline-runtime.verify-fixtures';
@@ -19,6 +19,19 @@ import {isBoundCanvasReflow,assertCanvasReflowPreservation,prepareProductionCopy
 import {digestValue} from '../agent-runs/store-values';
 import type {ProductionTask,StageContext} from './production-task';
 import type {ProjectDoc} from '../../src/editor/types';
+{
+ const task={stage:'blueprint',repairs:0,feedbackUsed:0,input:{
+  humanBlueprintReview:true,panelDelivery:{},blueprintGeneration:{revisitPolicy:'picture-phases-v1'},
+ }} as unknown as ProductionTask;
+ const preselection={stage:'blueprint',groups:[{id:'U01'},{id:'U02'}]} as import('./production-teaching-repair-scope').TeachingRepairScope;
+ assert.equal(usesFirstCopyAuthor(task),true);
+ assert.equal(usesFirstCopyAuthor({...task,repairs:2},preselection),true,'a selection repair must still expose the numbered first-draft tool');
+ const existingCopy={...preselection,groups:preselection.groups.map(group=>({...group,draft:'saved'}))};
+ assert.equal(usesFirstCopyAuthor({...task,repairs:2},existingCopy),false);
+ assert.equal(usesFirstCopyAuthor({...task,repairs:2},{...preselection,stage:'copy_review'}),false);
+ assert.equal(usesFirstCopyAuthor({...task,feedbackUsed:1},preselection),false);
+}
+
 {
  const {default:excerpts}=await import('./fixtures/teaching-layer-receipt-excerpts.json');
  const saved=excerpts.cases[0].threeQuestionReview.groups[0];

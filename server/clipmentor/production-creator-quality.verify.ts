@@ -303,6 +303,33 @@ assert(blueprintRepairStopped({status:'blocked',error:'Error: creator_opening_me
    conclusion_line_id:line.id,analogy:{status:'fix',answer:'只看到和弱范例的做法不同。'}}],
  };
  assert.deepEqual(creatorReviewIssues(readCreatorChecks(verdict,worksheet)),[]);
+ const selection=creatorReviewWorksheet(known,false,registeredEvidence(known),undefined,undefined,true,false,false,false,'three-layers-v2');
+ const selectionVerdict=structuredClone(verdict);
+ selectionVerdict.film=selectionVerdict.film.filter(check=>creatorFilmQuestions.some(name=>name===check.question));
+ for(const group of selectionVerdict.groups){
+  Reflect.deleteProperty(group,'conclusion_line_id');
+  group.checks=group.checks.filter(check=>creatorGroupQuestions.some(name=>name===check.question));
+ }
+ const expandedSelection=structuredClone(selectionVerdict);
+ const extra={question:'evidence_boundary',status:'fix' as const,answer:'原片只能确认一位试闻者。'};
+ expandedSelection.groups[0].checks.push(extra);
+ assert.throws(()=>readCreatorChecks(expandedSelection,selection),/creator_review_criteria_invalid/,
+  'an unaddressed negative finding cannot turn into a clean selection pass');
+ const blockedSelection=readCreatorChecks(expandedSelection,selection,undefined,true);
+ assert.deepEqual(blockedSelection,readCreatorChecks(selectionVerdict,selection),
+  'an independently established selection rejection can retain valid scope despite an extra copy criterion');
+ const harmless=structuredClone(expandedSelection);
+ harmless.groups[0].checks.at(-1)!.status='ok';
+ assert.deepEqual(readCreatorChecks(harmless,selection),blockedSelection);
+ const missing=structuredClone(expandedSelection);
+ missing.groups[0].checks.shift();
+ assert.throws(()=>readCreatorChecks(missing,selection,undefined,true),/creator_review_criteria_invalid/);
+ const duplicate=structuredClone(expandedSelection);
+ duplicate.groups[0].checks.push(duplicate.groups[0].checks[0]);
+ assert.throws(()=>readCreatorChecks(duplicate,selection,undefined,true),/creator_review_criteria_invalid/);
+ const invented=structuredClone(expandedSelection);
+ invented.groups[0].checks.at(-1)!.question='invented_question';
+ assert.throws(()=>readCreatorChecks(invented,selection,undefined,true),/creator_review_criteria_invalid/);
  const withReadback=creatorReviewWorksheet(known,true,registeredEvidence(known),undefined,new Map(),true,true,true);
  assert.throws(()=>readCreatorChecks(verdict,withReadback),/creator_review_criteria_invalid/,
   'an old all-pass response cannot clear the new review without the independent readback');

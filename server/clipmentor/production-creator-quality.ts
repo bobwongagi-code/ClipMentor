@@ -433,7 +433,8 @@ function readCriteria<Q extends string>(value: unknown, questions: readonly Q[],
 }
 
 export function readCreatorChecks(value: unknown, input: ReturnType<typeof creatorReviewWorksheet>,
- boundaryOptions?:Array<{unit_id:string;lines:Array<{line_id:string;sentences:string[];choices:BoundarySourceOption[]}>}>): CreatorChecks {
+ boundaryOptions?:Array<{unit_id:string;lines:Array<{line_id:string;sentences:string[];choices:BoundarySourceOption[]}>}>,
+ selectionAlreadyRejected=false): CreatorChecks {
   const invalid = () => Error('creator_review_criteria_invalid');
   if (!row(value) || !Array.isArray(value.groups) || value.groups.length !== input.groups.length) throw invalid();
   const groups = value.groups;
@@ -447,7 +448,23 @@ export function readCreatorChecks(value: unknown, input: ReturnType<typeof creat
       const item = matches[0];
       if (matches.length !== 1 || !row(item)) throw invalid();
       const copy = input.copy?.find(group => group.unit_id === unit_id);
-      const checks = readCriteria(item.checks, questions.group,input.threeLayers?copy?.lines:undefined,input.layerVersion==='three-layers-v2');
+      let answers = item.checks;
+      // Copy-only answers are outside the selection questionnaire. An adverse
+      // answer may be set aside only when a bound selection rejection already blocks advancement.
+      if (input.layerVersion === 'three-layers-v2' && !input.copy
+        && Array.isArray(answers) && answers.length > questions.group.length) {
+        const asked = new Set<string>(questions.group);
+        const copyQuestions = new Set<string>(copyGroupQuestions);
+        const seen = new Set<string>();
+        for (const answer of answers) {
+          if (!row(answer) || typeof answer.question !== 'string' || seen.has(answer.question)
+            || (!asked.has(answer.question) && (!copyQuestions.has(answer.question) || !creatorAnswer(answer.answer)
+              || !(answer.status === 'ok' || selectionAlreadyRejected && (answer.status === 'fix' || answer.status === 'unresolved'))))) throw invalid();
+          seen.add(answer.question);
+        }
+        answers = answers.filter(answer => asked.has(answer.question));
+      }
+      const checks = readCriteria(answers, questions.group,input.threeLayers?copy?.lines:undefined,input.layerVersion==='three-layers-v2');
       const boundary=checks.find(check=>check.question==='evidence_boundary');
       if(input.layerVersion==='three-layers-v2'&&copy?.lines.length&&boundary?.status==='ok'){
         const options=boundaryOptions?.find(group=>group.unit_id===unit_id)?.lines;
@@ -496,7 +513,7 @@ export function readCreatorChecks(value: unknown, input: ReturnType<typeof creat
   };
 }
 
-function reviewWorksheetQuestions(input:ReturnType<typeof creatorReviewWorksheet>){
+export function reviewWorksheetQuestions(input:ReturnType<typeof creatorReviewWorksheet>){
   const {group,film}=worksheetQuestions(input.version==='creator-teaching-v3'&&!!input.copy);
   return {group:input.threeLayers?[...teachingLayerOrder]:input.questions.teaching_readback?[...group,readbackQuestion]:group,film:input.questions.ending_speech?[...film,'ending_speech' as const]:film};
 }

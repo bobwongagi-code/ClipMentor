@@ -128,6 +128,13 @@ export function spokenWritingDirection(task:ProductionTask,pictureOnly:boolean,t
  return ' 达人正和你一起看这段回放。她自己看这段最容易错过什么？把那个发现直接用马来语说给她听。可以从疑问、反应或一个不起眼的细节说起，按这一组的素材选讲法。分镜表已经交代先拍什么、再拍什么；只把听懂这个发现所需的动作、顺序和选镜条件说出口。把本轮可改的讲解连起来读，若都像在念分镜，把多余的动作叙述换成这组真正值得回看的那一点。';
 }
 const blueprintWritingGoal='成绩与学习过渡缺资料时明确记录原因，不静默删掉；按完整话意和动作决定看一组讲一组或其他组织，不固定四组。按 planning.md 的 Before drafting the narration 从本组事实与回看安排起稿。对有口播的主讲，只读实际马来语，达人就能听出原作者的拍摄选择，以及观众当场得到的具体信息或想弄清的问题。'+shotSelectionCopy+'原消费者促单与达人阶段邀请分开。每组用既有unit表达原声与解释，必要条件、画面承担、回看进出和视觉继承明确。未配音仅填语义锚点，不编实测秒数；先检查最终审核投影。不得自签审核或剪辑。';
+export function usesFirstCopyAuthor(task:ProductionTask,repairScope?:TeachingRepairScope){
+ if(!isPanelBlueprintDraft(task)||task.stage!=='blueprint'||task.input.blueprintGeneration?.revisitPolicy!=='picture-phases-v1'
+  ||task.input.authorPicturePairing||task.feedbackUsed)return false;
+ // A selection-only correction does not turn an unwritten group into a copy repair.
+ if(repairScope)return repairScope.stage==='blueprint'&&!repairScope.priorCopy&&repairScope.groups.every(group=>!group.draft);
+ return task.repairs===0;
+}
 const firstCopyGoal='回读现行选题与口播，沿用已核验的组和顺序。按当前首稿工具选择组、证据与画面窗，逐组保存口播和逐句画面。候选版本、句子绑定和阶段样式由宿主负责。'+blueprintWritingGoal;
 const goals={
  analysis:'完整观察原片，理解商品购买理由及结构，登记证据、重点与蓝图基线。登记完整分析基线供下阶段连续视听；抽帧只证明可见画面。读取当前项目中的商品图和销量截图。不能听清的留未知。用 source_breakdown 回读登记。人审版由后续蓝图阶段处理。不得配音或剪辑。',
@@ -1396,14 +1403,14 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
      ||registered?.explanation_segment_ids.includes(segment.segment_id)).map(({segment_id,source_range_seconds})=>({segment_id,source_range_seconds}))}];
   }):[];
   const picturePairing=task.stage==='blueprint'&&task.input.authorPicturePairing;
-  const writingFirstCopy=panelDraft&&task.stage==='blueprint'&&phaseOwnedRevisits&&!repairScope&&!picturePairing&&!task.feedbackUsed&&task.repairs===0;
+  const writingFirstCopy=usesFirstCopyAuthor(task,repairScope);
   const registeredTopics=writingFirstCopy?frozenTeachingTopics(editor.getDoc(),task):undefined;
   const requiredViews=registeredTopics&&'reviewViews' in registeredTopics&&registeredTopics.reviewViews&&registeredTopics.reviewViewsDecisionId
    ?{decisionId:registeredTopics.reviewViewsDecisionId,views:registeredTopics.reviewViews}:undefined;
-  const inheritedEndings=panelDraft&&task.stage==='blueprint'&&!task.feedbackUsed&&!repairScope
+  const inheritedEndings=panelDraft&&task.stage==='blueprint'&&!task.feedbackUsed&&(!repairScope||writingFirstCopy)
    ?inheritedEndingWords(editor.getDoc(),task.input):{};
   const firstCopy=writingFirstCopy?firstCopyAuthor(editor.getDoc,requiredViews,inheritedEndings):undefined;
-  let storyboardMenu=panelDraft&&task.stage==='blueprint'&&!repairScope&&!editTargets&&!pictureOnlyRepair
+  let storyboardMenu=panelDraft&&task.stage==='blueprint'&&(!repairScope||writingFirstCopy)&&!editTargets&&!pictureOnlyRepair
    &&panelScope?.audience!=='new_contact'&&!await currentCreatorDocument(editor.getDoc())
    ?storyboardRowMenu(editor.getDoc()):undefined;
   const storyboardRows=!!storyboardMenu;
@@ -1489,7 +1496,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
    narrationBrief:taskData.narrationBrief?.groups.filter(group=>editTargets.some(target=>target.unitId===group.unit_id)),
   }:repairScope?{...taskData,feedback:null,teachingRepair:repairReflectionInput(repairScope,editor.getDoc(),task.stage==='blueprint'),
    goal:task.stage==='analysis'?'只修 teachingRepair 中的待修组选题和证据。保留其余组的已核选题。'
-    :'只修 teachingRepair 中的待修组口播、字幕及画面。按已核选题保留其他组，尚无首稿的组可首次写稿。',
+    :firstCopy?firstCopyGoal:'只修 teachingRepair 中的待修组口播、字幕及画面。按已核选题保留其他组，尚无首稿的组可首次写稿。',
    ...(taskData.narrationBrief?{narrationBrief:{...taskData.narrationBrief,groups:taskData.narrationBrief.groups.filter(group=>writableUnits?.includes(group.unit_id))}}:{}),
    ...(taskData.creatorQuality?{creatorQuality:{...taskData.creatorQuality,groups:taskData.creatorQuality.groups?.filter(group=>writableUnits?.includes(group.unit_id))}}:{})}:taskData;
   const authorPictures=picturePairing
