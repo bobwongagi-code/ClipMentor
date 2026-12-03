@@ -41,7 +41,7 @@ import {loadAgentArtifact,storeAgentArtifact} from '../../src/persist/agentRunti
 import {currentAgentSessionGeneration} from '../../src/persist/agentSessionGeneration';
 import {checkCopyProduction,copyTeachingPacketFromDoc,copyReviewSubject} from '../../src/clipmentor/production-gate';
 import {reviewMessages} from '../../shared/clipmentor-review-feedback';
-import {handoffDigest,openingComparisonCriterion} from '../../shared/clipmentor-handoff';
+import {handoffDigest,openingComparisonCriterion,visualDoneCriteria} from '../../shared/clipmentor-handoff';
 import {confirmedOpeningResultsMatch,deliveryPictureBindings,newContactNarrationPurpose} from '../../src/clipmentor/delivery-sections';
 import {deliverySectionsFromDoc,openingMaxLineCharacters,openingPerformanceHeadlines} from '../../src/clipmentor/delivery-bindings';
 import {currentPicturePhases,picturePhaseIssueCode,picturePhaseLineIds} from '../../src/clipmentor/blueprint-picture-notices';
@@ -132,7 +132,7 @@ export function spokenWritingDirection(task:ProductionTask,pictureOnly:boolean,t
  const rule=task.input.blueprintGeneration?.spokenReview;
  if(task.stage!=='blueprint'||(rule!=='three-layers-v3'&&!usesReplayEditing(rule))||pictureOnly)return '';
  if(targets&&!targets.some(target=>target.action==='set_copy_candidate'))return '';
- if(rule==='three-layers-v5')return ' 对照本组教学问题和同一时刻的原片，一起选这句值得说的判断和能让人看懂它的画面。画面已经交代的动作可以让画面自己讲。选镜本身值得学时，说清按什么挑、观众因此能判断什么。只有素材例子却教不出这个取舍，就换说法；当句画面撑不起它，就换到本组有依据的窗口或收窄这句话。一个例子特有的角度或动作只用来说明那一窗。连看整组，试着静掉重复的指路；删后会认错对象、错过先后或听不出取舍理由时才留。有同源确认稿时，核对新措辞是否让达人多做了原先不用做的事。拆解用的总览、短标和剪排只在画面中执行。原作者确实用了同样的手法且本组选了它来教时，可以讲。';
+ if(rule==='three-layers-v5')return ' 对照本组教学问题和同一时刻的原片，一起选这句值得说的判断和能让人看懂它的画面。选镜本身值得学时，说清按什么挑、观众因此能判断什么。';
  if(rule==='three-layers-v4')return ' 跟一位达人一起看本组回放。先让画面交代动作，开口只点她可能漏看的参照、差别或归属。逐句试着拿掉：如果她仍会看向同一处、作同一个判断，就删去或用发现替换重复的半句，删后再听：她还知道为什么看这里吗？若本组选题包含买家的疑问，检查的用途要听得出，原片没有证实的结果仍留未知。若拿掉会认错对象、错过先后或误会是谁在说，保留必要的指路和顺序。选镜理由写进画面安排，马来语和中文大意都说观众此刻需要听的话。';
  return ' 达人正和你一起看这段回放。她自己看这段最容易错过什么？把那个发现直接用马来语说给她听。可以从疑问、反应或一个不起眼的细节说起，按这一组的素材选讲法。分镜表已经交代先拍什么、再拍什么；只把听懂这个发现所需的动作、顺序和选镜条件说出口。把本轮可改的讲解连起来读，若都像在念分镜，把多余的动作叙述换成这组真正值得回看的那一点。';
 }
@@ -159,7 +159,7 @@ export function firstCopySystemInstruction(task:ProductionTask){
   ||rule==='three-layers-v3'||rule==='three-layers-v4';
  const direction=legacy?'按 narrationBrief 本组的拍摄选择写口播。':'按本组回放写达人实际听到的话，把执行镜头的说明放进画面安排。';
  const teaching=usesListenerBrief(task)
-  ?'主讲口播回应本点的 teachingQuestion。本组的教学取舍见主讲问题和 omission_loss；有 teachingDecision 时可读回达人下次会改的决定。picturePlan 记录选窗和本片的剪排。question 是买家疑问，问题中的前提和结论都须有画面或原话支持。'
+  ?'主讲口播回应本点的 teachingQuestion。本组的教学取舍见主讲问题和 omission_loss。用 pembeli 指买家。question 是买家疑问，问题中的前提和结论都须有画面或原话支持。'
   :'';
  return direction+teaching+'按 revise_clipmentor_analysis 当前工具说明逐组保存首稿。证据和画面从 firstCopyGroups 选择，片头铺底从第一组标为 opening_underlay 的窗口选择。本组只登记一个可用原声窗时，可只交讲解画面，宿主会在前面接上原声。有多个原声窗时，从 original_playback_choices 按登记顺序安排原声，讲解阶段选 explanation。画面要承担口播的判断时，先用 view_asset_frames 的 group 和 window_choice 看该窗实际入点。细节窗从主窗对应的 detail_choices 里选。口播和画面按实际播放顺序安排，交付段按所附交付要求登记。ID、版本、绑定和配音参数由宿主填写。';
 }
@@ -170,7 +170,7 @@ function usesListenerBrief(task:ProductionTask){
 function authorStageGoal(task:ProductionTask){
  return task.stage==='blueprint'?goals.blueprint+blueprintWritingGoal(task):goals[task.stage as keyof typeof goals];
 }
-const firstCopyGoal=(task:ProductionTask)=>'回读现行选题与口播，沿用已核验的组和顺序。按当前首稿工具选择组、证据与画面窗，逐组保存口播和逐句画面。候选版本、句子绑定和阶段样式由宿主负责。'+blueprintWritingGoal(task);
+const firstCopyGoal=(task:ProductionTask)=>'回读现行选题与口播，沿用已核验的组和顺序。按当前首稿工具选择组、证据与画面窗，逐组保存口播和逐句画面。候选版本、句子绑定和阶段样式由宿主负责。'+(usesListenerBrief(task)?'':blueprintWritingGoal(task));
 const goals={
  analysis:'完整观察原片，理解商品购买理由及结构，登记证据、重点与蓝图基线。登记完整分析基线供下阶段连续视听；抽帧只证明可见画面。读取当前项目中的商品图和销量截图。不能听清的留未知。用 source_breakdown 回读登记。人审版由后续蓝图阶段处理。不得配音或剪辑。',
  blueprint:'先回读已保存的 source_breakdown 和 current_copy。逐个保留组用 revise_clipmentor_analysis 的 set_copy_candidate 一次登记马来语口播、同文字幕、中文与画面计划；首稿在 record 内写 source_candidate_id:null，已有稿用现行 ID。两种情况都给新的 script_candidate_ 和 picture_plan_ ID，不用 revise 手写指针。全部保留组登记后再用 observe_clipmentor_source_video 补核关键原声和动作，需要时局部修订。',
@@ -1453,18 +1453,19 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
   const inheritedEndings=panelDraft&&task.stage==='blueprint'&&!task.feedbackUsed&&(!repairScope||writingFirstCopy)
    ?inheritedEndingWords(editor.getDoc(),task.input):{};
   const scopedAuthorEvidence=task.input.blueprintGeneration?.authorEvidence==='scoped-source-v1';
-  const firstCopy=writingFirstCopy?firstCopyAuthor(editor.getDoc,requiredViews,inheritedEndings,scopedAuthorEvidence):undefined;
+  const firstCopy=writingFirstCopy?firstCopyAuthor(editor.getDoc,requiredViews,inheritedEndings,scopedAuthorEvidence,usesListenerBrief(task)?task:undefined):undefined;
   let storyboardMenu=panelDraft&&task.stage==='blueprint'&&(!repairScope||writingFirstCopy)&&!editTargets&&!pictureOnlyRepair
    &&panelScope?.audience!=='new_contact'&&!await currentCreatorDocument(editor.getDoc())
    ?storyboardRowMenu(editor.getDoc()):undefined;
   const storyboardRows=!!storyboardMenu;
   const storyboardReads=new Set<string>();
-  const taskData={...await productionAuthorTaskData(task,editor.getDoc(),{policy,references,firstCopy:!!firstCopy,storyboardRows}),goal:firstCopy?firstCopyGoal(task):goal,
+  const baseAuthorData=await productionAuthorTaskData(task,editor.getDoc(),{policy,references,firstCopy:!!firstCopy,storyboardRows});
+  const taskData={...baseAuthorData,goal:firstCopy?firstCopyGoal(task):goal,
    ...(opinions?{blueprintOpinions:{
     entries:opinions.opinions.filter(entry=>entry.edits&&(!repairScope||entry.unitId&&repairScope.editable.includes(entry.unitId)))
      .map(({unitId,label,text,keep,change})=>({unitId,label,text,keep,change})),
     instruction:'意见指向由入口绑定。整体意见只改整体内容和片头片尾，组内意见只改对应组。句子按现行口播顺序，确认保留的句子原样收录。用户没有指定的组和整体信息原样保留。'} }:{}),
-   ...(panelDraft?{objective:policy?.brief.objective??null,doneCriteria:baselineRequirements}:{}),
+   ...(panelDraft?{objective:policy?.brief.objective??null,doneCriteria:baseAuthorData.doneCriteria??[]}:{}),
    ...(panelDraft&&task.stage==='analysis'?{teachingFeedback:repairScope?null:task.blueprintFeedback??null,
     ...(retainedReferenceTeaching?{editorDecisionsRetained:retainedReferenceTeaching.units.map(({unit_id,teaching_selection})=>({unit_id,decision:teaching_selection?.decision})),
      technicalContinuation:'保留编辑已确认的全部组、顺序和决定句。新发现作为原片补证或选题建议，不改已登记选材和口播。'}:{}),
@@ -1476,7 +1477,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
    ...(localSpeech?{localSpeech:{...localSpeech,...(localSpeech.status==='machine_transcript_candidate'?{
     source_id:`local-asr:${localSpeech.source_hash}`,instruction:'宿主已登记这条听写来源。仅将看得清、听写与上下文都支持的原话列为候选，source_ids 填此 source_id；不要把机器听写标为人工听审或用户确认。',
    }:{})}}:{}),
-   ...((task.stage==='analysis'||task.stage==='blueprint')&&panelDraft?{sourceObservationPlan:'宿主将在蓝图结构校验完成后，负责提交一次原片连续观察。当前先用本地抽帧和本机听写候选还原全片表达。每组的主要点是该段实际承担、达人可复用的表达作用。原作者的开场或转折若承担关键教学作用，可以成为主要点。只作过渡的片段并入同一教学关系。'}:{}),
+   ...((task.stage==='analysis'||task.stage==='blueprint')&&panelDraft&&!(writingFirstCopy&&usesListenerBrief(task))?{sourceObservationPlan:'宿主将在蓝图结构校验完成后，负责提交一次原片连续观察。当前先用本地抽帧和本机听写候选还原全片表达。每组的主要点是该段实际承担、达人可复用的表达作用。原作者的开场或转折若承担关键教学作用，可以成为主要点。只作过渡的片段并入同一教学关系。'}:{}),
    ...(task.stage==='blueprint'&&task.sourceObservationUnavailableOperation?{savedObservation:{operationId:task.sourceObservationUnavailableOperation,
     instruction:'用 read_clipmentor_source_video 回读这次观察。无法取得连续视听时，依靠实际上传素材与本地画面证据完成整份蓝图。无法核实的原声、色号或动作留未知或缩窄稿件，不补写原话。优先用 set_picture_plan 逐组补齐现行稿的 phases，再分别登记片头和两种片尾。沿用已准备好的 Storyboard 及正式图片绑定。'}}:{}),
    ...(pictureOnlyRepair?{measuredExecution:await currentExecutionPreparation(doc,task.input.voice)}:{}),
@@ -1487,7 +1488,11 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
    ...(priorSourceOperation?{sourceObservation:{operationId:priorSourceOperation,instruction:'读已保存回执，按原片时间核实原话和动作。回执对应旧稿，只可用作同一原片的证据，不能证明现行蓝图或剪辑已通过。'}}:{}),
    ...(recoveredSourceOperation?{sourceObservation:{operationId:recoveredSourceOperation,instruction:'已完成修正后的连续原片观察。用 read_clipmentor_source_video 读取这份回执，核对现有五组；只按证据修正，不重写全部稿件。'}}:{})};
   let exemplarRead:{file:string;sha256:string}|undefined;
-  const guidance=await loadProductionAuthorGuidance(task.stage,file=>editor.loadSkill('clipmentor',file),(file,body)=>{
+  // The full production manual also briefs selection, editing, layout and delivery.
+  // Keep its original audience and voice paragraph for a first-copy writer.
+  const guidance=writingFirstCopy&&usesListenerBrief(task)
+   ? (await editor.loadSkill('clipmentor','references/planning.md')).match(/^## Malay narration and on-screen microcopy\s*\n([^\n]+)/m)?.[1] ?? ''
+   : await loadProductionAuthorGuidance(task.stage,file=>editor.loadSkill('clipmentor',file),(file,body)=>{
    if(file===exemplarReference)exemplarRead={file,sha256:createHash('sha256').update(body).digest('hex')};
   },task.input.panelDelivery?.creatorQuality==='v1');
   const feedbackSource=!repairScope&&task.stage==='blueprint'?task.blueprintFeedback:undefined;
@@ -1545,6 +1550,8 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
    goal:task.stage==='analysis'?'只修 teachingRepair 中的待修组选题和证据。保留其余组的已核选题。'
     :firstCopy?firstCopyGoal(task):'只修 teachingRepair 中的待修组口播、字幕及画面。按已核选题保留其他组，尚无首稿的组可首次写稿。',
    ...(taskData.narrationBrief?{narrationBrief:{...taskData.narrationBrief,groups:taskData.narrationBrief.groups.filter(group=>writableUnits?.includes(group.unit_id))}}:{}),
+   ...(firstCopy&&taskData.teachingPresentation&&typeof taskData.teachingPresentation==='object'&&'groups' in taskData.teachingPresentation
+    ?{teachingPresentation:{...taskData.teachingPresentation,groups:taskData.teachingPresentation.groups.filter(group=>writableUnits?.includes(group.unit_id))}}:{}),
    ...(taskData.creatorQuality?{creatorQuality:{...taskData.creatorQuality,groups:taskData.creatorQuality.groups?.filter(group=>writableUnits?.includes(group.unit_id))}}:{})}:taskData;
   const authorPictures=picturePairing
    ?await prepareAuthorPictures(editor.getDoc(),picturePairing,stage.signal,writableUnits,editTargets):undefined;
@@ -1625,7 +1632,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
        boardPart:{...part,enum:[...part.enum,'draft_rows'],description:part.description+' draft_rows lists the editable rows of the separate creator Storyboard.'}}}};
      }
      if(firstCopy&&schema.name==='view_asset_frames')return firstCopyFrameSchema(selected,scopedAuthorEvidence);
-     if(firstCopy)return firstCopySchemaForModel(selected,inheritedEndings,task.input.blueprintGeneration?.spokenReview==='three-layers-v5',scopedAuthorEvidence);
+     if(firstCopy)return firstCopySchemaForModel(selected,inheritedEndings,usesListenerBrief(task),scopedAuthorEvidence,firstCopy.limits);
      if(!writableUnits||schema.name!=='revise_clipmentor_analysis')return selected;
      const prior=selected.input_schema.allOf;
      return {...selected,input_schema:{...selected.input_schema,allOf:[...(Array.isArray(prior)?prior:[]),{
@@ -1920,6 +1927,7 @@ export async function productionAuthorTaskData(task:ProductionTask,doc:ProjectDo
  const spokenRule=task.input.blueprintGeneration?.spokenReview;
  const currentVisualDraft=task.stage==='blueprint'&&task.input.blueprintGeneration?.visualReview==='candidate-frames-v1';
  const listenerBrief=usesListenerBrief(task);
+ const lessonDraft=listenerBrief&&checked?.firstCopy;
  const analysis=doc.clipMentorAnalysis;
  const teachingEvidence=usesBoundTeachingWindows(spokenRule)&&analysis&&['blueprint','analysis'].includes(task.stage)
   ?teachingSourceEvidence(analysis):undefined;
@@ -1928,7 +1936,7 @@ export async function productionAuthorTaskData(task:ProductionTask,doc:ProjectDo
   &&hasCurrentTeachingSource(doc,task.input.sourceAssetId)?writingSourceSegments(analysis,teachingEvidence):undefined;
  const relationships=task.stage==='blueprint'?creatorNarrationRelationships(frozenTopics&&'guidance' in frozenTopics?frozenTopics.guidance:undefined):undefined;
  const {teaching_repair_scope:_hostRepairScope,...repairContext}=task.repairContext??{};
- return {evidenceInspection:productionEvidenceInspection(doc,task),task:task.input.brief,stage:task.stage,goal,feedback:task.stage==='blueprint'?task.blueprintFeedback??task.feedback??null:task.feedback??null,
+ const data={evidenceInspection:productionEvidenceInspection(doc,task),task:task.input.brief,stage:task.stage,goal,feedback:task.stage==='blueprint'?task.blueprintFeedback??task.feedback??null:task.feedback??null,
   repairContext:repairContext.repair?{repair:repairContext.repair,revision:repairContext.revision,final_feedback:repairContext.final_feedback??null}:task.repairContext?repairContext:null,
   ...(phaseOwnedRevisits&&['analysis','blueprint'].includes(task.stage)?{revisitPlanning:checked?.firstCopy
    ?'沿用本组已登记的回看目的，按实际播放顺序选画面窗。宿主从保存顺序派生回跳切点。'
@@ -2072,6 +2080,22 @@ export async function productionAuthorTaskData(task:ProductionTask,doc:ProjectDo
   voice:task.input.voice??null,sourceAssetId:task.input.sourceAssetId,revision:doc.clipMentorAnalysis?.revision,
   frozenBlueprint:prepared?.view??null,blueprintReadiness:prepared?.readiness??await productionBlueprintReadiness(doc,task.input.voice),
   actor:{operator:'task_operator',executor:'builtin_api_agent',instruction:task.input.brief,identity:'local_declared_not_authenticated'}};
+ if(!lessonDraft||!data.narrationBrief)return data;
+ // Keep each group's existing visual brief alongside the writing task, outside its spoken lesson.
+ const pictures=data.narrationBrief.groups.flatMap(group=>'picturePlan' in group&&group.picturePlan
+  ?[{unit_id:group.unit_id,first_glance:group.first_glance,teachingDecision:group.teachingDecision,picturePlan:group.picturePlan}]:[]);
+ const lessons=data.narrationBrief.groups.map(group=>{
+  if(!('picturePlan' in group)||!group.picturePlan)return group;
+  const {first_glance:_example,picturePlan:_pictures,teachingDecision:_suggestedShot,...lesson}=group;
+  return lesson;
+ });
+ const pictureCriteria=visualDoneCriteria(data.doneCriteria??[]);
+ return {...data,doneCriteria:data.doneCriteria?.filter(item=>!pictureCriteria.some(criterion=>criterion===item)),
+  teachingPresentation:{groups:pictures,selectionAdvice:data.selectionAdvice,
+   teachingReferences:data.teachingReferences,...(pictureCriteria.length?{doneCriteria:pictureCriteria}:{})},
+  selectionAdvice:undefined,teachingReferences:undefined,
+  selectionAdviceInstruction:undefined,teachingPhasePalette:undefined,teachingSelection:undefined,
+  creatorEditRubric:undefined,narrationBrief:{...data.narrationBrief,instruction:undefined,groups:lessons}};
 }
 
 /** Completion probe, not an approval: missing audio falls through to normal authoring. */

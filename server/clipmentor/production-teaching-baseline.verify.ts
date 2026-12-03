@@ -110,13 +110,22 @@ const host=createServer(async(req,res)=>{
     assert.equal(data.firstCopyGroups[0].group,1);
     const system=body.messages.filter(m=>m.role==='system').map(m=>m.content).join('\n');
     if(draftAttempt.projected==='save'){
-     assert.match(data.goal,/下一条怎么拍，由听的人用自己的话复述/);
+     assert.match(data.goal,/逐组保存口播和逐句画面/);
      assert.equal(data.narrationBrief.groups[0].registrationIssues,undefined);
      assert.deepEqual(data.narrationBrief.groups[0].buyerQuestions,[{point_id:'fixture-point',question:'观察修容位置',
       teachingQuestion:'为什么这一镜能让买家分辨刷子落在鼻侧哪一处？'}]);
      assert.equal(data.narrationBrief.groups[0].teachingDecision,undefined);
-     assert.equal(data.narrationBrief.groups[0].picturePlan.choice,'按鼻侧定位刷头');
-     assert.equal(data.narrationBrief.groups[0].omission_loss,'少学怎样给刷头的位置留一个脸部参照');
+     assert.equal(data.narrationBrief.groups[0].picturePlan,undefined);
+     assert.equal(data.teachingPresentation.groups[0].picturePlan.choice,'按鼻侧定位刷头');
+     assert.equal(data.teachingPhasePalette,undefined);
+     assert(!system.includes('## Editable execution'));
+     assert.match(system,/Help busy Malaysian creators/);
+     const expectedLesson={unit_id:'fixture-group',omission_loss:'少学怎样给刷头的位置留一个脸部参照',
+      buyerQuestions:[{point_id:'fixture-point',question:'观察修容位置',teachingQuestion:'为什么这一镜能让买家分辨刷子落在鼻侧哪一处？'}]};
+     const receivedLesson=data.narrationBrief.groups[0];
+     assert.deepEqual(receivedLesson,expectedLesson);
+     assert.throws(()=>assert.deepEqual({...receivedLesson,omission_loss:receivedLesson.omission_loss+data.teachingPresentation.groups[0].picturePlan.choice},expectedLesson),
+      {name:'AssertionError'},'mixing picture instructions into an existing teaching field must fail even without an extra key');
      assert.match(system,/把执行镜头的说明放进画面安排/);
      assert.match(system,/主讲口播回应本点的 teachingQuestion/);
      assert.doesNotMatch(system,/按 narrationBrief 本组的拍摄选择写口播/);
@@ -792,6 +801,13 @@ try{
     {window_choice:explanation.choice,picture:'回看第一个镜头',sentence:1}]}};
   const resolved=firstCopyAuthor(()=>doc).resolve(input,'cross-segment-regression',{});
   assert(!resolved.failure);
+  const lessonTask=await taskFor('one-decision-many-shots',doc,0);
+  const author=firstCopyAuthor(()=>doc,undefined,{},true,lessonTask);
+  const writeCopy=(ms:string)=>author.resolve({...input,record:{...input.record,
+   lines:[{...input.record.lines[0],narration_ms:ms}]}},'count-spoken-sentences',{});
+  assert(!writeCopy('Pilih klip ikut bahagian. Pembeli dapat lihat tempatnya.').failure);
+  assert.match(writeCopy('Lihat sini. Lihat sini!').failure?.error??'',/重复/);
+  assert.match(writeCopy('Lihat sini. Pilih klip ini. Lihat juga di sana.').failure?.error??'',/3 句/);
   const explicitPhases=(resolved.args.record as {plan:{phases:{segment_ids:string[];picture:string}[]}}).plan.phases;
   assert.deepEqual(explicitPhases[0].segment_ids,unit.original_segment_ids);
   const narrationOnly={...input,record:{...input.record,phases:input.record.phases.slice(1)}};
@@ -1759,11 +1775,12 @@ try{
   assert.equal(listenerGroup.omission_loss,'看不清真实颜色');
   assert.deepEqual(listenerGroup.buyerQuestions,[{point_id:ledger.points[0].point_id,question:ledger.points[0].buying_concern,
    teachingQuestion:ledger.points[0].teaching_question}]);
-  assert.equal(listenerGroup.teachingDecision,'刷头离开后再切画面。');
-  assert.equal(listenerGroup.picturePlan.choice,'刷头离开后保留鼻侧');
+  assert(!('teachingDecision' in listenerGroup));
+  assert(listenerData.teachingPresentation && typeof listenerData.teachingPresentation==='object' && 'groups' in listenerData.teachingPresentation);
+  assert.equal(listenerData.teachingPresentation.groups[0].picturePlan.choice,'刷头离开后保留鼻侧');
   assert.equal(listenerGroup.requiredRelationship,'说明刷头离开后，观众据近景能判断鼻侧色痕。');
-  assert.deepEqual(listenerData.selectionAdvice&&'approvedPictures' in listenerData.selectionAdvice
-   ?listenerData.selectionAdvice.approvedPictures:undefined,compareSource.approvedPictures);
+  assert.deepEqual(listenerData.teachingPresentation.selectionAdvice&&'approvedPictures' in listenerData.teachingPresentation.selectionAdvice
+   ?listenerData.teachingPresentation.selectionAdvice.approvedPictures:undefined,compareSource.approvedPictures);
   assert.deepEqual(authorData.selectionAdvice&&'approvedPictures' in authorData.selectionAdvice
    ?authorData.selectionAdvice.approvedPictures:undefined,compareSource.approvedPictures);
   calls=[];

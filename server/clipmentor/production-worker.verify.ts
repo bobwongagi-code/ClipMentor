@@ -309,9 +309,12 @@ assert.equal(spokenWritingDirection(lineEditTask,false,[{action:'set_picture_pla
   blueprintGeneration:{...lineEditTask.input.blueprintGeneration!,creatorRules:'creator-teaching-v3',spokenReview:'three-layers-v5'} as const}};
  const writer=await productionAuthorTaskData(task,doc,{policy:null,references:[],firstCopy:true});
  const handoff=writer.narrationBrief!.groups.find(group=>group.unit_id===unit.unit_id)!;
- assert('picturePlan' in handoff&&handoff.picturePlan);
+ assert('buyerQuestions' in handoff&&handoff.buyerQuestions);
+ assert(writer.teachingPresentation && typeof writer.teachingPresentation==='object' && 'groups' in writer.teachingPresentation);
+ const picture=writer.teachingPresentation.groups.find(group=>group.unit_id===unit.unit_id)!;
+ assert(!('picturePlan' in handoff));
  assert(!('teachingDecision' in handoff),'the historical editing plan must not become a spoken takeaway');
- assert.equal(handoff.picturePlan.choice,choice);
+ assert.equal(picture.picturePlan.choice,choice);
  assert.equal(handoff.omission_loss,'少学按部位选短镜头');
  assert(handoff.buyerQuestions.some(q=>q.teachingQuestion===point.teaching_question));
  const regular=await productionAuthorTaskData(task,doc,{policy:null,references:[]});
@@ -319,10 +322,10 @@ assert.equal(spokenWritingDirection(lineEditTask,false,[{action:'set_picture_pla
  assert('picturePlan' in visual&&visual.picturePlan);
  assert.equal(visual.picturePlan.choice,choice);
  assert(!('teachingDecision' in visual));
- assert.equal(JSON.stringify(handoff).split(choice).length-1,1);
- assert.equal(handoff.first_glance,payoff);
+ assert(!JSON.stringify(handoff).includes(choice));
+ assert.equal(picture.first_glance,payoff);
  assert(handoff.buyerQuestions.some(q=>q.point_id===point.point_id&&q.question===point.buying_concern));
- const evidence=handoff.picturePlan.evidence.find(d=>d.point_id===point.point_id)!;
+ const evidence=picture.picturePlan.evidence.find(d=>d.point_id===point.point_id)!;
  assert.equal(evidence.mustCapture,point.teaching_basis.must_capture);
  assert.equal(evidence.claimLimit,limit);
  assert.equal(writer.creatorQuality,undefined);

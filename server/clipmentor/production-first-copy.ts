@@ -2,6 +2,9 @@ import {applyEndingWords,type ConfirmedEndings} from './production-ending-copy';
 import {randomUUID} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import Ajv from 'ajv';
+import type {ProductionTask} from './production-task';
+import {approvedSourcePictures} from './production-source-policy';
+import {creatorCopyMeasures,creatorSpokenSentences} from './production-creator-quality';
 import type {AgentToolSchema} from '../../src/agent/tool-schema';
 import type {ProjectDoc} from '../../src/editor/types';
 import type {ClipMentorAnalysis} from '../../src/clipmentor/analysis';
@@ -16,6 +19,7 @@ import type {SourceReviewView} from '../../shared/clipmentor-handoff';
 
 const tool = 'revise_clipmentor_analysis';
 const copy = 'set_copy_candidate';
+const sentencesPerDecision = 2;
 const laterWrites = ['set_picture_plan', 'select_copy_lines'];
 type Row = Record<string, unknown>;
 type Range = [number, number];
@@ -310,21 +314,42 @@ const firstCopyModelDescription = [
   'List phases in playback order.',
 ].join('\n');
 
-export function firstCopySchemaForModel(schema: AgentToolSchema, endings:ConfirmedEndings={}, listenerDraft=false, scopedWindowEvidence=false): AgentToolSchema {
+type ConfirmedCopyLimit = {group:number; referenceWords:number; maxWords:number};
+const wordCount = (text:string) => text.trim().split(/\s+/u).length;
+
+function confirmedCopyLimits(doc:ProjectDoc, groups:Group[], task:Pick<ProductionTask,'input'>): ConfirmedCopyLimit[] {
+  const approved = approvedSourcePictures(doc,task);
+  return groups.flatMap(({group,unit}) => {
+    const decision = unit.teaching_selection?.creator_quality?.confirmed_decision_id;
+    const reference = approved?.groups.find(item => item.confirmedDecisionId === decision);
+    const spoken = new Set(reference?.phases.flatMap(phase => phase.stage === 'explanation' && phase.narration ? [phase.narration.text] : []));
+    const anchor = task.input.panelDelivery?.creatorReference?.groups.find(item => item.id === decision);
+    if (!spoken.size || !anchor) return [];
+    const measured = creatorCopyMeasures([...spoken].map(narration => ({narration})));
+    if (measured.sentences !== anchor.sentences || measured.longestSentence !== anchor.longestSentence) return [];
+    const referenceWords = wordCount([...spoken].join(' '));
+    return [{group,referenceWords,maxWords:Math.floor(Math.max(referenceWords + 5,referenceWords * 1.25))}];
+  });
+}
+
+export function firstCopySchemaForModel(schema: AgentToolSchema, endings:ConfirmedEndings={}, listenerDraft=false, scopedWindowEvidence=false, limits:ConfirmedCopyLimit[]=[]): AgentToolSchema {
   if (schema.name !== tool) return schema;
   const audiences=Object.keys(endings);
   const item=audiences.length?{...delivery,required:delivery.required.filter(key=>key!=='line'),
     allOf:[{if:{properties:{section_id:{not:{enum:audiences}}}},then:{required:['line']}}]}:delivery;
   const detailUse='Only an explanation phase with a sentence may use detail_choices. On original playback omit detail or send an empty array, including when that window is also available for explanation.';
   const scopedPhase={...phase,description:detailUse,anyOf:[{required:['sentence']},{properties:{detail:{maxItems:0}}}]};
-  const copyRecord={...record,properties:{...record.properties,...(audiences.length?{delivery_sections:list(item,1)}:{}),
+  const copyRecord={...record,properties:{...record.properties,
+    ...(listenerDraft?{lines:{...record.properties.lines as Row,maxItems:sentencesPerDecision,
+      description:[`1–${sentencesPerDecision} Malay sentences in total for this group's teaching decision.`,
+        ...limits.map(item=>`Group ${item.group}: up to ${item.maxWords} words (confirmed copy: ${item.referenceWords}).`)].join(' ')}}:{}),...(audiences.length?{delivery_sections:list(item,1)}:{}),
     ...(scopedWindowEvidence?{phases:{...record.properties.phases as Row,items:scopedPhase}}:{})}};
   const contract={...firstCopySchema,properties:{...firstCopySchema.properties,record:copyRecord}};
   const description=audiences.length?firstCopyModelDescription.replace(describeFirstCopyFields(firstCopySchema),describeFirstCopyFields(contract))
     +'\n'+audiences.join('、')+' 的 line 由宿主从确认稿填入。其他交付段仍须提交 line。':firstCopyModelDescription;
   return {...schema, description: description+(scopedWindowEvidence?'\n'+scopedPhase.description+
     '\nSurrounding observations describe their registered interval; sampled_in_window marks only the instants seen. Choose a registered still for a single moment, or use view_asset_frames with group, window_choice and sample="boundaries" to check both ends before describing a moving shot.':'')+(listenerDraft
-    ?'\nWrite what the creator hears in lines[].narration_ms. Put directions for the editor in phases[].picture. When several shots illustrate one takeaway, reuse the same sentence number on those phases. Give a shot its own spoken line only when the listener needs a distinct insight.':''),
+    ?'\nWrite what the creator hears in lines[].narration_ms. Put directions for the editor in phases[].picture.':''),
     input_schema: {type: 'object', properties: {...schema.input_schema.properties, ...firstCopySchema.properties,
       action: {type: 'string', enum: [copy, 'import', 'revise', 'append', 'set_source_breakdown']},
       record: {type: 'object', properties: copyRecord.properties, description: 'Group copy and pictures for set_copy_candidate. Other actions use their existing evidence fields.'}},
@@ -336,13 +361,15 @@ export function firstCopySchemaForModel(schema: AgentToolSchema, endings:Confirm
       ]}};
 }
 
-export function firstCopyAuthor(getDoc: () => ProjectDoc, required?:RequiredViews, endings:ConfirmedEndings={}, scopedWindowEvidence=false) {
+export function firstCopyAuthor(getDoc: () => ProjectDoc, required?:RequiredViews, endings:ConfirmedEndings={}, scopedWindowEvidence=false, lessonTask?:Pick<ProductionTask,'input'>) {
   const doc = getDoc();
   const groups = structuredClone(groupChoices(doc,required));
+  const limits = lessonTask && confirmedCopyLimits(doc,groups,lessonTask);
   const source = structuredClone(doc.clipMentorAnalysis?.source);
   const groupId = (args: Row) => groups[Number(args.group) - 1]?.unit.unit_id
     ?? groups.find(({unit}) => unit.unit_id === args.id)?.unit.unit_id;
   return {
+    limits,
     choices: firstCopyChoices(doc, groups,scopedWindowEvidence),
     groupId,
     isWindowRequest(args:Row){
@@ -382,7 +409,7 @@ export function firstCopyAuthor(getDoc: () => ProjectDoc, required?:RequiredView
           return failure(args, groups[index].unit.unit_id, 'first_copy_choices_changed', '本组使用的原片、证据或窗口已更新，请从现行分析重新取得写稿选项。');
         }
       }
-      return resolveFirstCopy(live, groups, groupId(args), applyEndingWords(args,endings,true), id, actor, voice, references);
+      return resolveFirstCopy(live, groups, groupId(args), applyEndingWords(args,endings,true), id, actor, voice, references,limits);
     },
   };
 }
@@ -423,8 +450,24 @@ function deliveryPlan(doc: ProjectDoc, item: DraftDelivery, firstWindows: Return
     voice: {...voice, speed: 1}};
 }
 
+// A literal list of registered picture labels is detectable without judging Malay prose.
+function listsDemonstrationLabels(sentence: string, views: readonly SourceReviewView[]) {
+  if (views.length < 3) return false;
+  const labels = views.map(view => view.labelMs.toLocaleLowerCase('ms'));
+  const parts = sentence.toLocaleLowerCase('ms').split(/(?:[,;]\s*(?:(?:dan|atau|serta)\s+)?|\s+(?:dan|atau|serta)\s+)/u)
+    .map(part => part.trim().replace(/[^\p{L}\p{N}]+$/u, ''));
+  for (let i = 1; i < parts.length - 1; i++) {
+    const middle = parts[i];
+    if (!labels.includes(middle)) continue;
+    const first = labels.find(label => parts[i-1] === label || parts[i-1].endsWith(' ' + label));
+    const last = labels.find(label => parts[i+1] === label || parts[i+1].startsWith(label + ' '));
+    if (first && last && new Set([first, middle, last]).size === 3) return true;
+  }
+  return false;
+}
+
 function resolveFirstCopy(doc: ProjectDoc, groups: ReturnType<typeof groupChoices>, unitId: string | undefined, args: Row, id: string, actor: Row,
-  voice?: {provider: string; voiceId: string}, resolve?: References): ReturnType<References> {
+  voice?: {provider: string; voiceId: string}, resolve?: References, limits?:ConfirmedCopyLimit[]): ReturnType<References> {
   const fail = (code: string, error: string, fields?: string[], allowed?: string[]) => failure(args, unitId, code, error, fields, allowed);
   if (laterWrites.includes(String(args.action))) return fail('first_copy_action', '首轮请用 set_copy_candidate 保存本组口播和画面安排。');
   if (args.action !== copy) return resolve?.(tool, args, id) ?? {args};
@@ -450,6 +493,20 @@ function resolveFirstCopy(doc: ProjectDoc, groups: ReturnType<typeof groupChoice
   const references = resolve?.(tool, args, id);
   if (references?.failure) return references;
   const draft = (references?.args ?? args).record as Draft;
+  if (limits) {
+    // Each saved group has one selected teaching decision. Windows, evidence points and labels are its examples.
+    const sentences = draft.lines.flatMap(line => creatorSpokenSentences(line.narration_ms));
+    if (!sentences.length || sentences.length > sentencesPerDecision)
+      return fail('first_copy_input', `本组一个教学决定允许 1–${sentencesPerDecision} 句马来语，当前为 ${sentences.length} 句。`);
+    const normalized = sentences.map(sentence=>sentence.toLocaleLowerCase('ms').replace(/[^\p{L}\p{N}]+/gu,' ').trim());
+    if (new Set(normalized).size !== sentences.length)
+      return fail('first_copy_input', '本组两句口播重复了同一句。');
+    if (sentences.some(sentence => listsDemonstrationLabels(sentence, group.views)))
+      return fail('first_copy_input', '这句连续列举了画面已给的部位。口播保留本组选镜判断和用途。');
+    const limit = limits.find(item=>item.group === group.group);
+    if (limit && wordCount(sentences.join(' ')) > limit.maxWords)
+      return fail('first_copy_input', `本组确认口播 ${limit.referenceWords} 词，当前首稿上限 ${limit.maxWords} 词。`);
+  }
   const content = draft.lines.map(({point_choices, cue: _cue, ...words}, index) => ({
     ...words, id: group.unit.unit_id + '-L' + (index + 1),
     caption_lines: words.caption_lines ?? teachingCaptionLines(words.narration_ms),
