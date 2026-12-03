@@ -39,6 +39,7 @@ let attachedPictureVerdict: 'fix'|'ok'|undefined;
 let panelRequest:RequestListener|undefined;
 const authorPrompts=new Map<string,string>();
 const independentPrompts:string[]=[];
+let captureFirstListening:string[]|undefined;
 const draftLine={id:'fixture-line',point_ids:['fixture-point'],narration_ms:'Berus ini menyentuh sisi hidung.',
  caption_lines:['Berus ini menyentuh sisi hidung.'],zh:'刷子碰到鼻侧。',source_seconds:[0,4.5],labels:[]};
 const firstDraft={source_candidate_id:null,candidate_id:'script_candidate_first',plan_id:'picture_plan_first',
@@ -77,6 +78,15 @@ const host=createServer(async(req,res)=>{
   return (delta:unknown,finish_reason:string|null)=>res.write('data: '+JSON.stringify({id:'teaching-check-fixture',
    object:'chat.completion.chunk',created:0,model:'baseline-fixture',choices:[{index:0,delta,finish_reason}]})+'\n\n');
  };
+ if(captureFirstListening){
+  captureFirstListening.push(JSON.stringify(body.messages));
+  const send=stream();
+  const response=Array.isArray(data)
+   ?data.map(item=>({group:item.group,heard:'我只听出了先后，还没听出下一条怎么改。',notice_choices:[]}))
+   :{capture:'finished'};
+  send({role:'assistant',content:JSON.stringify(response)},null);send({},'stop');
+  res.end('data: [DONE]\n\n');return;
+ }
  if(!data.units||!data.purpose){
   if(['analysis','blueprint'].includes(data.stage)&&!authorPrompts.has(data.stage)){
    authorPrompts.set(data.stage,JSON.stringify(body.messages));
@@ -1555,7 +1565,27 @@ try{
    assert(panelNarrationPublication(doc,layerTask,digest,requirements).independentNarrationAnswers.length);
    const nextEdition=structuredClone(layerTask);
    nextEdition.input.blueprintGeneration!.spokenReview='three-layers-v5';
-   assert.equal(teachingBaselineSource(doc,nextEdition,[]).creatorWorksheet?.replayEditing,true);
+   const nextSource=teachingBaselineSource(doc,nextEdition,[]);
+   assert.equal(nextSource.creatorWorksheet?.replayEditing,true);
+   const {baselineReviewInput}=await import('./production-teaching-baseline');
+   // Inspect both actual outgoing requests. The local fixture supplies no editorial verdict.
+   captureFirstListening=[];
+   await assert.rejects(checkTeachingBaseline({...nextEdition,effects:{}},{
+    signal:new AbortController().signal,
+    effect:async(_kind,key,work)=>work('fixture-first-listening-'+key),
+   },nextSource,requirements,undefined,visuals),/teaching_baseline_review_invalid|teaching_baseline_receipt_invalid/);
+   const captured=captureFirstListening.map(messages=>JSON.parse(messages).find((m:{role:string})=>m.role==='user').content);
+   captureFirstListening=undefined;
+   assert.equal(captured.length,2);
+   assert(JSON.parse(captured[0]).every((item:{transcript:string})=>typeof item.transcript==='string'));
+   assert(Array.isArray(captured[1])&&captured[1].some((part:{type:string})=>part.type==='image_url'));
+   const sentToEditor=JSON.parse(captured[1].at(-1).text);
+   assert(sentToEditor.spokenReadback.some((item:{heard:string})=>item.heard.includes('还没听出下一条怎么改')));
+   const firstHearing=sentToEditor.creatorWorksheet.questions.teaching_readback;
+   assert.match(firstHearing,/首次复述中用自己的话说出下一条改什么/);
+   assert.match(firstHearing,/本组马来语原句/);
+   assert.match(firstHearing,/不得从第一层画面或第三层事实边界补出决定/);
+   assert.deepEqual(baselineReviewInput(nextSource).creatorWorksheet!.questions,nextSource.creatorWorksheet!.questions);
    assert.throws(()=>panelNarrationPublication(doc,nextEdition,digest,requirements),/human_blueprint_narration_receipt_missing/,
     'the prior editorial verdict cannot qualify a new whole-group listening contract');
    const edits=readNotes([{...mark,kind:'repeat',reason:'前句已经交代位置，这里又念了一遍动作。'}]);
@@ -1683,6 +1713,9 @@ try{
    blueprintGeneration:{...task.input.blueprintGeneration!,visualReview:'candidate-frames-v1',spokenReview:'three-layers-v5'}}},doc,{policy:null,references:[],firstCopy:true});
   const listenerGroup=listenerData.narrationBrief?.groups.find(group=>group.unit_id===ledger.units[0].unit_id);
   assert(listenerGroup&&'requiredRelationship' in listenerGroup);
+  assert.equal(listenerGroup.omission_loss,'看不清真实颜色');
+  assert.deepEqual(listenerGroup.buyerQuestions,[{point_id:ledger.points[0].point_id,question:ledger.points[0].buying_concern}]);
+  assert.equal(listenerGroup.picturePlan.choice,'刷头离开后保留鼻侧');
   assert.equal(listenerGroup.requiredRelationship,'说明刷头离开后，观众据近景能判断鼻侧色痕。');
   assert.deepEqual(listenerData.selectionAdvice&&'approvedPictures' in listenerData.selectionAdvice
    ?listenerData.selectionAdvice.approvedPictures:undefined,compareSource.approvedPictures);

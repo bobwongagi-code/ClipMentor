@@ -146,6 +146,14 @@ export function usesFirstCopyAuthor(task:ProductionTask,repairScope?:TeachingRep
  if(repairScope)return repairScope.stage==='blueprint'&&!repairScope.priorCopy&&repairScope.groups.every(group=>!group.draft);
  return task.repairs===0;
 }
+export function firstCopySystemInstruction(task:ProductionTask){
+ const rule=task.input.blueprintGeneration?.spokenReview;
+ // Only previously admitted contracts use the legacy direction. Future editions start with listener copy.
+ const legacy=rule===undefined||rule==='blind-v1'||rule==='three-layers-v1'||rule==='three-layers-v2'
+  ||rule==='three-layers-v3'||rule==='three-layers-v4';
+ const direction=legacy?'按 narrationBrief 本组的拍摄选择写口播。':'按本组回放写达人实际听到的话，把执行镜头的说明放进画面安排。';
+ return direction+'按 revise_clipmentor_analysis 当前工具说明逐组保存首稿。证据和画面从 firstCopyGroups 选择，片头铺底从第一组标为 opening_underlay 的窗口选择。本组只登记一个可用原声窗时，可只交讲解画面，宿主会在前面接上原声。有多个原声窗时，从 original_playback_choices 按登记顺序安排原声，讲解阶段选 explanation。画面要承担口播的判断时，先用 view_asset_frames 的 group 和 window_choice 看该窗实际入点。细节窗从主窗对应的 detail_choices 里选。口播和画面按实际播放顺序安排，交付段按所附交付要求登记。ID、版本、绑定和配音参数由宿主填写。';
+}
 function authorStageGoal(task:ProductionTask){
  return task.stage==='blueprint'?goals.blueprint+blueprintWritingGoal(task):goals[task.stage as keyof typeof goals];
 }
@@ -1523,8 +1531,6 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
     assetChoices:referenceSelection.assetChoices(),
     ...(inheritsDeclaration&&!hasNewFeedback?{readOnlyUploadFacts:referenceSelection.readOnlyUploadFacts()}:{}),
     referenceInstructions:'引用素材、证据、帧、观察和来源时，只选当前登记清单的数字 selection。用 read_clipmentor_references 按 kind 查询或翻页。填证据的 source_ids 时，查询 kind:"source" 并用 evidenceKind 选本条证据的类型。此规则覆盖技能示例中的字符串 ID。布局、拆解、逐句画面等嵌套字段也传编号，代码会写回完整 ID。visible_action 的 supporting_evidence_ids 和整份 Storyboard 的 source_frames 选择 frame，其他支持证据选 evidence。新证据省略 evidence_id，由工具登记；登记后再选择引用。收到 referenceRetry 时保留同一操作的其余参数，按候选补调一次。'}:scopedAuthorData;
-  const firstCopyInstruction=(task.input.blueprintGeneration?.spokenReview==='three-layers-v5'
-   ?'按本组回放写达人实际听到的话，把执行镜头的说明放进画面安排。':'按 narrationBrief 本组的拍摄选择写口播。')+'按 revise_clipmentor_analysis 当前工具说明逐组保存首稿。证据和画面从 firstCopyGroups 选择，片头铺底从第一组标为 opening_underlay 的窗口选择。本组只登记一个可用原声窗时，可只交讲解画面，宿主会在前面接上原声。有多个原声窗时，从 original_playback_choices 按登记顺序安排原声，讲解阶段选 explanation。画面要承担口播的判断时，先用 view_asset_frames 的 group 和 window_choice 看该窗实际入点。细节窗从主窗对应的 detail_choices 里选。口播和画面按实际播放顺序安排，交付段按所附交付要求登记。ID、版本、绑定和配音参数由宿主填写。';
   const authorInput=firstCopy?{...authorData,firstCopyGroups:firstCopy.choices,
    ...(taskData.deliveryRequirements?{deliveryRequirements:{...taskData.deliveryRequirements,
     instructions:'片头用同款成绩提问引出拍法。已有正式成绩图与证据时，成绩标题按确认项分行，图作前景、本片原片压暗铺底。无确认成绩时不报数字，用原片铺底和学习提问。新建联选已上传 CTA 原图和对应证据，整图等比显示。'+newContactNarrationPurpose+'已合作选本片的商品与 Storyboard 同屏图及对应证据，另附同一份 PDF。邀请收到产品后按自己的风格拍摄，保持海报和素材支持的事实边界。需要时先保存 Storyboard，再用交付段菜单登记。'}}:{})}:authorData;
@@ -1561,7 +1567,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
    autonomousAcceptance:false,maxAcceptanceIterations:1,origin:task.input.author.origin,tools,
    messages:[{role:'user',content:authorPictures?.content(authorInput)??JSON.stringify(authorInput)}],
    instructions:(editTargets?'读整组的拍摄决定、马来语、实际播放顺序与证据。让达人明白下一条怎么拍和为什么。只用工具清单里的局部写入格式。给出点名位置和实际改动，现行画面、字幕和证据由宿主继承或派生。可用备注说明取舍，不自行送审或宣布通过。'+sourceVisualGuidance
-    :firstCopy?`${guidance}\n${firstCopyInstruction}${sourceVisualGuidance} 按已核选题完成本轮口播和画面，保存后回读各组现行稿。只使用可用工具，不自行换服务、送审或批准。`
+    :firstCopy?`${guidance}\n${firstCopySystemInstruction(task)}${sourceVisualGuidance} 按已核选题完成本轮口播和画面，保存后回读各组现行稿。只使用可用工具，不自行换服务、送审或批准。`
     :`${guidance}\n服务端制作任务；只使用可用工具。临时网关故障由系统在额度内处理；不要自行换服务或重提同一技术故障。不要等待逐阶段人工指令，不能调用本机Codex、文件脚本或自签审核。先读当前工程与现行稿，不读旧稿替代当前指针。阶段目标：${scopedAuthorData.goal}${sourceVisualGuidance}${recoveredSourceOperation?' 本轮已经完成连续观察，直接使用任务所附的只读回执。':''}${feedbackSource?' 完成本轮后，在最终回复末尾附 <feedback_summary>["位置：用户希望的效果", "另一位置：另一项要求"]</feedback_summary>。用中文归并本次意见的独立修改目标，通常2至5点，每点短句；保留范围、否定和条件，不逐句照抄口语，不添加要求或声称已解决。只用于页面显示，原始意见始终是修改与审核依据。不要为摘要追加模型调用或工具。':''}`)+spokenWritingDirection(task,pictureOnlyRepair,editTargets),
    ...(task.input.humanBlueprintReview&&task.input.authorBackend==='codex'?{localProductionCodex:true as const}:{}),
    host:{signal:teachingAnalysis||referenceSelection||editTargets||authorPictures||firstCopy||storyboardRows?AbortSignal.any([stage.signal,breakdownStop.signal]):stage.signal,

@@ -2,6 +2,8 @@
 
 ## 当前入口
 
+- 再问“口播为什么像分镜”，先读[口播主张台账与冻结实验口径](docs/clipmentor-spoken-claims.md)。第三次解释仍是因果待验的工作假设。
+
 - 2026-12-03 仓库清理。移除 54 个无调用方的内部导出，覆盖字幕、剪辑、导出和旧反馈辅助函数。首稿窗口验证仍由生产验证入口执行，文件名改用嵌套套件约定。旧 `dist/` 和固定标签的 Whisper 源码缓存合计约 213.7 MiB，已验证构建产物可重新生成。`public/mediapipe/`、`public/whisper-cli/` 和两个 `node_modules` 是本地运行依赖。Vite 即使以 `watch:null` 启动也会监听配置依赖；批量写回时，SugarBomb 旧隔离后端曾因热重载耗尽堆内存。已恢复原配置与工程，两个前端均已从任务接口读回 SugarBomb。
 
 - 2026-12-03 蓝图首稿质量复盘。SugarBomb 的赞语只登记为屏字，盒名近景的菜单却曾串入几秒后的盒瓶同框。新建任务在写稿入口分开交接编辑希望传达的判断和原片依据，保留真实的屏字、听写、模型视听身份及窗口内采样点。作者可在原取帧工具选看窗内首尾，每次最多两帧。原声段和讲解段的合法字段已与实际保存对齐。两轮对抗复核用旧回执、失效听写、同 ID 换源、原片窗尾换镜和旧规则接续作反例。三个工程 96 个菜单中原有 25 个窗列过完全不相交的观察，新菜单为 0。SugarBomb 两组旧入口首笔保存并冷读 1/2，首次修正 2/2，最终隔离首稿 2/2。读者能复述认品顺序与盒瓶花纹，编辑仍要求区分“观众能对上”与“已证实为同一实物”。首稿实验用固定原帧；窗口首尾另走真实宿主验收。未做整片生产、真实配音或新素材首稿稳定性验收。[产品方案和逐轮结果](docs/clipmentor-first-draft-quality.md) · [最终两份首稿与逐帧复核](/Users/wangbo5/.openchatcut/clipmentor-first-pass-evidence.91RRLRS7/最终入口复验.md) · [初轮与反例](/Users/wangbo5/.openchatcut/clipmentor-first-pass-evidence.91RRLRS7/隔离首稿复验.md) · [原片首尾回执](/Users/wangbo5/.openchatcut/clipmentor-window-scope.jk3666h8/boundary-sampling.json) · [作者来源复验](/Users/wangbo5/.openchatcut/clipmentor-source-review-release.8emot7Rn/release.json)
