@@ -707,6 +707,13 @@ for (const executor of [executeTool]) {
     exemplar: 'complete-demo', evidence_ids: ['F1'],
   };
   const concernArgs = { action: 'set_source_breakdown', expectedRevision: 1, record: concernRecord, actor, reason: 'Check one concern owner' };
+  const blankRegistration=structuredClone(concernRecord);
+  blankRegistration.points[0].buying_concern=' ';
+  blankRegistration.units[0].teaching_selection={decision:'Keep the tool in frame',omission_loss:' ',buyer_roles:['interest'],basis:'observed'};
+  const rejectedRegistration=await executor('revise_clipmentor_analysis',{...concernArgs,record:blankRegistration},concernDraft.ctx) as {issues:{point_id:string;field:string}[];next_step:string};
+  assert.deepEqual(rejectedRegistration.issues.map(i=>[i.point_id,i.field]),[['P1','buying_concern'],['U1','teaching_selection.omission_loss']]);
+  assert.match(rejectedRegistration.next_step,/买家看这里想判断什么/);
+  assert.equal(concernDraft.draft.getDoc().clipMentorAnalysis!.revision,1);
   Object.assign(concernRecord.points[0].teaching_basis, {buying_concern: 'Different concern'});
   const deniedConcern = await executor('revise_clipmentor_analysis', concernArgs, concernDraft.ctx) as { issues?: unknown };
   assert.deepEqual(deniedConcern.issues,[{point_id:'P1',field:'teaching_basis.buying_concern',code:'conflicts_with_point_buying_concern'}]);

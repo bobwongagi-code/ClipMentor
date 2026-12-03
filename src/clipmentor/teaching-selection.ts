@@ -1,4 +1,4 @@
-import {isCreatorGroupWorksheet, type CreatorGroupWorksheet} from './creator-teaching-quality';
+import {creatorQuestions, isCreatorGroupWorksheet, type CreatorGroupWorksheet} from './creator-teaching-quality';
 import type { SourceBreakdown } from './source-breakdown';
 
 export const buyerRoles = ['reassurance', 'interest'] as const;
@@ -35,6 +35,36 @@ const row = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'o
 const note = (v: unknown): v is string => typeof v === 'string' && !!v.trim() && v.length <= 500;
 const notes = (v: unknown): v is string[] => Array.isArray(v) && v.every(note) && new Set(v).size === v.length;
 const sameDecision = (v: string) => v.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+
+type TeachingUnit = SourceBreakdown['units'][number];
+
+export function primarySpokenPoints(breakdown: SourceBreakdown, unit: TeachingUnit) {
+  return breakdown.points.filter(point => point.role === 'primary'
+    && unit.coverage.some(entry => entry.point_id === point.point_id && entry.treatment === 'explain'));
+}
+
+// Recognize empty answers and identifiable form text. Specificity beyond that is an editorial judgment.
+const registrationPlaceholders = new Set([
+  '待填', '待填写', '待补', '待补充', '暂无', 'TBD', 'TODO', 'N/A',
+  '买家问题', '买家疑问', '买家想知道什么', '买家关心什么', '买家想了解产品效果',
+  creatorQuestions.omission_loss, '删掉少学什么', '会少学一个拍摄决定', '帮助买家判断',
+].map(sameDecision));
+
+function lacksRegistration(value: string | undefined) {
+  const text = value?.trim() ?? '';
+  const normalized = sameDecision(text);
+  return !normalized || registrationPlaceholders.has(normalized)
+    || /(?:【(?:待填|具体对象|买家问题|拍摄决定)】|\{\{[^{}]+\}\})/u.test(text);
+}
+
+export function spokenRegistrationGaps(unit: TeachingUnit, points: SourceBreakdown['points']) {
+  if (!points.length) return [];
+  const gaps = points.filter(point => lacksRegistration(point.buying_concern))
+    .map(point => unit.unit_id + ' / ' + point.point_id + ' 的买家问题为空或仍是占位文案。请在分析中写出买家看这里想判断什么。');
+  if (lacksRegistration(unit.teaching_selection?.omission_loss))
+    gaps.push(unit.unit_id + ' 的“删掉少学什么”为空或仍是占位文案。请在分析中写出删掉本组会少学的具体拍法。');
+  return gaps;
+}
 
 export function isSourceInventory(value: unknown): value is SourceInventory {
   return row(value) && note(value.function) && row(value.tracks)

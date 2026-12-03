@@ -134,9 +134,11 @@ export function prepareSourceBreakdownWrite(value: unknown, requireRevisitPurpos
     if (field) issues.push({ point_id: 'source_closing', field, code: 'invalid_source_closing' });
   }
   const points = value.points.map((point: unknown, index: number) => {
-    if (!row(point) || point.teaching_basis === undefined) return point;
-    const basis = point.teaching_basis;
+    if (!row(point)) return point;
     const point_id = text(point.point_id) ? point.point_id : String(index);
+    if (!text(point.buying_concern)) issues.push({ point_id, field: 'buying_concern', code: 'expected_nonempty_text' });
+    if (point.teaching_basis === undefined) return point;
+    const basis = point.teaching_basis;
     if (!row(basis)) {
       issues.push({ point_id, field: 'teaching_basis', code: 'expected_record' });
       return point;

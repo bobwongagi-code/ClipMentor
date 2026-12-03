@@ -18,7 +18,7 @@ import {blueprintFindingKeys,blueprintFindings,pictureRepairFindings,productionA
 import {openingUnderlayShortfall,pictureRepairWriteError} from './production-capacity-repair';
 import {teachingReplayRisks} from '../../src/clipmentor/blueprint-lint';
 import {stageCuePalette} from '../../src/clipmentor/blueprint-picture-notices';
-import {comparisonSelectionReview,firstGlanceWritingUnits,teachingSelectionGaps} from '../../src/clipmentor/teaching-selection';
+import {comparisonSelectionReview,firstGlanceWritingUnits,primarySpokenPoints,spokenRegistrationGaps,teachingSelectionGaps} from '../../src/clipmentor/teaching-selection';
 import {BlueprintReviewSourceError,blueprintReviewPictures,planReviewBoards,requiredReviewViewIssues} from './blueprint-review-board';
 import {frozenParameterEdits} from '../../src/clipmentor/execution-parameters';
 import {productionTeachingPresentation} from './production-teaching-presentation';
@@ -139,12 +139,18 @@ export function spokenWritingDirection(task:ProductionTask,pictureOnly:boolean,t
 const blueprintWritingGoal=(task:ProductionTask)=>'成绩与学习过渡缺资料时明确记录原因，不静默删掉；按完整话意和动作决定看一组讲一组或其他组织，不固定四组。按 planning.md 的 Before drafting the narration 从本组事实与回看安排起稿。'+(task.input.blueprintGeneration?.spokenReview==='three-layers-v5'
  ?'口播陪达人看眼前的原片，指出什么值得看以及缘由。下一条怎么拍，由听的人用自己的话复述；拍摄指令放在画面计划。'
  :'对有口播的主讲，只读实际马来语，达人就能听出原作者的拍摄选择，以及观众当场得到的具体信息或想弄清的问题。')+shotSelectionCopy(task)+'原消费者促单与达人阶段邀请分开。每组用既有unit表达原声与解释，必要条件、画面承担、回看进出和视觉继承明确。未配音仅填语义锚点，不编实测秒数；先检查最终审核投影。不得自签审核或剪辑。';
-export function usesFirstCopyAuthor(task:ProductionTask,repairScope?:TeachingRepairScope){
+export function usesFirstCopyAuthor(task:ProductionTask,repairScope?:TeachingRepairScope,analysis?:ProjectDoc['clipMentorAnalysis']){
  if(!isPanelBlueprintDraft(task)||task.stage!=='blueprint'||task.input.blueprintGeneration?.revisitPolicy!=='picture-phases-v1'
   ||task.input.authorPicturePairing||task.feedbackUsed)return false;
  // A selection-only correction does not turn an unwritten group into a copy repair.
  if(repairScope)return repairScope.stage==='blueprint'&&!repairScope.priorCopy&&repairScope.groups.every(group=>!group.draft);
- return task.repairs===0;
+ if(task.repairs===0)return true;
+ // Correcting analysis before any group was written still leads to the first draft.
+ if(!usesListenerBrief(task)||!task.repairContext?.teaching_baseline_issue||!analysis?.blueprint.length)return false;
+ return analysis.blueprint.every(unit=>{
+  const review=(unit as {internal_review?:Record<string,unknown>}).internal_review;
+  return !review?.current_script_candidate&&!review?.current_picture_plan;
+ });
 }
 export function firstCopySystemInstruction(task:ProductionTask){
  const rule=task.input.blueprintGeneration?.spokenReview;
@@ -153,6 +159,10 @@ export function firstCopySystemInstruction(task:ProductionTask){
   ||rule==='three-layers-v3'||rule==='three-layers-v4';
  const direction=legacy?'按 narrationBrief 本组的拍摄选择写口播。':'按本组回放写达人实际听到的话，把执行镜头的说明放进画面安排。';
  return direction+'按 revise_clipmentor_analysis 当前工具说明逐组保存首稿。证据和画面从 firstCopyGroups 选择，片头铺底从第一组标为 opening_underlay 的窗口选择。本组只登记一个可用原声窗时，可只交讲解画面，宿主会在前面接上原声。有多个原声窗时，从 original_playback_choices 按登记顺序安排原声，讲解阶段选 explanation。画面要承担口播的判断时，先用 view_asset_frames 的 group 和 window_choice 看该窗实际入点。细节窗从主窗对应的 detail_choices 里选。口播和画面按实际播放顺序安排，交付段按所附交付要求登记。ID、版本、绑定和配音参数由宿主填写。';
+}
+function usesListenerBrief(task:ProductionTask){
+ return task.stage==='blueprint'&&task.input.blueprintGeneration?.visualReview==='candidate-frames-v1'
+  &&task.input.blueprintGeneration.spokenReview==='three-layers-v5'&&!!task.input.panelDelivery?.firstGlanceWriting;
 }
 function authorStageGoal(task:ProductionTask){
  return task.stage==='blueprint'?goals.blueprint+blueprintWritingGoal(task):goals[task.stage as keyof typeof goals];
@@ -1023,6 +1033,18 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
   if(panelDraft&&['blueprint','copy_review'].includes(task.stage)){
    const repairBaseline=(issue:string,nextRebuild=rebuild)=>({artifact:{revision:editor.revision,
     teaching_baseline_issue:issue,...(nextRebuild?{teaching_rebuild:nextRebuild}:{})},repair:'analysis' as const});
+   const repairGaps=(gaps:string[])=>{
+    const issue=[...new Set(gaps)].sort().join('；');
+    if(task.repairContext?.teaching_baseline_issue===issue)throw Error('teaching_baseline_repair_no_progress: '+issue);
+    return repairBaseline(issue);
+   };
+   if(a.source_breakdown&&usesListenerBrief(task)&&usesFirstCopyAuthor(task,repairScope,a)){
+    const breakdown=a.source_breakdown;
+    const writable=repairScope&&writableTeachingUnits(repairScope,true);
+    const gaps=breakdown.units.filter(unit=>!writable||writable.includes(unit.unit_id))
+     .flatMap(unit=>spokenRegistrationGaps(unit,primarySpokenPoints(breakdown,unit)));
+    if(gaps.length)return repairGaps(gaps);
+   }
    if(!copyPreparationReady(doc)||a.source_breakdown?.review_scope?.kind!=='full_source')
     return repairBaseline('原片教学基线的范围、重点或来源引用不完整。');
    if(task.stage==='copy_review'){
@@ -1037,11 +1059,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
    }
    const source=baselineSource(doc);
    const pointGaps=teachingPointGaps(source,doc);
-   if(pointGaps.length){
-    const issue=[...new Set(pointGaps)].sort().join('；');
-    if(task.repairContext?.teaching_baseline_issue===issue)throw Error('teaching_baseline_repair_no_progress: '+issue);
-    return repairBaseline(issue);
-   }
+   if(pointGaps.length)return repairGaps(pointGaps);
    const interrupted=task.stage==='copy_review'?interruptedClosingPlanUnit(doc,source):undefined;
    if(interrupted)return {artifact:{revision:editor.revision,blueprint_structure_issue:`blueprint_stage_incomplete:${JSON.stringify([{
     code:'picture_plan_closing_playback_interrupted',id:interrupted}])}`},repair:'blueprint'};
@@ -1425,7 +1443,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
      ||registered?.explanation_segment_ids.includes(segment.segment_id)).map(({segment_id,source_range_seconds})=>({segment_id,source_range_seconds}))}];
   }):[];
   const picturePairing=task.stage==='blueprint'&&task.input.authorPicturePairing;
-  const writingFirstCopy=usesFirstCopyAuthor(task,repairScope);
+  const writingFirstCopy=usesFirstCopyAuthor(task,repairScope,a);
   const registeredTopics=writingFirstCopy?frozenTeachingTopics(editor.getDoc(),task):undefined;
   const requiredViews=registeredTopics&&'reviewViews' in registeredTopics&&registeredTopics.reviewViews&&registeredTopics.reviewViewsDecisionId
    ?{decisionId:registeredTopics.reviewViewsDecisionId,views:registeredTopics.reviewViews}:undefined;
@@ -1898,7 +1916,7 @@ export async function productionAuthorTaskData(task:ProductionTask,doc:ProjectDo
  const writingReference=task.stage==='blueprint'&&task.input.panelDelivery?.firstGlanceWriting?approvedSourcePictures(doc,task):undefined;
  const spokenRule=task.input.blueprintGeneration?.spokenReview;
  const currentVisualDraft=task.stage==='blueprint'&&task.input.blueprintGeneration?.visualReview==='candidate-frames-v1';
- const listenerBrief=currentVisualDraft&&spokenRule==='three-layers-v5'&&!!task.input.panelDelivery?.firstGlanceWriting;
+ const listenerBrief=usesListenerBrief(task);
  const analysis=doc.clipMentorAnalysis;
  const teachingEvidence=usesBoundTeachingWindows(spokenRule)&&analysis&&['blueprint','analysis'].includes(task.stage)
   ?teachingSourceEvidence(analysis):undefined;
@@ -1950,17 +1968,18 @@ export async function productionAuthorTaskData(task:ProductionTask,doc:ProjectDo
    groups:firstGlanceWritingUnits(baseline,task.input.panelDelivery?.blueprintQuality==='v1').map(group=>{
     const unit=baseline?.units.find(unit=>unit.unit_id===group.unit_id);
     if((!currentVisualDraft&&task.stage!=='analysis')||!unit)return group;
-    const points=baseline!.points.filter(point=>point.role==='primary'&&unit.coverage.some(item=>item.point_id===point.point_id&&item.treatment==='explain'));
+    const points=primarySpokenPoints(baseline!,unit);
     const confirmedDecision=unit.teaching_selection?.creator_quality?.confirmed_decision_id;
     const reference=writingReference?.groups.find(item=>item.confirmedDecisionId===confirmedDecision);
     const confirmedSpoken=[...new Set(reference?.phases.flatMap(phase=>phase.narration?[phase.narration.text]:[])??[])];
     if(listenerBrief){
-     const {filming_choice,omission_loss,...listener}=group;
+     const {filming_choice,...listener}=group;
      const {differences,boundaries}=groupTeachingLayers(baseline!,unit,visualWindows,true);
      const requiredRelationship=confirmedDecision&&relationships?.get(confirmedDecision);
      const segmentIds=new Set([...unit.original_segment_ids,...unit.explanation_segment_ids]);
      const sourceSegments=sources&&Array.from(segmentIds).flatMap(id=>sources.get(id)??[]).sort((a,b)=>a.range[0]-b.range[0]);
-     return {...listener,omission_loss,...(sourceSegments?{sourceSegments}:{}),buyerQuestions:points.map(point=>({point_id:point.point_id,question:point.buying_concern})),
+     const registrationIssues=spokenRegistrationGaps(unit,points);
+     return {...listener,omission_loss:unit.teaching_selection?.omission_loss,...(registrationIssues.length?{registrationIssues}:{}),...(sourceSegments?{sourceSegments}:{}),buyerQuestions:points.map(point=>({point_id:point.point_id,question:point.buying_concern})),
       ...(requiredRelationship?{requiredRelationship}:{}),...(confirmedSpoken.length?{confirmedSpoken}:{}),
       picturePlan:{choice:filming_choice??unit.teaching_selection?.decision,
        focus:unit.teaching_selection?.creator_quality?.still_focus,evidence:differences,boundaries}};

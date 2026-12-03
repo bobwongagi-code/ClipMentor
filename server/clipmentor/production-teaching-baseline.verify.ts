@@ -108,12 +108,18 @@ const host=createServer(async(req,res)=>{
    let tool:{name:string;args:Record<string,unknown>}|undefined;
    if(draftAttempt.projected){
     assert.equal(data.firstCopyGroups[0].group,1);
+    const system=body.messages.filter(m=>m.role==='system').map(m=>m.content).join('\n');
     if(draftAttempt.projected==='save'){
-     const system=body.messages.filter(m=>m.role==='system').map(m=>m.content).join('\n');
      assert.match(data.goal,/下一条怎么拍，由听的人用自己的话复述/);
+     assert.equal(data.narrationBrief.groups[0].registrationIssues,undefined);
+     assert.equal(data.narrationBrief.groups[0].buyerQuestions[0].question,'观察修容位置');
+     assert.equal(data.narrationBrief.groups[0].omission_loss,'少学怎样给刷头的位置留一个脸部参照');
      assert.match(system,/把执行镜头的说明放进画面安排/);
      assert.doesNotMatch(system,/按 narrationBrief 本组的拍摄选择写口播/);
-    }else assert.match(data.goal,/短镜头按什么选/);
+    }else{
+     assert.match(data.goal,/短镜头按什么选/);
+     assert.match(system,/按 narrationBrief 本组的拍摄选择写口播/);
+    }
     assert.match(data.deliveryRequirements.instructions,/只有制作任务明确要求口播报出时/);
     const saveTool=body.tools?.find(tool=>tool.function.name==='revise_clipmentor_analysis');
     assert.equal(saveTool?.function.description.includes('directions for the editor in phases[].picture'),draftAttempt.projected==='save');
@@ -904,6 +910,30 @@ try{
     next_decision:'下条片会把刷头和辨认落点的鼻侧留在同一镜。',narration_why:'共同参照帮助买家在脸上找准位置。',
     still_focus:'停下时看刷头与鼻尖的相对位置。',analogy:{entry:'TS-05',evidence_ids:[visible.evidence_id],
      application:'借用同画面参照把落点变得可定位。',difference:'这里只给同一张脸的位置，不能推出两次效果差。'}}};
+  // Start at the actual author stage. A zero-repair task must retain both upstream findings on reopen.
+  for(const [name,buyer,loss] of [['unfilled','待填写','放弃这一组会少学什么？'],['echo','买家想知道什么？','会少学一个拍摄决定']]){
+   const incomplete=structuredClone(creatorDoc);
+   const registered=incomplete.clipMentorAnalysis!.source_breakdown!;
+   registered.points[0].buying_concern=buyer;
+   registered.units[0].teaching_selection!.omission_loss=loss;
+   const before=await taskFor('first-copy-registration-'+name,incomplete,0,'exemplar-v1',true);
+   before.input.blueprintGeneration={qualityRules:'v1',spokenReview:'three-layers-v5',revisitPolicy:'picture-phases-v1',visualReview:'candidate-frames-v1'};
+   const projected=await productionAuthorTaskData(before,incomplete,{policy:null,references:[],firstCopy:true});
+   const group=projected.narrationBrief!.groups[0];
+   assert('registrationIssues' in group&&group.registrationIssues?.length===2);
+   calls=[];await productionTaskStore.save(before);
+   await advanceProductionTask(before,productionStageWorker);
+   const stopped=await productionTaskStore.load(before.projectId,before.taskId);
+   const finding=String(stopped.repairContext?.teaching_baseline_issue);
+   assert.match(finding,/fixture-group \/ fixture-point 的买家问题/);
+   assert.match(finding,/fixture-group 的“删掉少学什么”/);
+   assert.equal(stopped.stage,'blueprint');
+   assert.equal(stopped.repairs,0);
+   assert.deepEqual(calls,[],'invalid registration is reported before a selection or author request');
+   const afterAnalysisRepair={...stopped,repairs:1};
+   await assert.rejects(()=>productionStageWorker(afterAnalysisRepair,{signal:new AbortController().signal,
+    async effect(){throw Error('unchanged registration dispatched a request');}}),/teaching_baseline_repair_no_progress.*fixture-group/);
+  }
   const task=await taskFor('creator-first-copy',creatorDoc,0,'exemplar-v1',true);
   draftAttempt={creator:true,receipts:[]};calls=[];
   await advanceProductionTask(task,productionStageWorker);
@@ -944,10 +974,17 @@ try{
   const unit=doc.clipMentorAnalysis!.source_breakdown!.units[0];
   unit.revisits=[];
   unit.revisit_purpose='让买家看清刷子在鼻侧的位置。';
-  const task=await taskFor('projected-first-copy-'+projected,doc,0,'exemplar-v1');
+  if(projected==='save')unit.teaching_selection={decision:'按鼻侧定位刷头',first_glance:'由鼻侧找到刷头落点',
+   omission_loss:'少学怎样给刷头的位置留一个脸部参照',basis:'observed',buyer_roles:['reassurance']};
+  const task=await taskFor('projected-first-copy-'+projected,doc,projected==='save'?1:0,'exemplar-v1');
   const originalRevision=task.projectRevision;
   task.input.blueprintGeneration={qualityRules:'v1',revisitPolicy:'picture-phases-v1',
-   ...(projected==='save'?{spokenReview:'three-layers-v5'}:{})};
+   ...(projected==='save'?{spokenReview:'three-layers-v5',visualReview:'candidate-frames-v1'}:{})};
+  if(projected==='save'){
+   task.input.panelDelivery!.firstGlanceWriting=true;
+   task.repairs=1;
+   task.repairContext={teaching_baseline_issue:'本组的买家问题待补。'};
+  }
   await productionTaskStore.save(task);
   draftAttempt={projected,receipts:[],...(projected==='superseded'?{async concurrentSave(){
    const stored=await loadOfflineStoredProject(task.projectId);

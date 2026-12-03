@@ -364,6 +364,8 @@ export async function execClipMentorAnalysisTool(name: string, args: Args, ctx: 
             ? '只修列出的收尾字段。source_closing 填 status、实际片尾 segment_id 和不超过 300 字的 note。'
             : issues.some(issue=>issue.field.startsWith('revisits.'))
             ? '每条 revisits 写 {from_segment_id,to_segment_id,reason}，使用本组实际已登记的原声与讲解段 ID。单独的 segment_id 不表示回看关系。只修列出的组和字段。'
+            : issues.some(issue=>issue.field==='buying_concern'||issue.field==='teaching_selection.omission_loss')
+            ? '按列出的重点或组补分析登记：买家看这里想判断什么，或删掉该组会少学哪个拍摄决定。'
             : issues.some(issue=>issue.field.startsWith('teaching_selection'))
             ? '只修列出的组和字段。hook_curiosity 放在 teaching_selection 里。sequence_segment_ids 至少列两个不同片段，单个片段省略该字段。'
             : '只修列出的 point_id 和字段。buying_concern 只写在 point；exemplar 填单个 principle ID。' } : {}),
