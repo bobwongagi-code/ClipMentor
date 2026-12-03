@@ -3,8 +3,9 @@ import {randomUUID} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import Ajv from 'ajv';
 import type {ProductionTask} from './production-task';
-import {approvedSourcePictures} from './production-source-policy';
-import {creatorCopyMeasures,creatorSpokenSentences} from './production-creator-quality';
+import {approvedSourcePictures,frozenTeachingTopics} from './production-source-policy';
+import {primarySpokenPoints} from '../../src/clipmentor/teaching-selection';
+import {creatorCopyMeasures,creatorNarrationRelationships,firstCopySpokenSentences,isSpokenViewTour} from './production-creator-quality';
 import type {AgentToolSchema} from '../../src/agent/tool-schema';
 import type {ProjectDoc} from '../../src/editor/types';
 import type {ClipMentorAnalysis} from '../../src/clipmentor/analysis';
@@ -187,6 +188,22 @@ function groupChoices(doc: ProjectDoc, required?: RequiredViews) {
 }
 
 type Group = ReturnType<typeof groupChoices>[number];
+// The writer and the save tool read the same teaching fields from the selected analysis.
+export function firstCopyLesson(unit:Group['unit'], points:ReturnType<typeof primarySpokenPoints>, relationship?:string, confirmed:string[]=[]){
+  return {unit_id:unit.unit_id,omission_loss:unit.teaching_selection?.omission_loss,
+    buyerQuestions:points.map(point=>({point_id:point.point_id,question:point.buying_concern,
+      ...(point.teaching_question ? {teachingQuestion:point.teaching_question} : {})})),
+    ...(relationship ? {requiredRelationship:relationship} : {}), ...(confirmed.length ? {confirmedSpoken:confirmed} : {})};
+}
+
+function matchesDeliveredLesson(delivered:Row|undefined,registered:ReturnType<typeof firstCopyLesson>,unit:Group['unit']){
+  if(!delivered || !isDeepStrictEqual(delivered.hook_curiosity,unit.teaching_selection?.hook_curiosity))return false;
+  const {sourceSegments:_sources,registrationIssues:_issues,hook_curiosity:_hook,invalid_hook_point:_invalid,...content}=delivered;
+  // Optional undefined values disappear on the wire. Compare every actual teaching key as well as the expected ones.
+  const expected:Row=registered;
+  return Object.keys({...expected,...content}).every(key=>isDeepStrictEqual(content[key],expected[key]));
+}
+
 type Window = Group['windows'][number];
 
 function sameFirstCopyChoices(sent:Group,current:Group|undefined) {
@@ -317,8 +334,7 @@ const firstCopyModelDescription = [
 type ConfirmedCopyLimit = {group:number; referenceWords:number; maxWords:number};
 const wordCount = (text:string) => text.trim().split(/\s+/u).length;
 
-function confirmedCopyLimits(doc:ProjectDoc, groups:Group[], task:Pick<ProductionTask,'input'>): ConfirmedCopyLimit[] {
-  const approved = approvedSourcePictures(doc,task);
+function confirmedCopyLimits(approved:ReturnType<typeof approvedSourcePictures>, groups:Group[], task:Pick<ProductionTask,'input'>): ConfirmedCopyLimit[] {
   return groups.flatMap(({group,unit}) => {
     const decision = unit.teaching_selection?.creator_quality?.confirmed_decision_id;
     const reference = approved?.groups.find(item => item.confirmedDecisionId === decision);
@@ -364,7 +380,10 @@ export function firstCopySchemaForModel(schema: AgentToolSchema, endings:Confirm
 export function firstCopyAuthor(getDoc: () => ProjectDoc, required?:RequiredViews, endings:ConfirmedEndings={}, scopedWindowEvidence=false, lessonTask?:Pick<ProductionTask,'input'>) {
   const doc = getDoc();
   const groups = structuredClone(groupChoices(doc,required));
-  const limits = lessonTask && confirmedCopyLimits(doc,groups,lessonTask);
+  const approved = lessonTask && approvedSourcePictures(doc,lessonTask);
+  const limits = lessonTask && confirmedCopyLimits(approved,groups,lessonTask);
+  const topics = lessonTask && frozenTeachingTopics(doc,lessonTask);
+  const relationships = creatorNarrationRelationships(topics && 'guidance' in topics ? topics.guidance : undefined);
   const source = structuredClone(doc.clipMentorAnalysis?.source);
   const groupId = (args: Row) => groups[Number(args.group) - 1]?.unit.unit_id
     ?? groups.find(({unit}) => unit.unit_id === args.id)?.unit.unit_id;
@@ -397,11 +416,22 @@ export function firstCopyAuthor(getDoc: () => ProjectDoc, required?:RequiredView
           sha256:sample.pictures.get(frame)!.sha256})),
         __images:frames.map(frame=>({frame,base64:sample.pictures.get(frame)!.bytes.toString('base64')}))};
     },
-    resolve(args: Row, id: string, actor: Row, voice?: {provider: string; voiceId: string}, references?: References) {
+    resolve(args: Row, id: string, actor: Row, voice?: {provider: string; voiceId: string}, references?: References, deliveredLesson?: Row) {
       const live = getDoc();
       const index = Number(args.group) - 1;
       if (args.action === copy && groups[index]) {
         const current = groupChoices(live,required);
+        if (lessonTask && current[index]) {
+          const unit = current[index].unit;
+          const decision = unit.teaching_selection?.creator_quality?.confirmed_decision_id;
+          const reference = approved?.groups.find(item=>item.confirmedDecisionId===decision);
+          const spoken = [...new Set(reference?.phases.flatMap(p=>p.narration?[p.narration.text]:[]))];
+          const points = primarySpokenPoints(live.clipMentorAnalysis!.source_breakdown!,unit);
+          const originalSelection=groups[index].unit.teaching_selection;
+          if (unit.teaching_selection?.decision!==originalSelection?.decision || decision!==originalSelection?.creator_quality?.confirmed_decision_id
+            || !matchesDeliveredLesson(deliveredLesson,firstCopyLesson(unit,points,decision && relationships.get(decision),spoken),unit))
+            return failure(args,unit.unit_id,'first_copy_choices_changed','本组收到的教学取舍与登记不一致，或混入了画面安排。本次首稿未保存。');
+        }
         const sections = (args.record as Partial<Draft> | undefined)?.delivery_sections;
         const usesOpening = Array.isArray(sections) && sections.some(section => section?.picture?.layout?.kind === 'original_underlay');
         if (!isDeepStrictEqual(source, live.clipMentorAnalysis?.source) || !sameFirstCopyChoices(groups[index], current[index])
@@ -495,16 +525,17 @@ function resolveFirstCopy(doc: ProjectDoc, groups: ReturnType<typeof groupChoice
   const draft = (references?.args ?? args).record as Draft;
   if (limits) {
     // Each saved group has one selected teaching decision. Windows, evidence points and labels are its examples.
-    const sentences = draft.lines.flatMap(line => creatorSpokenSentences(line.narration_ms));
+    const sentences = draft.lines.flatMap(line => firstCopySpokenSentences(line.narration_ms));
     if (!sentences.length || sentences.length > sentencesPerDecision)
       return fail('first_copy_input', `本组一个教学决定允许 1–${sentencesPerDecision} 句马来语，当前为 ${sentences.length} 句。`);
     const normalized = sentences.map(sentence=>sentence.toLocaleLowerCase('ms').replace(/[^\p{L}\p{N}]+/gu,' ').trim());
     if (new Set(normalized).size !== sentences.length)
       return fail('first_copy_input', '本组两句口播重复了同一句。');
-    if (sentences.some(sentence => listsDemonstrationLabels(sentence, group.views)))
-      return fail('first_copy_input', '这句连续列举了画面已给的部位。口播保留本组选镜判断和用途。');
+    if (isSpokenViewTour(sentences.join(' '),group.views.map(view=>view.labelMs))
+      || sentences.some(sentence => listsDemonstrationLabels(sentence, group.views)))
+      return fail('first_copy_input', '本组口播逐一列举了画面已给的部位。口播保留本组选镜判断和用途。');
     const limit = limits.find(item=>item.group === group.group);
-    if (limit && wordCount(sentences.join(' ')) > limit.maxWords)
+    if (limit && wordCount(draft.lines.map(line=>line.narration_ms).join(' ')) > limit.maxWords)
       return fail('first_copy_input', `本组确认口播 ${limit.referenceWords} 词，当前首稿上限 ${limit.maxWords} 词。`);
   }
   const content = draft.lines.map(({point_choices, cue: _cue, ...words}, index) => ({

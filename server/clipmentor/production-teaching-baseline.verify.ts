@@ -802,9 +802,16 @@ try{
   const resolved=firstCopyAuthor(()=>doc).resolve(input,'cross-segment-regression',{});
   assert(!resolved.failure);
   const lessonTask=await taskFor('one-decision-many-shots',doc,0);
+  lessonTask.input.panelDelivery!.firstGlanceWriting=true;
+  lessonTask.input.blueprintGeneration={...lessonTask.input.blueprintGeneration!,spokenReview:'three-layers-v5',visualReview:'candidate-frames-v1'};
+  const pack=await productionAuthorTaskData(lessonTask,doc,{policy:null,references:[],firstCopy:true});
+  const brief=pack.narrationBrief!.groups[0];
   const author=firstCopyAuthor(()=>doc,undefined,{},true,lessonTask);
-  const writeCopy=(ms:string)=>author.resolve({...input,record:{...input.record,
-   lines:[{...input.record.lines[0],narration_ms:ms}]}},'count-spoken-sentences',{});
+  const writeCopy=(ms:string,sent:Record<string,unknown>=brief)=>author.resolve({...input,record:{...input.record,
+   lines:[{...input.record.lines[0],narration_ms:ms}]}},'count-spoken-sentences',{},undefined,undefined,sent);
+  assert.match(writeCopy(draftLine.narration_ms,{...brief,omission_loss:'用独立总览定位。'}).failure?.error??'',/教学取舍/);
+  assert.match(writeCopy(draftLine.narration_ms,{...brief,teachingDecision:'用独立总览定位。'}).failure?.error??'',/教学取舍/);
+  assert.equal(author.limits?.length,0,'no confirmed recording supplies a default word limit');
   assert(!writeCopy('Pilih klip ikut bahagian. Pembeli dapat lihat tempatnya.').failure);
   assert.match(writeCopy('Lihat sini. Lihat sini!').failure?.error??'',/重复/);
   assert.match(writeCopy('Lihat sini. Pilih klip ini. Lihat juga di sana.').failure?.error??'',/3 句/);

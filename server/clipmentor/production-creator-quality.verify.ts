@@ -21,8 +21,23 @@ import {sourceBreakdownFailures} from './production-analysis-recovery';
 import {planReviewBoards,requiredReviewViewIssues} from './blueprint-review-board';
 import {blueprintRepairStopped,repeatedPictureRepair} from './production-decisions';
 import {creatorExemplars} from './creator-exemplar-cards';
-import {captureCreatorReference,creatorBlueprintFacts,creatorNarrationRelationships,creatorOpeningMetricsValid,creatorRegressionGaps,creatorReviewIssues,creatorAuthorInstruction,creatorRubricFindings,
+import {firstCopySpokenSentences,isSpokenViewTour,captureCreatorReference,creatorBlueprintFacts,creatorNarrationRelationships,creatorOpeningMetricsValid,creatorRegressionGaps,creatorReviewIssues,creatorAuthorInstruction,creatorRubricFindings,
  creatorReviewWorksheet,creatorWorksheetGaps,readCreatorChecks,type CreatorConfirmedReference} from './production-creator-quality';
+
+// The performance opening and the two teaching lines are from the approved JUDYDOLL copy.
+for (const expected of [
+ ['Produk yang sama pun ada videonya.', 'Kenapa video ini boleh catat 339.32k tontonan, 135 unit terjual dan Revenue RM5.31k?', 'Jom tengok cara dia rakam.'],
+ ['Dia pilih syot pendek ikut bahagian.', 'Alat dan tempatnya pada muka masuk satu syot, jadi pembeli tahu kat mana berus atau puff diletakkan.'],
+ ['Pada 16.8 saat pipi kelihatan.', 'Pada 50.133 saat barulah tepi cawan kelihatan.'],
+ ['En. Amir dan Pn. Lina tunjuk palet itu.', 'Dr. Lan bandingkan warnanya.'],
+ ['Label itu tertera nama Seri Sdn. Bhd.', 'Lihat nombor pada kotak.'],
+ ['Dia tanya, “Yang mana?” sebelum menunjukkan kotak (bukan palet).', 'Kemudian dua kod kelihatan.'],
+ ['“Yang mana?”', '(Lihat nombor pada kotak.)', 'Inilah bezanya.'],
+]) assert.deepEqual(firstCopySpokenSentences(expected.join(' ')),expected);
+const placementLabels=['Luar pipi','Sisi batang hidung','Tepi cuping hidung','Bawah mata'];
+assert(isSpokenViewTour('Mula di luar pipi sebelum beralih ke sisi batang hidung. Seterusnya tengok tepi cuping hidung kemudian bawah mata.',placementLabels));
+assert(!isSpokenViewTour('Mula pilih klip luar pipi atau bawah mata mengikut bahagian. Kemudian pastikan sisi batang hidung atau tepi cuping hidung jelas bersama alat supaya kedudukan tak tertukar.',placementLabels));
+assert(!isSpokenViewTour('Mula di luar pipi kemudian bawah mata.',placementLabels));
 import {analogyEvidenceWriteFailure,teachingSourceEvidence} from './production-teaching-baseline';
 import {frozenTeachingTopics,sourceTeachingAdvice} from './production-source-policy';
 

@@ -7,7 +7,7 @@ import {creatorAuthorInstruction,creatorBlueprintFacts,creatorNarrationRelations
 import {productionWorkDeadline} from './production-shared-clock';
 import {recoveredAnalysisWrite,restoreTeachingAnalysis,sourceBreakdownFailures,teachingAnalysisAuthority} from './production-analysis-recovery';
 import {prepareAuthorPictures} from './production-author-pictures';
-import {firstCopyAuthor,firstCopyFrameSchema,firstCopySchemaForModel} from './production-first-copy';
+import {firstCopyAuthor,firstCopyLesson,firstCopyFrameSchema,firstCopySchemaForModel} from './production-first-copy';
 import {reusePairedToolFrames} from './author-frame-reuse';
 import {prepareTeachingEdit,recordTeachingWriteFailure,resolveTeachingEdit,stopTeachingWrite,
  teachingEditMaterial,teachingEditSchema,teachingEditTargets,uneditedTeachingTargets} from './production-teaching-edits';
@@ -1562,6 +1562,8 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
   const authorInput=firstCopy?{...authorData,firstCopyGroups:firstCopy.choices,
    ...(taskData.deliveryRequirements?{deliveryRequirements:{...taskData.deliveryRequirements,
     instructions:'片头用同款成绩提问引出拍法。已有正式成绩图与证据时，成绩标题按确认项分行，图作前景、本片原片压暗铺底。无确认成绩时不报数字，用原片铺底和学习提问。新建联选已上传 CTA 原图和对应证据，整图等比显示。'+newContactNarrationPurpose+'已合作选本片的商品与 Storyboard 同屏图及对应证据，另附同一份 PDF。邀请收到产品后按自己的风格拍摄，保持海报和素材支持的事实边界。需要时先保存 Storyboard，再用交付段菜单登记。'}}:{})}:authorData;
+  const sentBrief='narrationBrief' in authorInput ? authorInput.narrationBrief : undefined;
+  const sentLessons=sentBrief && 'groups' in sentBrief ? sentBrief.groups : undefined;
   type PictureSelections=NonNullable<ReturnType<NonNullable<typeof authorPictures>['resolve']>['selections']>;
   const pendingPictureSelections=new Map<string,PictureSelections>();
   let savedPictureSelections:PictureSelections=[];
@@ -1657,7 +1659,8 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
      }
      if(firstCopy&&name==='view_asset_frames'&&firstCopy.isWindowRequest(args))return {args};
      if(firstCopy&&name==='revise_clipmentor_analysis')
-      return firstCopy.resolve(args,id,taskData.actor,task.input.voice,referenceSelection?.resolveReferences);
+      return firstCopy.resolve(args,id,taskData.actor,task.input.voice,referenceSelection?.resolveReferences,
+       sentLessons?.find(group=>group.unit_id===firstCopy.groupId(args)));
      if(name==='revise_clipmentor_analysis')args=applyEndingWords(args,inheritedEndings,false);
      if(name==='revise_clipmentor_analysis'&&authorPictures){
       const pairing=authorPictures.resolve(args,editor.getDoc(),savedPictureSelections);
@@ -1992,10 +1995,10 @@ export async function productionAuthorTaskData(task:ProductionTask,doc:ProjectDo
      const registrationIssues=spokenRegistrationGaps(unit,points);
      const choice=filming_choice??unit.teaching_selection?.decision;
      const learnerDecision=checked?.firstCopy&&points.length ? unit.teaching_selection?.creator_quality?.next_decision : undefined;
-     return {...listener,...(learnerDecision?{teachingDecision:learnerDecision}:{}),omission_loss:unit.teaching_selection?.omission_loss,...(registrationIssues.length?{registrationIssues}:{}),...(sourceSegments?{sourceSegments}:{}),
-      buyerQuestions:points.map(point=>({point_id:point.point_id,question:point.buying_concern,
-       ...(checked?.firstCopy?{teachingQuestion:point.teaching_question}:{})})),
-      ...(requiredRelationship?{requiredRelationship}:{}),...(confirmedSpoken.length?{confirmedSpoken}:{}),
+     const subject=firstCopyLesson(unit,points,requiredRelationship,confirmedSpoken);
+     return {...listener,...subject,...(learnerDecision?{teachingDecision:learnerDecision}:{}),
+      ...(!checked?.firstCopy?{buyerQuestions:points.map(point=>({point_id:point.point_id,question:point.buying_concern}))}:{}),
+      ...(registrationIssues.length?{registrationIssues}:{}),...(sourceSegments?{sourceSegments}:{}),
       picturePlan:{choice,
        focus:unit.teaching_selection?.creator_quality?.still_focus,evidence:differences,boundaries}};
     }

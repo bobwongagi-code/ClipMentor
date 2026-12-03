@@ -253,14 +253,39 @@ export function isCreatorConfirmedReference(value: unknown): value is CreatorCon
 }
 
 const malaySentences=new Intl.Segmenter('ms',{granularity:'sentence'});
-export function creatorSpokenSentences(narration:string){
+function splitSpoken(narration:string,continues:(previous:string,next:string)=>boolean){
   const sentences:string[]=[];
   for(const {segment} of malaySentences.segment(narration)){
-    // ICU already keeps Dr.Lan and decimals together; retain titles before a spaced name as well.
-    if(sentences.length&&/\bDr\.\s*$/iu.test(sentences.at(-1)!))sentences[sentences.length-1]+=segment;
+    if(sentences.length&&continues(sentences[sentences.length-1],segment))sentences[sentences.length-1]+=segment;
     else sentences.push(segment);
   }
   return sentences.map(sentence=>sentence.trim()).filter(sentence=>/[\p{L}\p{N}]/u.test(sentence));
+}
+// Saved editor marks address a sentence by index and character range. Keep their original boundaries.
+export function creatorSpokenSentences(narration:string){
+  return splitSpoken(narration,previous=>/\bDr\.\s*$/iu.test(previous));
+}
+
+// The first-draft budget counts grammatical sentences, independent of stored review coordinates.
+export function firstCopySpokenSentences(narration:string){
+  return splitSpoken(narration,(previous,next)=>
+    /\b(?:Dr|En|Pn|Prof)\.\s*$/iu.test(previous) && /^\p{Lu}/u.test(next.trimStart())
+    || /\bSdn\.\s*$/iu.test(previous) && /^Bhd\./iu.test(next.trimStart())
+    || /[!?][”’"]\s*$/u.test(previous) && /^\p{Ll}/u.test(next.trimStart()));
+}
+// Only a tour made entirely of registered labels and pointing/sequence words is mechanical.
+const pointingWords=new Set('mula mulakan di ke dari pada sebelum beralih selepas itu seterusnya kemudian akhir sekali tengok lihat pula dan bahagian'.split(' '));
+export function isSpokenViewTour(narration:string,viewLabels:readonly string[]){
+  const normalize=(text:string)=>text.toLocaleLowerCase('ms').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+  const labels=[...new Set(viewLabels.map(normalize).filter(Boolean))].sort((a,b)=>b.length-a.length);
+  if(labels.length<3)return false;
+  let rest=' '+normalize(narration)+' ';
+  for(const label of labels){
+    const span=' '+label+' ';
+    if(!rest.includes(span))return false;
+    rest=rest.replaceAll(span,'  ');
+  }
+  return rest.trim().split(/\s+/u).filter(Boolean).every(word=>pointingWords.has(word));
 }
 // Keep the display text verbatim, including punctuation inside numbers and product names.
 export function creatorSpokenParts(sentence:string):string[] {
