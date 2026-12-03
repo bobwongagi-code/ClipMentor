@@ -2,6 +2,8 @@
 
 ## 当前入口
 
+- 2026-12-03 [两组口播漏教的证据、冻结决定和三轮复核](docs/clipmentor-spoken-teaching-handoff.md)。JUDYDOLL 漏的是按部位挑短镜头，Green Makes 漏的是检查杯缘和唇面的用途。v5 首稿现在从本组已登记的主讲点直接读教学问题。作者自检先从马来语给出取舍，再核画面。两组真实登记经隔离投影读回，历史原判逐版保留；新首稿改善幅度待验。[主张 S10–S12](docs/clipmentor-spoken-claims.md)
+
 - 再问“口播为什么像分镜”，先读[口播主张台账与冻结实验口径](docs/clipmentor-spoken-claims.md)。第三次解释仍是因果待验的工作假设。2026-12-03 的[三份隔离判读原文](docs/clipmentor-first-listening-calibration.json)分别抓住了把同框当短镜头、把结果当过程、无授权报佣金，并放过人工确认稿的三组教学决定。台账顶部列当前答案、已排除解释和改判证据。v5 作者入口会定位缺失或占位的分析登记。上游是否是首稿瓶颈仍待验，四格均未开跑。
 
 - 2026-12-03 仓库清理。移除 54 个无调用方的内部导出，覆盖字幕、剪辑、导出和旧反馈辅助函数。首稿窗口验证仍由生产验证入口执行，文件名改用嵌套套件约定。旧 `dist/` 和固定标签的 Whisper 源码缓存合计约 213.7 MiB，已验证构建产物可重新生成。`public/mediapipe/`、`public/whisper-cli/` 和两个 `node_modules` 是本地运行依赖。Vite 即使以 `watch:null` 启动也会监听配置依赖；批量写回时，SugarBomb 旧隔离后端曾因热重载耗尽堆内存。已恢复原配置与工程，两个前端均已从任务接口读回 SugarBomb。

@@ -112,9 +112,11 @@ const host=createServer(async(req,res)=>{
     if(draftAttempt.projected==='save'){
      assert.match(data.goal,/下一条怎么拍，由听的人用自己的话复述/);
      assert.equal(data.narrationBrief.groups[0].registrationIssues,undefined);
-     assert.equal(data.narrationBrief.groups[0].buyerQuestions[0].question,'观察修容位置');
+     assert.deepEqual(data.narrationBrief.groups[0].buyerQuestions,[{point_id:'fixture-point',question:'观察修容位置',
+      teachingQuestion:'为什么这一镜能让买家分辨刷子落在鼻侧哪一处？'}]);
      assert.equal(data.narrationBrief.groups[0].omission_loss,'少学怎样给刷头的位置留一个脸部参照');
      assert.match(system,/把执行镜头的说明放进画面安排/);
+     assert.match(system,/主讲口播回应本点的 teachingQuestion/);
      assert.doesNotMatch(system,/按 narrationBrief 本组的拍摄选择写口播/);
     }else{
      assert.match(data.goal,/短镜头按什么选/);
@@ -1751,7 +1753,8 @@ try{
   const listenerGroup=listenerData.narrationBrief?.groups.find(group=>group.unit_id===ledger.units[0].unit_id);
   assert(listenerGroup&&'requiredRelationship' in listenerGroup);
   assert.equal(listenerGroup.omission_loss,'看不清真实颜色');
-  assert.deepEqual(listenerGroup.buyerQuestions,[{point_id:ledger.points[0].point_id,question:ledger.points[0].buying_concern}]);
+  assert.deepEqual(listenerGroup.buyerQuestions,[{point_id:ledger.points[0].point_id,question:ledger.points[0].buying_concern,
+   teachingQuestion:ledger.points[0].teaching_question}]);
   assert.equal(listenerGroup.picturePlan.choice,'刷头离开后保留鼻侧');
   assert.equal(listenerGroup.requiredRelationship,'说明刷头离开后，观众据近景能判断鼻侧色痕。');
   assert.deepEqual(listenerData.selectionAdvice&&'approvedPictures' in listenerData.selectionAdvice
