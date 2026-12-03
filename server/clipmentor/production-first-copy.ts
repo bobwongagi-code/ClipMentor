@@ -1,3 +1,4 @@
+import {unsupportedFilmingInstruction} from './production-filming-action';
 import {applyEndingWords,type ConfirmedEndings} from './production-ending-copy';
 import {randomUUID} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
@@ -189,8 +190,8 @@ function groupChoices(doc: ProjectDoc, required?: RequiredViews) {
 
 type Group = ReturnType<typeof groupChoices>[number];
 // The writer and the save tool read the same teaching fields from the selected analysis.
-export function firstCopyLesson(unit:Group['unit'], points:ReturnType<typeof primarySpokenPoints>, relationship?:string, confirmed:string[]=[]){
-  return {unit_id:unit.unit_id,omission_loss:unit.teaching_selection?.omission_loss,
+export function firstCopyLesson(unit:Group['unit'], points:ReturnType<typeof primarySpokenPoints>, relationship?:string, confirmed:string[]=[], pictureOwnsRecognition=false){
+  return {unit_id:unit.unit_id,omission_loss:pictureOwnsRecognition ? undefined : unit.teaching_selection?.omission_loss,
     buyerQuestions:points.map(point=>({point_id:point.point_id,question:point.buying_concern,
       ...(point.teaching_question ? {teachingQuestion:point.teaching_question} : {})})),
     ...(relationship ? {requiredRelationship:relationship} : {}), ...(confirmed.length ? {confirmedSpoken:confirmed} : {})};
@@ -429,7 +430,7 @@ export function firstCopyAuthor(getDoc: () => ProjectDoc, required?:RequiredView
           const points = primarySpokenPoints(live.clipMentorAnalysis!.source_breakdown!,unit);
           const originalSelection=groups[index].unit.teaching_selection;
           if (unit.teaching_selection?.decision!==originalSelection?.decision || decision!==originalSelection?.creator_quality?.confirmed_decision_id
-            || !matchesDeliveredLesson(deliveredLesson,firstCopyLesson(unit,points,decision && relationships.get(decision),spoken),unit))
+            || !matchesDeliveredLesson(deliveredLesson,firstCopyLesson(unit,points,decision && relationships.get(decision),spoken,current[index].views.length > 1),unit))
             return failure(args,unit.unit_id,'first_copy_choices_changed','本组收到的教学取舍与登记不一致，或混入了画面安排。本次首稿未保存。');
         }
         const sections = (args.record as Partial<Draft> | undefined)?.delivery_sections;
@@ -599,6 +600,31 @@ function resolveFirstCopy(doc: ProjectDoc, groups: ReturnType<typeof groupChoice
       ...(detailRanges.length ? {detail_source_ranges: detailRanges} : {})});
   }
   if (ranges.some(windows => !windows.length)) return fail('first_copy_sentence_window', '每句口播须选对应的讲解窗口。');
+  if (limits) {
+    let sourceEvidence: ReturnType<typeof windowEvidenceIndex> | undefined;
+    for (const [index, line] of content.entries()) {
+      const unsupported = unsupportedFilmingInstruction(line.narration_ms, () => {
+        if (!hasCurrentTeachingSource(doc)) return [];
+        sourceEvidence ??= windowEvidenceIndex(analysis);
+        return draft.phases.filter(phase => phase.sentence === index + 1).flatMap(phase => {
+          const window = group.windows[phase.window_choice - 1];
+          // A sampled still or the author's picture direction cannot establish a separate take.
+          return window.segments.flatMap(segment => segment.visible_evidence_ids.flatMap(id => {
+            const observation = sourceEvidence!.index.get(id);
+            const entry = sourceEvidence!.byId.get(id);
+            if (!observation || observation.archived || entry?.kind !== 'visible_action' || entry.call_status !== 'succeeded') return [];
+            const hasMotionReceipt = entry.observation_method === 'saved_source_video_model_receipt'
+              || (!!entry.observation_id && new Set(observation.samples).size > 1
+                && observation.samples!.every(time => window.seconds[0] <= time && time < window.seconds[1]));
+            return hasMotionReceipt && observation.range[0] < observation.range[1]
+              && window.seconds[0] <= observation.range[0] && observation.range[1] <= window.seconds[1]
+              ? [observation.text] : [];
+          }));
+        });
+      });
+      if (unsupported) return fail('first_copy_input', `第 ${index + 1} 行「${unsupported}」要求新增拍摄，本句原片窗口没有同动作依据。`);
+    }
+  }
   if (draft.phases.every(phase => phase.sentence !== undefined)) {
     const [choice] = group.originalChoices;
     if (group.unit.original_source_ranges?.length !== 1 || group.originalChoices.length !== 1) {

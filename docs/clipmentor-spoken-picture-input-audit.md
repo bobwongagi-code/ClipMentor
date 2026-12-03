@@ -112,3 +112,20 @@
 本轮沿用全部作者可写字段、任务存储和配置开关。上一轮把现有画面信息移至 `teachingPresentation` 下的 `groups`、`selectionAdvice`、`teachingReferences`、`doneCriteria`，改变了只读输入的嵌套路径，以便画面作者仍能读到原来的安排。上一轮宿主内部还增加只读的 `limits`，供工具说明和保存共用同一份已确认组的数值。它不进入作者提交或任务存储。本轮保存工具内部读取同一次派发的组输入，不要求模型填新参数。以上均为离线证据。
 
 下一轮只让一位新作者写一组，再让未接触过该稿的听者只听马来语，一次回答“下一条你会怎么拍”。保留首次复述原文，分别核对“按部位挑短镜”“留下工具与脸部位置同框，观众能找到下手位置”和有没有多教补拍动作。
+
+## G2 目标归属与首次盲听（2026-12-03）
+
+旧登记的“少学如何只留能定位的动作，同时让四个不同部位都好找”兼有两个目的。当前首稿对登记了逐处示范的组把这项混合说明交给画面。口播仍收到主讲问题、已确认的同框关系和同源人工口播。原登记可追溯。保存时，明确要求新增拍摄的原句须有本句所选窗内的同动作观察依据。只有全脸画面、别处补拍或作者的画面说明均不足以证明另拍全脸。词面检查覆盖明确表达，换说法的误教仍看听者实际复述。
+
+**独立听者首次复述的判读方法。** 先封存只听音频的自由回答，再逐项记所学与自行想到的动作。A 须说出按部位从已有演示里选短段。B 须说出保留工具与脸部位置同框及其用途。多教新增拍摄记 X，留下本句位置和原文，即使 A、B 全中也退。遗漏 A、B 分开记。额外动作 Y 全部照录，不补分也不扣分。读者引述的稿件原话不能替代自己的行动复述。
+
+| 样本与位置 | 原句与实际结果 |
+| --- | --- |
+| 旧退稿 `isolation-771c3086`，第 3 句前半 | “Tunjuk muka penuh secara berasingan supaya pembeli boleh cam setiap bahagian”。原首次读者确实听成要单独给全脸。把这半句单独送入干净的 G2 保存入口，命中新增拍摄，返回组、行及马来语。23 词人工确认稿仍能落盘并读回四个示范窗。动作相同且对象、窗口和原片回执均匹配的阳性对照使用隔离构造的观察，不能据此认定 JUDYDOLL 原片另拍过全脸。 |
+| 新作者首次提交，`fc8ab1d0-5c3b-48e0-bee5-6ca371246a52` | “Dia pilih syot pendek ikut bahagian, bukan ulang sapuan lama-lama. Bila hujung berus atau puff nampak sekali dengan bahagian muka di sebelahnya, pembeli terus tahu kat mana alat tu didekatkan.” 共 30 词，本组现行上限 28，保存被拒，未生成蓝图修订。作者在同一会话内又尝试写一次，被隔离宿主拦下。只取首次提交制作试听。 |
+| A 与 B | 听者说“按不同部位拍成短镜头”，没复述从已有素材挑，A 缺。听者说取景时工具与旁边的脸部区域一起入镜，让买家看清工具靠近哪里，B 中。 |
+| X 与 Y | 无 X。听者还从口播听出“不再长时间重复拍涂抹或扫刷”。另外自己想到切换时定格、近景对焦、光线充足和避免手遮挡。四项自拟做法单列。 |
+
+**结果是退，第 2 层缺 A。** 一个本机 Codex 作者会话、一个独立 Gemini 听者、13.611 秒本地 Amira 合成声。听者只收到匿名音频和开放问题。此次没有真人听评或正式发布。宿主派发一次，但本机作者有五条模型用量记录，第一次拒绝后再次尝试写入。“零额外模型调用”没有得到兑现。一次无 X 不能证明以后都不会误教。若再次获准测首稿，应在第一次工具提交时封存并结束作者回合，然后由宿主离线核对保存；预算按实际模型往返计。
+
+[作者实际输入及配对原帧](/Users/wangbo5/.openchatcut/clipmentor-g2-filming.YyWRZ9kB/fresh/writer-input.json) · [原始提交](/Users/wangbo5/.openchatcut/clipmentor-g2-filming.YyWRZ9kB/fresh/submitted.json) · [首次听者原答](/Users/wangbo5/.openchatcut/clipmentor-g2-filming.YyWRZ9kB/fresh/7fb822d5-9468-4cb1-ad6b-b3d2abe3ea2e-sealed.json) · [分项核对与保存回执](/Users/wangbo5/.openchatcut/clipmentor-g2-filming.YyWRZ9kB/首次盲听逐项核对.json) · [源动作对照](/Users/wangbo5/.openchatcut/clipmentor-g2-filming.YyWRZ9kB/源动作对照.json)

@@ -813,6 +813,25 @@ try{
   assert.match(writeCopy(draftLine.narration_ms,{...brief,teachingDecision:'用独立总览定位。'}).failure?.error??'',/教学取舍/);
   assert.equal(author.limits?.length,0,'no confirmed recording supplies a default word limit');
   assert(!writeCopy('Pilih klip ikut bahagian. Pembeli dapat lihat tempatnya.').failure);
+  const fullFaceInstruction='Tunjuk muka penuh secara berasingan supaya pembeli boleh cam setiap bahagian.';
+  const rejected=writeCopy(fullFaceInstruction).failure;
+  assert.equal(rejected?.location,'组 fixture-group');
+  assert(String(rejected?.error).includes('第 1 行「'+fullFaceInstruction+'」'));
+  assert(!writeCopy('Tak perlu rakam semula. Pilih klip sedia ada yang menunjukkan muka penuh.').failure);
+  assert(writeCopy('Pilih klip pendek dan rakam semula botol.').failure);
+  const {unsupportedFilmingInstruction}=await import('./production-filming-action');
+  const checkAction=(ms:string,...observations:string[])=>unsupportedFilmingInstruction(ms,()=>observations);
+  assert.equal(checkAction(fullFaceInstruction,'原片中作者另拍全脸镜头。'),undefined);
+  for(const fact of ['原片可见全脸。','原片中作者另拍手背。','原片中没有另拍全脸。','拆解应当补拍全脸。'])
+   assert.equal(checkAction(fullFaceInstruction,fact),fullFaceInstruction);
+  assert.equal(checkAction('Rakam semula botol.','Dia merakam semula botol.'),undefined);
+  assert(checkAction('Rakam semula botol.','Dia merakam semula kotak.'));
+  assert(checkAction('Jangan rakam semula kotak, tetapi rakam semula botol.'));
+  assert(checkAction('Tambah rakam klip muka penuh.'));
+  assert.equal(checkAction('Ambil semula berus sebelum menyapu pipi.'),undefined);
+  assert.equal(checkAction('Tambah klip muka penuh daripada rakaman asal.'),undefined);
+  assert.equal(checkAction('Simpan klip muka penuh yang dirakam sebelum ini.'),undefined);
+  assert.equal(checkAction('Pilih klip sedia ada yang tunjuk muka penuh secara berasingan.'),undefined);
   assert.match(writeCopy('Lihat sini. Lihat sini!').failure?.error??'',/重复/);
   assert.match(writeCopy('Lihat sini. Pilih klip ini. Lihat juga di sana.').failure?.error??'',/3 句/);
   const explicitPhases=(resolved.args.record as {plan:{phases:{segment_ids:string[];picture:string}[]}}).plan.phases;

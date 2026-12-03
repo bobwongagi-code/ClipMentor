@@ -159,7 +159,7 @@ export function firstCopySystemInstruction(task:ProductionTask){
   ||rule==='three-layers-v3'||rule==='three-layers-v4';
  const direction=legacy?'按 narrationBrief 本组的拍摄选择写口播。':'按本组回放写达人实际听到的话，把执行镜头的说明放进画面安排。';
  const teaching=usesListenerBrief(task)
-  ?'主讲口播回应本点的 teachingQuestion。本组的教学取舍见主讲问题和 omission_loss。用 pembeli 指买家。question 是买家疑问，问题中的前提和结论都须有画面或原话支持。'
+  ?'主讲口播回应本点的 teachingQuestion。登记了逐处示范时，各部位由我们的画面、短标和总览负责辨认。口播讲本组如何选、为什么留。要求达人另拍、补拍或重录须有本句原片窗内的同动作依据。用 pembeli 指买家。question 是买家疑问，问题中的前提和结论都须有画面或原话支持。'
   :'';
  return direction+teaching+'按 revise_clipmentor_analysis 当前工具说明逐组保存首稿。证据和画面从 firstCopyGroups 选择，片头铺底从第一组标为 opening_underlay 的窗口选择。本组只登记一个可用原声窗时，可只交讲解画面，宿主会在前面接上原声。有多个原声窗时，从 original_playback_choices 按登记顺序安排原声，讲解阶段选 explanation。画面要承担口播的判断时，先用 view_asset_frames 的 group 和 window_choice 看该窗实际入点。细节窗从主窗对应的 detail_choices 里选。口播和画面按实际播放顺序安排，交付段按所附交付要求登记。ID、版本、绑定和配音参数由宿主填写。';
 }
@@ -1995,11 +1995,13 @@ export async function productionAuthorTaskData(task:ProductionTask,doc:ProjectDo
      const registrationIssues=spokenRegistrationGaps(unit,points);
      const choice=filming_choice??unit.teaching_selection?.decision;
      const learnerDecision=checked?.firstCopy&&points.length ? unit.teaching_selection?.creator_quality?.next_decision : undefined;
-     const subject=firstCopyLesson(unit,points,requiredRelationship,confirmedSpoken);
+     const pictureOwnsRecognition=!!(checked?.firstCopy && confirmedDecision && frozenTopics && 'reviewViews' in frozenTopics
+      && frozenTopics.reviewViewsDecisionId===confirmedDecision && (frozenTopics.reviewViews?.length??0)>1);
+     const subject=firstCopyLesson(unit,points,requiredRelationship,confirmedSpoken,pictureOwnsRecognition);
      return {...listener,...subject,...(learnerDecision?{teachingDecision:learnerDecision}:{}),
       ...(!checked?.firstCopy?{buyerQuestions:points.map(point=>({point_id:point.point_id,question:point.buying_concern}))}:{}),
       ...(registrationIssues.length?{registrationIssues}:{}),...(sourceSegments?{sourceSegments}:{}),
-      picturePlan:{choice,
+      picturePlan:{choice,...(pictureOwnsRecognition?{omission_loss:unit.teaching_selection?.omission_loss}:{}),
        focus:unit.teaching_selection?.creator_quality?.still_focus,evidence:differences,boundaries}};
     }
     return {...group,...(usesThreeTeachingLayers(task.input.blueprintGeneration?.spokenReview)?{layers:groupTeachingLayers(baseline!,unit,visualWindows)}:{}),originalSale:points.map(point=>({buyerQuestion:point.buying_concern,productClaim:point.teaching_basis?.selling_point})),
