@@ -10,7 +10,7 @@ import {parseProductionSourceCriteria,type SourceTeachingCriterion,type SourcePe
 import {revisionOf} from '../../src/agent/external-edit-session';
 import {recordEditorApprovedGateProbe,firstSuspectedGateDefect} from './production-gate-probes';
 import {bindPanelSourceCriteria,sourceClosingDecision} from './production-source-policy';
-import {currentSpokenTeaching,replacesSpokenReference} from './source-viewer-lesson';
+import {spokenTeachingView,replacesSpokenReference} from './source-viewer-lesson';
 import corrections from './source-lesson-corrections.json';
 import {repeatedPictureRepair} from './production-decisions';
 import {readPanelSourceCriteria,readPanelSourceIntake,readPanelSourceRegistration,registerPanelSourceCriteria} from './production-panel-source-requirements';
@@ -30,14 +30,14 @@ function verifyViewerUseLesson(draft:ProjectDoc, task:ProductionTask, header:Sou
  const baseline=doc.clipMentorAnalysis!.source_breakdown!;
  const group=baseline.units[1];
  const point=baseline.points.find(entry=>entry.point_id===group.coverage[0].point_id)!;
- point.teaching_question=correction.supersededAnalysis.question;
- group.teaching_selection={decision:correction.supersededAnalysis.decision,omission_loss:'少学如何选短镜',buyer_roles:['interest'],basis:'observed',
+ point.teaching_question='为什么按位置留短镜？';
+ group.teaching_selection={decision:'分部位同框拍工具和落点',omission_loss:'少学如何选短镜',buyer_roles:['interest'],basis:'observed',
   creator_quality:{confirmed_decision_id:'show-tool-and-placement',next_decision:'留短镜',narration_why:'看清位置',still_focus:'工具和脸',
    analogy:{entry:'JD-2-E',application:'本组用法',difference:'动态示范',evidence_ids:[]}}};
  const before=structuredClone(doc);
- assert.equal(currentSpokenTeaching(doc,frozen),doc);
- const view=currentSpokenTeaching(doc,fresh).clipMentorAnalysis!.source_breakdown!;
- const currentPoint=view.points.find(entry=>entry.point_id===point.point_id)!;
+ const spoken=spokenTeachingView(doc,fresh);
+ const view=spoken.doc.clipMentorAnalysis!.source_breakdown!;
+ const currentPoint=spoken.primaryPoints(group).find(entry=>entry.point_id===point.point_id)!;
  assert.match(currentPoint.buying_concern,/这盘粉.*怎么用/u);
  assert.match(currentPoint.teaching_question,/小刷沿鼻梁一侧扫过去.*动作可以照着试/u);
  assert.deepEqual(view.units[1].coverage,group.coverage);
@@ -50,7 +50,17 @@ function verifyViewerUseLesson(draft:ProjectDoc, task:ProductionTask, header:Sou
  const later={...registration,guidance:[{...correction.previous,text:'这次编辑选了新的教学决定'}]};
  assert.deepEqual(bindPanelSourceCriteria([later],asset,asset),[later]);
  point.teaching_question='这次重新分析选了另一个有依据的用法';
- assert.deepEqual(currentSpokenTeaching(doc,fresh),doc,'keep a fresh analysis and its concrete example');
+ group.teaching_selection.decision='只给定位镜头';
+ baseline.units[0].coverage.push({point_id:point.point_id,treatment:'explain'});
+ const shared=spokenTeachingView(doc,fresh);
+ assert.equal(shared.pointFor(group,point).teaching_question,correction.updated.text);
+ assert.equal(shared.pointFor(baseline.units[0],point),point,'another group keeps its analysis and evidence');
+ assert.equal(shared.pointFor(group,point).teaching_basis,point.teaching_basis);
+ const edited={input:{...task.input,blueprintGeneration:{...task.input.blueprintGeneration,spokenReview:'three-layers-v5' as const},
+  doneCriteria:bindPanelSourceCriteria([later],asset,asset)}};
+ assert.equal(spokenTeachingView(doc,edited).pointFor(group,point).teaching_question,later.guidance[0].text);
+ assert.equal(spokenTeachingView(doc,{input:{...edited.input,sourceAssetId:'other'}}).pointFor(group,point),point);
+ assert(replacesSpokenReference(doc,edited,'v3-57b78e4e','show-tool-and-placement'));
 }
 
 export async function verifyFrozenTopics(draft:ProjectDoc,strictTask:ProductionTask,strictPositive:Source,positiveReceipt:Review){

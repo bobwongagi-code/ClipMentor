@@ -25,10 +25,48 @@
     },
     "buyerQuestion": "第一次拿到这盘粉，我可以怎么用？",
     "decision": "给观众示范一个能跟着试的用法",
-    "omissionLoss": "只看位置或完妆，第一次用的人仍不知道刷子怎么走。",
-    "supersededAnalysis": {
-      "decision": "分部位同框拍工具和落点",
-      "question": "为什么分位置保留工具尖端和相邻脸部参照同框，比长播重复动作更容易让买家找到下手位置？"
-    }
+    "omissionLoss": "只看位置或完妆，第一次用的人仍不知道刷子怎么走。"
+  },
+  {
+    "sourceHash": "567e6312bd2024655eeee499ffb1358fa081341004d71436829d9ed846aebf49",
+    "previous": {
+      "category": "teaching_decision",
+      "text": "把原片自己的开场钩子与双盘对照考虑为一个表达决定。用上脸结果和表情先吸引注意，接着交代商品，再让盘内颜色能对应编号。片头成绩提问另作拆解成片的包装。",
+      "source": {
+        "who": "编辑",
+        "reference": "JUDYDOLL 原片开场与双盘合组确认"
+      },
+      "rationale": "关注从愿意看下去衔接到看清盘色和编号。",
+      "reconsiderWhen": "原片证据未支持所写先后关系或效应时，回到编辑取舍。",
+      "confirmedDecisionId": "makeup-hook-and-numbered-palettes",
+      "narrationRelationship": "双盘同框比较时，观众能把看到的棕色对回各自的盘号。原片未确认实际上脸的色号。"
+    },
+    "updated": {
+      "text": "妆面和表情勾起好奇后，怎样用外盒认出产品，再让人比较两盘棕色深浅、把色调对回盘号？",
+      "narrationRelationship": "双盘同框让观众直接比较棕色深浅，再把看到的色调对回各自盘号。原片未确认实际上脸的色号。"
+    },
+    "buyerQuestion": "这是哪款盘，两盘里的棕色深浅分别对应哪个编号？",
+    "decision": "用妆面引出产品，再让两盘对色对号",
+    "omissionLoss": "只读盘号，观众仍不知道两盘棕色怎么比。"
+  },
+  {
+    "sourceHash": "567e6312bd2024655eeee499ffb1358fa081341004d71436829d9ed846aebf49",
+    "previous": {
+      "category": "teaching_decision",
+      "confirmedDecisionId": "turn-to-show-cheek-makeup",
+      "text": "单独教示范动作做完后怎么收尾。转个角度，让颊部妆面和脸颊轮廓一起入画。只说可见的粉色妆面及轮廓，避开手遮脸的帧。",
+      "source": {
+        "who": "编辑",
+        "reference": "2026-11-25 对颊部妆面的本次确认"
+      },
+      "rationale": "达人学的是示范后的收尾角度，与提前展示效果和表情的开场钩子承担不同的拍摄决定。",
+      "reconsiderWhen": "更换原片，或编辑看过更清楚的原片证据后调整此教学决定。"
+    },
+    "updated": {
+      "text": "示范后怎样给出脸颊无遮挡的斜侧角，让观众同时看清当时的妆色与轮廓？"
+    },
+    "buyerQuestion": "示范后怎样同时看清颊面妆色和轮廓？",
+    "decision": "用无遮挡的斜侧角交代妆面结果",
+    "omissionLoss": "只说稍微转脸，达人仍不知道哪个角度能让观众看清结果。"
   }
 ]

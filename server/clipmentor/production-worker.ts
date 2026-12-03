@@ -1,4 +1,4 @@
-import {currentSpokenTeaching} from './source-viewer-lesson';
+import {spokenTeachingView} from './source-viewer-lesson';
 import {hasCurrentTeachingSource,teachingSourceEvidence,teachingVisualWindows} from '../../src/clipmentor/teaching-source-evidence';
 import {groupTeachingLayers,teachingLayerQuestions} from '../../src/clipmentor/teaching-layers';
 import {applyEndingWords,inheritedEndingWords} from './production-ending-copy';
@@ -1539,20 +1539,25 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
   const writableUnits=repairScope&&writableTeachingUnits(repairScope,task.stage==='blueprint');
   const copyWrites=['set_copy_candidate','set_picture_plan','select_copy_lines'];
   const editBrief=editTargets&&taskData.narrationBrief?.groups.filter(group=>editTargets.some(target=>target.unitId===group.unit_id));
-  const listenerEdit=task.input.blueprintGeneration?.spokenReview==='three-layers-v5'&&!!editBrief?.some(group=>'picturePlan' in group);
+  const suppliedPresentation=taskData.teachingPresentation;
+  const presentation=suppliedPresentation && typeof suppliedPresentation==='object' && 'groups' in suppliedPresentation ? suppliedPresentation : undefined;
+  const editPictures=presentation?.groups.filter(group=>editTargets
+   ?editTargets.some(target=>target.unitId===group.unit_id):writableUnits?.includes(group.unit_id));
+  const repairDoc=editor.getDoc();
+  const decisionFor=repairScope&&task.stage==='blueprint'?spokenTeachingView(repairDoc,task).decisionFor:undefined;
   const scopedAuthorData=editTargets&&repairScope?{
    goal:'按整组证据和播放顺序，只提交点名句的新马来语和中文大意，或点名窗口的新起止秒数。'
-    +(listenerEdit?'registered_evidence 给编辑核实依据。':'')+(listenerEdit&&!editTargets.some(t=>t.action==='set_copy_candidate')?'':shotSelectionCopy(task)),
-   teachingRepair:repairReflectionInput(repairScope,editor.getDoc(),true),
-   groups:teachingEditMaterial(editor.getDoc(),editTargets),
+    +(editPictures?'registered_evidence 给编辑核实依据。':'')+(editPictures&&!editTargets.some(t=>t.action==='set_copy_candidate')?'':shotSelectionCopy(task)),
+   teachingRepair:repairReflectionInput(repairScope,repairDoc,true,decisionFor),
+   groups:teachingEditMaterial(repairDoc,editTargets,decisionFor),
    ...(taskData.narrationBrief?.questions?{questions:taskData.narrationBrief.questions}:{}),
-   narrationBrief:listenerEdit?{instruction:taskData.narrationBrief!.instruction,groups:editBrief}:editBrief,
-  }:repairScope?{...taskData,feedback:null,teachingRepair:repairReflectionInput(repairScope,editor.getDoc(),task.stage==='blueprint'),
+   ...(editPictures?{teachingPresentation:{groups:editPictures}}:{}),
+   narrationBrief:editPictures?{instruction:taskData.narrationBrief!.instruction,groups:editBrief}:editBrief,
+  }:repairScope?{...taskData,feedback:null,teachingRepair:repairReflectionInput(repairScope,repairDoc,task.stage==='blueprint',decisionFor),
    goal:task.stage==='analysis'?'只修 teachingRepair 中的待修组选题和证据。保留其余组的已核选题。'
     :firstCopy?firstCopyGoal(task):'只修 teachingRepair 中的待修组口播、字幕及画面。按已核选题保留其他组，尚无首稿的组可首次写稿。',
    ...(taskData.narrationBrief?{narrationBrief:{...taskData.narrationBrief,groups:taskData.narrationBrief.groups.filter(group=>writableUnits?.includes(group.unit_id))}}:{}),
-   ...(firstCopy&&taskData.teachingPresentation&&typeof taskData.teachingPresentation==='object'&&'groups' in taskData.teachingPresentation
-    ?{teachingPresentation:{...taskData.teachingPresentation,groups:taskData.teachingPresentation.groups.filter(group=>writableUnits?.includes(group.unit_id))}}:{}),
+   ...(editPictures?{teachingPresentation:{...presentation,groups:editPictures}}:{}),
    ...(taskData.creatorQuality?{creatorQuality:{...taskData.creatorQuality,groups:taskData.creatorQuality.groups?.filter(group=>writableUnits?.includes(group.unit_id))}}:{})}:taskData;
   const authorPictures=picturePairing
    ?await prepareAuthorPictures(editor.getDoc(),picturePairing,stage.signal,writableUnits,editTargets):undefined;
@@ -1914,7 +1919,8 @@ export async function productionAuthorTaskData(task:ProductionTask,doc:ProjectDo
  firstCopy?:boolean;
  storyboardRows?:boolean;
 }){
- if(task.stage==='blueprint')doc=currentSpokenTeaching(doc,task);
+ const spoken=task.stage==='blueprint'?spokenTeachingView(doc,task):undefined;
+ if(spoken)doc=spoken.doc;
  if(task.input.panelDelivery&&!isBoundCanvasReflow(task,doc))assertProductionCanvas(doc);
  const policy=checked?checked.policy:await productionReviewRequirements(task.projectId);
  const goal=checked?.firstCopy?firstCopyGoal(task):authorStageGoal(task);if(!goal)throw new Error('production_stage_not_authoring');
@@ -1932,7 +1938,6 @@ export async function productionAuthorTaskData(task:ProductionTask,doc:ProjectDo
  const spokenRule=task.input.blueprintGeneration?.spokenReview;
  const currentVisualDraft=task.stage==='blueprint'&&task.input.blueprintGeneration?.visualReview==='candidate-frames-v1';
  const listenerBrief=usesListenerBrief(task);
- const lessonDraft=listenerBrief&&checked?.firstCopy;
  const analysis=doc.clipMentorAnalysis;
  const teachingEvidence=usesBoundTeachingWindows(spokenRule)&&analysis&&['blueprint','analysis'].includes(task.stage)
   ?teachingSourceEvidence(analysis):undefined;
@@ -1984,7 +1989,7 @@ export async function productionAuthorTaskData(task:ProductionTask,doc:ProjectDo
    groups:firstGlanceWritingUnits(baseline,task.input.panelDelivery?.blueprintQuality==='v1').map(group=>{
     const unit=baseline?.units.find(unit=>unit.unit_id===group.unit_id);
     if((!currentVisualDraft&&task.stage!=='analysis')||!unit)return group;
-    const points=primarySpokenPoints(baseline!,unit);
+    const points=spoken?.primaryPoints(unit)??primarySpokenPoints(baseline!,unit);
     const confirmedDecision=unit.teaching_selection?.creator_quality?.confirmed_decision_id;
     const reference=writingReference?.groups.find(item=>item.confirmedDecisionId===confirmedDecision);
     const confirmedSpoken=[...new Set(reference?.phases.flatMap(phase=>phase.narration?[phase.narration.text]:[])??[])];
@@ -1997,11 +2002,10 @@ export async function productionAuthorTaskData(task:ProductionTask,doc:ProjectDo
      const registrationIssues=spokenRegistrationGaps(unit,points);
      const choice=filming_choice??unit.teaching_selection?.decision;
      const learnerDecision=checked?.firstCopy&&points.length ? unit.teaching_selection?.creator_quality?.next_decision : undefined;
-     const pictureOwnsRecognition=!!(checked?.firstCopy && confirmedDecision && frozenTopics && 'reviewViews' in frozenTopics
+     const pictureOwnsRecognition=!!(confirmedDecision && frozenTopics && 'reviewViews' in frozenTopics
       && frozenTopics.reviewViewsDecisionId===confirmedDecision && (frozenTopics.reviewViews?.length??0)>1);
      const subject=firstCopyLesson(unit,points,requiredRelationship,confirmedSpoken,pictureOwnsRecognition);
      return {...listener,...subject,...(learnerDecision?{teachingDecision:learnerDecision}:{}),
-      ...(!checked?.firstCopy?{buyerQuestions:points.map(point=>({point_id:point.point_id,question:point.buying_concern}))}:{}),
       ...(registrationIssues.length?{registrationIssues}:{}),...(sourceSegments?{sourceSegments}:{}),
       picturePlan:{choice,...(pictureOwnsRecognition?{omission_loss:unit.teaching_selection?.omission_loss}:{}),
        focus:unit.teaching_selection?.creator_quality?.still_focus,evidence:differences,boundaries}};
@@ -2087,7 +2091,7 @@ export async function productionAuthorTaskData(task:ProductionTask,doc:ProjectDo
   voice:task.input.voice??null,sourceAssetId:task.input.sourceAssetId,revision:doc.clipMentorAnalysis?.revision,
   frozenBlueprint:prepared?.view??null,blueprintReadiness:prepared?.readiness??await productionBlueprintReadiness(doc,task.input.voice),
   actor:{operator:'task_operator',executor:'builtin_api_agent',instruction:task.input.brief,identity:'local_declared_not_authenticated'}};
- if(!lessonDraft||!data.narrationBrief)return data;
+ if(!listenerBrief||!data.narrationBrief)return data;
  // Keep each group's existing visual brief alongside the writing task, outside its spoken lesson.
  const pictures=data.narrationBrief.groups.flatMap(group=>'picturePlan' in group&&group.picturePlan
   ?[{unit_id:group.unit_id,first_glance:group.first_glance,teachingDecision:group.teachingDecision,picturePlan:group.picturePlan}]:[]);

@@ -251,14 +251,14 @@ export function teachingEditTargets(scope:TeachingRepairScope,doc:ProjectDoc):Ta
  return targets;
 }
 
-export function teachingEditMaterial(doc:ProjectDoc,targets:Target[]){
+export function teachingEditMaterial(doc:ProjectDoc,targets:Target[],decisionFor?:(id:string)=>string|undefined){
  return [...new Set(targets.map(target=>target.unitId))].map(id=>{
   const current=group(doc,id)!;
   const points=current.analysis.source_breakdown!.points.filter(point=>current.registered.coverage.some(entry=>entry.point_id===point.point_id));
   const segments=current.analysis.source_breakdown!.segments.filter(segment=>
    current.registered.original_segment_ids.includes(segment.segment_id)||current.registered.explanation_segment_ids.includes(segment.segment_id)
    ||points.some(point=>point.segment_ids.includes(segment.segment_id)));
-  return {unit_id:id,targets:targets.filter(target=>target.unitId===id),decision:current.registered.teaching_selection?.decision,
+  return {unit_id:id,targets:targets.filter(target=>target.unitId===id),decision:decisionFor?.(id)??current.registered.teaching_selection?.decision,
    relation_line:current.plan.creator_conclusion_line_id,narration:current.lines,
    in_playback_order:current.phases.map((phase,index)=>({phase_index:index+1,mode:phase.mode,line_ids:picturePhaseLineIds(phase),
     source_range_seconds:phase.source_range_seconds??phase.source_seconds,picture:phase.picture})),

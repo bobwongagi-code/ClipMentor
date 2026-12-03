@@ -241,6 +241,11 @@ const referenceLines=[{confirmedDecisionId:'confirmed-choice',phases:[{narration
 assert.deepEqual(spokenTeachingComparison(spoken,[{unit_id:spoken[0].unit_id,heard:'按部位拍近景'}],referenceLines)[0],
  {unit_id:spoken[0].unit_id,current:['Rakam dekat ikut bahagian muka.'],heard:'按部位拍近景',confirmed:['Dia pilih syot pendek ikut bahagian.']});
 assert(!('confirmed' in spokenTeachingComparison([{...spoken[0],decision:'another-choice'}],[],referenceLines)[0]));
+const registeredOnly=[{confirmedDecisionId:'confirmed-choice',text:'按现行编辑决定给自己的观众示范一个用法'}];
+assert.deepEqual(spokenTeachingComparison(spoken,[],[],true,registeredOnly)[0].confirmedTeaching,{registeredDecision:registeredOnly[0].text});
+assert.equal(spokenTeachingComparison([{...spoken[0],decision:undefined}],[],[],true,registeredOnly)[0].confirmedTeaching,undefined);
+const combined=spokenTeachingComparison(spoken,[],[{...referenceLines[0],comparison:{decision:'旧决定'}}],true,registeredOnly)[0].confirmedTeaching;
+assert(combined && !('decision' in combined) && combined.registeredDecision===registeredOnly[0].text && combined.windows?.length===1);
 const topics=frozenTeachingTopics(strictDoc,{input:panelInput as never})!;
 const localAdvice=(doc:ProjectDoc,input=panelInput)=>sourceTeachingAdvice(topics,doc,{input:input as never});
 assert('approvedPictures' in localAdvice(strictDoc));

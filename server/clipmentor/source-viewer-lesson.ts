@@ -1,10 +1,16 @@
 import {isDeepStrictEqual} from 'node:util';
-import {sourceTeachingCriterion, type SourceTeachingCriterion} from '../../shared/clipmentor-handoff';
+import {sourceTeachingCriterion, type SourceTeachingCriterion, type SourceTeachingGuidance} from '../../shared/clipmentor-handoff';
+import {primarySpokenPoints} from '../../src/clipmentor/teaching-selection';
+import type {SourceBreakdown} from '../../src/clipmentor/source-breakdown';
 import type {ProjectDoc} from '../../src/editor/types';
 import type {ProductionTask} from './production-task';
 import corrections from './source-lesson-corrections.json';
 
-// Only migrate the exact superseded registration. A later editor's changes take precedence.
+type Unit = SourceBreakdown['units'][number];
+type Point = SourceBreakdown['points'][number];
+type Task = Pick<ProductionTask, 'input'>;
+
+// An intake migration may update only the exact prior editor registration.
 export function applyIntakeLessonCorrection(declaration: SourceTeachingCriterion): SourceTeachingCriterion {
   if (!('guidance' in declaration)) return declaration;
   const guidance = declaration.guidance.map(item => {
@@ -15,51 +21,52 @@ export function applyIntakeLessonCorrection(declaration: SourceTeachingCriterion
   return {...declaration, guidance};
 }
 
-function registeredCorrections(doc: ProjectDoc, task: Pick<ProductionTask, 'input'>) {
+function boundGuidance(doc: ProjectDoc, task?: Task) {
   const source = doc.clipMentorAnalysis?.source;
-  if (!source?.sourceContentHash || source.asset_id !== task.input.sourceAssetId) return [];
-  const bound = doc.assets.some(asset => asset.kind === 'video' && asset.id === source.asset_id
-    && asset.sourceContentHash === source.sourceContentHash);
+  if (!task || !source?.sourceContentHash || source.asset_id !== task.input.sourceAssetId) return;
   const declaration = sourceTeachingCriterion(task.input.doneCriteria ?? []);
-  if (!bound || !declaration || !('guidance' in declaration) || declaration.source.assetId !== source.asset_id
-    || declaration.source.sha256 !== source.sourceContentHash) return [];
-  return corrections.filter(entry => entry.sourceHash === declaration.source.sha256
-    && declaration.guidance.some(item => isDeepStrictEqual(item, {...entry.previous, ...entry.updated})));
+  if (!declaration || !('guidance' in declaration) || declaration.source.assetId !== source.asset_id
+    || declaration.source.sha256 !== source.sourceContentHash) return;
+  if (doc.assets.some(asset => asset.kind === 'video' && asset.id === source.asset_id
+    && asset.sourceContentHash === source.sourceContentHash)) return declaration;
 }
 
-export function replacesSpokenReference(doc: ProjectDoc, task: Pick<ProductionTask, 'input'>, revision: string, decisionId: string) {
-  return registeredCorrections(doc, task).some(entry =>
-    entry.previousVersion === revision && entry.previous.confirmedDecisionId === decisionId);
+export function replacesSpokenReference(doc: ProjectDoc, task: Task, revision: string, decisionId: string) {
+  const declaration = boundGuidance(doc, task);
+  if (!declaration) return false;
+  const current = declaration.guidance.find(item => item.confirmedDecisionId === decisionId && item.category === 'teaching_decision');
+  return !!current && corrections.some(entry => entry.sourceHash === declaration.source.sha256 && entry.previousVersion === revision
+    && entry.previous.confirmedDecisionId === decisionId && current.text !== entry.previous.text);
 }
 
-/** Read an older analysis under the decision frozen for the new intake.
- * Freshly authored points and the project on disk retain their own evidence and wording. */
-export function currentSpokenTeaching(doc: ProjectDoc, task: Pick<ProductionTask, 'input'>): ProjectDoc {
-  const analysis = doc.clipMentorAnalysis;
+/** A read view. A shared source point may have different teaching purposes in different groups. */
+export function spokenTeachingView(original: ProjectDoc, task?: Task) {
+  const analysis = original.clipMentorAnalysis;
   const baseline = analysis?.source_breakdown;
-  if (!analysis || !baseline) return doc;
-  const active = registeredCorrections(doc, task);
-  if (!active.length) return doc;
-
-  const points = baseline.points.slice();
-  const units = baseline.units.map(unit => {
-    const selection = unit.teaching_selection;
-    const quality = selection?.creator_quality;
-    if (!selection || !quality) return unit;
-    const correction = active.find(entry => entry.previous.confirmedDecisionId === quality.confirmed_decision_id
-      && entry.supersededAnalysis.decision === selection.decision);
-    if (!correction) return unit;
-    const index = points.findIndex(point => point.role === 'primary'
-      && point.teaching_question === correction.supersededAnalysis.question
-      && unit.coverage.some(link => link.point_id === point.point_id && link.treatment === 'explain'));
-    if (index < 0) return unit;
-    const point = points[index];
-    if (baseline.units.some(other => other !== unit && other.coverage.some(link => link.point_id === point.point_id))) return unit;
-
-    const {updated, buyerQuestion, decision, omissionLoss} = correction;
-    points[index] = {...point, buying_concern: buyerQuestion, teaching_question: updated.text};
-    return {...unit, teaching_selection: {...selection, decision, first_glance: updated.narrationRelationship, omission_loss: omissionLoss,
-      creator_quality: {...quality, next_decision: decision, narration_why: updated.narrationRelationship}}};
+  const declaration = boundGuidance(original, task);
+  const goals = new Map<string, {guidance: SourceTeachingGuidance; buyerQuestion?: string}>();
+  const units = baseline?.units.map(unit => {
+    const selection = unit.teaching_selection, quality = selection?.creator_quality;
+    if (!selection || !quality?.confirmed_decision_id || !declaration) return unit;
+    const guidance = declaration.guidance.find(item => item.category === 'teaching_decision'
+      && item.confirmedDecisionId === quality.confirmed_decision_id);
+    if (!guidance) return unit;
+    const edit = corrections.find(entry => entry.sourceHash === declaration.source.sha256
+      && isDeepStrictEqual(guidance, {...entry.previous, ...entry.updated}));
+    if (!edit && task?.input.blueprintGeneration?.spokenReview !== 'three-layers-v5') return unit;
+    goals.set(unit.unit_id, {guidance, buyerQuestion:edit?.buyerQuestion});
+    const purpose = guidance.narrationRelationship ?? guidance.text;
+    return {...unit, teaching_selection:{...selection, decision:edit?.decision ?? selection.decision, first_glance:purpose,
+      omission_loss:edit?.omissionLoss ?? selection.omission_loss, creator_quality:{...quality,next_decision:guidance.text,narration_why:purpose}}};
   });
-  return {...doc, clipMentorAnalysis: {...analysis, source_breakdown: {...baseline, units, points}}};
+  const doc = goals.size && analysis && baseline && units
+    ? {...original, clipMentorAnalysis:{...analysis,source_breakdown:{...baseline,units}}} : original;
+  function pointFor(unit:Unit, point:Point):Point {
+    const goal = goals.get(unit.unit_id);
+    if (!goal || point.role !== 'primary' || !unit.coverage.some(c => c.point_id === point.point_id && c.treatment === 'explain')) return point;
+    return {...point, buying_concern:goal.buyerQuestion ?? point.buying_concern, teaching_question:goal.guidance.text};
+  }
+  return {doc,pointFor,decisionFor:(unitId:string) => goals.get(unitId)?.guidance.text,primaryPoints(unit:Unit) {
+    return baseline ? primarySpokenPoints(baseline,unit).map(point => pointFor(unit,point)) : [];
+  }};
 }

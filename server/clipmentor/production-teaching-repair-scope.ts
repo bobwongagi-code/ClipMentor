@@ -231,7 +231,7 @@ export function mergeTeachingRepairBreakdown(scope:TeachingRepairScope,doc:Proje
   segments:merge(prior.segments,segments,'segment_id')};
 }
 
-export function repairReflectionInput(scope:TeachingRepairScope,doc:ProjectDoc,drafting=false){
+export function repairReflectionInput(scope:TeachingRepairScope,doc:ProjectDoc,drafting=false,decisionFor?:(id:string)=>string|undefined){
  const creatorIssues=creatorReviewIssues(scope.review.creator_checks,true);
  const editable=drafting?[...new Set([...scope.editable,...scope.pendingDrafts??[]])]:scope.editable;
  const exampleReview=scope.review.units.find(unit=>unit.status==='ok'&&!scope.reviewUnits.includes(unit.unit_id)
@@ -242,9 +242,9 @@ export function repairReflectionInput(scope:TeachingRepairScope,doc:ProjectDoc,d
  return {
   groups:editable.map(id=>({unitId:id,findings:scope.findings.filter(item=>item.unitId===id).map(item=>item.reason),
    lines:scope.groups.find(group=>group.id===id)?.lines,
-   decision:doc.clipMentorAnalysis?.source_breakdown?.units.find(unit=>unit.unit_id===id)?.teaching_selection?.decision})),
+   decision:decisionFor?.(id)??doc.clipMentorAnalysis?.source_breakdown?.units.find(unit=>unit.unit_id===id)?.teaching_selection?.decision})),
   ...(example&&exampleReview?{passedExample:{unitId:example.id,lines:example.lines,reason:exampleReview.reason,
-   decision:doc.clipMentorAnalysis?.source_breakdown?.units.find(unit=>unit.unit_id===example.id)?.teaching_selection?.decision}}:{}),
+   decision:decisionFor?.(example.id)??doc.clipMentorAnalysis?.source_breakdown?.units.find(unit=>unit.unit_id===example.id)?.teaching_selection?.decision}}:{}),
   instruction:'逐组对照一处通过和一处退回，先用一两句话说明证据、口播或画面为什么产生差异，再修本组。把反思写在现有工具调用的 reason 或最终说明。反思不参与放行。已通过的组及片头片尾锁定。返修分析时，set_source_breakdown 只提交待修组的 units 和本轮新增或修改的 points、segments，其他项由宿主保留。若通过组尚无首稿，按冻结的选题首次写稿。'
  };
 }

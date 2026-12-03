@@ -1800,7 +1800,7 @@ try{
   assert(listenerGroup&&'requiredRelationship' in listenerGroup);
   assert.equal(listenerGroup.omission_loss,'看不清真实颜色');
   assert.deepEqual(listenerGroup.buyerQuestions,[{point_id:ledger.points[0].point_id,question:ledger.points[0].buying_concern,
-   teachingQuestion:ledger.points[0].teaching_question}]);
+   teachingQuestion:'保留无遮挡时的鼻侧近景。'}]);
   assert(!('teachingDecision' in listenerGroup));
   assert(listenerData.teachingPresentation && typeof listenerData.teachingPresentation==='object' && 'groups' in listenerData.teachingPresentation);
   assert.equal(listenerData.teachingPresentation.groups[0].picturePlan.choice,'刷头离开后保留鼻侧');

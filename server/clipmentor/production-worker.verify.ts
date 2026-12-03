@@ -319,8 +319,10 @@ assert.equal(spokenWritingDirection(lineEditTask,false,[{action:'set_picture_pla
  assert(handoff.buyerQuestions.some(q=>q.teachingQuestion===point.teaching_question));
  const regular=await productionAuthorTaskData(task,doc,{policy:null,references:[]});
  const visual=regular.narrationBrief!.groups.find(group=>group.unit_id===unit.unit_id)!;
- assert('picturePlan' in visual&&visual.picturePlan);
- assert.equal(visual.picturePlan.choice,choice);
+ assert(!('picturePlan' in visual));
+ assert(regular.teachingPresentation && 'groups' in regular.teachingPresentation);
+ assert.equal(regular.teachingPresentation.groups.find(g=>g.unit_id===unit.unit_id)?.picturePlan.choice,choice);
+ assert.deepEqual(visual.buyerQuestions,handoff.buyerQuestions);
  assert(!('teachingDecision' in visual));
  assert(!JSON.stringify(handoff).includes(choice));
  assert.equal(picture.first_glance,payoff);

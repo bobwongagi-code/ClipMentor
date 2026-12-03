@@ -1,4 +1,4 @@
-import {currentSpokenTeaching} from './source-viewer-lesson';
+import {spokenTeachingView} from './source-viewer-lesson';
 import {unsupportedFilmingInstruction} from './production-filming-action';
 import {applyEndingWords,type ConfirmedEndings} from './production-ending-copy';
 import {randomUUID} from 'node:crypto';
@@ -6,7 +6,7 @@ import {isDeepStrictEqual} from 'node:util';
 import Ajv from 'ajv';
 import type {ProductionTask} from './production-task';
 import {approvedSourcePictures,confirmedPicturePhases,frozenTeachingTopics} from './production-source-policy';
-import {primarySpokenPoints} from '../../src/clipmentor/teaching-selection';
+import type {primarySpokenPoints} from '../../src/clipmentor/teaching-selection';
 import {creatorCopyMeasures,creatorNarrationRelationships,firstCopySpokenSentences,isSpokenViewTour} from './production-creator-quality';
 import type {AgentToolSchema} from '../../src/agent/tool-schema';
 import type {ProjectDoc} from '../../src/editor/types';
@@ -120,7 +120,8 @@ export function firstCopyPreviewFrames(range:Range,fps:number,duration:number,bo
 
 type RequiredViews={decisionId:string;views:readonly SourceReviewView[]};
 
-function groupChoices(doc: ProjectDoc, required?: RequiredViews) {
+function groupChoices(view:ReturnType<typeof spokenTeachingView>, required?: RequiredViews) {
+  const doc=view.doc;
   const analysis = doc.clipMentorAnalysis;
   const breakdown = analysis?.source_breakdown;
   if (!analysis || !breakdown) return [];
@@ -135,6 +136,7 @@ function groupChoices(doc: ProjectDoc, required?: RequiredViews) {
       return observation.requested_times_seconds.includes(seconds) && frame.time_seconds === seconds ? [seconds] : [];
     });
   }))];
+  const pointsById=new Map(breakdown.points.map(point=>[point.point_id,point]));
   return breakdown.units.map((unit, index) => {
     const originalWindows=originalPlaybackRanges(breakdown,unit);
     const views = required && unit.teaching_selection?.creator_quality?.confirmed_decision_id === required.decisionId
@@ -184,8 +186,10 @@ function groupChoices(doc: ProjectDoc, required?: RequiredViews) {
       return index < 0 ? [] : [index + 1];
     });
     return {unit, group: index + 1, windows, views, originalChoices,
-      points: unit.coverage.map((coverage, index) => ({...coverage, choice: index + 1,
-        point: breakdown.points.find(point => point.point_id === coverage.point_id)}))};
+      points: unit.coverage.map((coverage, index) => {
+        const point = pointsById.get(coverage.point_id);
+        return {...coverage, choice:index + 1, point:point && view.pointFor(unit,point)};
+      })};
   });
 }
 
@@ -384,9 +388,9 @@ export function firstCopySchemaForModel(schema: AgentToolSchema, endings:Confirm
 }
 
 export function firstCopyAuthor(getDoc: () => ProjectDoc, required?:RequiredViews, endings:ConfirmedEndings={}, scopedWindowEvidence=false, lessonTask?:Pick<ProductionTask,'input'>) {
-  const teachingDoc = () => lessonTask ? currentSpokenTeaching(getDoc(),lessonTask) : getDoc();
-  const doc = teachingDoc();
-  const groups = structuredClone(groupChoices(doc,required));
+  const readView = () => spokenTeachingView(getDoc(),lessonTask);
+  const view=readView(), doc=view.doc;
+  const groups = structuredClone(groupChoices(view,required));
   const approved = lessonTask && approvedSourcePictures(doc,lessonTask);
   const limits = lessonTask && confirmedCopyLimits(approved,groups,lessonTask,doc.clipMentorAnalysis?.source.duration_seconds ?? 0);
   const topics = lessonTask && frozenTeachingTopics(doc,lessonTask);
@@ -407,8 +411,8 @@ export function firstCopyAuthor(getDoc: () => ProjectDoc, required?:RequiredView
       const group=groups[Number(args.group)-1];
       const index=Number(args.window_choice)-1;
       const selected=group?.windows[index];
-      const live=teachingDoc();
-      const liveGroup=groupChoices(live,required)[Number(args.group)-1];
+      const view=readView(), live=view.doc;
+      const liveGroup=groupChoices(view,required)[Number(args.group)-1];
       if(!selected||liveGroup?.unit.unit_id!==group.unit.unit_id
         ||!liveGroup.windows.some(window=>isDeepStrictEqual(window,selected))||!isDeepStrictEqual(live.clipMentorAnalysis?.source,doc.clipMentorAnalysis?.source))
         return {error:'请选择当前组登记的窗口。'};
@@ -424,16 +428,16 @@ export function firstCopyAuthor(getDoc: () => ProjectDoc, required?:RequiredView
         __images:frames.map(frame=>({frame,base64:sample.pictures.get(frame)!.bytes.toString('base64')}))};
     },
     resolve(args: Row, id: string, actor: Row, voice?: {provider: string; voiceId: string}, references?: References, deliveredLesson?: Row) {
-      const live = teachingDoc();
+      const view=readView(), live=view.doc;
       const index = Number(args.group) - 1;
       if (args.action === copy && groups[index]) {
-        const current = groupChoices(live,required);
+        const current = groupChoices(view,required);
         if (lessonTask && current[index]) {
           const unit = current[index].unit;
           const decision = unit.teaching_selection?.creator_quality?.confirmed_decision_id;
           const reference = approved?.groups.find(item=>item.confirmedDecisionId===decision);
           const spoken = [...new Set(reference?.phases.flatMap(p=>p.narration?[p.narration.text]:[]))];
-          const points = primarySpokenPoints(live.clipMentorAnalysis!.source_breakdown!,unit);
+          const points = view.primaryPoints(unit);
           const originalSelection=groups[index].unit.teaching_selection;
           if (unit.teaching_selection?.decision!==originalSelection?.decision || decision!==originalSelection?.creator_quality?.confirmed_decision_id
             || !matchesDeliveredLesson(deliveredLesson,firstCopyLesson(unit,points,decision && relationships.get(decision),spoken,current[index].views.length > 1),unit))

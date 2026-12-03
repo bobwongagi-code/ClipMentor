@@ -38,10 +38,12 @@ export function spokenTeachingComparison(groups:readonly (SpokenGroup & {decisio
   return groups.map(group=>{
     const reference=references.find(item=>group.decision&&item.confirmedDecisionId===group.decision);
     const confirmed=[...new Set(reference?.phases.flatMap(phase=>phase.narration?[phase.narration.text]:[])??[])];
+    const registeredDecision=group.decision && decisions.find(item=>item.confirmedDecisionId===group.decision)?.text;
+    const {decision:historicalDecision,...comparison}=reference?.comparison??{};
     return {unit_id:group.unit_id,current:group.lines.map(line=>line.narration),
-      ...(includePictures&&reference?{confirmedTeaching:{...reference.comparison,
-        registeredDecision:decisions.find(item=>item.confirmedDecisionId===group.decision)?.text,
-        windows:reference.phases,claimLimits:reference.claimLimits}}:{}),
+      ...(includePictures&&(reference||registeredDecision)?{confirmedTeaching:{...comparison,
+        ...(registeredDecision?{registeredDecision}:historicalDecision?{decision:historicalDecision}:{}),
+        ...(reference?{windows:reference.phases,claimLimits:reference.claimLimits}:{})}}:{}),
       heard:readback.find(item=>item.unit_id===group.unit_id)?.heard,...(confirmed.length?{confirmed}:{})};
   });
 }
