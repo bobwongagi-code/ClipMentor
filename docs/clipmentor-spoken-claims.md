@@ -31,6 +31,8 @@
 | S13 · 12-03 | JUDYDOLL 第 2 组的作者已拿到按部位选短段的依据，同时收到逐镜讲实物、将选镜归入剪辑备注的指令。 | `1f354f35` 的[实际请求](/Users/wangbo5/.openchatcut/clipmentor-first-listening-pair.El6tKXNq/J-writer-input.json)、首稿 `isolation-0655200c` 和首次盲听。 | **成立**，限指令冲突与这份稿的具体遗漏。它对作者取舍的因果贡献待验。 | 同素材、同组登记和同图，对写稿交接作独立对照，观察首次复述能否给出取舍。 | 已跑 · 一次修后样本，字段位置与写作指令一起改动。听者复述了分部位留短段，还把另拍全脸当作拍法。[逐句对照与音频](/Users/wangbo5/.openchatcut/clipmentor-judy-selection.hwlLDnE9/第2组逐句对照与盲听.html) |
 | S14 · 12-03 | JUDYDOLL 第 2 组只核有没有听到预期取舍，会漏报整段另外教给达人的动作。 | 旧退稿第三句要求另给全脸，首次听者据此要补拍。新隔离稿 `v3-e37529e2` 两句之间的“也一样”又让听者把斜角用于各部位；15.6 秒的实际画面仍在粉盘。 | **成立**，限这两份稿和复述。复核能分别指出口播误教和画面错配，首稿质量仍未通过。 | 相同输入与可选窗上的独立新首稿，需同时核所教取舍、额外学到什么和实际入点。 | 已跑 · 一份可读回的新稿与三例单组对照。新稿的保存分析已写“各拍一条”，与确认稿“按部位选短镜”有差异。对其余工程或发生率没有结论。[逐句、原判和窗](/Users/wangbo5/.openchatcut/clipmentor-jd-paired-lesson.8O0CZJwF/声画与听者对照.md) |
 
+**S13 后续用户反馈（2026-12-03）**　用户看过这份隔离稿后明确评价讲解仍然很差。编辑结论为退稿。确认稿 23 词，上次首稿 67 词，这份首稿 73 词，均按空格计。修后的作者输入把“按部位保留工具落点短动态”和“用独立总览定位”一起交作教学取舍。首稿第二句逐处报部位，第三句要求单独给全脸，首次听者据此决定补拍全脸。这是一次具体的误教。选短段被听出这一观察仍成立，整组质量未获认可。[作者实际输入](/Users/wangbo5/.openchatcut/clipmentor-judy-selection.hwlLDnE9/J-writer-input.json:15) · [首稿原文](/Users/wangbo5/.openchatcut/clipmentor-judy-selection.hwlLDnE9/J-new.json:3) · [首次复述](/Users/wangbo5/.openchatcut/clipmentor-judy-selection.hwlLDnE9/1af44f79-5c08-4a34-843a-8f5307040f91-sealed.json:2)
+
 ## 用现行判据做完一次
 
 2026-12-03 在 `0c4048ef` 用本机 Codex 对三份隔离材料各判一次。先封存预期，再把同版首次复述、实际马来语、确认稿对照、逐组原片帧和片尾海报交给判读者。沿用生产的三问和片尾授权指令。未向判读者提供期望标签或历史原判。以下是读者的实际判断。[三份完整判读、口播与封存复述](clipmentor-first-listening-calibration.json) · [当初误放的原判摘录](../server/clipmentor/fixtures/teaching-layer-receipt-excerpts.json)
