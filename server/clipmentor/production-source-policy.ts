@@ -1,3 +1,4 @@
+import {applyIntakeLessonCorrection,replacesSpokenReference} from './source-viewer-lesson';
 import {usesBoundTeachingWindows} from './production-generation';
 import type {ProjectDoc} from '../../src/editor/types';
 import type {ProductionTask} from './production-task';
@@ -20,7 +21,7 @@ export function bindPanelSourceCriteria(value:unknown,source:{id:string;sourceCo
  return criteria.map(criterion=>{
   if(criterion.source.sha256!==source.sourceContentHash)throw Error('source_criteria_original_changed');
   const bound={...criterion,source:{...criterion.source,assetId:source.id}};
-  if(criterion.kind==='source_teaching')return {...criterion,source:bound.source};
+  if(criterion.kind==='source_teaching')return applyIntakeLessonCorrection({...criterion,source:bound.source});
   if(criterion.evidence.sha256!==sales.sourceContentHash)throw Error('source_criteria_sales_changed');
   return {...criterion,source:bound.source,evidence:{...criterion.evidence,assetId:sales.id}};
  });
@@ -63,16 +64,20 @@ export function confirmedTeachingDifferences(comparison:CreatorConfirmedReferenc
 export function approvedSourcePictures(doc?:ProjectDoc,task?:Pick<ProductionTask,'input'>){
  const reference=task?.input.panelDelivery?.creatorReference;
  const source=doc?.clipMentorAnalysis?.source;
- if(!source||source.asset_id!==task?.input.sourceAssetId||!reference||reference.originalSha256!==source.sourceContentHash
+ if(!doc||!task||!source||source.asset_id!==task.input.sourceAssetId||!reference||reference.originalSha256!==source.sourceContentHash
   ||reference.salesSha256!==task.input.panelDelivery?.salesAssetHash)return;
  const groups=reference.groups.flatMap(({id,pictures,claimLimits,comparison})=>{
-  const phases=confirmedPicturePhases(pictures,source.duration_seconds);
+  const superseded=replacesSpokenReference(doc,task,reference.revision,id);
+  const phases=confirmedPicturePhases(pictures,source.duration_seconds).map(phase=>{
+   if(!superseded)return phase;
+   return {...phase,narration:undefined};
+  });
   const differences=confirmedTeachingDifferences(comparison,source.duration_seconds);
   // Older approvals identified containing segments; a v2 reader must not take their full length as observed.
   const legacyContext=usesBoundTeachingWindows(task.input.blueprintGeneration?.spokenReview)&&!comparison?.windowBasis;
   const approvedDifferences=legacyContext?differences.map(({windows,...difference})=>({...difference,windows:[],contextSegments:windows})):differences;
   return phases.length||claimLimits?.length||differences.length?[{confirmedDecisionId:id,phases,
-   ...(comparison?{comparison:{...comparison,differences:approvedDifferences}}:{}),...(claimLimits?.length?{claimLimits}:{})}]:[];
+   ...(comparison?{comparison:{...comparison,...(superseded?{decision:undefined}:{}),differences:approvedDifferences}}:{}),...(claimLimits?.length?{claimLimits}:{})}]:[];
  });
  if(groups.length)return {revision:reference.revision,sourceAssetId:source.asset_id,groups};
 }

@@ -1,3 +1,4 @@
+import {currentSpokenTeaching} from './source-viewer-lesson';
 import {hasCurrentTeachingSource,teachingSourceEvidence,teachingVisualWindows} from '../../src/clipmentor/teaching-source-evidence';
 import {groupTeachingLayers,teachingLayerQuestions} from '../../src/clipmentor/teaching-layers';
 import {applyEndingWords,inheritedEndingWords} from './production-ending-copy';
@@ -132,7 +133,7 @@ export function spokenWritingDirection(task:ProductionTask,pictureOnly:boolean,t
  const rule=task.input.blueprintGeneration?.spokenReview;
  if(task.stage!=='blueprint'||(rule!=='three-layers-v3'&&!usesReplayEditing(rule))||pictureOnly)return '';
  if(targets&&!targets.some(target=>target.action==='set_copy_candidate'))return '';
- if(rule==='three-layers-v5')return ' 对照本组教学问题和同一时刻的原片，一起选这句值得说的判断和能让人看懂它的画面。选镜本身值得学时，说清按什么挑、观众因此能判断什么。';
+ if(rule==='three-layers-v5')return ' 对照本组教学问题和同一时刻的原片，一起选这句值得说的判断和能让人看懂它的画面。先看原片在帮观众解决什么。用法示范要讲清达人怎样让观众学会一个可跟做的动作。只有本组确实教选镜时，才把按什么挑写进口播。';
  if(rule==='three-layers-v4')return ' 跟一位达人一起看本组回放。先让画面交代动作，开口只点她可能漏看的参照、差别或归属。逐句试着拿掉：如果她仍会看向同一处、作同一个判断，就删去或用发现替换重复的半句，删后再听：她还知道为什么看这里吗？若本组选题包含买家的疑问，检查的用途要听得出，原片没有证实的结果仍留未知。若拿掉会认错对象、错过先后或误会是谁在说，保留必要的指路和顺序。选镜理由写进画面安排，马来语和中文大意都说观众此刻需要听的话。';
  return ' 达人正和你一起看这段回放。她自己看这段最容易错过什么？把那个发现直接用马来语说给她听。可以从疑问、反应或一个不起眼的细节说起，按这一组的素材选讲法。分镜表已经交代先拍什么、再拍什么；只把听懂这个发现所需的动作、顺序和选镜条件说出口。把本轮可改的讲解连起来读，若都像在念分镜，把多余的动作叙述换成这组真正值得回看的那一点。';
 }
@@ -159,7 +160,7 @@ export function firstCopySystemInstruction(task:ProductionTask){
   ||rule==='three-layers-v3'||rule==='three-layers-v4';
  const direction=legacy?'按 narrationBrief 本组的拍摄选择写口播。':'按本组回放写达人实际听到的话，把执行镜头的说明放进画面安排。';
  const teaching=usesListenerBrief(task)
-  ?'主讲口播回应本点的 teachingQuestion。登记了逐处示范时，各部位由我们的画面、短标和总览负责辨认。口播讲本组如何选、为什么留。要求达人另拍、补拍或重录须有本句原片窗内的同动作依据。用 pembeli 指买家。question 是买家疑问，问题中的前提和结论都须有画面或原话支持。'
+  ?'主讲口播回应本点的 teachingQuestion。登记了逐处示范时，各部位由我们的画面、短标和总览负责辨认。口播讲本组选定的教学用途。用法示范讲达人怎样让自己的观众看懂产品怎么用，有一个动作能照着试。要求达人另拍、补拍或重录须有本句原片窗内的同动作依据。用 pembeli 指买家。question 是买家疑问，问题中的前提和结论都须有画面或原话支持。'
   :'';
  return direction+teaching+'按 revise_clipmentor_analysis 当前工具说明逐组保存首稿。证据和画面从 firstCopyGroups 选择，片头铺底从第一组标为 opening_underlay 的窗口选择。本组只登记一个可用原声窗时，可只交讲解画面，宿主会在前面接上原声。有多个原声窗时，从 original_playback_choices 按登记顺序安排原声，讲解阶段选 explanation。画面要承担口播的判断时，先用 view_asset_frames 的 group 和 window_choice 看该窗实际入点。细节窗从主窗对应的 detail_choices 里选。口播和画面按实际播放顺序安排，交付段按所附交付要求登记。ID、版本、绑定和配音参数由宿主填写。';
 }
@@ -1913,6 +1914,7 @@ export async function productionAuthorTaskData(task:ProductionTask,doc:ProjectDo
  firstCopy?:boolean;
  storyboardRows?:boolean;
 }){
+ if(task.stage==='blueprint')doc=currentSpokenTeaching(doc,task);
  if(task.input.panelDelivery&&!isBoundCanvasReflow(task,doc))assertProductionCanvas(doc);
  const policy=checked?checked.policy:await productionReviewRequirements(task.projectId);
  const goal=checked?.firstCopy?firstCopyGoal(task):authorStageGoal(task);if(!goal)throw new Error('production_stage_not_authoring');
@@ -2053,7 +2055,7 @@ export async function productionAuthorTaskData(task:ProductionTask,doc:ProjectDo
     :task.stage==='analysis'
     ?'先按证据盘点完整原片的表达选择和对应的买家顾虑，再从有出处的卖点里选值得达人学的单元。比较最强的另一个讲法：如果选它，达人会少学或多学哪个决定？选中这条主线后，他拍同类内容时具体会改哪一步？各组怎样一起解释这个决定，哪些只作支持？根据选中的单元概括本片可学的价值，把决定、可回读的取舍及放弃备选的损失写进现有主讲点 coverage.reason，买家多得到的具体判断依据写进 teaching_basis.connection。区分创作者给出结论和让买家根据演示判断；按 sourceClosing 处理收尾。动作观察只为判定证据能否成立；本阶段只存选题基线，不写口播、字幕或逐句选材。'
     :'先按核验通过的选题说明每组需要保住的证据：静态细节、完整动作及结果、共同参照或套装与价格。先估保留这些信息所需的最短完整时段，再找逐句窗口。设想换成最接近的另一段会少哪一项判断；实际解释画面保住这个关系。原声给事实和反应，讲解说明拍法为什么有用，短标指向判断对象。优先合理回看。画面能交代的细节让画面承担，压缩口播时保留拍法成立的条件和具体效果。仍无法承载就说明缺口。普通做法与她的差异、声画配合、同框比较、先后承接可按实际证据组织。',
-   ...(!listenerBrief?{teachingExemplars:(usesThreeTeachingLayers(task.input.blueprintGeneration?.spokenReview)?'按三问分析。在 teaching_basis.category_comparison 写明与同类做法的差别或缺少参照。不同点须绑定本点实际可见窗，联系产品；不能把高销量当作因果证明。每组选一个在达人片场可复用的决定。':'')+'每个 source_breakdown.points 的 teaching_question 说明为什么这个拍法帮助买家判断。teaching_basis={selling_point,evidence_ids,method,connection,must_capture,claim_limit,exemplar,difference}；证据来自本点关联的原话候选或可见动作，范例资料只供思考。exemplar 登记本片证据适用的 principle ID，difference 说明本片成立条件与范例的差异，或说明为何本片不宜套用范例做法。清楚的听写候选可以支持原话转述，但注明未听审。纯画面例外须在 coverage.reason 说明为什么成立。',
+   ...(!listenerBrief?{teachingExemplars:(usesThreeTeachingLayers(task.input.blueprintGeneration?.spokenReview)?'按三问分析。在 teaching_basis.category_comparison 写明与同类做法的差别或缺少参照。不同点须绑定本点实际可见窗，联系产品；不能把高销量当作因果证明。每组选一个在达人片场可复用的决定。':'')+(spokenRule==='three-layers-v5'?'用法示范的 teaching_question 登记达人怎样让自己的观众学会一个能跟做的用法；拍摄和剪排是支持它的手段。其他组按原片的认品、比较或判断问题登记。':'每个 source_breakdown.points 的 teaching_question 说明为什么这个拍法帮助买家判断。')+'teaching_basis={selling_point,evidence_ids,method,connection,must_capture,claim_limit,exemplar,difference}；证据来自本点关联的原话候选或可见动作，范例资料只供思考。exemplar 登记本片证据适用的 principle ID，difference 说明本片成立条件与范例的差异，或说明为何本片不宜套用范例做法。清楚的听写候选可以支持原话转述，但注明未听审。纯画面例外须在 coverage.reason 说明为什么成立。',
    exemplarApplication:task.stage==='analysis'
     ?'在现有 difference 里写明借用的推理、本片的原片依据和它改变的具体教学取舍。无法迁移时交代本片缺少的成立条件。'
     :'逐主讲点回读已保存的 connection 和 difference。实际马来语口播须教出改变的拍摄决定及其作用；借用范例的推理时，用本片证据来讲。同组 S1 只从现行口播引出这个决定。纯画面教学沿用它的专用承载检查。'}:{}),

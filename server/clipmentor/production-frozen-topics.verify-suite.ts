@@ -9,12 +9,49 @@ import {panelSalesEvidence} from './production-panel-delivery';
 import {parseProductionSourceCriteria,type SourceTeachingCriterion,type SourcePerformanceCriterion} from '../../shared/clipmentor-handoff';
 import {revisionOf} from '../../src/agent/external-edit-session';
 import {recordEditorApprovedGateProbe,firstSuspectedGateDefect} from './production-gate-probes';
-import {sourceClosingDecision} from './production-source-policy';
+import {bindPanelSourceCriteria,sourceClosingDecision} from './production-source-policy';
+import {currentSpokenTeaching,replacesSpokenReference} from './source-viewer-lesson';
+import corrections from './source-lesson-corrections.json';
 import {repeatedPictureRepair} from './production-decisions';
 import {readPanelSourceCriteria,readPanelSourceIntake,readPanelSourceRegistration,registerPanelSourceCriteria} from './production-panel-source-requirements';
 
 type Source=ReturnType<typeof teachingBaselineSource>;
 type Review=ReturnType<typeof validateTeachingBaselineReview>;
+
+// Saved G2 intake replay: an editor can replace what the narration should teach
+// without approving a new draft or changing the source pictures and historical analysis.
+function verifyViewerUseLesson(draft:ProjectDoc, task:ProductionTask, header:SourceTeachingCriterion) {
+ const [correction]=corrections;
+ const asset={id:header.source.assetId,sourceContentHash:header.source.sha256};
+ const registration={kind:'source_teaching',source:header.source,quote:header.quote,closing:header.closing,guidance:[correction.previous]};
+ const frozen={input:{...task.input,doneCriteria:parseProductionSourceCriteria([registration])}};
+ const fresh={input:{...task.input,doneCriteria:bindPanelSourceCriteria([registration],asset,asset)}};
+ const doc=structuredClone(draft);
+ const baseline=doc.clipMentorAnalysis!.source_breakdown!;
+ const group=baseline.units[1];
+ const point=baseline.points.find(entry=>entry.point_id===group.coverage[0].point_id)!;
+ point.teaching_question=correction.supersededAnalysis.question;
+ group.teaching_selection={decision:correction.supersededAnalysis.decision,omission_loss:'少学如何选短镜',buyer_roles:['interest'],basis:'observed',
+  creator_quality:{confirmed_decision_id:'show-tool-and-placement',next_decision:'留短镜',narration_why:'看清位置',still_focus:'工具和脸',
+   analogy:{entry:'JD-2-E',application:'本组用法',difference:'动态示范',evidence_ids:[]}}};
+ const before=structuredClone(doc);
+ assert.equal(currentSpokenTeaching(doc,frozen),doc);
+ const view=currentSpokenTeaching(doc,fresh).clipMentorAnalysis!.source_breakdown!;
+ const currentPoint=view.points.find(entry=>entry.point_id===point.point_id)!;
+ assert.match(currentPoint.buying_concern,/这盘粉.*怎么用/u);
+ assert.match(currentPoint.teaching_question,/小刷沿鼻梁一侧扫过去.*动作可以照着试/u);
+ assert.deepEqual(view.units[1].coverage,group.coverage);
+ assert.deepEqual(view.segments,baseline.segments);
+ assert.deepEqual(view.units.filter(unit=>unit.unit_id!==group.unit_id),baseline.units.filter(unit=>unit!==group));
+ assert.deepEqual(doc,before);
+ assert(replacesSpokenReference(doc,fresh,'v3-57b78e4e','show-tool-and-placement'));
+ assert(!replacesSpokenReference(doc,frozen,'v3-57b78e4e','show-tool-and-placement'));
+ assert(!replacesSpokenReference(doc,fresh,'v3-00000000','show-tool-and-placement'));
+ const later={...registration,guidance:[{...correction.previous,text:'这次编辑选了新的教学决定'}]};
+ assert.deepEqual(bindPanelSourceCriteria([later],asset,asset),[later]);
+ point.teaching_question='这次重新分析选了另一个有依据的用法';
+ assert.deepEqual(currentSpokenTeaching(doc,fresh),doc,'keep a fresh analysis and its concrete example');
+}
 
 export async function verifyFrozenTopics(draft:ProjectDoc,strictTask:ProductionTask,strictPositive:Source,positiveReceipt:Review){
  assert(positiveReceipt.whole_film);
@@ -29,6 +66,7 @@ export async function verifyFrozenTopics(draft:ProjectDoc,strictTask:ProductionT
   mainRanges:[[7.6,9.8],[34,36.6]],backgroundRanges:[[43.6,45.2],[56,61.2]],
   closing:{status:'weak_candidate',note:'无已确认促单组，仅有弱促单待核',evidenceRange:[64,66.9]}};
  frozenDoc.clipMentorAnalysis!.source.duration_seconds=67.33333333333333;
+ verifyViewerUseLesson(frozenDoc,strictTask,declaration);
  assert.throws(()=>parseProductionSourceCriteria([declaration,declaration]),/source_criteria_invalid/);
  assert.throws(()=>parseProductionSourceCriteria([{...declaration,mainRanges:[[9,7]]}]),/source_criteria_invalid/);
  assert.equal(frozenTeachingTopics(frozenDoc,{input:{...strictTask.input,doneCriteria:[]}}),undefined,
@@ -264,6 +302,7 @@ export async function verifyFrozenTopics(draft:ProjectDoc,strictTask:ProductionT
  const confirmedTask={...scopeTask,input:{...scopeTask.input,doneCriteria:[{...declaration,closing:{...declaration.closing,status:'confirmed',note:confirmedNote}}]}};
  const tail=frozenDoc.clipMentorAnalysis!.source_breakdown!.segments.at(-1)!;
  frozenDoc.clipMentorAnalysis!.source.duration_seconds=67.33333333333333;
+ verifyViewerUseLesson(frozenDoc,strictTask,declaration);
  tail.source_range_seconds=[61.2,67.33333333333333];
  tail.unknowns=[confirmedNote];
  const recipient=frozenDoc.clipMentorAnalysis!.source_breakdown!.units;

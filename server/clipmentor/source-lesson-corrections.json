@@ -1,0 +1,34 @@
+[
+  {
+    "sourceHash": "567e6312bd2024655eeee499ffb1358fa081341004d71436829d9ed846aebf49",
+    "previousVersion": "v3-57b78e4e",
+    "previous": {
+      "category": "teaching_decision",
+      "text": "保留用法教学。用几个在不同部位示范的核心片段讲懂如何使用粉饼，可用带位置标示的总览帮助认各部位。剪接片段分别描述，不讲成一次连续动作，不推断取到多少粉。",
+      "source": {
+        "who": "编辑",
+        "reference": "JUDYDOLL 使用过程的选题确认"
+      },
+      "rationale": "观众能跟着核心示范认不同位置和刷法，达人学会怎么精简拍使用过程。",
+      "reconsiderWhen": "只把动作罗列一遍或没有能看清的动态时，重新取材和提炼决定。",
+      "confirmedDecisionId": "show-tool-and-placement",
+      "narrationRelationship": "分部位近拍时，工具和对应脸部区域同时入镜，观众就知道下手在哪一带。鼻翼旁只讲可见区域。"
+    },
+    "updated": {
+      "text": "小刷沿鼻梁一侧扫过去。达人怎样示范这盘粉的一种用法，让第一次拿到它的观众有一个动作可以照着试？",
+      "narrationRelationship": "给观众看刷子在脸上怎样走，他们拿起粉盘才知道可以怎样试。同框帮助看清用法。鼻翼旁只说可见区域。",
+      "rationale": "原片 18.0–19.4 秒可以看见小刷沿鼻梁一侧扫动。剪短镜、逐处定位供编辑使用。其他同源示范也可以选，只讲实际看得见的用法。",
+      "source": {
+        "who": "编辑",
+        "reference": "2026-12-03 编辑试听后修正第 2 组的用法示范目标"
+      }
+    },
+    "buyerQuestion": "第一次拿到这盘粉，我可以怎么用？",
+    "decision": "给观众示范一个能跟着试的用法",
+    "omissionLoss": "只看位置或完妆，第一次用的人仍不知道刷子怎么走。",
+    "supersededAnalysis": {
+      "decision": "分部位同框拍工具和落点",
+      "question": "为什么分位置保留工具尖端和相邻脸部参照同框，比长播重复动作更容易让买家找到下手位置？"
+    }
+  }
+]

@@ -1,10 +1,11 @@
+import {currentSpokenTeaching} from './source-viewer-lesson';
 import {unsupportedFilmingInstruction} from './production-filming-action';
 import {applyEndingWords,type ConfirmedEndings} from './production-ending-copy';
 import {randomUUID} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import Ajv from 'ajv';
 import type {ProductionTask} from './production-task';
-import {approvedSourcePictures,frozenTeachingTopics} from './production-source-policy';
+import {approvedSourcePictures,confirmedPicturePhases,frozenTeachingTopics} from './production-source-policy';
 import {primarySpokenPoints} from '../../src/clipmentor/teaching-selection';
 import {creatorCopyMeasures,creatorNarrationRelationships,firstCopySpokenSentences,isSpokenViewTour} from './production-creator-quality';
 import type {AgentToolSchema} from '../../src/agent/tool-schema';
@@ -335,13 +336,17 @@ const firstCopyModelDescription = [
 type ConfirmedCopyLimit = {group:number; referenceWords:number; maxWords:number};
 const wordCount = (text:string) => text.trim().split(/\s+/u).length;
 
-function confirmedCopyLimits(approved:ReturnType<typeof approvedSourcePictures>, groups:Group[], task:Pick<ProductionTask,'input'>): ConfirmedCopyLimit[] {
+function confirmedCopyLimits(approved:ReturnType<typeof approvedSourcePictures>, groups:Group[], task:Pick<ProductionTask,'input'>, duration:number): ConfirmedCopyLimit[] {
   return groups.flatMap(({group,unit}) => {
     const decision = unit.teaching_selection?.creator_quality?.confirmed_decision_id;
     const reference = approved?.groups.find(item => item.confirmedDecisionId === decision);
-    const spoken = new Set(reference?.phases.flatMap(phase => phase.stage === 'explanation' && phase.narration ? [phase.narration.text] : []));
+    if (!reference) return [];
     const anchor = task.input.panelDelivery?.creatorReference?.groups.find(item => item.id === decision);
-    if (!spoken.size || !anchor) return [];
+    if (!anchor) return [];
+    // The archived wording still measures this group's length budget after an editor changes its lesson.
+    const spoken = new Set(confirmedPicturePhases(anchor.pictures,duration).flatMap(phase =>
+      phase.stage === 'explanation' && phase.narration ? [phase.narration.text] : []));
+    if (!spoken.size) return [];
     const measured = creatorCopyMeasures([...spoken].map(narration => ({narration})));
     if (measured.sentences !== anchor.sentences || measured.longestSentence !== anchor.longestSentence) return [];
     const referenceWords = wordCount([...spoken].join(' '));
@@ -379,10 +384,11 @@ export function firstCopySchemaForModel(schema: AgentToolSchema, endings:Confirm
 }
 
 export function firstCopyAuthor(getDoc: () => ProjectDoc, required?:RequiredViews, endings:ConfirmedEndings={}, scopedWindowEvidence=false, lessonTask?:Pick<ProductionTask,'input'>) {
-  const doc = getDoc();
+  const teachingDoc = () => lessonTask ? currentSpokenTeaching(getDoc(),lessonTask) : getDoc();
+  const doc = teachingDoc();
   const groups = structuredClone(groupChoices(doc,required));
   const approved = lessonTask && approvedSourcePictures(doc,lessonTask);
-  const limits = lessonTask && confirmedCopyLimits(approved,groups,lessonTask);
+  const limits = lessonTask && confirmedCopyLimits(approved,groups,lessonTask,doc.clipMentorAnalysis?.source.duration_seconds ?? 0);
   const topics = lessonTask && frozenTeachingTopics(doc,lessonTask);
   const relationships = creatorNarrationRelationships(topics && 'guidance' in topics ? topics.guidance : undefined);
   const source = structuredClone(doc.clipMentorAnalysis?.source);
@@ -401,7 +407,7 @@ export function firstCopyAuthor(getDoc: () => ProjectDoc, required?:RequiredView
       const group=groups[Number(args.group)-1];
       const index=Number(args.window_choice)-1;
       const selected=group?.windows[index];
-      const live=getDoc();
+      const live=teachingDoc();
       const liveGroup=groupChoices(live,required)[Number(args.group)-1];
       if(!selected||liveGroup?.unit.unit_id!==group.unit.unit_id
         ||!liveGroup.windows.some(window=>isDeepStrictEqual(window,selected))||!isDeepStrictEqual(live.clipMentorAnalysis?.source,doc.clipMentorAnalysis?.source))
@@ -418,7 +424,7 @@ export function firstCopyAuthor(getDoc: () => ProjectDoc, required?:RequiredView
         __images:frames.map(frame=>({frame,base64:sample.pictures.get(frame)!.bytes.toString('base64')}))};
     },
     resolve(args: Row, id: string, actor: Row, voice?: {provider: string; voiceId: string}, references?: References, deliveredLesson?: Row) {
-      const live = getDoc();
+      const live = teachingDoc();
       const index = Number(args.group) - 1;
       if (args.action === copy && groups[index]) {
         const current = groupChoices(live,required);
