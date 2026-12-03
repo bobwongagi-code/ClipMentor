@@ -129,7 +129,12 @@ export const humanReviewBoardPage:typeof maintenanceReviewBoardPage=(board,data,
  const body=board.rows.filter(row=>row.stage==='original'||row.stage==='explanation');
  const groups=[...new Set(body.map(row=>row.unit_id))];
  const saved=data.analysis.source_breakdown as {units?:{unit_id:string;teaching_selection?:{decision?:string;first_glance?:string}}[]}|undefined;
- const title='剪辑蓝图';
+ const product=data.analysis.product;
+ const name=displayCopy(product && typeof product==='object' && 'name' in product ? product.name : '');
+ const productName=name && !/内部名称|待核|^当前商品$/u.test(name) ? name : '';
+ const title=productName ? `${productName} · 剪辑蓝图` : '剪辑蓝图';
+ const header=`<header><h1>${esc(title)}</h1><p class="overview">${groups.length}组教学</p></header>`;
+ const embeddedHeader=productName?'header{padding:0 0 12px}header h1{font-size:22px}header .overview{display:none}':'header{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);padding:0}';
  const excerpt=embedded&&groups.includes(teachingExcerptUnit??'')?teachingExcerptUnit:undefined;
  const sections=groups.map((id,index)=>{
   const selection=saved?.units?.find(unit=>unit.unit_id===id)?.teaching_selection;
@@ -151,5 +156,5 @@ export const humanReviewBoardPage:typeof maintenanceReviewBoardPage=(board,data,
   const label=endingLabel(audience,index);
   return `<article class="ending"><h3>${label}</h3>${frames(row,label)}${publicEndingSpeechPending(row,generation?.publicEndingSpeech)?'<p>这段片尾口播需要修改。</p>':narration([row])}</article>`;
  }).join('');
- return `${humanBoardDocumentStart}<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; media-src blob:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><title>${esc(title)}</title><style>${styles}${embedded?'header{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);padding:0}main{padding:0}dialog{position:absolute;inset:auto 0;margin:0 auto;max-height:var(--review-viewport,600px)}dialog img{max-height:calc(var(--review-viewport,600px) - 80px)}':''}</style></head><body><header><h1>${esc(title)}</h1><p class="overview">${groups.length}组教学</p></header><main>${openingHtml}${sections}${endingHtml?`<section class="delivery" data-card="endings"><h2>片尾</h2><div class="ending-grid">${endingHtml}</div></section>`:''}${embedded?'':standaloneOpinionsFooter()}</main><dialog id="zoom"><button type="button">关闭</button><img alt=""></dialog>${zoomScript}${replayScript}${excerpt?excerptScript:''}${embedded?embeddedOpinionsScript:standaloneOpinionsScript(board.candidate_sha256)}</body></html>`;
+ return `${humanBoardDocumentStart}<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; media-src blob:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><title>${esc(title)}</title><style>${styles}${embedded?embeddedHeader+'main{padding:0}dialog{position:absolute;inset:auto 0;margin:0 auto;max-height:var(--review-viewport,600px)}dialog img{max-height:calc(var(--review-viewport,600px) - 80px)}':''}</style></head><body>${embedded?'':header}<main>${embedded?header:''}${openingHtml}${sections}${endingHtml?`<section class="delivery" data-card="endings"><h2>片尾</h2><div class="ending-grid">${endingHtml}</div></section>`:''}${embedded?'':standaloneOpinionsFooter()}</main><dialog id="zoom"><button type="button">关闭</button><img alt=""></dialog>${zoomScript}${replayScript}${excerpt?excerptScript:''}${embedded?embeddedOpinionsScript:standaloneOpinionsScript(board.candidate_sha256)}</body></html>`;
 };

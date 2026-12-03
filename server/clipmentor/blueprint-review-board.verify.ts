@@ -463,6 +463,12 @@ try{
    decision:'PRIVATE_REVIEW_DECISION',viewer_basis:'PRIVATE_REVIEW_REASON',quote:'PRIVATE_REVIEW_QUOTE'}];
   assert.doesNotMatch(humanReviewBoardPage(plans[0],data,report,[],[],false,undefined,answers),/PRIVATE_REVIEW_/);
   const legacyData=clone(data);
+  legacyData.analysis.product={name:'Green Makes Lip & Cheek'};
+  for(const embedded of [false,true]){
+   const html=humanReviewBoardPage(plans[0],legacyData,report,[],[],embedded);
+   assert.match(html,/<title>Green Makes Lip &amp; Cheek · 剪辑蓝图<\/title>/);
+   assert.match(html,/<h1>Green Makes Lip &amp; Cheek · 剪辑蓝图<\/h1>/);
+  }
   legacyData.analysis.product={name:'示例商品（内部名称待核）'};
   const appendix=legacyData.analysis.evidence as Array<{kind:string;text:string;meaning_zh?:string}>;
   const speech=appendix.find(item=>item.kind==='original_claim')!;
