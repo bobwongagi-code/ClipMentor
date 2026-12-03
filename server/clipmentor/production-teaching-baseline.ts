@@ -361,7 +361,7 @@ function narrationReviewSubject(task:ProductionTask,targets:NonNullable<Baseline
  creatorWorksheet?:ReturnType<typeof creatorReviewWorksheet>,revisitPlans?:BaselineSource['revisitPlans']){
  return digestValue({targets,teaching,requirementsDigest,purpose,brief,feedback,sourceCriteria:task.input.doneCriteria,
   ...(timingRisks?{timingRisks}:{}),...(creatorWorksheet?{creatorWorksheet}:{}),
-  ...(creatorWorksheet?.replayEditing&&task.input.blueprintGeneration?.spokenReview==='three-layers-v5'?{spokenReview:'three-layers-v5',readbackCriterion:firstListeningReadbackCriterion}:{}),...(revisitPlans?{revisitPlans}:{})});
+  ...(creatorWorksheet?.replayEditing&&task.input.blueprintGeneration?.spokenReview==='three-layers-v5'?{spokenReview:'three-layers-v5',readbackCriterion:firstListeningReadbackCriterion,registeredDecisionCriterion:registeredListeningDecision}:{}),...(revisitPlans?{revisitPlans}:{})});
 }
 
 type SubmittedTeachingFrame={unit:string;seconds?:number;contextOnly?:true;lineIds?:readonly string[]};
@@ -712,6 +712,7 @@ function pointForIndependentReview(point:BaselineSource['units'][number]['points
 }
 
 /** Grade the sealed first reading when it is available at copy review. */
+const registeredListeningDecision = '有本组登记的教学决定时，按该决定核对口播，拍摄说明供画面项核对。其余组按 filming_choice 和 first_glance 核对。';
 const firstListeningReadbackCriterion = teachingLayerQuestions.teaching_readback
   + '有口播的教学组，听者在封存的首次复述中用自己的话说出下一条改什么了吗？指出首次复述中的决定及支撑它的本组马来语原句。逐一核对听者归于口播的拍法。漏教选定的决定，或原句另教了超出本组教学问题的拍法，第二层判 fix，定位到原句并说明会让达人多做或少做什么。目标听出来仍不能抵销误教。用法示范要从首读复述中听出达人准备怎样示范、自己的观众能跟着试什么。只说选短镜、同框或位置清楚，仍缺用法，定位到原句判 fix。已听懂示范与用处，无需复述剪排步骤。其他组按各自的教学决定判。逐项用首次复述及现行原句核对：两种价值只听出一种，写明缺的那一项；画面可以证明给到了构图。只有原句能证明口播教了怎样选角度，单张结果图也不能证明发生过转动。听者自己的延伸不扣分。拆解片的画面安排只说明如何展示；原片有依据且本组确实选来教的手法可以讲。编辑不得从第一层画面或第三层事实边界补出决定。纯画面组单列画面可学的内容。';
 
@@ -730,7 +731,16 @@ export function baselineReviewInput(source:BaselineSource,gradeFirstListening=fa
     payoff:group.analogy.payoff,why:group.analogy.why,mistake:group.analogy.mistake,limit:group.analogy.limit,
   },
  }))}:worksheet;
- const material={...(narrationTargets?.length?{narrationTargets}:{}),...input,...(worksheet?.threeLayers?{creatorWorksheet:reviewerWorksheet}:{}),...(scope?.length?{registeredTeachingScope:scope}:{})};
+ // Keep the original shot choice available to picture review. A registered spoken
+ // decision already has an owner and must not compete with it in narrationTargets.
+ const registeredIds=new Set(scope?.filter(item=>item.category==='teaching_decision').map(item=>item.confirmedDecisionId).filter(Boolean));
+ const registeredUnits=new Set(input.units.filter(unit=>registeredIds.has(unit.teaching_selection?.creator_quality?.confirmed_decision_id)).map(unit=>unit.unit_id));
+ const spokenTargets=gradeFirstListening && registeredUnits.size ? narrationTargets?.map(target=>{
+  if(!registeredUnits.has(target.unit_id))return target;
+  const {filming_choice:_pictureChoice,...spoken}=target;
+  return spoken;
+ }):narrationTargets;
+ const material={...(spokenTargets?.length?{narrationTargets:spokenTargets}:{}),...input,...(worksheet?.threeLayers?{creatorWorksheet:reviewerWorksheet}:{}),...(scope?.length?{registeredTeachingScope:scope}:{})};
  return input.pointReview?{...material,units:input.units.map(unit=>{
   const selection=unit.teaching_selection;
   const {creator_quality:_worksheet,...teachingSelection}=selection??{};
@@ -1206,7 +1216,7 @@ const reviewInstructions = (opening:string,feedbackInstructions:string,feedbackO
 
 const pointInstructions=' 每组再填 point_checks，每个 point_id 恰好一条 {point_id,status,learner_takeaway,connection,question_quote,source_evidence_id,source_quote}。question_quote 逐字引本点问题；source_quote 逐字引本点登记的原话或可见动作，缺可靠证据时标 unresolved。用本点原片证据核对作者的卖点、买家顾虑和拍法。按 purpose 作答。learner_takeaway 写达人拍同类内容时会改的具体决定，connection 写原作者的这个选择让观众多得到哪一项判断依据。只说能看到、能比较、能认出，没说明具体依据时同样判 fix。选题或答案只复述动作时，即使换了词或问题带「为什么」，也判 fix。只列功能、混淆原片促单与达人CTA、照搬别片形式同样判 fix。机器听写按来源核，只支持原作者说法，画面独立判断。若 visual_only，另填 visual_check、omission_loss 并引用可见动作，解释画面怎样承载及撤掉讲解会损失什么。';
 const wholeFilmInstructions=' 在逐组判断前，从全片原话候选和画面证据独立找最有解释力的教学主线及一个合理备选。比较两条主线各自会让达人改哪个决定，说明为何选这条、放弃备选会少教什么，以及前后各组怎样服务主线。核对有无漏掉会改变买家判断的内容。不要把多段相似演示当多个购买理由，也不要因为强证据更容易截图就让辅助点变主线。另在同一 JSON 增加 whole_film:{status,main_point_id,focus,alternative,reason,evidence_id,source_quote,affected_unit_ids}。各项简洁具体。ok 时 main_point_id 是实际承载主线的主讲重点，evidence_id 属于该点，affected_unit_ids 为空。整片重点选错、排序影响理解或有重要遗漏，即使各组单独成立也标 fix，引用能说明问题的全片原证据，可来自未选中的段落。证据决定当前关键结论却无法核清，标 unresolved；仅当无可引用证据时 evidence_id 和 source_quote 均填 null。fix 或 unresolved 要列出受影响的现行组 ID，主线未成立时 main_point_id 可为 null。';
-export function baselineInstructions(source:BaselineSource,legacyReceipt=false,requireNarrationCriterion=true,selection=false){
+export function baselineInstructions(source:BaselineSource,legacyReceipt=false,requireNarrationCriterion=true,selection=false,gradeFirstListening=false){
  const firstGlanceReceipt=selection&&source.narrationTargets?.some(target=>target.first_glance!==undefined)
   ? ',first_glance_checks:{explanation,hook?,hook_line_id?}' : '';
  const pointOutput=selection?pointInstructions.replace('question_quote,source_evidence_id,source_quote','source_evidence_id')
@@ -1246,7 +1256,7 @@ export function baselineInstructions(source:BaselineSource,legacyReceipt=false,r
    :'核对 firstGlanceWriting 是否按本组原片证据说明她怎么拍、达人当场明白什么。若教原片钩子，另核它引起的具体好奇。只按已有证据和教学问题裁决。'
   :'')
  +(source.strictQuality&&source.narrationTargets?.length?
-  ' 合起来读同组实际稿件，包括辅助点的口播。先用 filming_choice 和 first_glance 核对这一组实际教到什么，再核辅助句有无抢走主线、复述画面或把同一意义说多遍。只在回执中引用实际稿件和本片证据。':'')
+  ` 合起来读同组实际稿件，包括辅助点的口播。${gradeFirstListening&&source.confirmedDecisions?.length?registeredListeningDecision:'先用 filming_choice 和 first_glance 核对这一组实际教到什么，'}再核辅助句有无抢走主线、复述画面或把同一意义说多遍。只在回执中引用实际稿件和本片证据。`:'')
  +(source.narrationTargets?.length?` 按同一个 purpose 审现行口播。${source.creatorWorksheet?'先核对同组标为结论的句子。实际成立时，两份检查引用同一句。':''}顶层另填 narration_checks，每个 narrationTargets 项恰好一条 {unit_id,point_id,status,reason,decision?,viewer_basis?,line_id?${selection?'':',quote?'}${firstGlanceReceipt}}。${firstGlanceReceipt?' 每个带 first_glance 的目标都必须返回嵌套的 first_glance_checks.explanation，fix 或 unresolved 也不能省略。只有该目标带 hook_curiosity 才填 hook；仅 hook=ok 时填该点真实的 hook_line_id。输出前核对 narration_checks 的每一条，不要把这些状态只写进 reason。':''}先只读马来语实际口播，答达人下条片能改变哪个具体拍摄决定，并${selection?'选择能让他领会该决定的现行句子编号':'逐字引用能让他领会该决定的某句'}。再对照原片依据、本点选题和已登记的选题取舍 selectionRationale（如有），看口播是否传递了为什么这样拍、买家因此多了什么判断依据。证据准确但只能复述画面、能看到或能比较，仍判 fix；基线里有取舍而口播没交代时，理由写明“基线有、口播没有”及丢失的内容。${source.creatorWorksheet?.threeLayers?'属于选镜决定的缺口，同时落在本组 teaching_readback 和点名的原句。':'该缺口只登记在 narration_checks。'}标题、字幕、画面说明、基线本身和作者自答不能补分。status=ok 必须给具体 decision、viewer_basis（观众多得到的判断依据）、真实 line_id${selection?'':' 和逐字 quote'}。引文要实际支撑决定和判断依据。缺口写 fix，无法判断写 unresolved，均不得依赖总评通过。`
   +(requireNarrationCriterion?` 每条 fix 或 unresolved 必须另填 baseline_criterion:{field:"method"|"connection"|"claim_limit"${selection?'':',quote:当前组当前点 teaching_basis 对应字段的完整原文'}}。reason 写明引用的判据和现行口播在哪一点不符。只按已经核定的判断和边界裁决。想加的细节或新标准仅作审阅建议，不能用来退回。必须拍到的内容不因此变成必须逐项念到的内容。引用 claim_limit 时，还须给出现行口播中受该边界影响的 line_id${selection?'':' 和逐字 quote'}。实质漏讲而没有可引句子时，说明缺失的内容。逐组基线退回须有对应的 point_checks 问题，口播问题留在 narration_checks。`:''):'');
 }
@@ -1569,7 +1579,7 @@ export async function checkTeachingBaseline(task:ProductionTask,stage:StageConte
   let attempts=0;
   await executeRun(run,{backend,provider:author.provider,model:author.model,origin:author.origin,openAiApiMode:author.apiMode,
    cacheMode:'short',maxOutputTokens:source.creatorWorksheet?6500:4096,autonomousAcceptance:false,maxAcceptanceIterations:1,tools:[],
-   ...(backend==='codex'?{localProductionCodex:true as const}:{}),instructions:baselineInstructions(modelSource,false,true,true)
+   ...(backend==='codex'?{localProductionCodex:true as const}:{}),instructions:baselineInstructions(modelSource,false,true,true,gradeFirstListening)
     +(worksheet?.threeLayers?' 按 creatorWorksheet.questions 的顺序判。creator_checks={film:[{question,status,answer}],groups:[{unit_id,'+(worksheet.replayEditing?'spoken_edits:[{line,sentence,part?,words?,kind,reason}],':'')+'checks:[{question,status,answer,line_id?,frame_index?}],analogy:{status,answer,evidence_id?},conclusion_line_id?}],suggestions?:string[]}。每组 checks 只交 picture_support、teaching_readback、evidence_boundary 三项。每项选实际本组口播的 line_id 并在 answer 指明原片位置；纯画面组说明画面可学的决定。第一项选择本句实际配对的 frame_index，结合画面可见对象说明与常见拍法的差别和产品特性；若本句的原片画面清楚且唯一缺口是同类对照，第一项写 status=unresolved、pending_for="category_comparison" 并选实际帧；第二层仍按实际口播和配对画面判。画面本身不可核时不填此标记，分清选错画面和画面待核。'
     +(gradeFirstListening?'第二项先按问卷核对封存复述和本组原句。':'第二项用自己的话复述一个值得先改、在自己片场能做的决定，对照实际入点。')+'只写“能理解”无效，若听者没学到决定就判 fix。第三项逐句核对事实依据，指出缺依据的原句。'+(gradeFirstListening?'无图或单帧不足以证明过程时，画面项待核，原句涉及的事实按现有证据判断。第二项只凭封存复述和原句判教学是否到达，不用图片补分或扣分。':'无图或单帧无法判断过程时，第一和第二项不能判过。第二项若仅因缺图待核，填 pending_for="picture"；马来语本身含糊时单独判读，不填此标记。')+'每项 status 为 ok/fix/unresolved。片级回答 opening、balance、stage_visual；片尾另按口播授权判断。类比核实仍按本组 analogy.evidence_ids 选择，弱范例只供参考；全过的口播组选已讲清该决定的 conclusion_line_id。确认材料只比较具体度，新方向只作建议。':selectionWorksheetInstruction??(source.creatorWorksheet?' creatorWorksheet 是作者计划和匿名范例判断，二者均非证据。独立以达人视角答同一份问题。顶层 creator_checks={film:[{question,status,answer}],groups:[{unit_id,checks:[{question,status,answer}],analogy:{status,answer,evidence_id?},conclusion_line_id?}],suggestions?:string[]}。film 答 opening、balance，逐组答 decision、first_glance、omission_loss、next_decision、narration_why、still_focus。若 questions 有 stage_visual 则增入 film；有 evidence_boundary、copy_form、picture_support 则增入逐组。退回只可挂本表列出的条目，按现行稿或画面举例。弱锚点只供参考，差异本身不可作为退回理由。仅有参考区间提示时也不得退回。画面题按 picture_evidence 的阶段条与定格短标判读，术语和证据边界以现行马来语及原片为准。每题恰好一次，status 为 ok/fix/unresolved，answer 写当前材料中实际能学到什么或该题具体落空处，简短，不复述作者表。先看实际马来语及画面，报动作或缺可用取舍判 fix。本表本组所有必判项通过的口播组须选 creatorWorksheet.copy 的 conclusion 所对应的主讲句；只有该句真的解释拍法与作用才给通过。弱锚点或写稿对照的类比状态不影响结论句的选择。纯画面组在 copy_form 答不适用并说明原因，还是要检查该组的真实画面。类比通过须选本组 worksheet.analogy.evidence_ids 里的编号，用本片证据独立核对迁移与差异。分析预审还没有 copy，按本片证据检验选题与类比应用、按已登记成绩核对片头计划，实际分行和口播留到成稿阶段。现行路线之外的新方向只放 suggestions，最多三条。已有确认范围另填原有字段。':''))
     +(!worksheet?.threeLayers&&source.creatorWorksheet?.copy?.some(group=>group.required_relationship)

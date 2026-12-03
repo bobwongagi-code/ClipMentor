@@ -364,7 +364,7 @@ try{
  const {checkTeachingBaseline,creatorPictureReview,panelNarrationPublication,teachingBaselineSource,validateTeachingBaselineReview,teachingRebuild,staleRebuiltTeaching,
   locatedBalanceFinding,mergeTargetReview,reviewTargetSource,
   unchangedRejectedTeaching,unchangedWholeFilmTeaching,teachingDraftPointersDigest,teachingBaselineDigest,retireTeachingDrafts,newlyChangedTeaching,teachingPointGaps,
-  confirmedTeachingDigest,teachingDefinitionDigest,qualifiedTeachingDigest,rejectsTeachingDirection}=await import('./production-teaching-baseline');
+  baselineReviewInput,confirmedTeachingDigest,teachingDefinitionDigest,qualifiedTeachingDigest,rejectsTeachingDirection}=await import('./production-teaching-baseline');
  const {copyPreparationReady,checkSourceBreakdown,breakdownPointEvidence}=await import('../../src/clipmentor/source-breakdown');
  const old=projectDoc(1080,1920);
  old.assets=[{id:'source',kind:'video',src:'/media/uploads/judy-fixture.mp4',name:'fixture',durationInFrames:2020,width:1080,height:1920,sourceContentHash:'a'.repeat(64)}];
@@ -1791,6 +1791,13 @@ try{
   const historicalEffects=task.effects;
   task.effects={};
   const compareSource=teachingBaselineSource(doc,task,[]);
+  const listeningSource=teachingBaselineSource(doc,{...task,input:{...task.input,panelDelivery:{...task.input.panelDelivery!,firstGlanceWriting:true},
+   blueprintGeneration:{...task.input.blueprintGeneration!,spokenReview:'three-layers-v5'}}},[]);
+  assert(listeningSource.narrationTargets?.some(target=>target.filming_choice),'the actual source includes a shot choice');
+  const scopedNarration=baselineReviewInput(listeningSource,true).narrationTargets;
+  assert(scopedNarration?.length && scopedNarration.every(target=>!('filming_choice' in target)));
+  assert(baselineReviewInput(listeningSource).narrationTargets?.some(target=>'filming_choice' in target));
+  assert(baselineReviewInput({...listeningSource,confirmedDecisions:undefined},true).narrationTargets?.some(target=>'filming_choice' in target));
   assert.deepEqual(compareSource.approvedPictures?.groups.map(group=>group.confirmedDecisionId),[decision]);
   const authorData=await productionAuthorTaskData({...task,stage:'blueprint'},doc,{policy:null,references:[]});
   const listenerData=await productionAuthorTaskData({...task,stage:'blueprint',input:{...task.input,
