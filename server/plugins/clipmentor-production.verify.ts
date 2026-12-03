@@ -1159,6 +1159,7 @@ try{
   assert(usesFirstCopyAuthor(draft),'a new panel checkpoint goes through the first-copy author');
   const instruction=firstCopySystemInstruction(draft);
   assert.match(instruction,/按本组回放写达人实际听到的话/);
+  assert.match(instruction,/买家还知道怎么用或怎么判断吗？达人还知道怎样把它示范清楚吗？/);
   assert.doesNotMatch(instruction,/按 narrationBrief 本组的拍摄选择写口播/);
   assert.deepEqual(started.input.doneCriteria,[{...criteria[0],source:{...source,assetId:assets[0].id},evidence:{...evidence,assetId:assets[2].id}}]);
   assert(started.input.brief.includes(started.input.openingComparison.quote),'the author and reviewer get the same verbatim requirement');
