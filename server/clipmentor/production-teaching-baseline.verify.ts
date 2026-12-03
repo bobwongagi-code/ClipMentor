@@ -114,8 +114,8 @@ const host=createServer(async(req,res)=>{
      assert.equal(data.narrationBrief.groups[0].registrationIssues,undefined);
      assert.deepEqual(data.narrationBrief.groups[0].buyerQuestions,[{point_id:'fixture-point',question:'观察修容位置',
       teachingQuestion:'为什么这一镜能让买家分辨刷子落在鼻侧哪一处？'}]);
-     assert.equal(data.narrationBrief.groups[0].teachingDecision,'按鼻侧定位刷头');
-     assert(!('choice' in data.narrationBrief.groups[0].picturePlan));
+     assert.equal(data.narrationBrief.groups[0].teachingDecision,undefined);
+     assert.equal(data.narrationBrief.groups[0].picturePlan.choice,'按鼻侧定位刷头');
      assert.equal(data.narrationBrief.groups[0].omission_loss,'少学怎样给刷头的位置留一个脸部参照');
      assert.match(system,/把执行镜头的说明放进画面安排/);
      assert.match(system,/主讲口播回应本点的 teachingQuestion/);
@@ -1626,6 +1626,8 @@ try{
    assert.match(firstHearing,/首次复述中用自己的话说出下一条改什么/);
    assert.match(firstHearing,/本组马来语原句/);
    assert.match(firstHearing,/不得从第一层画面或第三层事实边界补出决定/);
+   assert.match(firstHearing,/原句另教了超出本组教学问题的拍法，第二层判 fix/);
+   assert.match(sentToEditor.creatorWorksheet.questions.picture_support,/已有绑定且画面明确不符，判 fix/);
    assert.deepEqual(baselineReviewInput(nextSource).creatorWorksheet!.questions,nextSource.creatorWorksheet!.questions);
    assert.throws(()=>panelNarrationPublication(doc,nextEdition,digest,requirements),/human_blueprint_narration_receipt_missing/,
     'the prior editorial verdict cannot qualify a new whole-group listening contract');
@@ -1757,7 +1759,8 @@ try{
   assert.equal(listenerGroup.omission_loss,'看不清真实颜色');
   assert.deepEqual(listenerGroup.buyerQuestions,[{point_id:ledger.points[0].point_id,question:ledger.points[0].buying_concern,
    teachingQuestion:ledger.points[0].teaching_question}]);
-  assert.equal(listenerGroup.teachingDecision,'刷头离开后保留鼻侧');
+  assert.equal(listenerGroup.teachingDecision,'刷头离开后再切画面。');
+  assert.equal(listenerGroup.picturePlan.choice,'刷头离开后保留鼻侧');
   assert.equal(listenerGroup.requiredRelationship,'说明刷头离开后，观众据近景能判断鼻侧色痕。');
   assert.deepEqual(listenerData.selectionAdvice&&'approvedPictures' in listenerData.selectionAdvice
    ?listenerData.selectionAdvice.approvedPictures:undefined,compareSource.approvedPictures);

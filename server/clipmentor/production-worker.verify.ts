@@ -291,7 +291,7 @@ const lineEditInput=await productionAuthorTaskData(lineEditTask,firstGlanceDoc,{
 assert.doesNotMatch(JSON.stringify(lineEditInput),/用第三人称讲她选了什么镜头|讲解写 creatorLesson：原作者选什么镜头|口播以简明第三人称解释取舍/u);
 assert.match(spokenWritingDirection(lineEditTask,false),/拿掉/u);
 assert.equal(spokenWritingDirection(lineEditTask,false,[{action:'set_picture_plan'}]),'');
-// The first writer receives one teaching decision. The visual handoff still carries its own choice.
+// Older analysis can combine the source choice and our editing plan in the same string.
 {
  const {default:fixture}=await import('./fixtures/judydoll-teaching-baseline-r9.json');
  const analysis={...structuredClone(fixture),schema_version:1,analysis_id:'speech-test',revision:1,
@@ -299,7 +299,7 @@ assert.equal(spokenWritingDirection(lineEditTask,false,[{action:'set_picture_pla
  const baseline=analysis.source_breakdown!;
  const point=baseline.points.find(point=>point.role==='primary')!;
  const unit=baseline.units.find(unit=>unit.coverage.some(c=>c.point_id===point.point_id&&c.treatment==='explain'))!;
- const choice='工具和落点一起入镜',payoff='观众知道下手在哪一带',limit='只能辨认区域';
+ const choice='按部位保留工具落点短动态；用独立总览定位，不把片段拼成一次刷涂。',payoff='观众知道下手在哪一带',limit='只能辨认区域';
  unit.teaching_selection={decision:choice,first_glance:payoff,omission_loss:'少学按部位选短镜头'} as typeof unit.teaching_selection;
  point.teaching_basis={...point.teaching_basis,method:'近拍',connection:payoff,selling_point:'可区分落点',
   claim_limit:limit,must_capture:'能认出工具和脸部位置',evidence_ids:baseline.segments.find(s=>point.segment_ids.includes(s.segment_id))!.visible_evidence_ids} as typeof point.teaching_basis;
@@ -310,9 +310,10 @@ assert.equal(spokenWritingDirection(lineEditTask,false,[{action:'set_picture_pla
  const writer=await productionAuthorTaskData(task,doc,{policy:null,references:[],firstCopy:true});
  const handoff=writer.narrationBrief!.groups.find(group=>group.unit_id===unit.unit_id)!;
  assert('picturePlan' in handoff&&handoff.picturePlan);
- assert('teachingDecision' in handoff,'the registered decision must reach spoken first-copy writing');
- assert.equal(handoff.teachingDecision,choice);
- assert(!('choice' in handoff.picturePlan));
+ assert(!('teachingDecision' in handoff),'the historical editing plan must not become a spoken takeaway');
+ assert.equal(handoff.picturePlan.choice,choice);
+ assert.equal(handoff.omission_loss,'少学按部位选短镜头');
+ assert(handoff.buyerQuestions.some(q=>q.teachingQuestion===point.teaching_question));
  const regular=await productionAuthorTaskData(task,doc,{policy:null,references:[]});
  const visual=regular.narrationBrief!.groups.find(group=>group.unit_id===unit.unit_id)!;
  assert('picturePlan' in visual&&visual.picturePlan);

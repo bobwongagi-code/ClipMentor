@@ -72,7 +72,7 @@ export function spokenReaderDigest(groups:readonly SpokenGroup[],rule?:Productio
 }
 
 function readerInstruction(rule:ProductionGeneration['spokenReview']){
-  if(rule==='three-layers-v5')return spokenReaderTask+'先将每组 transcript 当作一段话连续读完，独立复述。若有让你留意到原本会错过的提示，读完再看 choices：按原稿每行、每句、每个小句的次序列出可选编号。在 notice_choices 选真正用到的编号；只有几个词起作用时可填 {choice:编号,words:[小句首词序号,末词序号]}，按空格从 1 数。没听出就留空。只返回 JSON 数组，每组一项 {group:序号,heard:"首次复述",notice_choices:[所选编号]}。';
+  if(rule==='three-layers-v5')return spokenReaderTask+'先将每组 transcript 当作一段话连续读完，独立复述。把原话还让你多做的事也说出来。自己另外想到的拍法单独说明。若有让你留意到原本会错过的提示，读完再看 choices：按原稿每行、每句、每个小句的次序列出可选编号。在 notice_choices 选真正用到的编号；只有几个词起作用时可填 {choice:编号,words:[小句首词序号,末词序号]}，按空格从 1 数。没听出就留空。只返回 JSON 数组，每组一项 {group:序号,heard:"首次复述",notice_choices:[所选编号]}。';
   if(rule==='three-layers-v4')return spokenReaderTask+'按顺序读每组的马来语小句，先独立复述。如果某处确实让你留意到原本会错过的东西，在本组 notice_choices 选它的 choice 序号。只选亲自听出的提示。若只有其中几个词起作用，可以填 {choice:序号,words:[小句首词序号,末词序号]}，按空格从 1 数。没有就留空数组，毋须凑数。只返回 JSON 数组，每组一项 {group:序号,heard:"首次复述",notice_choices:[所选序号]}。';
   return rule==='three-layers-v3'?spokenReaderInstruction:previousReaderInstruction;
 }

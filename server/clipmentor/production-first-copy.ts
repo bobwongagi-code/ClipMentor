@@ -324,7 +324,7 @@ export function firstCopySchemaForModel(schema: AgentToolSchema, endings:Confirm
     +'\n'+audiences.join('、')+' 的 line 由宿主从确认稿填入。其他交付段仍须提交 line。':firstCopyModelDescription;
   return {...schema, description: description+(scopedWindowEvidence?'\n'+scopedPhase.description+
     '\nSurrounding observations describe their registered interval; sampled_in_window marks only the instants seen. Choose a registered still for a single moment, or use view_asset_frames with group, window_choice and sample="boundaries" to check both ends before describing a moving shot.':'')+(listenerDraft
-    ?'\nWrite what the creator hears in lines[].narration_ms. Put directions for the editor in phases[].picture.':''),
+    ?'\nWrite what the creator hears in lines[].narration_ms. Put directions for the editor in phases[].picture. When several shots illustrate one takeaway, reuse the same sentence number on those phases. Give a shot its own spoken line only when the listener needs a distinct insight.':''),
     input_schema: {type: 'object', properties: {...schema.input_schema.properties, ...firstCopySchema.properties,
       action: {type: 'string', enum: [copy, 'import', 'revise', 'append', 'set_source_breakdown']},
       record: {type: 'object', properties: copyRecord.properties, description: 'Group copy and pictures for set_copy_candidate. Other actions use their existing evidence fields.'}},

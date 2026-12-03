@@ -709,7 +709,7 @@ function pointForIndependentReview(point:BaselineSource['units'][number]['points
 
 /** Grade the sealed first reading when it is available at copy review. */
 const firstListeningReadbackCriterion = teachingLayerQuestions.teaching_readback
-  + '有口播的教学组，听者在封存的首次复述中用自己的话说出下一条改什么了吗？指出首次复述中的决定及支撑它的本组马来语原句。听者没说出决定或原句未教到，第二层判 fix。编辑不得从第一层画面或第三层事实边界补出决定。纯画面组单列画面可学的内容。';
+  + '有口播的教学组，听者在封存的首次复述中用自己的话说出下一条改什么了吗？指出首次复述中的决定及支撑它的本组马来语原句。逐一核对听者归于口播的拍法。漏教选定的决定，或原句另教了超出本组教学问题的拍法，第二层判 fix，定位到原句并说明会让达人多做或少做什么。目标听出来仍不能抵销误教。画面用多个实例说明同一取舍时，听出怎样选即可；实例逐一点名只在名字本身属于教学目标时才有必要。听者自己的延伸不扣分。拆解片的画面安排只说明如何展示；原片有依据且本组确实选来教的手法可以讲。编辑不得从第一层画面或第三层事实边界补出决定。纯画面组单列画面可学的内容。';
 
 export function baselineReviewInput(source:BaselineSource,gradeFirstListening=false){
  const {referenceBinding:_reference,evidenceBinding:_evidence,narrationTargets,frozenTopics:_advice,...input}=source;
@@ -717,9 +717,11 @@ export function baselineReviewInput(source:BaselineSource,gradeFirstListening=fa
   ?_advice.guidance?.map(({category,text,confirmedDecisionId})=>({category,text,confirmedDecisionId})):undefined;
  const worksheet=input.creatorWorksheet;
  const reviewerWorksheet=worksheet?.threeLayers?{...worksheet,
-  ...(gradeFirstListening?{questions:{...worksheet.questions,teaching_readback:firstListeningReadbackCriterion}}:{}),
+  ...(gradeFirstListening?{questions:{...worksheet.questions,
+   picture_support:worksheet.questions.picture_support+'对照当句实配的入点与关键帧。已有绑定且画面明确不符，判 fix 并点名该句和帧；缺实配画面，或取样不足以确认所述过程，记待核。品类参照缺失另记。已听懂的决定如果只是配错画面，返修定位在画面。',
+   teaching_readback:firstListeningReadbackCriterion}}:{}),
   film:undefined,groups:worksheet.groups.map(group=>({
-  unit_id:group.unit_id,layers:group.layers,analogy:group.analogy&&{
+  unit_id:group.unit_id,layers:gradeFirstListening&&group.layers?{...group.layers,decision:group.next_decision}:group.layers,analogy:group.analogy&&{
     evidence_ids:group.analogy.evidence_ids,strength:group.analogy.strength,dimension:group.analogy.dimension,
     payoff:group.analogy.payoff,why:group.analogy.why,mistake:group.analogy.mistake,limit:group.analogy.limit,
   },

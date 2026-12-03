@@ -132,7 +132,7 @@ export function spokenWritingDirection(task:ProductionTask,pictureOnly:boolean,t
  const rule=task.input.blueprintGeneration?.spokenReview;
  if(task.stage!=='blueprint'||(rule!=='three-layers-v3'&&!usesReplayEditing(rule))||pictureOnly)return '';
  if(targets&&!targets.some(target=>target.action==='set_copy_candidate'))return '';
- if(rule==='three-layers-v5')return ' 用自然马来语陪达人看回放。本组教选镜时，先想她剪自己的下一条时会留下哪种镜头，凭什么。把这个选择说给她听，再挑能说明其用处的画面细节。多个镜头都能说明这项选择时，让画面分别举例。若本组教的是比较或观察，直接说该看什么、能判断什么。若先后影响对画面的理解，保留这个顺序。连读整组，删掉听者已经得到的那一层意思。原片只能间接回答买家疑问时，说清画面实际给的依据。';
+ if(rule==='three-layers-v5')return ' 对照本组教学问题和同一时刻的原片，一起选这句值得说的判断和能让人看懂它的画面。画面已经交代的动作可以让画面自己讲。选镜本身值得学时，说清按什么挑、观众因此能判断什么。只有素材例子却教不出这个取舍，就换说法；当句画面撑不起它，就换到本组有依据的窗口或收窄这句话。一个例子特有的角度或动作只用来说明那一窗。连看整组，试着静掉重复的指路；删后会认错对象、错过先后或听不出取舍理由时才留。有同源确认稿时，核对新措辞是否让达人多做了原先不用做的事。拆解用的总览、短标和剪排只在画面中执行。原作者确实用了同样的手法且本组选了它来教时，可以讲。';
  if(rule==='three-layers-v4')return ' 跟一位达人一起看本组回放。先让画面交代动作，开口只点她可能漏看的参照、差别或归属。逐句试着拿掉：如果她仍会看向同一处、作同一个判断，就删去或用发现替换重复的半句，删后再听：她还知道为什么看这里吗？若本组选题包含买家的疑问，检查的用途要听得出，原片没有证实的结果仍留未知。若拿掉会认错对象、错过先后或误会是谁在说，保留必要的指路和顺序。选镜理由写进画面安排，马来语和中文大意都说观众此刻需要听的话。';
  return ' 达人正和你一起看这段回放。她自己看这段最容易错过什么？把那个发现直接用马来语说给她听。可以从疑问、反应或一个不起眼的细节说起，按这一组的素材选讲法。分镜表已经交代先拍什么、再拍什么；只把听懂这个发现所需的动作、顺序和选镜条件说出口。把本轮可改的讲解连起来读，若都像在念分镜，把多余的动作叙述换成这组真正值得回看的那一点。';
 }
@@ -159,7 +159,7 @@ export function firstCopySystemInstruction(task:ProductionTask){
   ||rule==='three-layers-v3'||rule==='three-layers-v4';
  const direction=legacy?'按 narrationBrief 本组的拍摄选择写口播。':'按本组回放写达人实际听到的话，把执行镜头的说明放进画面安排。';
  const teaching=usesListenerBrief(task)
-  ?'主讲口播回应本点的 teachingQuestion。从 teachingDecision 取出值得达人借鉴的取舍，拆解片自己的剪排留给画面安排。question 是买家疑问，问题中的前提和结论都须有画面或原话支持。'
+  ?'主讲口播回应本点的 teachingQuestion。本组的教学取舍见主讲问题和 omission_loss；有 teachingDecision 时可读回达人下次会改的决定。picturePlan 记录选窗和本片的剪排。question 是买家疑问，问题中的前提和结论都须有画面或原话支持。'
   :'';
  return direction+teaching+'按 revise_clipmentor_analysis 当前工具说明逐组保存首稿。证据和画面从 firstCopyGroups 选择，片头铺底从第一组标为 opening_underlay 的窗口选择。本组只登记一个可用原声窗时，可只交讲解画面，宿主会在前面接上原声。有多个原声窗时，从 original_playback_choices 按登记顺序安排原声，讲解阶段选 explanation。画面要承担口播的判断时，先用 view_asset_frames 的 group 和 window_choice 看该窗实际入点。细节窗从主窗对应的 detail_choices 里选。口播和画面按实际播放顺序安排，交付段按所附交付要求登记。ID、版本、绑定和配音参数由宿主填写。';
 }
@@ -1983,12 +1983,12 @@ export async function productionAuthorTaskData(task:ProductionTask,doc:ProjectDo
      const sourceSegments=sources&&Array.from(segmentIds).flatMap(id=>sources.get(id)??[]).sort((a,b)=>a.range[0]-b.range[0]);
      const registrationIssues=spokenRegistrationGaps(unit,points);
      const choice=filming_choice??unit.teaching_selection?.decision;
-     const spokenFirstCopy=!!checked?.firstCopy&&points.length>0;
-     return {...listener,...(spokenFirstCopy?{teachingDecision:choice}:{}),omission_loss:unit.teaching_selection?.omission_loss,...(registrationIssues.length?{registrationIssues}:{}),...(sourceSegments?{sourceSegments}:{}),
+     const learnerDecision=checked?.firstCopy&&points.length ? unit.teaching_selection?.creator_quality?.next_decision : undefined;
+     return {...listener,...(learnerDecision?{teachingDecision:learnerDecision}:{}),omission_loss:unit.teaching_selection?.omission_loss,...(registrationIssues.length?{registrationIssues}:{}),...(sourceSegments?{sourceSegments}:{}),
       buyerQuestions:points.map(point=>({point_id:point.point_id,question:point.buying_concern,
        ...(checked?.firstCopy?{teachingQuestion:point.teaching_question}:{})})),
       ...(requiredRelationship?{requiredRelationship}:{}),...(confirmedSpoken.length?{confirmedSpoken}:{}),
-      picturePlan:{...(spokenFirstCopy?{}:{choice}),
+      picturePlan:{choice,
        focus:unit.teaching_selection?.creator_quality?.still_focus,evidence:differences,boundaries}};
     }
     return {...group,...(usesThreeTeachingLayers(task.input.blueprintGeneration?.spokenReview)?{layers:groupTeachingLayers(baseline!,unit,visualWindows)}:{}),originalSale:points.map(point=>({buyerQuestion:point.buying_concern,productClaim:point.teaching_basis?.selling_point})),

@@ -29,6 +29,7 @@
 | S11 · 12-03 | v5 的主讲点简报漏带教学问题，自检同时出现两种答题顺序。 | 基线 `f8863e00` 的首稿投影、自检 Skill 和自检请求；新代码真实作者请求及[旧材料对新投影的回放](/Users/wangbo5/.openchatcut/clipmentor-teaching-question.8O2jl1xO/result.json)。 | **成立**，限入口及说明。旧作者也能通过完整分析读到问题。 | 若同一版本同一入口原已包含该教学点的 teaching_question，或实际生效的自检说明只有一种顺序，重新核定。 | 已跑 · 基线代码、历史资料与本轮投影 |
 | S12 · 12-03 | 将买家问题和教学问题交给作者，且按马来语原句自检，会减少“看见了却讲不出为何看”的首稿。 | S10 和 S11 提供可定位的修改点；历史作者读到问题仍有失分。 | **待验**，也不代替 SugarBomb 的 S06。 | 交付后固定素材、分析、模型和其余指令，比较只改此交接时的新首稿及盲读。若两种首稿的相应失分接近，不能宣称收益。 | 无 · 没有这项收益对照 |
 | S13 · 12-03 | JUDYDOLL 第 2 组的作者已拿到按部位选短段的依据，同时收到逐镜讲实物、将选镜归入剪辑备注的指令。 | `1f354f35` 的[实际请求](/Users/wangbo5/.openchatcut/clipmentor-first-listening-pair.El6tKXNq/J-writer-input.json)、首稿 `isolation-0655200c` 和首次盲听。 | **成立**，限指令冲突与这份稿的具体遗漏。它对作者取舍的因果贡献待验。 | 同素材、同组登记和同图，对写稿交接作独立对照，观察首次复述能否给出取舍。 | 已跑 · 一次修后样本，字段位置与写作指令一起改动。听者复述了分部位留短段，还把另拍全脸当作拍法。[逐句对照与音频](/Users/wangbo5/.openchatcut/clipmentor-judy-selection.hwlLDnE9/第2组逐句对照与盲听.html) |
+| S14 · 12-03 | JUDYDOLL 第 2 组只核有没有听到预期取舍，会漏报整段另外教给达人的动作。 | 旧退稿第三句要求另给全脸，首次听者据此要补拍。新隔离稿 `v3-e37529e2` 两句之间的“也一样”又让听者把斜角用于各部位；15.6 秒的实际画面仍在粉盘。 | **成立**，限这两份稿和复述。复核能分别指出口播误教和画面错配，首稿质量仍未通过。 | 相同输入与可选窗上的独立新首稿，需同时核所教取舍、额外学到什么和实际入点。 | 已跑 · 一份可读回的新稿与三例单组对照。新稿的保存分析已写“各拍一条”，与确认稿“按部位选短镜”有差异。对其余工程或发生率没有结论。[逐句、原判和窗](/Users/wangbo5/.openchatcut/clipmentor-jd-paired-lesson.8O0CZJwF/声画与听者对照.md) |
 
 ## 用现行判据做完一次
 
@@ -44,7 +45,7 @@
 
 ## 当前工作台核对
 
-新建工作台由服务端冻结 `three-layers-v5` 并启用首稿教学材料。首稿作者的每个入选组收到 `omission_loss`（删掉少学什么），同时收到本组标为主讲且实际讲解的教学点的 `buyerQuestions`。`1f354f35` 把登记的取舍放在 `picturePlan.choice`。修后，有主讲点的首稿将同一取舍交给口播作者的 `teachingDecision`；证据窗和边界留在画面计划。已保存的 v5 SugarBomb 认款组分别写了“达人少学怎样用一个同框镜头让观众认对手中瓶和货架包装”和“前面拿着的粉瓶究竟是哪款，外盒长什么样？”。用途来自分析登记。当前 v5 首稿在派发前报告主讲点缺少的买家问题和本组缺少的删组损失，带具体点或组。实际回放中，空白字段在分析写入时获定位，两对占位文案在首稿入口留存了具体原因，零返修任务停在原处；模拟分析已补正且各组仍无稿时，实际作者请求带上有效登记，首稿可保存并重新读回。相同缺口再出现时，在作者调用前报告原缺口仍存在。这里只识别空白、明显占位、照抄表题和明确的通用套话。具体但与画面无关的回答，仍须由选题预审结合本片证据判断。[新建配置](../server/clipmentor/production-generation.ts) · [工作台组装](../server/clipmentor/production-panel.ts) · [作者输入，查 narrationBrief.groups](../server/clipmentor/production-worker.ts) · [已保存 v5 输入](/Users/wangbo5/.openchatcut/clipmentor-spoken-handoff.qbRCMcMP/release/v5-input.json)
+新建工作台由服务端冻结 `three-layers-v5` 并启用首稿教学材料。首稿作者的每个入选组收到 `omission_loss`（删掉少学什么），同时收到本组标为主讲且实际讲解的教学点的 `buyerQuestions`。`1f354f35` 把登记的取舍放在 `picturePlan.choice`。随后 `85458829` 将同一取舍交给口播作者，连同拆解片自己的总览也被当作拍法。现行投影保留 `picturePlan.choice`；仅从单独登记的 `creator_quality.next_decision` 提供口播的达人决定，旧分析缺该字段时读本组主讲问题和删组损失。已保存的 v5 SugarBomb 认款组分别写了“达人少学怎样用一个同框镜头让观众认对手中瓶和货架包装”和“前面拿着的粉瓶究竟是哪款，外盒长什么样？”。用途来自分析登记。当前 v5 首稿在派发前报告主讲点缺少的买家问题和本组缺少的删组损失，带具体点或组。实际回放中，空白字段在分析写入时获定位，两对占位文案在首稿入口留存了具体原因，零返修任务停在原处；模拟分析已补正且各组仍无稿时，实际作者请求带上有效登记，首稿可保存并重新读回。相同缺口再出现时，在作者调用前报告原缺口仍存在。这里只识别空白、明显占位、照抄表题和明确的通用套话。具体但与画面无关的回答，仍须由选题预审结合本片证据判断。[新建配置](../server/clipmentor/production-generation.ts) · [工作台组装](../server/clipmentor/production-panel.ts) · [作者输入，查 narrationBrief.groups](../server/clipmentor/production-worker.ts) · [已保存 v5 输入](/Users/wangbo5/.openchatcut/clipmentor-spoken-handoff.qbRCMcMP/release/v5-input.json)
 
 ### 旧句可达性
 
