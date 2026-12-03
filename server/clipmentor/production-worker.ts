@@ -159,8 +159,11 @@ export function firstCopySystemInstruction(task:ProductionTask){
  const legacy=rule===undefined||rule==='blind-v1'||rule==='three-layers-v1'||rule==='three-layers-v2'
   ||rule==='three-layers-v3'||rule==='three-layers-v4';
  const direction=legacy?'按 narrationBrief 本组的拍摄选择写口播。':'按本组回放写达人实际听到的话，把执行镜头的说明放进画面安排。';
+ const spokenFocus=task.input.blueprintGeneration?.authorEvidence==='scoped-source-v1'
+  ?'编辑选这段的理由留在画面计划。达人正看着回放：拿掉这句，她会少懂哪个做法、区别或用途？把那一点直接说给她听。保住本组要讲清的关系；能用具体示范讲清的，到示范就收住。'
+  :'口播讲本组选定的教学用途。用法示范讲达人怎样让自己的观众看懂产品怎么用，有一个动作能照着试。';
  const teaching=usesListenerBrief(task)
-  ?'主讲口播回应本点的 teachingQuestion。登记了逐处示范时，各部位由我们的画面、短标和总览负责辨认。口播讲本组选定的教学用途。用法示范讲达人怎样让自己的观众看懂产品怎么用，有一个动作能照着试。要求达人另拍、补拍或重录须有本句原片窗内的同动作依据。用 pembeli 指买家。question 是买家疑问，问题中的前提和结论都须有画面或原话支持。'
+  ?'主讲口播回应本点的 teachingQuestion。登记了逐处示范时，各部位由我们的画面、短标和总览负责辨认。'+spokenFocus+'要求达人另拍、补拍或重录须有本句原片窗内的同动作依据。用 pembeli 指买家。question 是买家疑问，问题中的前提和结论都须有画面或原话支持。'
   :'';
  return direction+teaching+'按 revise_clipmentor_analysis 当前工具说明逐组保存首稿。证据和画面从 firstCopyGroups 选择，片头铺底从第一组标为 opening_underlay 的窗口选择。本组只登记一个可用原声窗时，可只交讲解画面，宿主会在前面接上原声。有多个原声窗时，从 original_playback_choices 按登记顺序安排原声，讲解阶段选 explanation。画面要承担口播的判断时，先用 view_asset_frames 的 group 和 window_choice 看该窗实际入点。细节窗从主窗对应的 detail_choices 里选。口播和画面按实际播放顺序安排，交付段按所附交付要求登记。ID、版本、绑定和配音参数由宿主填写。';
 }
@@ -2004,10 +2007,15 @@ export async function productionAuthorTaskData(task:ProductionTask,doc:ProjectDo
      const learnerDecision=checked?.firstCopy&&points.length ? unit.teaching_selection?.creator_quality?.next_decision : undefined;
      const pictureOwnsRecognition=!!(confirmedDecision && frozenTopics && 'reviewViews' in frozenTopics
       && frozenTopics.reviewViewsDecisionId===confirmedDecision && (frozenTopics.reviewViews?.length??0)>1);
-     const subject=firstCopyLesson(unit,points,requiredRelationship,confirmedSpoken,pictureOwnsRecognition);
-     return {...listener,...subject,...(learnerDecision?{teachingDecision:learnerDecision}:{}),
+     const scopedFirstCopy=checked?.firstCopy && task.input.blueprintGeneration?.authorEvidence==='scoped-source-v1';
+     const editorOwnsSelectionReason=pictureOwnsRecognition || scopedFirstCopy;
+     const subject=firstCopyLesson(unit,points,requiredRelationship,confirmedSpoken,editorOwnsSelectionReason);
+     // The spoken relationship and question are already in the brief. Only send distinct visual guidance alongside them.
+     const firstGlance=scopedFirstCopy && listener.first_glance===requiredRelationship ? undefined : listener.first_glance;
+     const distinctDecision=learnerDecision && !(scopedFirstCopy && points.some(point=>point.teaching_question===learnerDecision));
+     return {...listener,...subject,first_glance:firstGlance,...(distinctDecision?{teachingDecision:learnerDecision}:{}),
       ...(registrationIssues.length?{registrationIssues}:{}),...(sourceSegments?{sourceSegments}:{}),
-      picturePlan:{choice,...(pictureOwnsRecognition?{omission_loss:unit.teaching_selection?.omission_loss}:{}),
+      picturePlan:{choice,...(editorOwnsSelectionReason?{omission_loss:unit.teaching_selection?.omission_loss}:{}),
        focus:unit.teaching_selection?.creator_quality?.still_focus,evidence:differences,boundaries}};
     }
     return {...group,...(usesThreeTeachingLayers(task.input.blueprintGeneration?.spokenReview)?{layers:groupTeachingLayers(baseline!,unit,visualWindows)}:{}),originalSale:points.map(point=>({buyerQuestion:point.buying_concern,productClaim:point.teaching_basis?.selling_point})),

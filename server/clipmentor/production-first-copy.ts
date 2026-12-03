@@ -195,8 +195,8 @@ function groupChoices(view:ReturnType<typeof spokenTeachingView>, required?: Req
 
 type Group = ReturnType<typeof groupChoices>[number];
 // The writer and the save tool read the same teaching fields from the selected analysis.
-export function firstCopyLesson(unit:Group['unit'], points:ReturnType<typeof primarySpokenPoints>, relationship?:string, confirmed:string[]=[], pictureOwnsRecognition=false){
-  return {unit_id:unit.unit_id,omission_loss:pictureOwnsRecognition ? undefined : unit.teaching_selection?.omission_loss,
+export function firstCopyLesson(unit:Group['unit'], points:ReturnType<typeof primarySpokenPoints>, relationship?:string, confirmed:string[]=[], editorOwnsSelectionReason=false){
+  return {unit_id:unit.unit_id,omission_loss:editorOwnsSelectionReason ? undefined : unit.teaching_selection?.omission_loss,
     buyerQuestions:points.map(point=>({point_id:point.point_id,question:point.buying_concern,
       ...(point.teaching_question ? {teachingQuestion:point.teaching_question} : {})})),
     ...(relationship ? {requiredRelationship:relationship} : {}), ...(confirmed.length ? {confirmedSpoken:confirmed} : {})};
@@ -439,8 +439,9 @@ export function firstCopyAuthor(getDoc: () => ProjectDoc, required?:RequiredView
           const spoken = [...new Set(reference?.phases.flatMap(p=>p.narration?[p.narration.text]:[]))];
           const points = view.primaryPoints(unit);
           const originalSelection=groups[index].unit.teaching_selection;
+          const editorOwnsSelectionReason = lessonTask?.input.blueprintGeneration?.authorEvidence === 'scoped-source-v1' || current[index].views.length > 1;
           if (unit.teaching_selection?.decision!==originalSelection?.decision || decision!==originalSelection?.creator_quality?.confirmed_decision_id
-            || !matchesDeliveredLesson(deliveredLesson,firstCopyLesson(unit,points,decision && relationships.get(decision),spoken,current[index].views.length > 1),unit))
+            || !matchesDeliveredLesson(deliveredLesson,firstCopyLesson(unit,points,decision && relationships.get(decision),spoken,editorOwnsSelectionReason),unit))
             return failure(args,unit.unit_id,'first_copy_choices_changed','本组收到的教学取舍与登记不一致，或混入了画面安排。本次首稿未保存。');
         }
         const sections = (args.record as Partial<Draft> | undefined)?.delivery_sections;

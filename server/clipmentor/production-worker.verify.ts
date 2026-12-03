@@ -353,6 +353,12 @@ assert.equal(spokenWritingDirection(lineEditTask,false,[{action:'set_picture_pla
  const scoped=await currentInput();
  const scopedGroup=scoped.narrationBrief!.groups.find(g=>g.unit_id===unit.unit_id);
  assert(scopedGroup&&'sourceSegments' in scopedGroup&&scopedGroup.sourceSegments,'missing channel evidence at the writer entry');
+ assert.equal(scopedGroup.omission_loss,undefined);
+ assert(scoped.teachingPresentation && 'groups' in scoped.teachingPresentation);
+ const scopedPicture=scoped.teachingPresentation.groups.find(g=>g.unit_id===unit.unit_id)!;
+ assert.equal(scopedPicture.picturePlan.omission_loss,unit.teaching_selection!.omission_loss);
+ assert.equal(scopedPicture.first_glance,payoff,'a distinct visual reference remains available');
+ assert.deepEqual(scopedGroup.buyerQuestions,handoff.buyerQuestions);
  const note=scopedGroup.sourceSegments.find(note=>note.segment_id===segment.segment_id)!;
  assert.deepEqual(note.analysisTracks,segment.inventory.tracks);
  assert.deepEqual(note.machineTranscripts[0].passages,[{text:'candidate words',range:[start,start+0.1]}]);
