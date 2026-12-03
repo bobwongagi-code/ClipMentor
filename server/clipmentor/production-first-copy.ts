@@ -376,13 +376,13 @@ export function firstCopySchemaForModel(schema: AgentToolSchema, endings:Confirm
   return {...schema, description: description+(scopedWindowEvidence?'\n'+scopedPhase.description+
     '\nSurrounding observations describe their registered interval; sampled_in_window marks only the instants seen. Choose a registered still for a single moment, or use view_asset_frames with group, window_choice and sample="boundaries" to check both ends before describing a moving shot.':'')+(listenerDraft
     ?'\nWrite what the creator hears in lines[].narration_ms. Put directions for the editor in phases[].picture.':''),
-    input_schema: {type: 'object', properties: {...schema.input_schema.properties, ...firstCopySchema.properties,
+    input_schema: {type: 'object', properties: {...firstCopySchema.properties,
       action: {type: 'string', enum: [copy, 'import', 'revise', 'append', 'set_source_breakdown']},
       record: {type: 'object', properties: copyRecord.properties, description: 'Group copy and pictures for set_copy_candidate. Other actions use their existing evidence fields.'}},
       required: ['action'],
       allOf: [
         {if: {properties: {action: {const: copy}}}, then: contract},
-        {if: {properties: {action: {not: {const: copy}}}}, then: {required: schema.input_schema.required,
+        {if: {properties: {action: {not: {const: copy}}}}, then: {properties: schema.input_schema.properties, required: schema.input_schema.required,
           ...(Array.isArray(schema.input_schema.allOf) ? {allOf: schema.input_schema.allOf} : {})}},
       ]}};
 }

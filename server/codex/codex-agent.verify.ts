@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import Ajv from 'ajv';
 import { access, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -34,6 +35,15 @@ assert(Array.isArray(codexModelInputSchema(codexFirstCopy.input_schema).allOf));
 assert.match(codexFirstCopy.description ?? '', /record: \{lines: Array<\{narration_ms: string, zh: string, point_choices: Array<integer>/);
 assert.match(codexFirstCopy.description ?? '', /phases: Array<\{window_choice: integer, picture: string, sentence\?: integer, detail\?: Array<\{window_choice: integer, purpose: string, label_choice\?: integer\}>/);
 assert.doesNotMatch(codexFirstCopy.description ?? '', /expectedRevision|source_candidate_id|candidate_id|plan_id/);
+const writerSchema = codexModelInputSchema(codexFirstCopy.input_schema);
+assert(!Object.hasOwn(writerSchema.properties as object, 'expectedRevision'),
+  'the group writer must not see the revision as a common argument');
+const acceptsWrite = new Ajv({strict: false}).compile(writerSchema);
+const evidenceWrite = {action: 'revise', expectedRevision: 1, actor: validObserve.actor, reason: 'correct evidence'};
+assert(acceptsWrite(evidenceWrite));
+assert(!acceptsWrite({...evidenceWrite, expectedRevision: '1'}));
+const {expectedRevision: _version, ...unversionedEvidence} = evidenceWrite;
+assert(!acceptsWrite(unversionedEvidence));
 
 seedKeystore({
   ...Object.fromEntries(KEY_NAMES.map((name) => [name, ''])),
