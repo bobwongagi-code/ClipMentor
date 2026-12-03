@@ -140,6 +140,12 @@ try{
    {...unit,line_ids:['other-spoken-line'],range:[70,80] as [number,number],replayFrames:undefined}]};
   const decisionPage=humanReviewBoardPage(disjoint,decisionData,lint,[],[],true);
   const decision=decisionPage.split('<h4>下一条怎么拍</h4>')[1].split('<h4>')[0];
+  for(const embedded of [false,true]){
+   const goal={decision:'近拍示范',takeaway:'让观众看清刷头如何走。'};
+   const html=humanReviewBoardPage(disjoint,decisionData,lint,[],[],embedded,undefined,[],{teachingGoals:new Map([[unit.unit_id,goal]])});
+   assert(html.includes('<h4>下一条怎么拍</h4><p>'+goal.takeaway+'</p>'));
+   assert(html.includes('结论句画面 2–3秒、5–6秒'));
+  }
   assert.match(decision,/结论句画面 2–3秒、5–6秒/u);
   assert.doesNotMatch(decision,/0–30秒|70–80秒/u);
   const reading=new Map([[unit.unit_id,'我听懂了该把工具和落点拍进同一个镜头。']]);

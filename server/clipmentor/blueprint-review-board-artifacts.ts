@@ -11,3 +11,10 @@ export async function cacheHumanReviewArtifact(path:string,sha256:string){
  const bytes=await readFile(path);if(bytes.length>32_000_000)throw Error('INPUT: 工件超限');const key='local-board-'+createHash('sha256').update(bytes).digest('hex'),root=reviewBoardArtifactRoot(key);await mkdir(root,{recursive:true});const temp=join(root,name+'.tmp-'+createHash('sha256').update(String(Math.random())).digest('hex').slice(0,12));try{await writeFile(temp,bytes,{flag:'wx'});await rename(temp,join(root,name));}finally{await rm(temp,{force:true});}
  return{url:reviewBoardArtifactUrl(key,name),cached_sha256:createHash('sha256').update(bytes).digest('hex')};
 }
+
+// Detached drafts have no production checkpoint. An offline replay can keep its
+// verified author registration next to the board, scoped to the exact saved bytes.
+export function reviewBoardLessonFile(projectId:string, candidateSha:string){
+ if (!/^[a-f0-9]{64}$/u.test(candidateSha)) throw Error('Invalid board candidate digest');
+ return join(reviewBoardArtifactRoot(projectId),candidateSha+'-teaching.json');
+}

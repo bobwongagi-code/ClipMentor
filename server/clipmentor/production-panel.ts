@@ -45,6 +45,7 @@ import {assertFinalPreviewEvidence} from './production-preview-facts';
 import {deliveryFileName,attachmentDisposition} from './delivery-filename';
 import {currentCreatorDocument} from './creator-storyboard-document';
 import { copyReviewDependencies } from './copy-review';
+import {spokenTeachingView} from './source-viewer-lesson';
 import {frozenTeachingTopics} from './production-source-policy';
 import {panelBlueprintConfirmation,readPanelSourceCriteria,readPanelSourceIntake} from './production-panel-source-requirements';
 import {canResumeFirstGlanceReview,resumeFirstGlanceReview} from './production-blueprint-recovery';
@@ -71,7 +72,7 @@ function needsSourceRequirementsMaintenance(task:ProductionTask){
 type PanelSettings = { unavailable: string } | { provider:'openai'; model:string; apiMode:'chat'|'responses'; backend:'api'|'codex' };
 
 export const panelServiceUnavailable = '制作服务暂时不可用。';
-const boardPresentationVersion='panel-opinions-v21';
+const boardPresentationVersion='panel-opinions-v22';
 function boardPresentation(doc:import('../../src/editor/types').ProjectDoc){
   return doc.clipMentorAnalysis?.source_breakdown?.units?.some(unit=>unit.teaching_selection?.first_glance?.trim())
     ?boardPresentationVersion:undefined;
@@ -646,6 +647,7 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
                 frames:verifiedOriginal?independentReview?.frames:undefined,pendingPictures,firstReadings,
                 notice:notice??(!verifiedOriginal?'独立审核结果待核。':undefined)};
             }
+            input.teachingGoals=spokenTeachingView(saved.doc,task).reviewGoals;
             input.qualityRules=task.input.panelDelivery?.blueprintQuality;
             if(isPanelBlueprintDraft(task))input.teachingExcerptUnit=representativeTeachingExcerpt(saved.doc)?.unitId;
             const result = await renderReviewBoards(input, join(reviewBoardArtifactRoot(projectId), boardPresentationVersion, artifactIdentity), undefined, 'human');

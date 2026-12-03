@@ -7,6 +7,7 @@ import {reviewBoardArtifactRoot,reviewBoardArtifactUrl,cacheHumanReviewArtifact}
 import {loadOfflineStoredProject} from '../external-agent/offline-project-store';
 import {revisionOf} from '../../src/agent/external-edit-session';
 import {isSafeUploadName} from '../media-dir';
+import {loadProjectBoardTeaching} from './blueprint-review-board-teaching';
 import {loadReviewBoardInput,renderReviewBoards} from './blueprint-review-board';
 import {readHandoffPolicy} from './handoff';
 import {boundVisualCriteria,visualReferenceFrames} from './visual-done-criteria';
@@ -34,6 +35,7 @@ export function createBlueprintReviewBoardHandler(){
    if(visual)input.visualReferences=await visualReferenceFrames(visual,copyReviewDependencies());
    if(input.sha256!==createHash('sha256').update(JSON.stringify(snapshot.doc)).digest('hex'))throw Error('INPUT: 生成前工程已变化，请重新读取');
    const view=url.searchParams.get('boardView')??'planner';if(view!=='human'&&view!=='planner')throw Error('INPUT: 未知审片板视图');
+   if(view==='human')input.teachingGoals=await loadProjectBoardTeaching(projectId,input);
    const result=await renderReviewBoards(input,root,undefined,view);
    const artifacts=await Promise.all(result.artifacts.map(async a=>({...a,...(view==='human'?await cacheHumanReviewArtifact(a.path,a.candidate_sha256):{url:reviewBoardArtifactUrl(projectId,a.path.split('/').at(-1)!)} )})));
    send(200,{...result,project_id:projectId,project_revision:revisionOf(snapshot.doc),artifacts});

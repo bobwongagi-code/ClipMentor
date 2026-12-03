@@ -159,7 +159,7 @@ export function humanBoardQuestions(board:ReviewBoardPlan){
  return byUnit;
 }
 export function humanReviewBoardPage(board:ReviewBoardPlan,data:Data,lint:Lint,_materials:ProjectDoc[]=[],references:VisualReferenceFrame[]=[],embedded=false,teachingExcerptUnit?:string,narrationDecisions:readonly PublishedNarrationDecision[]=[],generation?:Pick<import('./blueprint-review-board').BoardInput,
- 'qualityRules'|'independentReview'>){
+ 'qualityRules'|'independentReview'|'teachingGoals'>){
  const body=board.rows.filter(r=>r.stage==='original'||r.stage==='explanation'),unitIds=[...new Set(body.map(r=>r.unit_id))],questions=humanBoardQuestions(board);
  const productName=text(obj(data.analysis.product).name).trim();
  const title=embedded||!productName||/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu.test(productName)?'剪辑蓝图':productName;
@@ -191,16 +191,20 @@ export function humanReviewBoardPage(board:ReviewBoardPlan,data:Data,lint:Lint,_
    return detail?`<p>${detail}${!comparison?'（同类对照待核）':''}</p>`:'';
   }).join('');
   const limits=layers.boundaries.map(value=>cleanLayerText(value)).filter(Boolean);
+  const goal=generation?.teachingGoals?.get(id);
+  const nextDecision=goal ? goal.takeaway || goal.decision : cleanLayerText(layers.decision);
   const conclusion=text(data.selectedPlans.find(selected=>selected.unit.unit_id===id)?.plan.creator_conclusion_line_id);
   const paired=windowText(rows.filter(row=>!conclusion||row.line_ids.includes(conclusion)).flatMap(plannedWindows));
-  return `<details class="picture-note"><summary>本组的拍法与依据</summary><h4>原片的不同点</h4>${facts||'<p>暂无可核的不同点。</p>'}<h4>下一条怎么拍</h4><p>${esc(cleanLayerText(layers.decision))}</p>${paired?`<p>${conclusion?'结论句画面':'本组讲解画面'} ${esc(paired)}</p>`:''}<h4>这组不能断言什么</h4>${limits.map(limit=>`<p>${esc(limit)}</p>`).join('')||'<p>尚未登记。</p>'}</details>`;
+  return `<details class="picture-note"><summary>本组的拍法与依据</summary><h4>原片的不同点</h4>${facts||'<p>暂无可核的不同点。</p>'}<h4>下一条怎么拍</h4><p>${esc(nextDecision)}</p>${paired?`<p>${conclusion?'结论句画面':'本组讲解画面'} ${esc(paired)}</p>`:''}<h4>这组不能断言什么</h4>${limits.map(limit=>`<p>${esc(limit)}</p>`).join('')||'<p>尚未登记。</p>'}</details>`;
  };
  const teachingGroup=(id:string)=>arr(breakdown.units).map(obj).find(unit=>unit.unit_id===id);
  const conciseChoice=(id:string)=>{
   const selection=obj(teachingGroup(id)?.teaching_selection);
-  return generation?.qualityRules==='v1'?text(selection.decision).trim():'';
+  return generation?.teachingGoals?.get(id)?.decision ?? (generation?.qualityRules==='v1'?text(selection.decision).trim():'');
  };
  const teaching=(id:string)=>{
+  const goal=generation?.teachingGoals?.get(id);
+  if(goal)return goal.takeaway;
   const group=teachingGroup(id);
   const brief=text(obj(group?.teaching_selection).first_glance).trim();
   if(brief)return brief;
@@ -427,7 +431,7 @@ export function humanReviewBoardPage(board:ReviewBoardPlan,data:Data,lint:Lint,_
    const evidence=speechBlock(index,originals);
    return `<section class="group" data-card="group-${index+1}" data-unit-id="${esc(id)}"><h2><span>第${index+1}组</span>${esc(short)}</h2>${lesson&&lesson!==short?`<p class="gain">达人一眼得到：${esc(lesson)}</p>`:''}${id===excerptUnit?excerptHtml:''}${playback}${excerpt||evidence||short!==decision?`<details class="picture-note"><summary>审核依据</summary>${short!==decision?`<p>${esc(decision)}</p>`:''}${excerpt}${stageList(originals)}${evidence}</details>`:''}${teachingNotes(id,body.filter(row=>row.unit_id===id))}${opinion}</section>`;
   }
-  return `<section class="group" data-card="group-${index+1}" data-unit-id="${esc(id)}"><h2><span>第${index+1}组${lesson?' · 教什么':''}</span>${esc(conciseChoice(id)||lesson)}</h2>${conciseChoice(id)&&lesson?`<p class="gain">达人一眼得到：${esc(lesson)}</p>`:''}${id===excerptUnit?excerptHtml:''}${playback}${speechBlock(index,originals)}${embedded?'':check+unknownBlock(id)+questionHtml(id)}${teachingNotes(id,body.filter(row=>row.unit_id===id))}${opinion}</section>`;
+  return `<section class="group" data-card="group-${index+1}" data-unit-id="${esc(id)}"><h2><span>第${index+1}组${lesson||conciseChoice(id)?' · 教什么':''}</span>${esc(conciseChoice(id)||lesson)}</h2>${conciseChoice(id)&&lesson?`<p class="gain">达人一眼得到：${esc(lesson)}</p>`:''}${id===excerptUnit?excerptHtml:''}${playback}${speechBlock(index,originals)}${embedded?'':check+unknownBlock(id)+questionHtml(id)}${teachingNotes(id,body.filter(row=>row.unit_id===id))}${opinion}</section>`;
  }).join('');
 
  const endings=board.rows.filter(r=>r.stage==='closing');

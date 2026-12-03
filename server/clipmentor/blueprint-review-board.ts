@@ -143,12 +143,13 @@ export interface ReviewBoardPlan {
 }
 export interface BoardInput {
  value:unknown;sha256:string;hashMode:'file'|'project';assertUnchanged:()=>Promise<void>;
- projectRevision?:string;
+ projectId?:string; projectRevision?:string;
  bindings?:ProjectDoc[];bindingSha256?:string;mediaDir?:string;
  visualReferences?:VisualReferenceFrame[];
  deliveryFindings?:ReturnType<typeof lintBlueprint>['findings'];
  embedded?:boolean;
  teachingExcerptUnit?:string;
+ teachingGoals?:ReadonlyMap<string,import('./source-viewer-lesson').ReviewTeachingGoal>;
  narrationDecisions?:readonly PublishedNarrationDecision[];
  qualityRules?:'v1';
  independentReview?:{notice?:string;judgment?:unknown;frames?:readonly unknown[];pendingPictures?:readonly unknown[];firstReadings?:ReadonlyMap<string,string>};
@@ -164,7 +165,7 @@ export async function loadReviewBoardInput(input:string,options:{bindings?:strin
  }
  let bindings:ProjectDoc[]|undefined,bindingSha256:string|undefined;
  if(options.bindings?.length){bindings=[];const frozen:Array<{path:string;hash:string}>=[];for(const file of options.bindings){const path=resolve(file);try{const bytes=await readFile(path);bindings.push(JSON.parse(bytes.toString('utf8')) as ProjectDoc);frozen.push({path,hash:hash(bytes)});}catch{fail('正式素材绑定JSON无法读取');}}bindingSha256=hash(JSON.stringify(frozen.map(f=>f.hash)));const prior=assertUnchanged!;assertUnchanged=async()=>{await prior();for(const f of frozen)if(await sha256File(f.path)!==f.hash)fail('生成中素材绑定已变化');};}
- return{value,sha256:sha256!,hashMode:hashMode!,assertUnchanged:assertUnchanged!,projectRevision,bindings,bindingSha256,mediaDir:options.mediaDir};
+ return{value,sha256:sha256!,hashMode:hashMode!,assertUnchanged:assertUnchanged!,projectId:hashMode==='project'?input:undefined,projectRevision,bindings,bindingSha256,mediaDir:options.mediaDir};
 }
 function lineView(line:ReturnType<typeof readBlueprint>['lines'][number]){
  if(!line.text.trim()||!line.zh.trim())fail('口播或中文意思缺失: '+line.id);

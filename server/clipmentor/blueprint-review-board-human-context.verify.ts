@@ -228,6 +228,17 @@ try{
   const legacyIntent=p.data.selectedPlans.find(plan=>plan.unit.unit_id===group.unit_id)!.unit.intent_zh;
   assert.equal(typeof legacyIntent,'string');
   const heading=(html:string)=>html.match(/<h2><span>第1组 · 教什么<\/span>(.*?)<\/h2>/u)?.[1];
+  const goal = {decision:'近拍刷头与鼻梁，示范粉饼用法', takeaway:'看清刷子沿鼻梁一侧怎么扫，观众能跟着试。'};
+  const override = {teachingGoals:new Map([[group.unit_id,goal]])};
+  for (const embedded of [false,true]) {
+   const render = (policy?:'v1')=>humanReviewBoardPage(board,p.data,p.lint,materials,[],embedded,undefined,[],{...override,qualityRules:policy});
+   for (const html of [render(),render('v1')]) {
+    const card=html.split('data-card="group-1"')[1].split('</section>')[0];
+    assert(card.includes(goal.decision) && card.includes(goal.takeaway),'show the frozen teaching goal and learner takeaway in both board views');
+    const second=html.split('data-card="group-2"')[1].split('</section>')[0];
+    assert(!second.includes(goal.takeaway),'the first group cannot supply the second group’s teaching goal');
+   }
+  }
   const original=heading(page);
   assert(original);
   const updated={...p.data,analysis:{...p.data.analysis,source_breakdown:{units:[

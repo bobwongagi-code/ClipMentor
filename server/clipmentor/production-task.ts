@@ -278,9 +278,9 @@ export const productionTaskStore:TaskStore={
   throw new Error('Production task not found');
  }
 };
-export async function latestPanelProductionTask(projectId:string){
+export async function latestPanelProductionTask(projectId:string,loadedSidecar?:Awaited<ReturnType<typeof loadAgentRuntimeSidecar>>){
   const rank=(value:ProductionTask)=>value.input.openingComparison?2:value.input.panelDelivery?1:0;
- const sidecar=await loadAgentRuntimeSidecar(projectId);
+ const sidecar=loadedSidecar ?? await loadAgentRuntimeSidecar(projectId);
  const records=newestProductionCheckpoints(sidecar.artifacts.filter(a=>a.toolName==='clipmentor-production-task'));
  const seen=new Set<string>();
  let latest:ProductionTask|undefined;
