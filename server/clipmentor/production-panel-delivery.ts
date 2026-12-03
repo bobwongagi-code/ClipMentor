@@ -15,7 +15,6 @@ import type {AnalysisEvidence} from '../../src/clipmentor/analysis';
 import type {OpeningComparisonCriterion,SourcePerformanceCriterion} from '../../shared/clipmentor-handoff';
 
 import {registeredSourceBound} from './production-source-policy';
-import {inheritedEndingWords,unrequestedSpokenCommission} from './production-ending-copy';
 
 export function declaredPanelOpening(doc:ProjectDoc,criterion:SourcePerformanceCriterion|undefined,sourceId:string,salesId:string):OpeningComparisonCriterion{
  if(!criterion)return panelOpeningComparison();
@@ -125,10 +124,7 @@ export function panelDeliveryIssues(doc:ProjectDoc,scope:NonNullable<ProductionT
  const layered=scope.bookends==='layered-v1',layout=opening?.picture.layout;
  const salesEvidence=boundPanelSalesEvidence(doc,scope);
  const salesAllowed=!!salesEvidence&&!!opening?.evidence_ids.includes(salesEvidence.evidence_id);
- const approved=inheritedEndingWords(doc,{sourceAssetId:doc.clipMentorAnalysis?.source.asset_id??'',panelDelivery:scope});
- const unauthorized=unrequestedSpokenCommission(invited,scope.endingNarrationRequests,approved);
  return [
-  ...(unauthorized?[`${unauthorized}_unrequested_spoken_commission`]:[]),
   ...(scope.audience&&(invited.length!==1||invited[0].section_id!==scope.audience)?['delivery_audience_scope_mismatch']:[]),
   ...(layered?(layout?.kind!=='original_underlay'?['opening_original_underlay_missing']:[])
    :(!opening||opening.picture.asset_id!==scope.productAssetId||opening.picture.sha256!==scope.productAssetHash?['opening_product_image']:[])),

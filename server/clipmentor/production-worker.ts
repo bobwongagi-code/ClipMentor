@@ -1,7 +1,7 @@
 import {spokenTeachingView} from './source-viewer-lesson';
 import {hasCurrentTeachingSource,teachingSourceEvidence,teachingVisualWindows} from '../../src/clipmentor/teaching-source-evidence';
 import {groupTeachingLayers,teachingLayerQuestions} from '../../src/clipmentor/teaching-layers';
-import {applyEndingWords,inheritedEndingWords,unrequestedSpokenCommission} from './production-ending-copy';
+import {applyEndingWords,inheritedEndingWords} from './production-ending-copy';
 import {intactAsset} from './material-intake';
 import {usesCreatorRubric,usesThreeTeachingLayers,usesBoundTeachingWindows,usesReplayEditing} from './production-generation';
 import {creatorAuthorInstruction,creatorBlueprintFacts,creatorNarrationRelationships,creatorOpeningMetricsValid,creatorRegressionGaps,creatorRubricFindings,creatorReviewIssues,creatorSharedTeaching,creatorWorksheetGaps} from './production-creator-quality';
@@ -624,12 +624,6 @@ export function productionAuthorToolExecutor({
    if(panelDraft&&!hasQualifiedTeaching())
     return {error:'teaching_baseline_changed_before_copy',next_step:'先结束此轮并保留基线；宿主会重新核验后接续写稿。'};
    const plan=(args.record as {plan?:Record<string,unknown>}|undefined)?.plan;
-   if(Array.isArray(plan?.delivery_sections)){
-    const audience=unrequestedSpokenCommission(plan.delivery_sections,task.input.panelDelivery.endingNarrationRequests,
-      inheritedEndingWords(editor.getDoc(),task.input));
-    if(audience)return {error:`${audience}_unrequested_spoken_commission`,location:'delivery_sections.'+audience+'.line',
-      next_step:'本次邀请没有获准这样报佣金。核对本受众的片尾口播要求，同步修改马来语、中文大意和字幕。原海报照常展示。'};
-   }
    const phaseIssues=plan&&typeof plan==='object'
     ?currentPicturePhases(plan,undefined,args.id,source.fps,source.duration_seconds).issues:[];
    if(phaseIssues.length)
@@ -2068,7 +2062,7 @@ export async function productionAuthorTaskData(task:ProductionTask,doc:ProjectDo
        +(checked?.firstCopy?'按首稿工具提交画面和短标。':'用现有 picture、context_source_ranges 和短标交接。')
        +'选题变更走现有独立核验。'
     :task.stage==='analysis'
-    ?'在各有主讲口播的组选题 teaching_selection.first_glance 用一句可以直接给人看的中文，讲她怎样示范、观众具体看见了什么。确实拆解原片钩子时，在 teaching_selection.hook_curiosity 写 {point_id,question}，指到本组负责钩子的主讲点。'
+    ?'在各有主讲口播的组选题 teaching_selection.first_glance 写一条白话，讲她怎么拍、达人一眼得到什么。确实拆解原片钩子时，在 teaching_selection.hook_curiosity 写 {point_id,question}，指到本组负责钩子的主讲点。'
     :'直接从已核 first_glance 写马来语。hook_curiosity 只负责留下这个具体问题，讲解兑现拍法和效果。返修用审核定位哪句话漏了这个意思，先替换弱句，避免把审核备注、部位或动作清单写进口播。改选题走现有分析和独立核验，写稿时不改卡迁就返修。'
   }}:{}),
   ...(task.input.panelDelivery?.selectionPolicy==='v1'&&['analysis','blueprint'].includes(task.stage)
@@ -2103,7 +2097,6 @@ export async function productionAuthorTaskData(task:ProductionTask,doc:ProjectDo
      openingPerformanceCardRule:'成绩截图阶段用 openingPerformanceHeadline 的三行作为 layout.headline，三项各占一行。'}:{})}:{})
   }:{}),
   ...(task.stage==='blueprint'&&task.input.panelDelivery?{deliveryRequirements:{
-   ...(task.input.panelDelivery.endingNarrationRequests?{endingNarrationRequests:task.input.panelDelivery.endingNarrationRequests}:{}),
    ...(!task.feedbackUsed?{confirmedEndingSpeech:inheritedEndingWords(doc,task.input)}:{}),
    ...deliveryBindings,
    newContactEvidenceId:panelEndingEvidence('new_contact',[task.input.panelDelivery.ctaAssetId]).evidence_id,

@@ -1,7 +1,7 @@
 import type {AgentContext} from '../agent/context';
 import {revisionOf} from '../agent/external-edit-session';
-export async function renderClipMentorReviewBoard(ctx:AgentContext,view:unknown='human'){
- if(view!=='human')return{error:'INPUT: 未知审片板视图'};
+export async function renderClipMentorReviewBoard(ctx:AgentContext,view:unknown='planner'){
+ if(view!=='human'&&view!=='planner')return{error:'INPUT: 未知审片板视图'};
  const projectId=ctx.getProjectId?.(),doc=ctx.getDoc();if(!projectId)return{error:'INPUT: 当前工程ID缺失'};
  try{const response=await(ctx.hostFetch??fetch)('/api/clipmentor/production-task?'+new URLSearchParams({view:'review_board',boardView:view,projectId,expectedRevision:revisionOf(doc)}),{method:'GET'}),body=await response.json();
   if(!response.ok)return{error:body.error??'INPUT: 审片板读取失败'};

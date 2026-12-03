@@ -7,8 +7,6 @@ const arr = (v: unknown): unknown[] => Array.isArray(v) ? v : [];
 const text = (v: unknown) => typeof v === 'string' ? v : '';
 const window = (v: unknown): [number, number] | null => Array.isArray(v) && v.length === 2 && v.every(n => typeof n === 'number' && Number.isFinite(n)) && v[0] >= 0 && v[1] >= v[0] ? [v[0], v[1]] : null;
 
-export const originalPhaseLabel = {text:'Video asal', zh:'原片'} as const;
-
 type TeachingPhase = 'original' | 'explanation';
 const phasePalette = {
  original: {backgroundColor:'#0D5EA6',color:'#FFFFFF'},

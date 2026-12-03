@@ -1,5 +1,3 @@
-import {loadPublicEndingSpeech} from './blueprint-review-board-ending';
-import {maintenanceReviewBoardPage} from './blueprint-review-board-maintenance';
 /** Internal, read-only review artifact. Phases remain the saved plan, never a timeline. */
 import {createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
@@ -28,7 +26,7 @@ import type {VisualReferenceFrame} from './visual-done-criteria';
 import type {PublishedNarrationDecision} from './production-teaching-baseline';
 import type {SourceReviewView} from '../../shared/clipmentor-handoff';
 import {COPY_REVIEW_IMAGE_LIMIT} from '../../shared/clipmentor-copy-review';
-export type ReviewBoardView='human'|'planner'|'maintenance';
+export type ReviewBoardView='human'|'planner';
 
 type Row=Record<string,unknown>;
 const obj=(v:unknown):Row=>v!==null&&typeof v==='object'&&!Array.isArray(v)?v as Row:{};
@@ -145,16 +143,14 @@ export interface ReviewBoardPlan {
 }
 export interface BoardInput {
  value:unknown;sha256:string;hashMode:'file'|'project';assertUnchanged:()=>Promise<void>;
- projectId?:string; projectRevision?:string;
+ projectRevision?:string;
  bindings?:ProjectDoc[];bindingSha256?:string;mediaDir?:string;
  visualReferences?:VisualReferenceFrame[];
  deliveryFindings?:ReturnType<typeof lintBlueprint>['findings'];
  embedded?:boolean;
  teachingExcerptUnit?:string;
- teachingGoals?:ReadonlyMap<string,import('./source-viewer-lesson').ReviewTeachingGoal>;
  narrationDecisions?:readonly PublishedNarrationDecision[];
  qualityRules?:'v1';
- publicEndingSpeech?:readonly string[];
  independentReview?:{notice?:string;judgment?:unknown;frames?:readonly unknown[];pendingPictures?:readonly unknown[];firstReadings?:ReadonlyMap<string,string>};
 }
 export async function loadReviewBoardInput(input:string,options:{bindings?:string[];mediaDir?:string}={}):Promise<BoardInput>{
@@ -168,7 +164,7 @@ export async function loadReviewBoardInput(input:string,options:{bindings?:strin
  }
  let bindings:ProjectDoc[]|undefined,bindingSha256:string|undefined;
  if(options.bindings?.length){bindings=[];const frozen:Array<{path:string;hash:string}>=[];for(const file of options.bindings){const path=resolve(file);try{const bytes=await readFile(path);bindings.push(JSON.parse(bytes.toString('utf8')) as ProjectDoc);frozen.push({path,hash:hash(bytes)});}catch{fail('正式素材绑定JSON无法读取');}}bindingSha256=hash(JSON.stringify(frozen.map(f=>f.hash)));const prior=assertUnchanged!;assertUnchanged=async()=>{await prior();for(const f of frozen)if(await sha256File(f.path)!==f.hash)fail('生成中素材绑定已变化');};}
- return{value,sha256:sha256!,hashMode:hashMode!,assertUnchanged:assertUnchanged!,projectId:hashMode==='project'?input:undefined,projectRevision,bindings,bindingSha256,mediaDir:options.mediaDir};
+ return{value,sha256:sha256!,hashMode:hashMode!,assertUnchanged:assertUnchanged!,projectRevision,bindings,bindingSha256,mediaDir:options.mediaDir};
 }
 function lineView(line:ReturnType<typeof readBlueprint>['lines'][number]){
  if(!line.text.trim()||!line.zh.trim())fail('口播或中文意思缺失: '+line.id);
@@ -439,15 +435,14 @@ export async function blueprintReviewPictures(doc:ProjectDoc,signal?:AbortSignal
 }
 
 export async function renderReviewBoards(input:BoardInput,outDir:string,variant?:string,view:ReviewBoardView='planner'){
- if(view!=='human'&&view!=='planner'&&view!=='maintenance')fail('未知审片板视图');
- if(view!=='planner'&&variant&&variant!=='all')fail('人审版合并全部结尾，不单选variant');
+ if(view!=='human'&&view!=='planner')fail('未知审片板视图');
+ if(view==='human'&&variant&&variant!=='all')fail('人审版合并全部结尾，不单选variant');
  const start=performance.now(),prepared=planReviewBoards(input,variant),{assets,data,lint}=prepared;let plans=prepared.plans;
- if(view==='human' && !input.publicEndingSpeech)input={...input,publicEndingSpeech:await loadPublicEndingSpeech(input,prepared.doc)};
- if(view!=='planner'){
+ if(view==='human'){
   const first=plans[0],rows=humanBoardRows(plans);
   const frameKeys=rows.flatMap(r=>[...r.frames.map(f=>f.key),...(r.full_picture?[r.full_picture.key]:[])]);
   if(frameKeys.length>REVIEW_BOARD_FRAME_LIMIT)fail('合并人审版帧数超限');
-  plans=[{...first,variant:view,rows,frame_count:frameKeys.length,unique_frame_count:new Set(frameKeys).size}];
+  plans=[{...first,variant:'human',rows,frame_count:frameKeys.length,unique_frame_count:new Set(frameKeys).size}];
  }
  const files=new Map<string,string>(),checked=new Map<string,string>();
  // Preflight every required file before extraction; never hydrate/fetch media.
@@ -502,7 +497,7 @@ export async function renderReviewBoards(input:BoardInput,outDir:string,variant?
      sample.jpeg=bytes.toString('base64');
     }
    }catch(error){
-    if(view==='planner'||!row.replayFrames)throw error;
+    if(view!=='human'||!row.replayFrames)throw error;
     row.frames=[];
     row.replayIncomplete=true;
    }
@@ -521,21 +516,7 @@ export async function renderReviewBoards(input:BoardInput,outDir:string,variant?
   }plan.elapsed_ms=performance.now()-begun;}
   await input.assertUnchanged();for(const [file,expected]of checked)if(await sha256File(file)!==expected)fail('生成中素材已变化');
   await publishSourceFrames(batch);
-  const artifacts=plans.map(plan=>{
-   const began=performance.now();
-   let html:string;
-   if(view==='human'){
-    html=humanReviewBoardPage(plan,data,lint,undefined,undefined,input.embedded,input.teachingExcerptUnit,undefined,{
-     teachingGoals:input.teachingGoals,publicEndingSpeech:input.publicEndingSpeech});
-   }else if(view==='maintenance'){
-    html=maintenanceReviewBoardPage(plan,data,lint,input.bindings??[prepared.doc],input.visualReferences,
-     input.embedded,input.teachingExcerptUnit,input.narrationDecisions,input);
-   }else html=blueprintReviewBoardPage(plan);
-   plan.elapsed_ms+=performance.now()-began;
-   if(Buffer.byteLength(html)>32_000_000)fail('单文件HTML超限');
-   const safe=(s:string)=>s.replace(/[^\p{L}\p{N}_-]/gu,'_').slice(0,100);
-   return {plan,html,path:join(resolve(outDir),`审片板-${safe(plan.candidate_id)}-${safe(plan.variant)}.html`)};
-  });
+  const artifacts=plans.map(plan=>{const began=performance.now(),html=view==='human'?humanReviewBoardPage(plan,data,lint,input.bindings??[prepared.doc],input.visualReferences,input.embedded,input.teachingExcerptUnit,input.narrationDecisions,input):blueprintReviewBoardPage(plan);plan.elapsed_ms+=performance.now()-began;if(Buffer.byteLength(html)>32_000_000)fail('单文件HTML超限');const safe=(s:string)=>s.replace(/[^\p{L}\p{N}_-]/gu,'_').slice(0,100);return{plan,html,path:join(resolve(outDir),`审片板-${safe(plan.candidate_id)}-${safe(plan.variant)}.html`)};});
   if(new Set(artifacts.map(a=>a.path)).size!==artifacts.length)fail('输出文件名冲突');
   await mkdir(outDir,{recursive:true});const staged:string[]=[];try{for(const a of artifacts){const began=performance.now();const path=a.path+'.'+hash(String(Math.random())).slice(0,12)+'.tmp';staged.push(path);await writeFile(path,a.html,{flag:'wx'});a.plan.elapsed_ms+=performance.now()-began;}await input.assertUnchanged();for(const [i,a]of artifacts.entries())await rename(staged[i],a.path);}finally{for(const path of staged)await rm(path,{force:true});}
   return{artifacts:artifacts.map(({plan,path})=>({path,candidate_id:plan.candidate_id,candidate_revision:plan.candidate_revision,variant:plan.variant,candidate_sha256:plan.candidate_sha256,frame_count:plan.frame_count,unique_frame_count:plan.unique_frame_count,elapsed_ms:Math.round(plan.elapsed_ms)})),total_elapsed_ms:Math.round(performance.now()-start),provider_calls:0,network_calls:0,internal_review_only:true};

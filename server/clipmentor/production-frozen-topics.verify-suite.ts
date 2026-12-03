@@ -40,9 +40,6 @@ function verifyViewerUseLesson(draft:ProjectDoc, task:ProductionTask, header:Sou
  const currentPoint=spoken.primaryPoints(group).find(entry=>entry.point_id===point.point_id)!;
  assert.match(currentPoint.buying_concern,/这盘粉.*怎么用/u);
  assert.match(currentPoint.teaching_question,/小刷沿鼻梁一侧扫过去.*动作可以照着试/u);
- assert.deepEqual([...spoken.reviewGoals],[[group.unit_id,{decision:correction.decision,takeaway:correction.reviewTakeaway}]]);
- assert.equal(spokenTeachingView(doc,frozen).reviewGoals.size,0,'historical tasks retain their original teaching brief');
- assert.equal(spokenTeachingView(doc,{input:{...fresh.input,sourceAssetId:'unrelated'}}).reviewGoals.size,0);
  assert.deepEqual(view.units[1].coverage,group.coverage);
  assert.deepEqual(view.segments,baseline.segments);
  assert.deepEqual(view.units.filter(unit=>unit.unit_id!==group.unit_id),baseline.units.filter(unit=>unit!==group));
@@ -61,13 +58,6 @@ function verifyViewerUseLesson(draft:ProjectDoc, task:ProductionTask, header:Sou
  assert.equal(shared.pointFor(group,point).teaching_basis,point.teaching_basis);
  const edited={input:{...task.input,blueprintGeneration:{...task.input.blueprintGeneration,spokenReview:'three-layers-v5' as const},
   doneCriteria:bindPanelSourceCriteria([later],asset,asset)}};
- assert.equal(spokenTeachingView(doc,edited).reviewGoals.get(group.unit_id)?.decision,'本组教学目标待核对');
- const other=structuredClone(doc), otherHash='b'.repeat(64);
- other.clipMentorAnalysis!.source.sourceContentHash=otherHash;
- other.assets.find(asset=>asset.id===header.source.assetId)!.sourceContentHash=otherHash;
- const freshProduct={input:{...edited.input,doneCriteria:parseProductionSourceCriteria([{...later,source:{...header.source,sha256:otherHash}}])}};
- assert.equal(spokenTeachingView(other,freshProduct).reviewGoals.get(group.unit_id)?.decision,'本组教学目标待核对',
-  'a new product with a different frozen goal must never show the analysis decision as current');
  assert.equal(spokenTeachingView(doc,edited).pointFor(group,point).teaching_question,later.guidance[0].text);
  assert.equal(spokenTeachingView(doc,{input:{...edited.input,sourceAssetId:'other'}}).pointFor(group,point),point);
  assert(replacesSpokenReference(doc,edited,'v3-57b78e4e','show-tool-and-placement'));

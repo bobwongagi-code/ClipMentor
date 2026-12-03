@@ -1,8 +1,6 @@
 import { expect, test, type Page, type Route } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import { checkFinalReview } from '../review-controls'
-import { groupOpinionField } from '../../../server/clipmentor/blueprint-review-board-opinions'
-import { embeddedOpinionsScript } from '../../../server/clipmentor/blueprint-review-board-controls'
 
 const production='**/api/clipmentor/production*'
 const groups=[{id:'two',label:'第 2 组'}]
@@ -33,7 +31,16 @@ test('a fixed-project board restores both drafts and keeps confirm blocked on re
     if(route.request().method()==='POST')return route.fulfill({json:{opinionPlacements:[{index:0,unitId:'two',label:'第 2 组'}]}})
     const view=new URL(route.request().url()).searchParams.get('view')
     if(view==='panel_board')return route.fulfill({contentType:'text/html',headers:{'X-ClipMentor-Board-Identity':revision},body:`
-      <meta charset="UTF-8"><main>${groupOpinionField('two',1,true)}</main><dialog id="zoom"></dialog>${embeddedOpinionsScript}`})
+      <meta charset="UTF-8"><details><summary>第 2 组意见</summary><textarea aria-label="第 2 组意见"></textarea></details>
+      <script>
+        const field=document.querySelector('textarea');
+        field.addEventListener('input',()=>parent.postMessage({type:'clipmentor:blueprint-opinion',unitId:'two',text:field.value},'*'));
+        addEventListener('message',event=>{
+          if(event.source!==parent||event.data?.type!=='clipmentor:blueprint-opinion-draft'||!Array.isArray(event.data.entries))return;
+          field.value=event.data.entries.find(item=>item.unitId==='two')?.text??'';
+          field.closest('details').open=Boolean(field.value);
+        });
+      </script>`})
     return route.fulfill({json:{task:{...base,taskId:'board-task',status:'awaiting_blueprint',stage:'copy_review',blueprintRevision:revision,
       boardIdentity:revision,inheritedBlueprint:{revision:'v3-57b78e4e',fields:['口播原句与对应画面','事实边界']},
       canConfirmBlueprint:!businessCheck,blueprintMessage:businessCheck?'请核对片尾的佣金等合作数字。':undefined,dualBlueprint:true,reviewGroups:groups}}})
