@@ -838,6 +838,13 @@ try{
   assert.deepEqual(explicitPhases[0].segment_ids,unit.original_segment_ids);
   const narrationOnly={...input,record:{...input.record,phases:input.record.phases.slice(1)}};
   const derive=()=>firstCopyAuthor(()=>doc).resolve(narrationOnly,'single-registered-original',{});
+  for(const original_cue of [{enter:'入点',exit:'出点'},{enter:'入点',exit:'出点',text:'Macam mana nak guna palet ni?',zh:'这盘怎么用？'}]){
+   const result=firstCopyAuthor(()=>doc).resolve({...narrationOnly,record:{...narrationOnly.record,original_cue}},'source-label',{});
+   assert(!result.failure);
+   const plan=(result.args.record as {plan:{viewer_stage_cues:{original:unknown};phases:{picture:string}[]}}).plan;
+   assert.deepEqual(plan.viewer_stage_cues.original,{enter:'入点',exit:'出点',text:'Video asal',zh:'原片'});
+   assert.equal(plan.phases[0].picture,'Video asal');
+  }
   const priorMenu=firstCopyAuthor(()=>doc);
   const inherited=derive();
   assert(!inherited.failure);
@@ -1932,7 +1939,8 @@ try{
   assert.equal(board.status,200,board.ok?'':html);
   assert.equal(board.headers.get('x-clipmentor-board-identity'),boardIdentity);
   assert(!html.includes(teachingPurpose.review_question),'the internal review question stays out of the human board');
-  assert.match(html,/<section class="group"[^>]*data-unit-id="fixture-group"/u);
+  assert.match(html,/<section class="group"[^>]*data-card="group-1"/u);
+  assert.match(html,/data-blueprint-opinion="fixture-group"/u);
   assert(!/独立口播审核|data-quote-line-id|达人把刷头退开后的结果留在镜头中/u.test(html),'independent review is stored without exposing its receipt on the business board');
   assert(html.includes(actionable));
   assert(!html.includes('Ignored worker claim'));
@@ -1952,9 +1960,10 @@ try{
   }),{headers});
   assert.equal(activeBoard.status,200);
   const activeHtml=await activeBoard.text();
-  assert.match(activeHtml,/<h3>第 1 组 · 通过<\/h3>/u,'render a readable status from the bound review');
-  assert.doesNotMatch(activeHtml,/本版审核原判|narration_checks|reference_protocol|启动提交/u,
-   'raw audit data stays on the host even when the same-revision verdict is verified');
+  assert(activeHtml.includes(actionable),'the current spoken copy remains available for human review');
+  assert.match(activeHtml,/data-blueprint-opinion="fixture-group"/u,'the human reviewer can comment on the group');
+  assert.doesNotMatch(activeHtml,/独立审核|本版审核原判|第 1 组 · 通过|审核依据|narration_checks|reference_protocol|启动提交/u,
+   'the verified independent verdict and its working notes stay out of the human review response');
   await productionTaskStore.save(task);
   const {openHeadlessEditor}=await import('./headless-editor');
   const editor=await openHeadlessEditor({projectId,runId:task.taskId,origin});

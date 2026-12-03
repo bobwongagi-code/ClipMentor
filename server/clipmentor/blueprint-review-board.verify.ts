@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFile,writeFile,mkdtemp,mkdir,rm,readdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';import {join} from 'node:path';import {createHash,webcrypto} from 'node:crypto';
 import {execFile} from 'node:child_process';import {promisify} from 'node:util';import {runInNewContext,Script} from 'node:vm';
-import {createServer} from 'node:http';import {once} from 'node:events';
+import {createServer,get} from 'node:http';import {once} from 'node:events';
 import fixture from './fixtures/blueprint-review-board-20261031.json';
 import type {BoardInput} from './blueprint-review-board';
 import type {ProjectDoc} from '../../src/editor/types';
@@ -20,6 +20,7 @@ try{
  assert.equal((await import('../runtime-profile')).runtimeProfile().rootDir,root,'all server imports must bind to temporary storage');
  await test('Human replay gallery uses named source selections, preserves the draft and falls back on conflicts',async()=>{
   const {humanReviewBoardPage}=await import('./blueprint-review-board-human');
+  const {maintenanceReviewBoardPage}=await import('./blueprint-review-board-maintenance');
   const {inspectReviewReplay}=await import('./blueprint-review-board-human-context');
   const reviewReplayViews=(...args:Parameters<typeof inspectReviewReplay>)=>inspectReviewReplay(...args).views;
   const {plans,data,lint}=planReviewBoards(input(clone(c.newBinding)));
@@ -54,7 +55,7 @@ try{
   assert.doesNotMatch(structure,/蓝图规则|启动提交|未提交改动/u);
   const review={units:[{unit_id:unit.unit_id,status:'ok',takeaway:'看清工具落在哪一带。'}],
    creator_checks:{groups:[{unit_id:unit.unit_id,checks:[{question:'teaching_readback',status:'fix',answer:'少了看哪个部位的判断。'}]}]}};
-  const reviewPage=(judgment:unknown,pendingPictures:string[]=[],firstReadings?:ReadonlyMap<string,string>)=>humanReviewBoardPage(projected,data,lint,[],[],true,undefined,[],{
+  const reviewPage=(judgment:unknown,pendingPictures:string[]=[],firstReadings?:ReadonlyMap<string,string>)=>maintenanceReviewBoardPage(projected,data,lint,[],[],true,undefined,[],{
    independentReview:{judgment,pendingPictures,firstReadings}});
   assert.match(reviewPage(review),/<h3>第 1 组 · 需修改<\/h3><p>少了看哪个部位的判断。<\/p>/u);
   assert.match(reviewPage({units:review.units},[unit.unit_id]),/<h3>第 1 组 · 待核<\/h3><p>本组有画面待核。<\/p>/u);
@@ -70,7 +71,7 @@ try{
   const cited=structuredClone(layerReview);
   Object.assign(cited.creator_checks.groups[0].checks[0],{line_id:unit.lines[0].id,frame_index:2});
   const citedFrame={unit:unit.unit_id,lineIds:[unit.lines[0].id],seconds:54.733333};
-  const citedLocation=(frames:unknown[])=>humanReviewBoardPage(projected,data,lint,[],[],true,undefined,[],{
+  const citedLocation=(frames:unknown[])=>maintenanceReviewBoardPage(projected,data,lint,[],[],true,undefined,[],{
    independentReview:{judgment:cited,frames}
   }).split('原片的不同点 · 通过</strong>')[1].split('同一画面可见')[0];
   assert.match(citedLocation([{...citedFrame,seconds:7.5},citedFrame]),/审核画面 54.73 秒/u);
@@ -79,7 +80,7 @@ try{
   }
   const onlyDecisionPending=structuredClone(cited);
   Object.assign(onlyDecisionPending.creator_checks.groups[0].checks[1],{status:'unresolved',pending_for:'picture'});
-  const pendingPage=(frames:unknown[])=>humanReviewBoardPage(projected,data,lint,[],[],true,undefined,[],{
+  const pendingPage=(frames:unknown[])=>maintenanceReviewBoardPage(projected,data,lint,[],[],true,undefined,[],{
    independentReview:{judgment:onlyDecisionPending,pendingPictures:[unit.unit_id],frames}
   });
   assert.match(pendingPage([null,citedFrame]),/原片的不同点 · 通过/u,'a verified source picture keeps its verdict when the decision awaits a different picture');
@@ -88,7 +89,7 @@ try{
   assert.match(pendingPage([]),/原片的不同点 · 待核/u);
   const sourced=structuredClone(layerReview);
   const twoLines=[{...unit.lines[0],ms:'Lihat dua warna. Bandingkan keduanya.'},{...unit.lines[0],id:'another-line',ms:'Kod tertulis pada skrin.'}];
-  const fullEditPage=(spoken_edits:unknown[])=>humanReviewBoardPage({...projected,rows:[{...unit,line_ids:twoLines.map(line=>line.id),lines:twoLines}]},data,lint,[],[],true,undefined,[],{
+  const fullEditPage=(spoken_edits:unknown[])=>maintenanceReviewBoardPage({...projected,rows:[{...unit,line_ids:twoLines.map(line=>line.id),lines:twoLines}]},data,lint,[],[],true,undefined,[],{
    independentReview:{judgment:{...layerReview,creator_checks:{groups:[{...layerReview.creator_checks.groups[0],spoken_edits}]}}}
   });
   const editPage=(notes:unknown[])=>fullEditPage(notes).split('<section class="delivery" data-card="independent-review">')[1].split('</section>')[0];
@@ -118,7 +119,7 @@ try{
    {line_id:'foreign-line',sentence:'Lihat dua warna.',kind:'picture',range:[99,100]},
    {line_id:twoLines[0].id,sentence:'Kod tertulis pada skrin.',kind:'original_claim',range:[55,60]}
   ]});
-  const linePage=humanReviewBoardPage({...projected,rows:[{...unit,line_ids:twoLines.map(line=>line.id),lines:twoLines}]},data,lint,[],[],true,undefined,[],{
+  const linePage=maintenanceReviewBoardPage({...projected,rows:[{...unit,line_ids:twoLines.map(line=>line.id),lines:twoLines}]},data,lint,[],[],true,undefined,[],{
    independentReview:{judgment:sourced}
   });
   const lineSources=linePage.split('<summary>逐句查看原片依据</summary>')[1]?.split('</details>')[0];
@@ -138,11 +139,11 @@ try{
    plan:{...selected.plan,creator_conclusion_line_id:unit.lines[0].id}}))};
   const disjoint={...projected,rows:[{...unit,range:[0,30] as [number,number],replayFrames:[named[0],named[3]]},
    {...unit,line_ids:['other-spoken-line'],range:[70,80] as [number,number],replayFrames:undefined}]};
-  const decisionPage=humanReviewBoardPage(disjoint,decisionData,lint,[],[],true);
+  const decisionPage=maintenanceReviewBoardPage(disjoint,decisionData,lint,[],[],true);
   const decision=decisionPage.split('<h4>下一条怎么拍</h4>')[1].split('<h4>')[0];
   for(const embedded of [false,true]){
    const goal={decision:'近拍示范',takeaway:'让观众看清刷头如何走。'};
-   const html=humanReviewBoardPage(disjoint,decisionData,lint,[],[],embedded,undefined,[],{teachingGoals:new Map([[unit.unit_id,goal]])});
+   const html=maintenanceReviewBoardPage(disjoint,decisionData,lint,[],[],embedded,undefined,[],{teachingGoals:new Map([[unit.unit_id,goal]])});
    assert(html.includes('<h4>下一条怎么拍</h4><p>'+goal.takeaway+'</p>'));
    assert(html.includes('结论句画面 2–3秒、5–6秒'));
   }
@@ -183,11 +184,7 @@ try{
   const conflictingBoard={...board,rows:[{...unit,frames:[...samples,conflict],replayFrames:[...samples,conflict]}]};
   for(const embedded of [false,true]){
    const html=humanReviewBoardPage(conflictingBoard,data,lint,[],[],embedded);
-   assert.match(html,/画面短标待核/u);
-   if(embedded){
-    assert.match(html,/同一画面有不同的标注，请核对。/u);
-    assert.doesNotMatch(html,/segment-0.*短标冲突/u);
-   }else assert.match(html,/segment-0.*短标冲突：一 \/ 错位/u);
+   assert.doesNotMatch(html,/画面短标待核|同一画面有不同的标注|短标冲突|segment-0/u);
    assert.doesNotMatch(html,/data-recap-frame=/);
   }
   assert.deepEqual(reviewReplayViews(rows.map(row=>({...row,frames:row.frames.map(frame=>({...frame,selection:{...frame.selection,shortLabel:undefined}}))}))),[],'registration order does not supply names');
@@ -434,12 +431,12 @@ try{
   const v=clone(c.green),before=JSON.stringify(v),result=planReviewBoards(input(v,[c.newBinding,c.existingBinding] as unknown as ProjectDoc[]));assert.equal(result.plans.length,2);
   for(const plan of result.plans){assert.equal(plan.rows.length,13);assert.deepEqual(plan.rows.map(r=>r.stage),['opening','original','explanation','original','explanation','original','explanation','original','explanation','original','explanation','explanation','closing']);assert.equal(plan.rows.flatMap(r=>r.lines).length,8);assert.equal(plan.frame_count,35);const g1=plan.rows.find(r=>r.line_ids.includes('GM-L01'))!;assert.deepEqual(g1.range,[0,10.5]);assert.deepEqual(g1.frames.map(f=>f.frame),[0,157,314]);assert(g1.picture.includes('源帧21')&&g1.picture.includes('195'));assert(g1.notices.some(s=>/散文提到具体帧|画面说明提到指定画面/u.test(s)));assert(!g1.frames.some(f=>f.frame===21||f.frame===195));assert.deepEqual(g1.colors,['#FFD83D','#111111']);}
   const {blueprintPictureNotices}=await import('../../src/clipmentor/blueprint-picture-notices');
-  const prepared=planReviewBoards(input(v,[c.newBinding,c.existingBinding] as unknown as ProjectDoc[])),{humanBoardQuestions}=await import('./blueprint-review-board-human');
+  const prepared=planReviewBoards(input(v,[c.newBinding,c.existingBinding] as unknown as ProjectDoc[])),{humanBoardQuestions}=await import('./blueprint-review-board-maintenance');
   for(const plan of prepared.plans){const notices=blueprintPictureNotices(plan.rows.map(r=>({...r,location:r.key}))),reported=prepared.lint.findings.filter(f=>f.rule_id==='B10'||f.rule_id==='B11');assert(notices.length>0);assert.deepEqual(notices.map(n=>n.message),reported.map(n=>n.message));const questions=humanBoardQuestions(plan);for(const notice of notices)for(const key of notice.row_keys){const row=plan.rows.find(r=>r.key===key)!;assert(!questions.get(row.unit_id)?.has(notice.message));assert(row.notices.includes(notice.message));}}
   assert.equal(JSON.stringify(v),before);
  });
  await test('Shared notices remain identical for current and legacy saved plans',async()=>{
-  const {blueprintPictureNotices}=await import('../../src/clipmentor/blueprint-picture-notices'),{humanBoardQuestions}=await import('./blueprint-review-board-human');
+  const {blueprintPictureNotices}=await import('../../src/clipmentor/blueprint-picture-notices'),{humanBoardQuestions}=await import('./blueprint-review-board-maintenance');
   for(const [value,materials]of [[c.green,[c.newBinding,c.existingBinding]],[c.barelyFour,undefined],[c.barelyV5,[c.barelyFour]]] as const){
    const result=planReviewBoards(input(value,materials as unknown as ProjectDoc[]));
    for(const plan of result.plans){
@@ -458,13 +455,13 @@ try{
    findings:[...lint.findings,{rule_id:'DELIVERY_BINDING',level:'warn' as const,location:'delivery_sections.fixture',excerpt:'fixture',message:'existing_partner_pdf_binding'}]};
   const html=humanReviewBoardPage(plans[0],data,report);
   assert.doesNotMatch(html,/估算可能偏长|是否偏紧|缺独立 Storyboard PDF 交付绑定|画面说明相同，是否/);
-  assert.match(html,/模型听写，未经人工听审/);
+  assert.doesNotMatch(html,/模型听写|未经人工听审/);
   const explanation=plans[0].rows.find(row=>row.stage==='explanation')!;
   explanation.picture='PRIVATE_PICTURE_PLAN 复核回执没有绑定';
   explanation.stage_text='未登记阶段标识';
   const answers=[{unit_id:explanation.unit_id,line_id:explanation.line_ids[0],status:'ok' as const,
    decision:'PRIVATE_REVIEW_DECISION',viewer_basis:'PRIVATE_REVIEW_REASON',quote:'PRIVATE_REVIEW_QUOTE'}];
-  assert.match(humanReviewBoardPage(plans[0],data,report,[],[],false,undefined,answers),/PRIVATE_REVIEW_DECISION/);
+  assert.doesNotMatch(humanReviewBoardPage(plans[0],data,report,[],[],false,undefined,answers),/PRIVATE_REVIEW_/);
   const legacyData=clone(data);
   legacyData.analysis.product={name:'示例商品（内部名称待核）'};
   const appendix=legacyData.analysis.evidence as Array<{kind:string;text:string;meaning_zh?:string}>;
@@ -475,10 +472,10 @@ try{
   const embedded=humanReviewBoardPage(plans[0],legacyData,report,[],[],true,undefined,answers);
   assert.match(embedded,/<h1>剪辑蓝图<\/h1>/);
   assert.doesNotMatch(embedded,/内部名称待核|PRIVATE_REVIEW_|PRIVATE_PICTURE_PLAN|PRIVATE_ASR_NOTE|PRIVATE_TRANSLATION|PRIVATE_OBSERVATION|existing_partner_pdf_binding|证据边界与未知|未登记阶段标识|短标译文未登记|const identity=/);
-  assert.match(embedded,/Transferproof/);
+
   assert(!embedded.includes(plans[0].candidate_sha256));
   assert.match(embedded,/第 1 组意见/);
-  assert.match(embedded,/<details class="source-speech"[^>]*><summary>附录 · 原片听写<\/summary>/);
+  assert.doesNotMatch(embedded,/附录 · 原片听写|source-speech"[^>]*><summary>/);
   assert.equal(panelReviewIssue('blueprint_opinion_scope_locked: 第 1 组第 2 句已确认保留。')?.message,'第 1 组第 2 句已确认保留。');
   assert.equal(panelReviewIssue('blueprint_opinion_scope_locked: 内部回执 /本地/工程')?.message,'请刷新后查看当前版本。');
   assert.equal(panelReviewIssue('provider error blueprint_opinion_scope_group: 第 2 组未收到修改意见。')?.message,'请刷新后查看当前版本。');
@@ -693,16 +690,18 @@ try{
   for(const doc of copies){const ir=(doc.clipMentorAnalysis!.blueprint[0] as any).internal_review;ir[ir.current_picture_plan].delivery_sections.find((s:any)=>s.kind==='creator_invitation').section_id='shared-invitation';}
   const ir=(copies[1].clipMentorAnalysis!.blueprint[0] as any).internal_review;ir[ir.current_picture_plan].delivery_sections.find((s:any)=>s.kind==='creator_invitation').picture.crop={left:0,top:0,right:0,bottom:0};
   const result=await renderReviewBoards({...input(green,copies),mediaDir:media},join(root,'repeated-id-human'),undefined,'human');
-  assert.equal(result.artifacts.length,1);const page=await readFile(result.artifacts[0].path,'utf8'),pictures=JSON.parse(page.match(/const pictures=([\s\S]*?);let selection/)![1]);
+  assert.equal(result.artifacts.length,1);const page=await readFile(result.artifacts[0].path,'utf8');
+  const pictures=[...page.matchAll(/<article class="ending">([\s\S]*?)<\/article>/gu)].map(match=>Buffer.from(match[1].match(/src="data:image\/jpeg;base64,([^"]+)"/u)![1],'base64'));
+  assert.equal(pictures.length,2);
   const section=ending(copies[1]),source=join(media,section.picture.src.split('/').at(-1)!),reference=join(root,'second-ending-full.jpg');
   await exec(ffmpegBin(),['-v','error','-y','-i',source,'-frames:v','1','-q:v','4',reference]);
-  assert.deepEqual(Buffer.from(pictures.at(-1)[0].jpeg,'base64'),await readFile(reference));
-  assert.notDeepEqual(Buffer.from(pictures.at(-2)[0].jpeg,'base64'),Buffer.from(pictures.at(-1)[0].jpeg,'base64'));
+  assert.deepEqual(pictures[1],await readFile(reference));
+  assert.notDeepEqual(pictures[0],pictures[1]);
  });
  const candidate=join(root,'candidate.json'),materialPaths:string[]=[];await writeFile(candidate,JSON.stringify(green));for(const [index,doc]of bindings.entries()){const p=join(root,`bindings-${index}.json`);await writeFile(p,JSON.stringify(doc));materialPaths.push(p);}
  const generateInput=()=>loadReviewBoardInput(candidate,{bindings:materialPaths,mediaDir:media});let html='';
  await test('A1/A2 real generation is offline, atomic and leaves all inputs identical',async()=>{
-  const before=await Promise.all([candidate,...materialPaths,sourceFile].map(async p=>hash(await readFile(p))));const result=await renderReviewBoards(await generateInput(),join(root,'boards'));assert.equal(result.artifacts.length,2);assert(result.artifacts.every(a=>a.frame_count===35));html=await readFile(result.artifacts[0].path,'utf8');assert(html.includes('data:image/jpeg;base64,'));assert(!/src=["']https?:/i.test(html));assert(html.includes('connect-src &#39;none&#39;')||html.includes("connect-src 'none'"));assert.deepEqual(await Promise.all([candidate,...materialPaths,sourceFile].map(async p=>hash(await readFile(p)))),before);assert.equal(networks,0);
+  const before=await Promise.all([candidate,...materialPaths,sourceFile].map(async p=>hash(await readFile(p))));const result=await renderReviewBoards(await generateInput(),join(root,'boards'),undefined,'planner');assert.equal(result.artifacts.length,2);assert(result.artifacts.every(a=>a.frame_count===35));html=await readFile(result.artifacts[0].path,'utf8');assert(html.includes('data:image/jpeg;base64,'));assert(!/src=["']https?:/i.test(html));assert(html.includes('connect-src &#39;none&#39;')||html.includes("connect-src 'none'"));assert.deepEqual(await Promise.all([candidate,...materialPaths,sourceFile].map(async p=>hash(await readFile(p)))),before);assert.equal(networks,0);
  });
  await test('A7 absent or changed original refuses without any half board',async()=>{
   const empty=join(root,'refused');await assert.rejects(renderReviewBoards({...await generateInput(),mediaDir:join(root,'absent')},empty),/INPUT/);await assert.rejects(readdir(empty));const bytes=await readFile(sourceFile);await writeFile(sourceFile,'wrong bytes');try{await assert.rejects(renderReviewBoards(await generateInput(),empty),/INPUT/);await assert.rejects(readdir(empty));}finally{await writeFile(sourceFile,bytes);}
@@ -730,29 +729,33 @@ try{
   const {copyTeachingPacketFromDoc,buildCopyTeachingReviewRequest}=await import('../../src/clipmentor/production-gate');const d=bindings[0];const before=buildCopyTeachingReviewRequest([{case_id:'unchanged',packet:await copyTeachingPacketFromDoc(d)}]);planReviewBoards(input(d));(d as any).author_self_check={remaining_gaps:'BOARD_AUTHOR_SENTINEL'};assert.deepEqual(buildCopyTeachingReviewRequest([{case_id:'unchanged',packet:await copyTeachingPacketFromDoc(d)}]),before);
  });
  await test('H2-H6 human has one body, Chinese first, illustration boundaries and neutral warnings',async()=>{
-  const {humanBoardQuestions}=await import('./blueprint-review-board-human');const prepared=planReviewBoards(input(green,bindings)),questions=humanBoardQuestions(prepared.plans[0]);
+  const {humanBoardQuestions}=await import('./blueprint-review-board-maintenance');const prepared=planReviewBoards(input(green,bindings)),questions=humanBoardQuestions(prepared.plans[0]);
   assert(![...questions.get('GM-G1')??[]].some(q=>q.includes('指定画面')));assert(![...questions.get('GM-G5')??[]].some(q=>q.includes('画面说明相同')));for(const id of ['GM-G2','GM-G3','GM-G4'])assert(!questions.has(id));
   const result=await renderReviewBoards(await generateInput(),join(root,'human'),undefined,'human');assert.equal(result.artifacts.length,1);assert.equal(result.artifacts[0].frame_count,38);const page=await readFile(result.artifacts[0].path,'utf8');
-  assert.equal((page.match(/data-card="group-/g)??[]).length,5);assert.equal((page.match(/class="explanation"/g)??[]).length,6);assert.equal((page.match(/class="ending"/g)??[]).length,2);assert(page.includes('<h2>片头</h2>'));assert(page.includes('版式示意，非渲染'));assert(page.includes('示意模板'));assert(!page.includes('text-shadow'));
+  assert.equal((page.match(/data-card="group-/g)??[]).length,5);assert.equal((page.match(/class="narration" lang="ms"/g)??[]).length,prepared.data.lines.length-1);assert.equal((page.match(/class="ending"/g)??[]).length,2);assert(page.includes('<h2>片头</h2>'));assert(!page.includes('版式示意，非渲染'));assert(!page.includes('text-shadow'));
   const visible=page.split('<footer>')[0].replace(/<style>[\s\S]*?<\/style>/g,'').replace(/<details[\s\S]*?<\/details>/g,'').replace(/<[^>]+>/g,'');assert(!/[a-f0-9]{64}|#[a-f0-9]{6}|\bf\d+\b|Reference only|tool_crop_px|asset_id|B05/iu.test(visible));assert(!/画面已匹配|审核通过|验收通过/.test(visible));assert(!/data-verdict=/.test(page));assert(!page.includes('<details id="technical"')&&!page.includes('候选业务登记'));
   const escaped=(t:string)=>t.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
   assert.doesNotMatch(page,/data-(?:line-id|quote-line-id|source-evidence-id)=/u);
-  for(const line of prepared.data.lines){
+  const pendingEnding=prepared.plans.find(plan=>plan.variant==='new_contact')!.rows.find(row=>row.stage==='closing')!;
+  assert.equal(pendingEnding.lines.length,1);
+  assert(page.includes('这段片尾口播需要修改。'));
+  assert(!page.includes(escaped(pendingEnding.lines[0].ms))&&!page.includes(escaped(pendingEnding.lines[0].zh)));
+  for(const line of prepared.data.lines.filter(line=>line.id!==pendingEnding.lines[0].id)){
    const pair='<div class="line-copy"><p class="meaning">'+escaped(line.zh)+'</p><p class="narration" lang="ms">'+escaped(line.text)+'</p>';
    assert(page.includes(pair),'the human board keeps each Chinese meaning with its original Malay line');
   }
-  assert(page.includes('核对现行稿件')&&page.includes('class="version-note"'));
+  assert(!page.includes('核对现行稿件')&&!page.includes('class="version-note"'));
   assert.equal(networks,0);
  });
- await test('Creator endings expose the same crop and actual uncropped evidence before freeze',async()=>{
-  const {humanReviewBoardPage}=await import('./blueprint-review-board-human');
+ await test('Maintenance can compare the original ending crops without exposing its checks on the human board',async()=>{
+  const {maintenanceReviewBoardPage}=await import('./blueprint-review-board-maintenance');
   const prepared=planReviewBoards(input(green,bindings));
   const first=prepared.plans[0].rows.find(r=>r.stage==='closing')!;
   const second=structuredClone(first);
   first.key='ending/new';first.ending_variant='new_contact';first.unit_id='new_contact';
   second.key='ending/existing';second.ending_variant='existing_partner';second.unit_id='existing_partner';second.asset_id='separate-upload-same-bytes';
   const board={...prepared.plans[0],rows:[...prepared.plans[0].rows,second]};
-  const page=()=>humanReviewBoardPage(board,prepared.data,prepared.lint);
+  const page=()=>maintenanceReviewBoardPage(board,prepared.data,prepared.lint);
   assert(page().includes('同一张原图与同一裁切'));
   assert(page().includes('请核对佣金等合作数字是否正确。'));
   assert(page().includes('产品图＋Storyboard'));
@@ -768,15 +771,11 @@ try{
   assert(!page().includes('产品图＋Storyboard'));
   const output=await renderReviewBoards(await generateInput(),join(root,'ending-source-proof'),undefined,'human');
   const html=await readFile(output.artifacts[0].path,'utf8');
-  const reference=join(root,'original-closing-proof.jpg');
-  const asset=bindings.flatMap(doc=>doc.assets).find(a=>a.id===first.asset_id)!;
-  await extractOneFrame(join(media,asset.src.split('/').at(-1)!),0,reference,false);
-  assert(html.includes('核对未裁原图'));
-  assert(html.includes('data:image/jpeg;base64,'+(await readFile(reference)).toString('base64')));
+  assert.doesNotMatch(html,/核对未裁原图|请核对佣金等合作数字是否正确/);
   assert.equal(networks,0);
  });
  await test('H6 visible quantities remain reviewable while picture diagnostics stay with the planner',async()=>{
-  const {humanBoardQuestions}=await import('./blueprint-review-board-human');
+  const {humanBoardQuestions}=await import('./blueprint-review-board-maintenance');
   const board=clone(planReviewBoards(input(green,bindings)).plans[0]);
   const last=board.rows.find(r=>r.line_ids.includes('GM-L06'))!;
   last.range=[53,56];
@@ -788,23 +787,59 @@ try{
   assert(last.notices.some(n=>n.includes('B05')),'the planner retains the estimate');
  });
  await test('Adversarial H6 includes opening and ending visible-quantity questions',async()=>{
-  const {humanBoardQuestions,humanReviewBoardPage}=await import('./blueprint-review-board-human');const p=planReviewBoards(input(green,bindings)),board=clone(p.plans[0]);
+  const {humanBoardQuestions}=await import('./blueprint-review-board-maintenance');
+  const {humanReviewBoardPage}=await import('./blueprint-review-board-human');const p=planReviewBoards(input(green,bindings)),board=clone(p.plans[0]);
   for(const stage of ['opening','closing']){const row=board.rows.find(r=>r.stage===stage)!;row.lint.push({rule_id:'B04',level:'warn',location:row.line_ids[0],excerpt:'RM20,000',message:'Visible quantity absent'});const questions=humanBoardQuestions(board);assert([...questions.get(row.key)??[]].some(q=>q.includes('RM20,000')),stage+' must retain its warning');}
-  const page=humanReviewBoardPage(board,p.data,p.lint);const opening=page.slice(page.indexOf('data-card="opening"'),page.indexOf('data-card="group-1"')),ending=page.slice(page.indexOf('data-card="endings"'),page.indexOf('<footer>'));assert(opening.includes('计划上屏有RM20,000'));assert(ending.includes('计划上屏有RM20,000'));
+  const page=humanReviewBoardPage(board,p.data,p.lint);const opening=page.slice(page.indexOf('data-card="opening"'),page.indexOf('data-card="group-1"')),ending=page.slice(page.indexOf('data-card="endings"'),page.indexOf('<footer>'));assert(!opening.includes('计划上屏有RM20,000'));assert(!ending.includes('计划上屏有RM20,000'));
   const first=board.rows.find(r=>r.stage==='closing')!,second=clone(p.plans[1].rows.find(r=>r.stage==='closing')!);first.unit_id=second.unit_id='shared-closing-section';first.key='closing/new';second.key='closing/existing';second.lint=[];board.rows.push(second);const scoped=humanBoardQuestions(board);assert([...scoped.get(first.key)??[]].some(q=>q.includes('RM20,000')));assert(![...scoped.get(second.key)??[]].some(q=>q.includes('RM20,000')),'one ending warning must not leak into the other with same section ID');
  });
- await test('Adversarial H5 every line sharing a phase has its own illustration and zoom source',async()=>{
-  const {humanReviewBoardPage}=await import('./blueprint-review-board-human');const p=planReviewBoards(input(green,bindings)),board=clone(p.plans[0]),rows=board.rows.filter(r=>r.stage==='explanation'),lastUnit=rows.at(-1)!.unit_id,sameUnit=rows.filter(r=>r.unit_id===lastUnit),first=sameUnit[0],second=sameUnit[1];first.lines.push(...second.lines);first.line_ids.push(...second.line_ids);board.rows=board.rows.filter(r=>r!==second);
-  const page=humanReviewBoardPage(board,p.data,p.lint);assert.equal((page.match(/class="explanation"/g)??[]).length,6,'one illustration per sentence, not per phase');const group=page.slice(page.indexOf('data-card="group-5"'),page.indexOf('data-card="endings"'));assert.equal((group.match(/class="mock-caption"/g)??[]).length,2);assert(!/data-zoom="-1"/.test(page));assert(group.includes(second.lines[0].cards[0][0].replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!))));
+ await test('A short label on another sentence cannot move that window into the first sentence',async()=>{
+  const {humanReviewBoardPage}=await import('./blueprint-review-board-human');
+  const prepared=planReviewBoards(input(c.newBinding)),board=prepared.plans[0];
+  const row=board.rows.find(item=>item.stage==='explanation')!;
+  const words=['Lihat tona di pipi.','Perhatikan bentuk bibir.'];
+  board.rows=words.map((ms,index)=>{
+   const id='fixture-line-'+index;
+   const frame={key:'frame-'+index,frame:index,seconds:index,label:'source',jpeg:Buffer.from('window '+index).toString('base64'),
+    selection:{segmentId:'segment-'+index,start:index,end:index+1,shortLabel:{ms:'Area '+index,zh:'位置'+index}}};
+   return {...row,lines:[{...row.lines[0],id,ms}],line_ids:[id],frames:[frame],replayFrames:[frame]};
+  });
+  for(const embedded of [true,false]){
+   const html=humanReviewBoardPage(board,prepared.data,prepared.lint,[],[],embedded);
+   const positions=board.rows.flatMap((row,i)=>[html.indexOf('src="data:image/jpeg;base64,'+row.frames[0].jpeg),html.indexOf(words[i])]);
+   assert(positions.every(position=>position>=0),'show both saved windows and both spoken sentences');
+   assert.deepEqual(positions,[...positions].sort((a,b)=>a-b),'keep each narration beside the actual window that supports it');
+  }
  });
- await test('Human source observations retain their exact timed excerpt, not a whole-group assertion',async()=>{
+ await test('Two lines sharing a picture remain together and keep their original narration',async()=>{
+  const {humanReviewBoardPage}=await import('./blueprint-review-board-human');
+  const p=planReviewBoards(input(green,bindings)),board=clone(p.plans[0]);
+  const rows=board.rows.filter(r=>r.stage==='explanation'),lastUnit=rows.at(-1)!.unit_id;
+  const [first,second]=rows.filter(row=>row.unit_id===lastUnit);
+  first.lines.push(...second.lines);first.line_ids.push(...second.line_ids);
+  first.frames=first.frames.map(f=>({...f,jpeg:'Z3JvdXAtZml2ZQ=='}));board.rows=board.rows.filter(r=>r!==second);
+  const page=humanReviewBoardPage(board,p.data,p.lint);
+  const group=page.slice(page.indexOf('data-card="group-5"'),page.indexOf('data-card="endings"'));
+  assert(group.includes('src="data:image/jpeg;base64,Z3JvdXAtZml2ZQ=="'));
+  for(const line of first.lines)assert.equal(group.split(line.ms.replaceAll("'",'&#39;')).length,2,'display both saved lines once');
+  assert(!/data-zoom="-1"/.test(page));
+ });
+ await test('Private source observations cannot replace the source pictures or change their times',async()=>{
   const {humanReviewBoardPage}=await import('./blueprint-review-board-human');const p=planReviewBoards(input(green,bindings)),before=JSON.stringify(p.data),page=humanReviewBoardPage(p.plans[0],p.data,p.lint),card=(s:string,id:string)=>s.split('data-card="'+id+'"')[1].split('</section>')[0];
-  for(const [group,time]of [['group-4','41–48.5秒'],['group-5','51.5–55.5秒']]){const section=card(page,group);assert(section.includes('原片观察摘录'));assert(section.includes(time));assert(section.includes('只描述其中'+time));}
-  const e=(p.data.analysis.evidence as any[]).find(e=>e.evidence_id==='GM-E09-V');assert(card(page,'group-4').includes(e.text));assert.equal(JSON.stringify(p.data),before);
-  const full=clone(p.data),fullEvidence=(full.analysis.evidence as any[]).find(e=>e.evidence_id==='GM-E09-V');fullEvidence.source_range_seconds=[41,51.5];const whole=card(humanReviewBoardPage(p.plans[0],full,p.lint),'group-4');assert(whole.includes('原片观察摘录'));assert(!whole.includes('只描述其中'));
+  const evidence=(p.data.analysis.evidence as any[]).find(e=>e.evidence_id==='GM-E09-V');
+  assert(!card(page,'group-4').includes(evidence.text));
+  assert.equal(JSON.stringify(p.data),before);
+  for(const range of [[41,48.5],[41,51.5]]){
+   const copy=clone(p.data),item=(copy.analysis.evidence as any[]).find(e=>e.evidence_id==='GM-E09-V');
+   item.text='PRIVATE_SOURCE_OBSERVATION';
+   item.source_range_seconds=range;
+   const section=card(humanReviewBoardPage(p.plans[0],copy,p.lint),'group-4');
+   assert.doesNotMatch(section,/原片观察摘录|只描述其中|PRIVATE_SOURCE_OBSERVATION/);
+   assert.match(section,/Video asal/);
+  }
  });
  await test('Human source observations without valid evidence timestamps stay hidden',async()=>{
-  const {humanReviewBoardPage}=await import('./blueprint-review-board-human');const p=planReviewBoards(input(green,bindings));for(const time of [undefined,null,[-1,3],[48,41],[41,'48.5'],[NaN,48.5],[41]]){const data=clone(p.data),e=(data.analysis.evidence as any[]).find(e=>e.evidence_id==='GM-E09-V');e.text='NO_TIME_OBSERVATION_SENTINEL';if(time===undefined)delete e.source_range_seconds;else e.source_range_seconds=time;const page=humanReviewBoardPage(p.plans[0],data,p.lint),group=page.split('data-card="group-4"')[1].split('</section>')[0];assert(!group.includes('NO_TIME_OBSERVATION_SENTINEL'));assert(!group.includes('原片观察摘录'));assert(group.includes('source-strip'),'the raw pictures must remain');}
+  const {humanReviewBoardPage}=await import('./blueprint-review-board-human');const p=planReviewBoards(input(green,bindings));for(const time of [undefined,null,[-1,3],[48,41],[41,'48.5'],[NaN,48.5],[41]]){const data=clone(p.data),e=(data.analysis.evidence as any[]).find(e=>e.evidence_id==='GM-E09-V');e.text='NO_TIME_OBSERVATION_SENTINEL';if(time===undefined)delete e.source_range_seconds;else e.source_range_seconds=time;const original=p.plans[0].rows.find(row=>row.stage==='original'&&row.unit_id==='GM-G4')!;original.frames.forEach(frame=>{frame.jpeg='c291cmNlLWZyYW1l';});const page=humanReviewBoardPage(p.plans[0],data,p.lint),group=page.split('data-card="group-4"')[1].split('</section>')[0];assert(!group.includes('NO_TIME_OBSERVATION_SENTINEL'));assert(!group.includes('原片观察摘录'));assert(group.includes('src="data:image/jpeg;base64,c291cmNlLWZyYW1l"'),'the raw pictures must remain');}
  });
  await test('H8 planner HTML is byte-identical apart from the authorized board name',async()=>{
   const {transformSync}=await import('esbuild'),{blueprintReviewBoardPage}=await import('./blueprint-review-board-page');const original=await readFile(join(process.cwd(),'server/clipmentor/fixtures/planner-page-before-human-20261102.txt'),'utf8');const module={exports:{}};runInNewContext(transformSync(original,{loader:'ts',format:'cjs'}).code,{module,exports:module.exports});const render=(module.exports as any).blueprintReviewBoardPage;for(const board of planReviewBoards(input(green,bindings)).plans){board.generated_at='2026-11-02T00:00:00Z';assert.equal(blueprintReviewBoardPage(board),render(board).replaceAll('蓝图审片板','策划自查板'));}
@@ -812,8 +847,15 @@ try{
  await test('H1 human CLI publishes the exact immutable artifact via the existing product cache',async()=>{
   const {runReviewBoardCli}=await import('./blueprint-review-board-cli.mts'),{reviewBoardArtifactRoot}=await import('./blueprint-review-board-artifacts');const before=await readFile(candidate),r=await runReviewBoardCli([candidate,'--out',join(root,'human-cli'),'--view','human',...materialPaths.flatMap(p=>['--bindings',p]),'--media-dir',media]);const a=r.artifacts[0] as any;assert.equal(r.artifacts.length,1);assert(a.url);const url=new URL(a.url,'http://localhost'),cache=join(reviewBoardArtifactRoot(url.searchParams.get('projectId')!),url.searchParams.get('artifact')!);assert.deepEqual(await readFile(cache),await readFile(a.path));assert.equal(hash(await readFile(cache)),a.cached_sha256);assert(url.searchParams.get('projectId')!.endsWith(a.cached_sha256));assert.deepEqual(await readFile(candidate),before);assert.equal(networks,0);
  });
- await test('H7 human reuses the actual local SHA checking script',async()=>{
-  const {humanReviewBoardPage}=await import('./blueprint-review-board-human');const p=planReviewBoards(input(green,bindings)),h=humanReviewBoardPage(p.plans[0],p.data,p.lint);let listener:(e:any)=>Promise<void>=async()=>{};const nodes=new Map<string,any>();const document={getElementById:(id:string)=>{if(!nodes.has(id))nodes.set(id,{textContent:'',className:'',addEventListener:(_n:string,fn:any)=>{listener=fn;}});return nodes.get(id);},querySelectorAll:()=>[]};runInNewContext(h.match(/<script>([\s\S]*?)<\/script>/)![1],{document,crypto:webcrypto,TextDecoder,TextEncoder,Uint8Array});const send=async(v:unknown)=>{const b=Buffer.from(JSON.stringify(v));await listener({target:{files:[{arrayBuffer:async()=>b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength)}]}});};await send(green);assert.match(nodes.get('freshness').textContent,/与此候选一致/);await send({...green,status:'different'});assert.match(nodes.get('freshness').textContent,/已过期/);
+ await test('Human review never asks the reviewer for a candidate file or embeds its fingerprint',async()=>{
+  const {humanReviewBoardPage}=await import('./blueprint-review-board-human');
+  const prepared=planReviewBoards(input(green,bindings));
+  for(const embedded of [false,true]){
+   const plan=prepared.plans[0];
+   const page=humanReviewBoardPage(plan,prepared.data,prepared.lint,[],[],embedded);
+   assert(!page.includes(plan.candidate_sha256));
+   assert.doesNotMatch(page,/candidate-file|核对现行稿件|未核对现行版本|type="file"/);
+  }
  });
  await test('Human view and CLI reject unknown views or quietly omitted endings',async()=>{
   const {runReviewBoardCli}=await import('./blueprint-review-board-cli.mts');await assert.rejects(runReviewBoardCli([candidate,'--out',join(root,'bad-view'),'--view','typo']),/INPUT/);await assert.rejects(renderReviewBoards(await generateInput(),join(root,'bad-view'),'new_contact','human'),/INPUT/);await assert.rejects(readdir(join(root,'bad-view')));
@@ -822,7 +864,74 @@ try{
   const {withSerializedProjectStore}=await import('../plugins/project-store'),{loadOfflineStoredProject}=await import('../external-agent/offline-project-store'),{clipMentorProductionPlugin}=await import('../plugins/clipmentor-production'),{executeTool}=await import('../../src/agent/tools'),{makeDraft}=await import('../../src/editor/store');
   const doc=bindings[0];await withSerializedProjectStore(s=>s.writeEntry('project:review-board-test',doc));const before=await loadOfflineStoredProject('review-board-test');assert(before,'test fixture must actually be a valid saved project');const app=createMiniConnect(e=>{throw e;}),server=createServer((req,res)=>app.handle(req,res));server.listen(0,'127.0.0.1');await once(server,'listening');const address=server.address() as {port:number},origin='http://127.0.0.1:'+address.port;
   (clipMentorProductionPlugin(async()=>{throw Error('No worker permitted');}).configureServer as any)({httpServer:server,config:{server:{}},middlewares:{use:(route:string,fn:any)=>app.use(route,fn)}});
-  try{const draft=makeDraft(doc),ctx={...draft,templates:[],audio:[],getProjectId:()=> 'review-board-test',getCreativeMode:()=> 'clipmentor',hostFetch:async(path:string,init:RequestInit)=>realFetch(new URL(path,origin),{...init,headers:{Origin:origin}})} as never;const result=await executeTool('render_clipmentor_review_board',{},ctx) as any;assert(!result.error,JSON.stringify(result));assert(result.artifacts.length);const beforeDraft=JSON.stringify(draft.getDoc());const blocked=await executeTool('set_aspect_ratio',{ratio:'1:1'},ctx) as any;assert(blocked.production_gate?.code,'read preparation must not permit editing without current approval');assert.equal(JSON.stringify(draft.getDoc()),beforeDraft);assert.equal(result.review_approved,false);const human=await executeTool('render_clipmentor_review_board',{view:'human'},ctx) as any;assert(!human.error,JSON.stringify(human));assert.equal(human.artifacts.length,1);const humanPage=await realFetch(new URL(human.artifacts[0].url,origin),{headers:{Origin:origin}});const humanBytes=await humanPage.text();assert.match(humanBytes,/人审版/);const changed=clone(doc);(changed.clipMentorAnalysis!.product as any).name='QA later board only';await withSerializedProjectStore(s=>s.writeEntry('project:review-board-test',changed));try{const next=await executeTool('render_clipmentor_review_board',{view:'human'},{...ctx,getDoc:()=>changed}) as any;assert(!next.error,JSON.stringify(next));assert.notEqual(next.artifacts[0].url,human.artifacts[0].url,'human links must bind inspected HTML bytes, not mutable project filenames');const retained=await realFetch(new URL(human.artifacts[0].url,origin),{headers:{Origin:origin}});assert.equal(await retained.text(),humanBytes,'a later board cannot replace an already inspected link');}finally{await withSerializedProjectStore(s=>s.writeEntry('project:review-board-test',doc));}const wrongView=await executeTool('render_clipmentor_review_board',{view:'typo'},ctx) as any;assert.match(wrongView.error,/INPUT/);const stale=await realFetch(origin+'/api/clipmentor/production-task?'+new URLSearchParams({view:'review_board',projectId:'review-board-test',expectedRevision:'stale'}),{headers:{Origin:origin}});assert.equal(stale.status,409);const page=await realFetch(new URL(result.artifacts[0].url,origin),{headers:{Origin:origin}});assert.equal(page.status,200);assert.match(await page.text(),/策划自查板/);assert.deepEqual(await loadOfflineStoredProject('review-board-test'),before);assert.equal((await realFetch(origin+'/api/clipmentor/production-task?view=review_board&projectId=review-board-test')).status,403);}finally{await new Promise<void>(r=>server.close(()=>r()));}
+  const {revisionOf}=await import('../../src/agent/external-edit-session');
+  const {reviewBoardArtifactRoot,reviewBoardArtifactUrl}=await import('./blueprint-review-board-artifacts');
+  try{
+   const navigation=new URL('/api/clipmentor/production-task',origin);
+   navigation.search=new URLSearchParams({view:'review_board',projectId:'review-board-test',expectedRevision:revisionOf(doc)}).toString();
+   for(const [artifact,httpStatus] of [[undefined,400],['bad-artifact',409]] as const){
+    if(artifact)navigation.searchParams.set('artifact',artifact);
+    const nav=get(navigation,{headers:{Origin:origin,'Sec-Fetch-Site':'same-origin','Sec-Fetch-Mode':'navigate'}});
+    const [response]=await once(nav,'response');
+    assert.equal(response.statusCode,httpStatus);
+    assert(response.headers['content-type']?.includes('text/plain'));
+    const body:Buffer[]=[];
+    for await(const chunk of response)body.push(chunk);
+    const notice=Buffer.concat(body).toString();
+    assert(notice.includes('工作台')&&!/artifacts|candidate_sha256|INPUT:|project_revision|\/Users\/|\/home\//u.test(notice));
+   }
+   // Requests that know the actual saved revision still cannot obtain maintenance views.
+   for(const boardView of ['planner','maintenance']){
+    const url=new URL('/api/clipmentor/production-task',origin);
+    url.search=new URLSearchParams({view:'review_board',projectId:'review-board-test',expectedRevision:revisionOf(doc),boardView}).toString();
+    const response=await realFetch(url,{headers:{Origin:origin}});
+    assert(!response.ok,boardView+' must be local only');
+   }
+   // An old human artifact was immutable and publicly addressable on the former route.
+   const oldBytes='<html>PRIVATE_LEGACY_REVIEW</html>';
+   const oldKey='local-board-'+hash(oldBytes),oldName='审片板-old-human.html';
+   await mkdir(reviewBoardArtifactRoot(oldKey),{recursive:true});
+   await writeFile(join(reviewBoardArtifactRoot(oldKey),oldName),oldBytes);
+   const historic=await realFetch(new URL(reviewBoardArtifactUrl(oldKey,oldName),origin),{headers:{Origin:origin}});
+   assert(!historic.ok);
+   assert(!(await historic.text()).includes('PRIVATE_LEGACY_REVIEW'));
+   const draft=makeDraft(doc),ctx={...draft,templates:[],audio:[],getProjectId:()=> 'review-board-test',getCreativeMode:()=> 'clipmentor',
+    hostFetch:async(path:string,init:RequestInit)=>realFetch(new URL(path,origin),{...init,headers:{Origin:origin}})};
+   const result=await executeTool('render_clipmentor_review_board',{},ctx as never) as any;
+   assert(!result.error,JSON.stringify(result));
+   assert.equal(result.review_approved,false);
+   const beforeDraft=JSON.stringify(draft.getDoc());
+   const blocked=await executeTool('set_aspect_ratio',{ratio:'1:1'},ctx as never) as any;
+   assert(blocked.production_gate?.code,'reading does not approve a draft');
+   assert.equal(JSON.stringify(draft.getDoc()),beforeDraft);
+   const human=await executeTool('render_clipmentor_review_board',{view:'human'},ctx as never) as any;
+   assert(!human.error,JSON.stringify(human));
+   assert.equal(human.artifacts.length,1);
+   const getArtifact=(path:string)=>realFetch(new URL(path,origin),{headers:{Origin:origin}});
+   const humanPage=await getArtifact(human.artifacts[0].url);
+   assert.equal(humanPage.status,200);
+   const humanBytes=await humanPage.text();
+   assert(humanBytes.includes('教什么')&&humanBytes.includes('Video asal'));
+   assert(!/candidate-file|独立审核|审核依据|原片观察摘录|附录 · 原片听写|本组的拍法与依据|证据边界与未知/.test(humanBytes));
+   const changed=clone(doc);
+   (changed.clipMentorAnalysis!.product as any).name='QA later board only';
+   await withSerializedProjectStore(s=>s.writeEntry('project:review-board-test',changed));
+   try{
+    const next=await executeTool('render_clipmentor_review_board',{view:'human'},{...ctx,getDoc:()=>changed} as never) as any;
+    assert(!next.error,JSON.stringify(next));
+    assert.notEqual(next.artifacts[0].url,human.artifacts[0].url,'distinct saved boards have independent links');
+    assert.equal(await (await getArtifact(human.artifacts[0].url)).text(),humanBytes,'opening an older link preserves its inspected bytes');
+   }finally{await withSerializedProjectStore(s=>s.writeEntry('project:review-board-test',doc));}
+   const wrongView=await executeTool('render_clipmentor_review_board',{view:'typo'},ctx as never) as any;
+   assert(wrongView.error);
+   const stale=await getArtifact('/api/clipmentor/production-task?'+new URLSearchParams({view:'review_board',projectId:'review-board-test',expectedRevision:'stale'}));
+   assert.equal(stale.status,409);
+   const defaultPage=await getArtifact(result.artifacts[0].url);
+   assert.equal(defaultPage.status,200);
+   assert((await defaultPage.text()).includes('教什么'));
+   assert.deepEqual(await loadOfflineStoredProject('review-board-test'),before);
+   assert.equal((await realFetch(origin+'/api/clipmentor/production-task?view=review_board&projectId=review-board-test')).status,403);
+  }finally{await new Promise<void>(r=>server.close(()=>r()));}
  });
  await test('Representative video is local, lazy, coalesced and scoped to the checked blueprint',async()=>{
   const {createProductionPanel}=await import('./production-panel');
@@ -881,9 +990,9 @@ try{
    const url=base+'/?'+new URLSearchParams({view:'panel_board',revision:saved.revision,boardIdentity:checked.boardIdentity});
    const html=await (await realFetch(url)).text();
    assert.equal((html.match(/播放回看片段/g)??[]).length,1);
-   const boundStrip=html.match(/class="thumb-strip explanation-strip">([\s\S]*?)<\/div>/u)?.[1];
+   const boundStrip=html.split('data-card="group-1"')[1].split('</section>')[0].split('<h3>讲解</h3>')[1]?.match(/<div class="thumb-strip[^"]*">([\s\S]*?)<\/div>/u)?.[1];
    assert(boundStrip);
-   assert.deepEqual([...boundStrip.matchAll(/<figcaption>原片 ([^<]+)<\/figcaption>/gu)].map(match=>match[1]),['0秒','9秒']);
+   assert.deepEqual([...boundStrip.matchAll(/<figcaption>原片 ([^<]+)<\/figcaption>/gu)].map(match=>match[1].replace(/\s+/gu,'')),['0秒','9秒']);
    assert(!html.includes('data:video')&&!html.includes('fixture-preview'));
    assert.equal(renders,0);
    assert.equal((await realFetch(url.replace(checked.boardIdentity,'wrong')+'&excerpt=1')).status,409);
@@ -1024,7 +1133,7 @@ try{
    assert.match(page,/<h3>新建联达人<\/h3>/);
    assert.match(page,/<h3>已合作达人<\/h3>/);
    assert.equal(checked.reviewEndings,undefined,'ending assets are displayed, not submitted as choices');
-   assert.equal((page.match(/请核对佣金等合作数字是否正确。/gu)??[]).length,1);
+   assert.doesNotMatch(page,/请核对佣金等合作数字是否正确。|本组的拍法与依据|独立审核|核对现行稿件/u);
    assert.doesNotMatch(page,/内部审稿使用|需要你看一眼|独立口播审核|证据边界与未知|共用片头与教学主体/);
    assert.equal(checked.manualNarrationReview,undefined);
    assert.match(page,/data-blueprint-opinion=/);
@@ -1200,7 +1309,9 @@ try{
    assert.equal(result.canSubmitBlueprintOpinions,false);
    const html=await board();
    assert.equal(html.status,200);
-   assert.match(await html.text(),/原片核对暂停了。/u);
+   const page=await html.text();
+   assert.match(page,/教什么/u);
+   assert.doesNotMatch(page,/独立审核|原片核对暂停了。/u);
    await writeFile(path,JSON.stringify({...stored,subject:{...subject,digest:'f'.repeat(64)}}));
    assert.equal((await info()).blueprintRevision,undefined,'a mismatched stored receipt cannot bind this candidate');
    assert.equal((await board()).status,409,'a cached board cannot bypass the bound receipt');
@@ -1300,7 +1411,7 @@ try{
    assert.equal(board.status,200,await (board.ok?Promise.resolve(''):board.text()));
    const panelHtml=await board.text();
    assert(!panelHtml.includes('id="candidate-file"')&&!panelHtml.includes('id="freshness"')&&!panelHtml.includes('class="version-note"'));
-   assert(panelHtml.includes('data-card="group-1"')&&panelHtml.includes("querySelectorAll('[data-zoom]')")&&!panelHtml.includes("getElementById('candidate-file')"));
+   assert(panelHtml.includes('data-card="group-1"')&&panelHtml.includes('id="zoom"')&&!panelHtml.includes("getElementById('candidate-file')"));
    const text='第一句保留，第二句改短';
    const submit=(boardIdentity:string,opinionConfirmation?:string)=>realFetch(panel,{method:'POST',headers,body:JSON.stringify({
     action:'revise_blueprint',revision:snapshot.revision,boardIdentity,blueprintOpinions:[{unitId:secondUnit.unit_id,text}],opinionConfirmation,

@@ -4,6 +4,7 @@ import {readFile,writeFile,mkdir,rename,rm} from 'node:fs/promises';
 import {join,basename} from 'node:path';
 import {runtimeProfile} from '../runtime-profile';
 import {isSafeUploadName} from '../media-dir';
+export const humanBoardDocumentStart='<!doctype html><html lang="zh-CN" class="teaching-review-board">';
 export function reviewBoardArtifactRoot(key:string){return join(runtimeProfile().rootDir,'blueprint-review-boards',createHash('sha256').update(key).digest('hex'));}
 export function reviewBoardArtifactUrl(key:string,name:string){return '/api/clipmentor/production-task?'+new URLSearchParams({view:'review_board',projectId:key,artifact:name});}
 export async function cacheHumanReviewArtifact(path:string,sha256:string){

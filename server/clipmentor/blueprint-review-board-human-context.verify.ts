@@ -23,6 +23,41 @@ try{
  const scoped=(value:unknown,bindings:ProjectDoc[])=>planReviewBoards({value,bindings,sha256:'a'.repeat(64),hashMode:'file',assertUnchanged:async()=>{}});
  const endings=(doc:ProjectDoc)=>{const ir=(doc.clipMentorAnalysis!.blueprint[0] as any).internal_review;return ir[ir.current_picture_plan].delivery_sections as any[];};
  const ending=(doc:ProjectDoc)=>endings(doc).find(s=>s.kind==='creator_invitation')!;
+ await test('Standalone and embedded review boards expose only the film and human feedback',()=>{
+  const doc=clone(materials[0]),board=scoped(doc,[doc]);
+  for(const embedded of [false,true]){
+   const page=humanReviewBoardPage(board.plans[0],board.data,board.lint,[doc],[],embedded,undefined,[],{
+    independentReview:{notice:'PRIVATE_REVIEW_NOTICE_DO_NOT_SHOW'}
+   });
+   for(const marker of ['candidate-file','未核对现行版本','原片观察摘录','只描述其中','审核依据','证据边界与未知','本组的拍法与依据','独立审核','附录 · 原片听写','PRIVATE_REVIEW_NOTICE_DO_NOT_SHOW']){
+    assert(!page.includes(marker),`Public page contains ${marker} (embedded=${embedded})`);
+   }
+   assert.match(page,/Video asal/);
+   assert.match(page,/教什么/);
+   assert.match(page,/意见/);
+  }
+ });
+ await test('Source photos keep their own capture time and the original-video stage name',()=>{
+  const doc=clone(materials[0]),built=scoped(doc,[doc]),board=built.plans[0];
+  const original=board.rows.find(row=>row.stage==='original')!;
+  original.range=[0,13];
+  original.stage_text='Macam mana nak guna palet ni?';
+  original.frames=[0.75,12.25].map((seconds,index)=>({
+   ...original.frames[0],jpeg:Buffer.from('fixture-photo-'+index).toString('base64'),seconds,
+   selection:{segmentId:'private-segment-123',start:0,end:13}
+  }));
+  for(const embedded of [false,true]){
+   const page=humanReviewBoardPage(board,built.data,built.lint,[doc],[],embedded);
+   for(const frame of original.frames){
+    const figure=[...page.matchAll(/<figure\b[^>]*>[\s\S]*?<\/figure>/gu)].map(match=>match[0]).find(markup=>markup.includes(frame.jpeg));
+    assert(figure,'show each saved source photo');
+    assert(figure.includes(String(frame.seconds)),'its caption must follow the actual frame, even inside a longer window');
+    assert(!figure.includes(original.stage_text),'the teaching question cannot replace the source-stage name');
+   }
+   assert(page.includes('Video asal'));
+   assert(!page.includes('private-segment-123'));
+  }
+ });
  await test('Panel binds one product opening and two distinct audience endings before review',async()=>{
   const doc=clone(materials[0]), sections=endings(doc);
   const opening=sections.find(s=>s.kind==='performance_opening');
@@ -42,7 +77,7 @@ try{
   evidence.source_ids.push(storyId);
   partner.evidence_ids=[evidence.evidence_id];delete partner.evidence;
   sections.push(partner);
-  const scope={productAssetId:opening.picture.asset_id,productAssetHash:opening.picture.sha256,salesAssetId:'unconfirmed-sales-image',
+  const scope={endingNarrationRequests:{new_contact:'在片尾口播报出海报佣金。'},productAssetId:opening.picture.asset_id,productAssetHash:opening.picture.sha256,salesAssetId:'unconfirmed-sales-image',
    ctaAssetId:newContact.picture.asset_id,ctaAssetHash:newContact.picture.sha256};
   assert(deliverySectionsShape(sections));assert.deepEqual(panelDeliveryIssues(doc,scope),[]);
   const strict={...scope,partnerEnding:'product_storyboard_pdf' as const};
@@ -115,11 +150,7 @@ try{
   const html=humanReviewBoardPage(draft.plans[0],draft.data,draft.lint,[],[{criterion:{id:'hook',sectionId:composedOpen.section_id,
     quote:'原话 <不要漏掉>\n下一行',question:'能认出原片吗？',pictureStage:'开场过渡',layout:'original_underlay',
     reference:{assetId:'frozen-reference',fileName:'NIUMO V7.mp4',seconds:1.5}},base64:'aGVsbG8='}]);
-  assert.match(html,/原话 &lt;不要漏掉&gt;\n下一行/);
-  assert.match(html,/NIUMO V7\.mp4 · 1\.5秒/);
-  assert.match(html,/<details class="picture-note"><summary>核对参照（不上屏）<\/summary><figure><img[^>]*alt="参照画面"/);
-  assert(html.indexOf('能认出原片吗？')<html.indexOf('第1组 · 教什么'));
-  assert(!html.includes('frozen-reference'));
+  assert.doesNotMatch(html,/原话 &lt;不要漏掉&gt;|NIUMO V7|核对参照|能认出原片吗？|frozen-reference/);
   const unknown=clone(composed),[unknownOpen]=endings(unknown);unknownOpen.picture.layout.show_sales=true;
   unknownOpen.picture.layout.headline=['10 juta tontonan'];
   assert(panelDeliveryIssues(unknown,layered).includes('opening_sales_binding_invalid'));
@@ -158,7 +189,7 @@ try{
  await regression('F2 legacy absent optional Chinese is compatible with a newly translated candidate',()=>{
   const value=clone(c.green) as any,bindings=clone(materials),line=value.delivery_sections.creator_endings.new_contact;
   line.labels_zh=line.labels.map(()=> '策划新译文');delete ending(bindings[0]).line.labels_zh;
-  const result=scoped(value,bindings),html=humanReviewBoardPage(result.plans[0],result.data,result.lint,bindings);assert(html.includes('策划新译文'));
+  const result=scoped(value,bindings);assert.deepEqual(translatedLabels(result.data,line.id).pairs.map(pair=>pair.zh),line.labels_zh);
  });
  await regression('F3 old external bindings cannot replace a currently registered picture',()=>{
   const value=clone(materials[0]),old=clone(value);ending(value).picture.crop={left:0,top:0,right:0,bottom:0};ending(value).picture.description='CURRENT_FULL_PICTURE';
@@ -177,7 +208,7 @@ try{
  await regression('F5 blank original labels cannot shift Chinese or evade the INPUT notice',()=>{
   const value=clone(c.green) as any;const rewrite=(v:any)=>{if(!v||typeof v!=='object')return;if(v.id==='GM-L01'||v.line_id==='GM-L01'){v.labels=['','Contoh asli'];v.labels_zh=['SHIFTED_TRANSLATION'];}for(const item of Object.values(v))if(item&&typeof item==='object')rewrite(item);};rewrite(value);
   const result=scoped(value,clone(materials)),labels=translatedLabels(result.data,'GM-L01');assert(labels.invalid);assert(labels.pairs.every(p=>p.zh===''));
-  const html=humanReviewBoardPage(result.plans[0],result.data,result.lint,clone(materials));assert(html.includes('data-input-code="INPUT"'));assert(!html.includes('→ SHIFTED_TRANSLATION'));
+  const html=humanReviewBoardPage(result.plans[0],result.data,result.lint,clone(materials));assert(!html.includes('data-input-code="INPUT"'));assert(!html.includes('→ SHIFTED_TRANSLATION'));
  });
  await regression('F3 stale current business evidence cannot borrow an unchanged picture binding',()=>{
   const value=clone(materials[0]),old=clone(value),section=ending(value),e=value.clipMentorAnalysis!.evidence.find(e=>section.evidence_ids.includes(e.evidence_id))!;e.text='UPDATED_CURRENT_TERMS';
@@ -245,9 +276,9 @@ try{
    {unit_id:'other-group',teaching_selection:{first_glance:'另一组选题'}},
    {unit_id:group.unit_id,teaching_selection:{first_glance:' 先看上脸首笔，再看 <同框参照>。 '}},
   ]}}};
-  assert.equal(heading(humanReviewBoardPage(board,updated,p.lint,materials)),'先看上脸首笔，再看 &lt;同框参照&gt;。');
+  assert(humanReviewBoardPage(board,updated,p.lint,materials).includes('先看上脸首笔，再看 &lt;同框参照&gt;。'));
   const embedded=()=>humanReviewBoardPage(board,updated,p.lint,materials,[],true);
-  assert.match(embedded(),/达人一眼得到：先看上脸首笔，再看 &lt;同框参照&gt;。/u);
+  assert(embedded().includes('先看上脸首笔，再看 &lt;同框参照&gt;。'));
   updated.analysis.source_breakdown.units[1].teaching_selection.first_glance=' ';
   assert(!embedded().includes('先看上脸首笔'));
   assert(embedded().includes(legacyIntent));
@@ -259,10 +290,10 @@ try{
   const ends=merged.rows.filter(row=>row.stage==='closing');
   ends[0].unit_id='new_contact';ends[1].unit_id='existing_partner';
   const html=humanReviewBoardPage(merged,p.data,p.lint,materials);
-  assert(html.includes('上传的 CTA 素材'));assert(html.includes('产品图＋Storyboard'));
+  assert(html.includes('新建联达人'));assert(html.includes('已合作达人'));
   assert.match(html,/<h2>片尾<\/h2>/);
   assert.equal((html.match(/class="ending"/g)??[]).length,2);
-  assert.equal((html.match(/请核对佣金等合作数字是否正确。/g)??[]).length,1);
+  assert(!html.includes('请核对佣金等合作数字是否正确。'));
   assert.doesNotMatch(html,/共用片头与教学主体，按达人阶段生成两个片尾版本|片尾合作条款待核实/);
  });
  await test('P2 interval overlap oracle includes every original claim, sorts by time and excludes touching endpoints',()=>{
@@ -273,29 +304,29 @@ try{
   }
   const exact=clone(p.data) as any;exact.analysis.evidence=[{evidence_id:'left',kind:'original_claim',text:'outside',source_range_seconds:[0,1]},{evidence_id:'inside',kind:'original_claim',text:'actual',source_range_seconds:[1,2]},{evidence_id:'right',kind:'original_claim',text:'outside',source_range_seconds:[2,3]}];
   assert.deepEqual(sourceSpeech(exact,[{...board.rows[1],range:[1,2]}]).map(e=>e.id),['inside']);
-  assert(page.includes('模型听写，未经人工听审；中文为策划译文'));
-  assert(/class="source-ms"><summary>马来语原话<\/summary>/.test(page));assert(!/class="source-ms" open/.test(page));
-  assert(page.indexOf('class="speech-meaning"')<page.indexOf('class="source-ms"'));assert(page.includes('原片 5.2秒'));
+  assert.doesNotMatch(page,/模型听写|马来语原话|class="speech-meaning"|附录 · 原片听写/);
+
  });
  await test('P3 missing Chinese is explicit, wrong count and wrong type never guess pairings',()=>{
-  const legacy=prepare(c.green),html=humanReviewBoardPage(legacy.plans[0],legacy.data,legacy.lint,materials);assert(html.includes('此条原话暂无中文译文'));assert(html.includes('Transferproof.'));
+  const legacy=prepare(c.green),html=humanReviewBoardPage(legacy.plans[0],legacy.data,legacy.lint,materials);assert(!html.includes('此条原话暂无中文译文'));
   for(const value of [[],['only one','too','many'],7]){
    const v=clone(data),u=v.clipMentorAnalysis.blueprint[0],ir=u.internal_review,l=ir[ir.current_script_candidate].lines[0];l.labels_zh=value;
    v.narration_and_captions.find((q:any)=>q.id===l.id).labels_zh=value;
    const plan=ir[ir.current_picture_plan];for(const key of ['selected_narration','lines'])for(const q of plan[key]??[])if(q.id===l.id)q.labels_zh=value;
    const prepared=prepare(v);const labels=translatedLabels(prepared.data,l.id);assert(labels.invalid);assert(labels.pairs.every(p=>p.zh===''));
-   const bad=humanReviewBoardPage(prepared.plans[0],prepared.data,prepared.lint,materials);assert(bad.includes('data-input-code="INPUT"'));assert(!bad.includes('→ only one'));
+   const bad=humanReviewBoardPage(prepared.plans[0],prepared.data,prepared.lint,materials);assert(!bad.includes('data-input-code="INPUT"'));assert(!bad.includes('→ only one'));
   }
  });
- await test('Human board links original speech and keeps author business notes off the delivery cards',()=>{
-  const ids=new Set([...page.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]));const links=[...page.matchAll(/href="#((?:speech|source-group)-[^"]+)"/g)].map(m=>m[1]);assert.equal(links.length,6);assert(links.every(id=>ids.has(id)));assert(page.includes('回看原片 41–51.5秒'));
-  for(const unknown of unitUnknowns(p.data,'GM-G4'))assert(page.includes(unknown.replace(/&/g,'&amp;')));
-  for(const doc of materials)for(const e of doc.clipMentorAnalysis!.evidence.filter(e=>e.kind==='operator_supplied'))if(['GM-OP-metrics','GM-OP-terms'].includes(e.evidence_id))assert(!page.includes(e.text),'raw author business notes must stay off the human board');
-  assert(!page.includes('候选业务登记'));assert(!page.includes('技术信息'));assert(!page.includes('口播说法（原文）'));
-  assert(page.includes('Ulasan semula → 回看讲解'));assert(page.includes('Video asal → 原片'));
-  const reused=clone(board);reused.rows.find(r=>r.line_ids.includes('GM-L05'))!.range=[0,1];
-  const reusedPage=humanReviewBoardPage(reused,p.data,p.lint,materials),section=reusedPage.split('data-card="group-5"')[1].split('data-card="endings"')[0];assert(section.includes('href="#speech-1-0"'),'cross-group reuse links to the source group, not a false missing claim');
-
+ await test('Human boards keep source speech, raw evidence and author business notes private',()=>{
+  for(const embedded of [false,true]){
+   const html=humanReviewBoardPage(board,p.data,p.lint,materials,[],embedded);
+   assert.doesNotMatch(html,/href="#(?:speech|source-group)-|附录 · 原片听写|候选业务登记|技术信息|口播说法（原文）/);
+   for(const unknown of unitUnknowns(p.data,'GM-G4'))assert(!html.includes(unknown.replace(/&/g,'&amp;')));
+   for(const doc of materials)for(const item of doc.clipMentorAnalysis!.evidence.filter(e=>['GM-OP-metrics','GM-OP-terms'].includes(e.evidence_id))){
+    assert(!html.includes(item.text),'business evidence cannot supply human-facing prose');
+   }
+   assert.match(html,/Video asal/);
+  }
  });
  await test('P5 translation fields survive native import/read and never enter actual review projection',async()=>{
   const {makeDraft}=await import('../../src/editor/store');const {execClipMentorAnalysisTool}=await import('../../src/agent/tools/clipmentor-analysis-tools');

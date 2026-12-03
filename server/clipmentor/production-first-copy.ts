@@ -1,3 +1,4 @@
+import {originalPhaseLabel} from '../../src/clipmentor/blueprint-picture-notices';
 import {spokenTeachingView} from './source-viewer-lesson';
 import {unsupportedFilmingInstruction} from './production-filming-action';
 import {applyEndingWords,type ConfirmedEndings} from './production-ending-copy';
@@ -71,7 +72,7 @@ const delivery = shape({
   picture: shape({asset_id: choice, description: nonempty, crop, layout: deliveryLayout}, ['asset_id', 'description']),
 });
 const record = shape({lines: list(line, 1), phases: {...list(phase, 1),
-  description: 'List pictures in playback order. If this group has one registered original playback range, you may submit only the narrated pictures. The host inserts that original before them. For multiple original ranges, place the original pictures explicitly.'}, original_cue: cue,
+  description: 'List pictures in playback order. If this group has one registered original playback range, you may submit only the narrated pictures. The host inserts that original before them. For multiple original ranges, place the original pictures explicitly.'}, original_cue: shape({...cue.properties, text:{...nonempty,description:'Optional legacy text. The stage label is supplied by the host.'}}, ['enter','exit']),
   conclusion_sentence: describedChoice('Select the 1-based relationship sentence when needed.'),
   line_guidance: nonempty, delivery_sections: list(delivery, 1)},
   ['lines', 'phases', 'original_cue', 'line_guidance']);
@@ -643,7 +644,7 @@ function resolveFirstCopy(doc: ProjectDoc, groups: ReturnType<typeof groupChoice
     }
     const window = group.windows[choice - 1];
     phases.unshift({mode: 'original', source_range_seconds: window.seconds,
-      segment_ids: window.segments.map(segment => segment.segment_id), picture: draft.original_cue.text});
+      segment_ids: window.segments.map(segment => segment.segment_id), picture: originalPhaseLabel.text});
   }
   const originalRanges = group.unit.original_source_ranges;
   if (originalRanges?.length && !isDeepStrictEqual(phases.filter(p => p.mode === 'original').map(p => p.source_range_seconds), originalRanges)) {
@@ -687,7 +688,7 @@ function resolveFirstCopy(doc: ProjectDoc, groups: ReturnType<typeof groupChoice
         Math.min(...ranges[index].map(window => window[0])), Math.max(...ranges[index].map(window => window[1])),
       ]})),
       plan: {phases, ...(conclusion ? {creator_conclusion_line_id: conclusion.id} : {}),
-        viewer_stage_cues: {original: draft.original_cue, revisit: draft.lines.map(({cue}, index) => ({...cue, line_ids: [content[index].id]})),
+        viewer_stage_cues: {original: {...draft.original_cue,...originalPhaseLabel}, revisit: draft.lines.map(({cue}, index) => ({...cue, line_ids: [content[index].id]})),
           layout: {placement: 'top_strip'}}, ...(sections ? {delivery_sections: sections} : {})},
     }}};
 }

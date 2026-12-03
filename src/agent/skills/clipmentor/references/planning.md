@@ -29,7 +29,7 @@ In the existing brief record **goal/validation scope, mode, named planner/execut
 
 Before dispatch, check the actual outgoing text/attachments against that brief and the current readable plans. Missing roles or collaborative blueprint permit only authorized safe preparation, not production or an instruction to invent the plan. Before advancing or interpreting results, reread the same brief and receipt: failed registration does not establish poor planning/editing. A changed goal, role or frozen subject stops the affected run; preserve its inputs/results and record the authorized successor without retrospective relabeling or renewed budget. Registered projects use the [runtime binding](review-boundaries.md#blueprint-handoff-admission); it guards delivery, not semantic quality.
 
-蓝图交人审时随附现行候选的人审版（`render_clipmentor_review_board({view:"human"})` 或 `board:clipmentor-blueprint -- <输入> --view human --out <目录>`）；策划自查用 `view:"planner"`。工程入口只含该工程登记的结尾，完整双结尾候选用CLI显式绑定素材，不从其他工程或历史猜补。候选变化后重新生成。它是内部材料，不发给达人，不是达人原片 Storyboard，不新增审批，也不自动判定蓝图内容。
+蓝图交人审时随附现行候选的人审版（`render_clipmentor_review_board({view:"human"})` 或 `board:clipmentor-blueprint -- <输入> --view human --out <目录>`）。人审页展示片头、逐组教学、对应口播和画面、片尾以及意见入口。策划自查通过本地 CLI 的 `--view planner`，需要核对原判、观察摘录或绑定时用 `--view maintenance`。工程入口只含该工程登记的结尾，完整双结尾候选用CLI显式绑定素材，不从其他工程或历史猜补。候选变化后重新生成。它是内部材料，不发给达人，不是达人原片 Storyboard，不新增审批，也不自动判定蓝图内容。
 
 网页人审板出现「看回看示意」时，可点开一组已经登记的原片对照片段和回看选段。用它看对象有没有入画、阶段切换是否清楚。回看未配音，未给出精确出入点的短标在旁边核稿，配音后的声画对位和连续成片仍按实际导出验收。
 
