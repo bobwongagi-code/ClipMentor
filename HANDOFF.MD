@@ -2,6 +2,8 @@
 
 ## 当前入口
 
+- 2026-12-03，JUDYDOLL 第 2 组的单组盲听。修前首稿 `isolation-0655200c` 让听者记住看得清工具，却把侧脸及动作顺序当成下次拍法。v5 首稿现把已登记的教学取舍直接交给口播作者，画面提供例证。修后首稿 `isolation-771c3086` 只写一次，首次听者复述出按部位留能看清工具和位置的短段，也把“另拍全脸”当成要求；鼻翼旁仅可认区域。一次同源样本，返修 0。首次音频传输 HTTP 500，同一音频补发才取得答复。正式任务保持暂停。[逐句、音频与读者复述](/Users/wangbo5/.openchatcut/clipmentor-judy-selection.hwlLDnE9/第2组逐句对照与盲听.html) · [主张 S13](docs/clipmentor-spoken-claims.md)
+
 - 2026-12-03 [两组口播漏教的证据、冻结决定和三轮复核](docs/clipmentor-spoken-teaching-handoff.md)。JUDYDOLL 漏的是按部位挑短镜头，Green Makes 漏的是检查杯缘和唇面的用途。v5 首稿现在从本组已登记的主讲点直接读教学问题。作者自检先从马来语给出取舍，再核画面。两组真实登记经隔离投影读回，历史原判逐版保留；新首稿改善幅度待验。[主张 S10–S12](docs/clipmentor-spoken-claims.md)
 
 - 再问“口播为什么像分镜”，先读[口播主张台账与冻结实验口径](docs/clipmentor-spoken-claims.md)。第三次解释仍是因果待验的工作假设。2026-12-03 的[三份隔离判读原文](docs/clipmentor-first-listening-calibration.json)分别抓住了把同框当短镜头、把结果当过程、无授权报佣金，并放过人工确认稿的三组教学决定。台账顶部列当前答案、已排除解释和改判证据。v5 作者入口会定位缺失或占位的分析登记。上游是否是首稿瓶颈仍待验，四格均未开跑。

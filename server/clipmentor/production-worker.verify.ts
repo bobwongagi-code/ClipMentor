@@ -291,8 +291,7 @@ const lineEditInput=await productionAuthorTaskData(lineEditTask,firstGlanceDoc,{
 assert.doesNotMatch(JSON.stringify(lineEditInput),/用第三人称讲她选了什么镜头|讲解写 creatorLesson：原作者选什么镜头|口播以简明第三人称解释取舍/u);
 assert.match(spokenWritingDirection(lineEditTask,false),/拿掉/u);
 assert.equal(spokenWritingDirection(lineEditTask,false,[{action:'set_picture_plan'}]),'');
-// Exercise the saved analysis -> writing projection. A shooting decision belongs
-// to the picture plan once; the listener still gets the concrete purpose and limits.
+// The first writer receives one teaching decision. The visual handoff still carries its own choice.
 {
  const {default:fixture}=await import('./fixtures/judydoll-teaching-baseline-r9.json');
  const analysis={...structuredClone(fixture),schema_version:1,analysis_id:'speech-test',revision:1,
@@ -311,7 +310,14 @@ assert.equal(spokenWritingDirection(lineEditTask,false,[{action:'set_picture_pla
  const writer=await productionAuthorTaskData(task,doc,{policy:null,references:[],firstCopy:true});
  const handoff=writer.narrationBrief!.groups.find(group=>group.unit_id===unit.unit_id)!;
  assert('picturePlan' in handoff&&handoff.picturePlan);
- assert.equal(handoff.picturePlan.choice,choice);
+ assert('teachingDecision' in handoff,'the registered decision must reach spoken first-copy writing');
+ assert.equal(handoff.teachingDecision,choice);
+ assert(!('choice' in handoff.picturePlan));
+ const regular=await productionAuthorTaskData(task,doc,{policy:null,references:[]});
+ const visual=regular.narrationBrief!.groups.find(group=>group.unit_id===unit.unit_id)!;
+ assert('picturePlan' in visual&&visual.picturePlan);
+ assert.equal(visual.picturePlan.choice,choice);
+ assert(!('teachingDecision' in visual));
  assert.equal(JSON.stringify(handoff).split(choice).length-1,1);
  assert.equal(handoff.first_glance,payoff);
  assert(handoff.buyerQuestions.some(q=>q.point_id===point.point_id&&q.question===point.buying_concern));

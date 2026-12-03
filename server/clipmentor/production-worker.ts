@@ -122,7 +122,7 @@ export function productionStageToolAllowed(stage:ProductionTask['stage'],name:st
  return (stage==='analysis'||stage==='blueprint')&&['observe_clipmentor_source','observe_clipmentor_source_video'].includes(name);
 }
 function shotSelectionCopy(task:ProductionTask){
- if(task.input.blueprintGeneration?.spokenReview==='three-layers-v5')return '成组的短镜头各要看清什么，举画面里的实物来讲。角度或先后决定了看不看得懂时，要让人听得出来。定帧只说明当下可见的构图。';
+ if(task.input.blueprintGeneration?.spokenReview==='three-layers-v5')return '角度或先后决定了看不看得懂时，要让人听得出来。定帧只说明当下可见的构图。';
  const perspective=task.input.blueprintGeneration?.spokenReview==='three-layers-v4'
   ?'选镜理由留在画面安排；口播直接指出回看时值得留意的细节。'
   :'用第三人称讲她选了什么镜头，买家借此看清什么。';
@@ -132,12 +132,12 @@ export function spokenWritingDirection(task:ProductionTask,pictureOnly:boolean,t
  const rule=task.input.blueprintGeneration?.spokenReview;
  if(task.stage!=='blueprint'||(rule!=='three-layers-v3'&&!usesReplayEditing(rule))||pictureOnly)return '';
  if(targets&&!targets.some(target=>target.action==='set_copy_candidate'))return '';
- if(rule==='three-layers-v5')return ' 用马来语给同看这段回放的人点出一个她容易错过的发现。比如两张标签看着一样，关键区别在角落的尺码：可以直接聊那个尺码。让人挑一个能读清标签的镜头，是给剪辑的备注。若遮住先出现的对象就会误解后来的反应，先后本身值得说。把整组连读，两个半句若让人得到同一判断，只留真正帮助她看懂的那一处。删后若只剩物件叫什么，再听一遍：原本为什么值得看，口播还说得出来吗？原片只能间接回答买家疑问时，说清这个画面能给什么依据。例子只说明分工。';
+ if(rule==='three-layers-v5')return ' 用自然马来语陪达人看回放。本组教选镜时，先想她剪自己的下一条时会留下哪种镜头，凭什么。把这个选择说给她听，再挑能说明其用处的画面细节。多个镜头都能说明这项选择时，让画面分别举例。若本组教的是比较或观察，直接说该看什么、能判断什么。若先后影响对画面的理解，保留这个顺序。连读整组，删掉听者已经得到的那一层意思。原片只能间接回答买家疑问时，说清画面实际给的依据。';
  if(rule==='three-layers-v4')return ' 跟一位达人一起看本组回放。先让画面交代动作，开口只点她可能漏看的参照、差别或归属。逐句试着拿掉：如果她仍会看向同一处、作同一个判断，就删去或用发现替换重复的半句，删后再听：她还知道为什么看这里吗？若本组选题包含买家的疑问，检查的用途要听得出，原片没有证实的结果仍留未知。若拿掉会认错对象、错过先后或误会是谁在说，保留必要的指路和顺序。选镜理由写进画面安排，马来语和中文大意都说观众此刻需要听的话。';
  return ' 达人正和你一起看这段回放。她自己看这段最容易错过什么？把那个发现直接用马来语说给她听。可以从疑问、反应或一个不起眼的细节说起，按这一组的素材选讲法。分镜表已经交代先拍什么、再拍什么；只把听懂这个发现所需的动作、顺序和选镜条件说出口。把本轮可改的讲解连起来读，若都像在念分镜，把多余的动作叙述换成这组真正值得回看的那一点。';
 }
 const blueprintWritingGoal=(task:ProductionTask)=>'成绩与学习过渡缺资料时明确记录原因，不静默删掉；按完整话意和动作决定看一组讲一组或其他组织，不固定四组。按 planning.md 的 Before drafting the narration 从本组事实与回看安排起稿。'+(task.input.blueprintGeneration?.spokenReview==='three-layers-v5'
- ?'口播陪达人看眼前的原片，指出什么值得看以及缘由。下一条怎么拍，由听的人用自己的话复述；拍摄指令放在画面计划。'
+ ?'口播陪达人看眼前的原片，指出什么值得看以及缘由。下一条怎么拍，由听的人用自己的话复述。本片的时码、切点和短标写进画面计划。'
  :'对有口播的主讲，只读实际马来语，达人就能听出原作者的拍摄选择，以及观众当场得到的具体信息或想弄清的问题。')+shotSelectionCopy(task)+'原消费者促单与达人阶段邀请分开。每组用既有unit表达原声与解释，必要条件、画面承担、回看进出和视觉继承明确。未配音仅填语义锚点，不编实测秒数；先检查最终审核投影。不得自签审核或剪辑。';
 export function usesFirstCopyAuthor(task:ProductionTask,repairScope?:TeachingRepairScope,analysis?:ProjectDoc['clipMentorAnalysis']){
  if(!isPanelBlueprintDraft(task)||task.stage!=='blueprint'||task.input.blueprintGeneration?.revisitPolicy!=='picture-phases-v1'
@@ -159,7 +159,7 @@ export function firstCopySystemInstruction(task:ProductionTask){
   ||rule==='three-layers-v3'||rule==='three-layers-v4';
  const direction=legacy?'按 narrationBrief 本组的拍摄选择写口播。':'按本组回放写达人实际听到的话，把执行镜头的说明放进画面安排。';
  const teaching=usesListenerBrief(task)
-  ?'主讲口播回应本点的 teachingQuestion。若教的是选镜，讲出怎样选以及观众能看懂什么。question 是买家疑问，问题中的前提和结论都须有画面或原话支持。'
+  ?'主讲口播回应本点的 teachingQuestion。从 teachingDecision 取出值得达人借鉴的取舍，拆解片自己的剪排留给画面安排。question 是买家疑问，问题中的前提和结论都须有画面或原话支持。'
   :'';
  return direction+teaching+'按 revise_clipmentor_analysis 当前工具说明逐组保存首稿。证据和画面从 firstCopyGroups 选择，片头铺底从第一组标为 opening_underlay 的窗口选择。本组只登记一个可用原声窗时，可只交讲解画面，宿主会在前面接上原声。有多个原声窗时，从 original_playback_choices 按登记顺序安排原声，讲解阶段选 explanation。画面要承担口播的判断时，先用 view_asset_frames 的 group 和 window_choice 看该窗实际入点。细节窗从主窗对应的 detail_choices 里选。口播和画面按实际播放顺序安排，交付段按所附交付要求登记。ID、版本、绑定和配音参数由宿主填写。';
 }
@@ -1982,11 +1982,13 @@ export async function productionAuthorTaskData(task:ProductionTask,doc:ProjectDo
      const segmentIds=new Set([...unit.original_segment_ids,...unit.explanation_segment_ids]);
      const sourceSegments=sources&&Array.from(segmentIds).flatMap(id=>sources.get(id)??[]).sort((a,b)=>a.range[0]-b.range[0]);
      const registrationIssues=spokenRegistrationGaps(unit,points);
-     return {...listener,omission_loss:unit.teaching_selection?.omission_loss,...(registrationIssues.length?{registrationIssues}:{}),...(sourceSegments?{sourceSegments}:{}),
+     const choice=filming_choice??unit.teaching_selection?.decision;
+     const spokenFirstCopy=!!checked?.firstCopy&&points.length>0;
+     return {...listener,...(spokenFirstCopy?{teachingDecision:choice}:{}),omission_loss:unit.teaching_selection?.omission_loss,...(registrationIssues.length?{registrationIssues}:{}),...(sourceSegments?{sourceSegments}:{}),
       buyerQuestions:points.map(point=>({point_id:point.point_id,question:point.buying_concern,
        ...(checked?.firstCopy?{teachingQuestion:point.teaching_question}:{})})),
       ...(requiredRelationship?{requiredRelationship}:{}),...(confirmedSpoken.length?{confirmedSpoken}:{}),
-      picturePlan:{choice:filming_choice??unit.teaching_selection?.decision,
+      picturePlan:{...(spokenFirstCopy?{}:{choice}),
        focus:unit.teaching_selection?.creator_quality?.still_focus,evidence:differences,boundaries}};
     }
     return {...group,...(usesThreeTeachingLayers(task.input.blueprintGeneration?.spokenReview)?{layers:groupTeachingLayers(baseline!,unit,visualWindows)}:{}),originalSale:points.map(point=>({buyerQuestion:point.buying_concern,productClaim:point.teaching_basis?.selling_point})),
@@ -1998,8 +2000,8 @@ export async function productionAuthorTaskData(task:ProductionTask,doc:ProjectDo
     '每组选中的 teaching_selection 分开写 decision（她怎么拍，20 字以内）、first_glance（达人一眼得到什么）、omission_loss（删掉会损失什么）。按本片可见证据写。凡例只用于借鉴判断方法。逐部位讲解的每个短标都要有自己可见的原片窗；静帧写明定格，现场动作和结果用可证明的连续窗。'}:{}),
    instruction:listenerBrief
     ?(sources
-     ?'first_glance、buyerQuestions 和 picturePlan 交代这组希望达人看懂什么。写口播时，用当前画面中可辨认的差别讲清观众能如何判断。要断言两件东西是同一实物、两个人在同一处或当时说了什么，须有对应的原片依据。sourceSegments 分列各段画面、屏字、原声和声音的分析笔记。machineTranscripts 是机器听写，registeredClaims 保留原状态，model_av_note 是模型视听记录。缺记录或 unknown 表示尚未核到。镜头安排写在画面计划。有 requiredRelationship 时用本组马来语说清，并选出承载关系的句子。'
-     :'first_glance 是听完这组该得到的发现。buyerQuestions 给出原片想回答的问题，picturePlan 供编辑选窗和核实事实。用眼前能辨认的对象和差别开口，镜头如何执行记在画面安排。有 requiredRelationship 时，在本组马来语讲清这个关系，按保存工具选承载它的现行句。原片仅支持观察时，保持这个限度。')
+     ?'first_glance 和 buyerQuestions 说明本组用途，picturePlan 用来核实画面能支撑哪些话。要断言两件东西是同一实物、两个人在同一处或当时说了什么，须有对应的原片依据。sourceSegments 分列各段画面、屏字、原声和声音的分析笔记。machineTranscripts 是机器听写，registeredClaims 保留原状态，model_av_note 是模型视听记录。缺记录或 unknown 表示尚未核到。镜头安排写在画面计划。有 requiredRelationship 时用本组马来语说清，并选出承载关系的句子。'
+     :'first_glance 是听完这组该得到的发现。buyerQuestions 给出原片想回答的问题，picturePlan 供编辑选窗和核实事实。用眼前能辨认的对象和差别支撑口播，镜头如何执行记在画面安排。有 requiredRelationship 时，在本组马来语讲清这个关系，按保存工具选承载它的现行句。原片仅支持观察时，保持这个限度。')
     :task.input.panelDelivery?.blueprintQuality==='v1'
     ?task.stage==='analysis'
       ?(task.input.blueprintGeneration?.visualReview==='candidate-frames-v1'
