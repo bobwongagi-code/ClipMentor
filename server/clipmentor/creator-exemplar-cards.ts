@@ -15,7 +15,19 @@ type Anchor = {
   basis: string;
   confirmation: string;
 };
-type Entry = { basis?: string; writingControl?: true; id: string; payoff: string; why: string; mistake: string; limit: string; dimension: Dimension; layers: readonly JudgmentLayer[] };
+type Entry = {
+  id: string;
+  payoff: string;
+  why: string;
+  mistake: string;
+  limit: string;
+  dimension: Dimension;
+  layers: readonly JudgmentLayer[];
+  basis?: string;
+  writingControl?: true;
+  replaces?: string;
+  strength?: Anchor['strength'];
+};
 type Card = { title: string; file: string; use: string; anchor: Anchor; entries: Entry[] };
 const entry = (id: string, payoff: string, why: string, mistake: string, limit: string,
   dimension: Dimension = 'relationship', layers: readonly JudgmentLayer[] = ['reader']): Entry =>
@@ -36,6 +48,11 @@ export const creatorExemplarCards: Card[] = [
     anchor: {version:'已合作 r20',viewed:reviewedEdit,strength:'strong',basis:'r20 成片工程冷读 source_breakdown.points 与当前文案',confirmation:'项目编辑确认定稿'}, entries: [
       entry('GM-P01', '先看到唇妆和沾染关注为什么值得继续看', '把买家关心的可见预告放在介绍前', '只念包装或将预告讲成全天效果', '不能归因留存或销量','opening',['reader']),
       entry('GM-P02', '理解一个具体妆效怎样引出所介绍的产品', '先给理由，再让商品出现在讲述旁', '只重复品牌或动作', '原作者的经历不等于已证实的事实','copy_form'),
+      {...entry('GM-P01-first-view', '原作者什么时候介绍产品', '她先让买家看见唇色和接触测试，再介绍产品', '讲的是先展示唇色，观众看完却准备先介绍商品',
+        'r20 首剪一位观众把先后说反了，原因待核。原片的顺序可查，不能据此推断留存或销量。','opening',['reader']),strength:'weak',replaces:'GM-P01'},
+      {...entry('GM-P02-first-view', '用具体唇妆引出对方用的那支商品', '观众先知道哪种效果引起兴趣，接下来的商品才回答了“她用的是什么”',
+        '听懂一段推荐经历，却说不出自己要把哪种效果和哪件产品接起来',
+        'r20 首剪一位观众只把此段当作背景故事。可借原片的选择，讲解的写法尚缺成功迁移的证据。个人经历也不能证明功效。','copy_form'),strength:'weak',replaces:'GM-P02'},
       {...entry('GM-P03', '先用同色的两种浓淡建立判断，再看其他选项', '一次变化提供共同参照', '分别报涂法与颜色选项却不交代关系', '不能跨时刻拼假同框或断言每色同效'),
         basis:'r20 口播确认同色的浓淡，后续颜色选择由来源台账与独立抽样支持'},
       entry('GM-04', '看出同色号薄涂和叠涂的浓淡差', '同一个色号让涂法成为可比较的变化', '只报上嘴与晕开', '不能推广到所有色号'),
@@ -68,7 +85,15 @@ export const creatorExemplarCards: Card[] = [
   ] },
 ];
 
-export const creatorExemplars = new Map(creatorExemplarCards.flatMap(({anchor,entries}) => entries.map(item =>
-  [item.id, {...item, ...(item.id==='JD-1-C'||item.id==='JD-2-E'||item.id==='JD-3-B'?{writingControl:true as const}:{}), anchor, file: `references/creator-exemplar-${item.id}.json`}] as const)));
+export const creatorExemplars = new Map(creatorExemplarCards.flatMap(({anchor,entries}) => entries.map(({strength,replaces:_prior,...item}) =>
+  [item.id, {...item, ...(item.id==='JD-1-C'||item.id==='JD-2-E'||item.id==='JD-3-B'?{writingControl:true as const}:{}),
+    anchor:strength?{...anchor,strength}:anchor, file: `references/creator-exemplar-${item.id}.json`}] as const)));
+
+// Previously selected entries are part of the saved review subject. Keep them
+// addressable while offering their first-view revisions for new selections.
+const supersededExamples = new Set(creatorExemplarCards.flatMap(card=>card.entries.flatMap(item=>item.replaces?[item.replaces]:[])));
+export const currentExemplarIndex = [...creatorExemplars.values()]
+  .filter(item => !supersededExamples.has(item.id))
+  .map(({id,dimension,file,payoff}) => ({id,dimension,file,use:payoff}));
 
 export const legacyCreatorExamples = new Set(['BT-02','GM-04','TS-05','NM-04','JD-hook','JD-opening-pair','JD-application','JD-finish','JD-1-C','JD-2-E','JD-3-B']);

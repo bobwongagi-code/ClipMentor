@@ -72,6 +72,10 @@
 
 **编辑处理顺序。** 优先处理第 1 组，因为听者已经形成方向相反的拍法。先对照片头产品成绩卡、原片开头和讲解如何切换，再决定改哪一处。其次只处理第 2 组故事转到产品的一刻，让达人知道自己可以把哪种可见效果与哪支产品接起来。若制作修订，保留本次首剪作对照，用同样的开放题收取另一位首次观看者的复述。第 3 组的浓淡对比和第 4 组的测试边界继续观察。本次只取得真人首次复述，R1 与 R3 的工作台缺口仍在。
 
+**原判为什么会过。** r20 独审读到第 2 组的选题问题、对应原话和画面计划，写出“用故事中具体吸引人的唇妆，引出对应商品和推荐来由”。它的明示范围是文稿和计划。真人只看首剪，听出了推荐来由，却明确讲不出自己要模仿什么。片中第 2 句 “Dari situ, penonton faham kenapa dia cadangkan produk itu” 告诉听者该如何评价这段故事。第 4 组同样描述她做了什么，却让听者想到下次会用透明杯，让自己的观众能看见杯边有无色印。两组的差别支持把“达人能带走哪一次具体选择”用在选题上。单人的复述还不能定位到哪几个马来语词、语气或配音造成了落差。[历史原判所在工程（production_copy_review）](/Users/wangbo5/.openchatcut/clipmentor-r20-first-cut.axkKb3zk/profile/project-store-v1/project%3A52add738-c558-41d3-9799-e5acb6bd1964.json)
+
+**检验片头影响的同片对照。** 两份未改写的节选都到第 2 组原声结束。A 保留拆解片头，B 从原片开场起播。共同部分逐帧解码及音频采样一致。若需定位第 1 组原因，让不同的首次观众各看一版，问同一道开放题；若 B 也把顺序说反，仅去掉片头就不够。尚未取得两版的独立复述。[A，42.67 秒](/Users/wangbo5/.openchatcut/clipmentor-r20-opening-2vctdy45/A.mp4) · [B，33.53 秒](/Users/wangbo5/.openchatcut/clipmentor-r20-opening-2vctdy45/B.mp4)
+
 首剪取证时本地仓库只保留 main 及其工作树。样片、反例、首次出错的工程、原片与在用的隔离预览均有核对用途。没有可回收的临时分支。回归包括 TypeScript、44 项审片板检查、25 项人审上下文检查、13 项执行准入检查，以及无模型调用的原生编辑器冷读和真实 MP4 导出。原生编辑器回归使用仓库规定的 tsx 入口。
 
 [清理盘点](/Users/wangbo5/.openchatcut/clipmentor-r20-first-cut.axkKb3zk/cleanup.json) · [本轮 main、CI 和隔离服务加载版本](/Users/wangbo5/.openchatcut/clipmentor-r20-first-cut.axkKb3zk/release.json)

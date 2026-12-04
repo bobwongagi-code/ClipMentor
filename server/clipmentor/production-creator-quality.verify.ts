@@ -422,6 +422,24 @@ assert(blueprintRepairStopped({status:'blocked',error:'Error: creator_opening_me
    conclusion_line_id:line.id,analogy:{status:'fix',answer:'只看到和弱范例的做法不同。'}}],
  };
  assert.deepEqual(creatorReviewIssues(readCreatorChecks(verdict,worksheet)),[]);
+ // The same approved film can contain a useful demonstration and an explanation
+ // a first-time viewer interpreted differently. Calibrate each selected example.
+ for(const [entry,strength,inIndex] of [['GM-P01-first-view','weak',true],['GM-P02-first-view','weak',true],
+   ['GM-P01','strong',false],['GM-P02','strong',false],['GM-P04','strong',true]] as const){
+  assert.equal(noWorksheet.exemplar_index?.some(item=>item.id===entry),inIndex,entry+' fresh selection');
+  const sample=structuredClone(known);
+  sample.clipMentorAnalysis!.source_breakdown!.units[0].teaching_selection!.creator_quality!.analogy.entry=entry;
+  const author=creatorAuthorInstruction(sample,[],undefined,true).groups![0].exemplar!;
+  const review=creatorReviewWorksheet(sample,true,registeredEvidence(sample),undefined,undefined,true);
+  assert.equal(author.anchor.strength,strength,entry+' author');
+  assert.equal(review.groups[0].analogy?.strength,strength,entry+' reviewer');
+  const analogies=creatorReviewIssues(readCreatorChecks(verdict,review)).map(issue=>issue.key);
+  assert.deepEqual(analogies,strength==='weak'?[]:[unit.unit_id+':analogy']);
+  const actualGap=structuredClone(verdict);
+  const decision=actualGap.groups[0].checks.find(check=>check.question==='next_decision')!;
+  Object.assign(decision,{status:'fix',answer:'只能复述人物经历，说不出自己会怎样示范。'});
+  assert(creatorReviewIssues(readCreatorChecks(actualGap,review)).some(issue=>issue.key===unit.unit_id+':next_decision'));
+ }
  const selection=creatorReviewWorksheet(known,false,registeredEvidence(known),undefined,undefined,true,false,false,false,'three-layers-v2');
  const selectionVerdict=structuredClone(verdict);
  selectionVerdict.film=selectionVerdict.film.filter(check=>creatorFilmQuestions.some(name=>name===check.question));

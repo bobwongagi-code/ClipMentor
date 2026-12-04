@@ -9,7 +9,7 @@ import { readBlueprint } from '../../src/clipmentor/blueprint-lint';
 import { originalPlaybackRanges, type SourceBreakdown } from '../../src/clipmentor/source-breakdown';
 import { hasConciseFilmingChoice } from '../../src/clipmentor/teaching-selection';
 import type { ProjectDoc } from '../../src/editor/types';
-import { creatorExemplarCards, creatorExemplars, creatorJudgment, legacyCreatorExamples } from './creator-exemplar-cards';
+import { creatorExemplarCards, creatorExemplars, creatorJudgment, currentExemplarIndex, legacyCreatorExamples } from './creator-exemplar-cards';
 import { confirmedPicturePhases, confirmedTeachingDifferences } from './production-source-policy';
 
 export const creatorQualityVersion = 'creator-teaching-v1';
@@ -57,8 +57,8 @@ export function creatorAuthorInstruction(doc: ProjectDoc, decisions: readonly st
     version: rubric?'creator-teaching-v3':creatorQualityVersion, judgment: creatorJudgment,
     questions: threeLayers?teachingLayerQuestions:questionText(rubric,true),
     ...(rubric
-      ? { ...(needsExamples?{exemplar_index:[...creatorExemplars.values()].map(({id,dimension,file,payoff})=>({id,dimension,file,use:payoff}))}:{}),
-          instruction_for_examples:'先用本片证据决定本组要教什么，再从简索引择一至两条最接近的单条参考。每组只登记一条实际用到的判断。只按给出的单条 file 读取。弱锚点只供参考。'}
+      ? { ...(needsExamples?{exemplar_index:currentExemplarIndex}:{}),
+          instruction_for_examples:'选新主讲点时，换成达人自己的商品，她会怎样展示或介绍，自己的观众因此能判断什么？只交代背景的段落可以保留原声。按本片证据选定取舍后，从索引择一至两条参考，每组只登记一条实际用到的判断。按给出的单条 file 读取。弱锚点只供参考。'}
       : {cards:creatorExemplarCards.map(({title,file,use})=>({title,file,use}))}),
     ...(decisions.length ? { confirmed_decision_ids: decisions } : {}),
     ...(relationships.size ? { narration_relationships: {
