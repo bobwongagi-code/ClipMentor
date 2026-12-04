@@ -442,6 +442,14 @@ try{
    const original={...report,affected_unit_ids:[],units:report.units.map(unit=>({...unit,status:'ok' as const})),whole_film:whole,
     creator_checks:{groups:[],film:[{question:'balance' as const,status:'fix' as const,answer:'顾虑应多讲，实物应简讲'}]}};
    const repair=createTeachingRepairScope(panel,'old','criteria','blueprint',original,'selection',[],[]);
+   const {panelEndingEvidence}=await import('./production-panel-delivery');
+   const expectedPartner=panelEndingEvidence('existing_partner',['generated-card','registered-product','verified-storyboard']);
+   const withPartner=structuredClone(panel);
+   withPartner.clipMentorAnalysis!.evidence.push(expectedPartner);
+   assert.doesNotThrow(()=>assertTeachingRepairScope(repair,withPartner,true,expectedPartner));
+   assert.throws(()=>assertTeachingRepairScope(repair,withPartner,true),/不可改写原片证据/);
+   withPartner.clipMentorAnalysis!.evidence.splice(-1,1,panelEndingEvidence('existing_partner',['video','cta','metrics']));
+   assert.throws(()=>assertTeachingRepairScope(repair,withPartner,true,expectedPartner),/不可改写原片证据/);
    assert.deepEqual(repair.editable,[]);assert.deepEqual(repair.reviewUnits,[]);
    assert.throws(()=>assertTeachingRepairProgress(repair,panel,'blueprint'),/主次未改变/);
    const patch={creator_quality:{balance:'以穿衣顾虑为重'}};

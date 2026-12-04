@@ -1455,9 +1455,9 @@ export async function checkTeachingBaseline(task:ProductionTask,stage:StageConte
   ??versions.find(version=>version.effects.length)??current;
  const qualification=task.stage==='blueprint'&&qualifiedSelection&&!narrationSubject
   ?teachingSelectionQualification(source,requirementsDigest,qualifiedSelection):undefined;
- if(qualification&&qualifiedSelection&&!scope&&(!effects.length||copyOnlyRepair)){
+ if(qualification&&qualifiedSelection&&(!scope||scope.balance&&!scope.editable.length)&&(!effects.length||copyOnlyRepair)){
   const previous=approvedTeachingSelection(task,source,requirementsDigest,qualifiedSelection);
-  if(previous)return {...previous,reviewFrames:undefined};
+  if(previous&&previous.operationId!==scope?.operationId)return {...previous,reviewFrames:undefined};
  }
  if(copyOnlyRepair)throw Error('teaching_selection_review_contract_changed');
  // A saved review of the same stage and repair epoch may have used the

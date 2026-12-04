@@ -61,6 +61,23 @@ const subframe=structuredClone(doc);
 subframe.clipMentorAnalysis!.evidence.push(evidence('between two frames',[0.041,0.049]));
 subframe.clipMentorAnalysis!.source_breakdown!.segments[0].visible_evidence_ids.push('between two frames');
 assert(!firstCopyAuthor(()=>subframe,undefined,{},true).choices[0].windows.some(w=>w.seconds[0]===0.041&&w.seconds[1]===0.049));
+// A forward cut can start inside the last original segment. Sampled frames
+// support only their own instant, and must be inside the half-open playback range.
+const forwardDoc=structuredClone(doc);
+const forwardAnalysis=forwardDoc.clipMentorAnalysis!;
+const forwardUnit=forwardAnalysis.source_breakdown!.units[0];
+forwardUnit.original_source_ranges=[[0,5.1]];
+forwardAnalysis.source_breakdown!.segments[0].visible_evidence_ids=['frame-8','failed'];
+const beforeForward=firstCopyAuthor(()=>forwardDoc,undefined,{},true).choices[0];
+forwardUnit.revisit_purpose=null;
+const forward=firstCopyAuthor(()=>forwardDoc,undefined,{},true).choices[0];
+assert.deepEqual(placement(forward).slice(0,beforeForward.windows.length),placement(beforeForward));
+const cut=forward.windows.at(-1)!;
+assert.deepEqual(cut.seconds,[5.1,241/30]);
+assert(forward.after_original_choices?.includes(cut.choice));
+assert.deepEqual(firstCopyPreviewFrames(cut.seconds,30,10,true),[153,240]);
+forwardAnalysis.source_breakdown!.segments[0].visible_evidence_ids=['failed'];
+assert.equal(firstCopyAuthor(()=>forwardDoc,undefined,{},true).choices[0].after_original_choices?.length,0);
 const exportedSchema=firstCopySchemaForModel({name:'revise_clipmentor_analysis',input_schema:{type:'object',properties:{},required:['action']}},{},true,true);
 const phaseSchema=(exportedSchema.input_schema.properties!.record as {properties:{phases:{items:object}}}).properties.phases.items;
 const acceptsPhase=new Ajv({strict:false}).compile(phaseSchema);

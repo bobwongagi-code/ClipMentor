@@ -87,9 +87,9 @@ function repairSharedMaterial(doc:ProjectDoc,editBalance=false){
   closing:analysis.source_breakdown?.source_closing,film:editBalance?{...film,balance:undefined}:film});
 }
 
-function balanceEvidence(doc:ProjectDoc){
+function balanceEvidence(doc:ProjectDoc,withoutLast=false){
  const {evidence,observations,transcripts}=doc.clipMentorAnalysis!;
- return digestValue({evidence,observations,transcripts});
+ return digestValue({evidence:withoutLast?evidence.slice(0,-1):evidence,observations,transcripts});
 }
 
 function selectionWithoutBalance(doc:ProjectDoc){
@@ -175,7 +175,7 @@ export function upgradeTeachingRepairScope(scope:TeachingRepairScope,doc:Project
  return {...scope,groups:currentGroupMaterial(doc,scope.review),blueprintUnits:doc.clipMentorAnalysis!.blueprint.map(unit=>unit.unit_id)};
 }
 
-export function assertTeachingRepairScope(scope:TeachingRepairScope,doc:ProjectDoc,drafting=false){
+export function assertTeachingRepairScope(scope:TeachingRepairScope,doc:ProjectDoc,drafting=false,partnerEvidence?:NonNullable<ProjectDoc['clipMentorAnalysis']>['evidence'][number]){
  const groups=currentGroupMaterial(doc,scope.review);
  const blueprintUnits=doc.clipMentorAnalysis!.blueprint.map(unit=>unit.unit_id);
  if(groups.length!==scope.groups.length||groups.some((group,index)=>scope.groups[index]?.id!==group.id)
@@ -193,7 +193,11 @@ export function assertTeachingRepairScope(scope:TeachingRepairScope,doc:ProjectD
  }
  if(!drafting&&scope.balance?.frozenSelection&&scope.balance.frozenSelection!==selectionWithoutBalance(doc))
   throw Error('整片主次返修不可改动已通过的组、教学点或画面窗。');
- if(scope.balance&&scope.balance.basis!==balanceEvidence(doc))throw Error('整片主次返修不可改写原片证据。');
+ if(scope.balance&&scope.balance.basis!==balanceEvidence(doc)){
+  const added=doc.clipMentorAnalysis!.evidence.at(-1);
+  const binding=drafting&&partnerEvidence&&added&&digestValue(added)===digestValue(partnerEvidence);
+  if(!binding||scope.balance.basis!==balanceEvidence(doc,true))throw Error('整片主次返修不可改写原片证据。');
+ }
  if(scope.shared!==repairSharedMaterial(doc,!!scope.balance)||scope.delivery!==undefined&&scope.delivery!==digestValue(deliverySectionsFromDoc(doc)))
   throw Error('分组返修不可改动共同素材、片头或片尾。');
 }
