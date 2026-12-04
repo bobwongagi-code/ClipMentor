@@ -697,11 +697,36 @@ export function productionAuthorToolExecutor({
  };
 }
 
+/** Expand the compact author action before the ordinary editor validates its native tool arguments. */
+export function prepareMissingPartnerEnding(doc:ProjectDoc,args:Record<string,unknown>,actor:Record<string,unknown>,
+ panelScope:NonNullable<ProductionTask['input']['panelDelivery']>,voice:ProductionTask['input']['voice'],
+ picture:ReturnType<typeof panelPartnerPicture>,words:ReturnType<typeof inheritedEndingWords>){
+ const analysis=doc.clipMentorAnalysis!, unit=analysis.blueprint.at(-1)!;
+ const invalid=(error:string)=>({args,failure:{error,code:'first_copy_delivery',location:'组 '+unit.unit_id}});
+ if(args.action!=='set_picture_plan'||Object.keys(args).some(k=>!['action','narration_ms','meaning_zh'].includes(k)))return invalid('只提交已合作片尾的马来语邀请和中文大意。');
+ if(deliverySectionsFromDoc(doc).some(s=>s.section_id==='existing_partner'))return invalid('已合作片尾已经保存，请结束本次写入。');
+ if(!picture)return invalid('请先完成本片原片 Storyboard，再登记已合作片尾。');
+ const evidence=panelEndingEvidence('existing_partner',[picture.asset_id,panelScope.productAssetId,picture.layout.storyboard.asset_id]);
+ if(!analysis.evidence.some(entry=>digestValue(entry)===digestValue(evidence)))return invalid('本片的片尾图片尚未登记。');
+ const line=words.existing_partner??(typeof args.narration_ms==='string'&&args.narration_ms.trim()
+  &&typeof args.meaning_zh==='string'&&args.meaning_zh.trim()?{narration_ms:args.narration_ms,meaning_zh:args.meaning_zh,
+   caption_lines:teachingCaptionLines(args.narration_ms),labels:[]}:undefined);
+ if(!line||!voice)return invalid('请提交已合作片尾的马来语邀请和中文大意。');
+ const review=(unit as unknown as {internal_review:Record<string,unknown>}).internal_review;
+ const plan=review[String(review.current_picture_plan)] as {delivery_sections?:unknown[]};
+ const section={section_id:'existing_partner',kind:'creator_invitation',line:{...line,line_id:'delivery-existing_partner'},
+  evidence_ids:[evidence.evidence_id],picture:{...picture,description:'商品及本片原片分镜表'},voice:{provider:voice.provider,voiceId:voice.voiceId,speed:1}};
+ return {args:{action:'set_picture_plan',id:unit.unit_id,expectedRevision:analysis.revision,actor,
+  reason:'保留已存教学正文与画面，只补已合作片尾',record:{script_candidate_id:review.current_script_candidate,
+   plan_id:'picture_plan_'+randomUUID(),line_guidance:unit.line_guidance,plan:{...plan,delivery_sections:[...plan.delivery_sections??[],section]}}}};
+}
+
 /** The same service worker is used by the HTTP task and by zero-provider regression fixtures. */
 export const productionStageWorker:StageWorker=async(task,stage)=>{
  let reflowBaseline:ProjectDoc|undefined;
  let attemptedAuthorPictures:Record<string,unknown>|undefined;
  const panelDraft=isPanelBlueprintDraft(task);
+ let generatedPartnerPicture:ReturnType<typeof panelPartnerPicture>;
  let generatedPartnerEvidence:ReturnType<typeof panelEndingEvidence>|undefined;
  let repairScope=panelDraft
   ?task.repairContext?.teaching_repair_scope as TeachingRepairScope|undefined:undefined;
@@ -821,6 +846,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
    if(repairScope.balance&&task.stage!=='analysis'&&task.input.panelDelivery){
     const opened=editor.getDoc(),scope=task.input.panelDelivery;
     const picture=panelPartnerPicture(opened,scope,await currentCreatorDocument(opened));
+    generatedPartnerPicture=picture;
     if(picture)generatedPartnerEvidence=panelEndingEvidence('existing_partner',[picture.asset_id,scope.productAssetId,picture.layout.storyboard.asset_id]);
    }
    assertTeachingRepairScope(repairScope,editor.getDoc(),task.stage!=='analysis',generatedPartnerEvidence);
@@ -988,6 +1014,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
     const next=withAsset(withStoryboard,card,'clipmentor-partner-');
     const analysis=next.clipMentorAnalysis!;
     const binding=panelEndingEvidence('existing_partner',[card.id,panelScope.productAssetId,storyboard.id]);
+    generatedPartnerPicture=panelPartnerPicture(next,panelScope,await currentCreatorDocument(next));
     generatedPartnerEvidence=binding;
     if(!analysis.evidence.some(entry=>entry.evidence_id===binding.evidence_id))next.clipMentorAnalysis={...analysis,evidence:[...analysis.evidence,binding]};
     editor.context.commands.applyDoc(next);
@@ -1494,6 +1521,10 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
       const current=(unit as {internal_review?:Record<string,unknown>}).internal_review;
       return current?.current_script_candidate && current.current_picture_plan;
     });
+  if(finishPartner&&panelScope&&!generatedPartnerPicture){
+   const current=editor.getDoc();
+   generatedPartnerPicture=panelPartnerPicture(current,panelScope,await currentCreatorDocument(current));
+  }
   const partnerGoal='各组正文和现有交付段已保存。按原片完成剩余 Storyboard 行，回读后只补已合作片尾。用 set_picture_plan 交 narration_ms 和 meaning_zh；已合作邀请收到产品后按自己的风格拍摄。素材只支持已登记的用途。';
   const firstCopy=writingFirstCopy?firstCopyAuthor(editor.getDoc,requiredViews,inheritedEndings,scopedAuthorEvidence,usesListenerBrief(task)?task:undefined):undefined;
   let storyboardMenu=panelDraft&&task.stage==='blueprint'&&(!repairScope||writingFirstCopy)&&!editTargets&&!pictureOnlyRepair
@@ -1714,7 +1745,8 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
       return {args:{view:'storyboard',boardPart:'summary'}};
      }
      if(firstCopy&&name==='view_asset_frames'&&firstCopy.isWindowRequest(args))return {args};
-     if(finishPartner&&name==='revise_clipmentor_analysis')return {args};
+     if(finishPartner&&panelScope&&name==='revise_clipmentor_analysis')
+      return prepareMissingPartnerEnding(editor.getDoc(),args,taskData.actor,panelScope,task.input.voice,generatedPartnerPicture,inheritedEndings);
      if(firstCopy&&name==='revise_clipmentor_analysis')
       return firstCopy.resolve(args,id,taskData.actor,task.input.voice,referenceSelection?.resolveReferences,
        sentLessons?.find(group=>group.unit_id===firstCopy.groupId(args)));
@@ -1737,27 +1769,6 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
      return stage.effect('model',`author-${task.attempts.model}`,async()=>null).then(()=>undefined);
     },
     execute:async(name,args,id)=>{
-     if(finishPartner&&panelScope&&name==='revise_clipmentor_analysis'){
-      const doc=editor.getDoc(), analysis=doc.clipMentorAnalysis!, unit=analysis.blueprint.at(-1)!;
-      const invalid=(error:string)=>({error,code:'first_copy_delivery',unit_id:unit.unit_id});
-      if(args.action!=='set_picture_plan'||Object.keys(args).some(k=>!['action','narration_ms','meaning_zh'].includes(k)))return invalid(partnerGoal);
-      if(deliverySectionsFromDoc(doc).some(s=>s.section_id==='existing_partner'))return {ok:true,already_saved:true};
-      const picture=panelPartnerPicture(doc,panelScope,await currentCreatorDocument(doc));
-      if(!picture)return invalid('请先完成本片原片 Storyboard，再登记已合作片尾。');
-      const evidence=panelEndingEvidence('existing_partner',[picture.asset_id,panelScope.productAssetId,picture.layout.storyboard.asset_id]);
-      if(!analysis.evidence.some(entry=>digestValue(entry)===digestValue(evidence)))return invalid('本片的片尾图片尚未登记。');
-      const line=inheritedEndings.existing_partner??(typeof args.narration_ms==='string'&&args.narration_ms.trim()
-       &&typeof args.meaning_zh==='string'&&args.meaning_zh.trim()?{narration_ms:args.narration_ms,meaning_zh:args.meaning_zh,
-        caption_lines:teachingCaptionLines(args.narration_ms),labels:[]}:undefined);
-      if(!line||!task.input.voice)return invalid('请提交已合作片尾的马来语邀请和中文大意。');
-      const review=(unit as unknown as {internal_review:Record<string,unknown>}).internal_review;
-      const plan=review[String(review.current_picture_plan)] as {delivery_sections?:unknown[]};
-      const section={section_id:'existing_partner',kind:'creator_invitation',line:{...line,line_id:'delivery-existing_partner'},
-       evidence_ids:[evidence.evidence_id],picture:{...picture,description:'商品及本片原片分镜表'},voice:{provider:task.input.voice.provider,voiceId:task.input.voice.voiceId,speed:1}};
-      return executeTool(name,{action:'set_picture_plan',id:unit.unit_id,expectedRevision:analysis.revision,actor:taskData.actor,
-       reason:'保留已存教学正文与画面，只补已合作片尾',record:{script_candidate_id:review.current_script_candidate,
-        plan_id:'picture_plan_'+randomUUID(),line_guidance:unit.line_guidance,plan:{...plan,delivery_sections:[...plan.delivery_sections??[],section]}}},id);
-     }
      if(firstCopy&&name==='view_asset_frames'&&firstCopy.isWindowRequest(args))
       return firstCopy.inspectWindow(args,stage.signal);
      if(name==='edit_asset'&&Object.hasOwn(args,'storyboard_row')&&!storyboardRows)

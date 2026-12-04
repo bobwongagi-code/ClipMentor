@@ -16,6 +16,10 @@ function orderedCreatorDocument({source_sha256,rows}:CreatorStoryboardDocument):
  return {source_sha256,rows:rows.map(({source_range_seconds,source_frames,shot_ms,information_ms,visible_evidence_ids,claim_evidence_ids})=>
   ({source_range_seconds,source_frames,shot_ms,information_ms,visible_evidence_ids,claim_evidence_ids}))};
 }
+export function storyboardEvidenceInRow(evidence:readonly number[],row:readonly number[]){
+ const [start,end]=evidence;
+ return start===end ? row[0]<=start&&start<row[1] : start<end&&start<row[1]&&end>row[0];
+}
 export function validateCreatorDocument(doc:ProjectDoc,value:unknown):CreatorStoryboardDocument{
  const a=doc.clipMentorAnalysis,v=value as CreatorStoryboardDocument;
  if(!a?.source.sourceContentHash||!v||v.source_sha256!==a.source.sourceContentHash||!Array.isArray(v.rows)||!v.rows.length||v.rows.length>24)
@@ -33,7 +37,7 @@ export function validateCreatorDocument(doc:ProjectDoc,value:unknown):CreatorSto
    if(!Array.isArray(row[key])||(kind==='visible_action'&&!row[key].length)||new Set(row[key]).size!==row[key].length)throw Error('storyboard_document_evidence_missing');
    for(const id of row[key]){
     const e=a.evidence.find(e=>e.evidence_id===id),r=e?.source_range_seconds;
-    if(!e||e.kind!==kind||e.call_status==='failed'||!r||r.length!==2||!r.every(Number.isFinite)||r[1]<=range[0]||r[0]>=range[1])throw Error('storyboard_document_evidence_invalid:'+id);
+    if(!e||e.kind!==kind||e.call_status==='failed'||!r||r.length!==2||!r.every(Number.isFinite)||!storyboardEvidenceInRow(r,range))throw Error('storyboard_document_evidence_invalid:'+id);
    }
   }
   end=range[1];

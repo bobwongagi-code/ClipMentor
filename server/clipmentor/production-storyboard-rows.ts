@@ -1,7 +1,7 @@
 import Ajv from 'ajv';
 import type {AgentToolSchema} from '../../src/agent/tool-schema';
 import type {ProjectDoc} from '../../src/editor/types';
-import {creatorStoryboardFrameLimit,validateCreatorDocument,type CreatorStoryboardDocument} from './creator-storyboard-document';
+import {creatorStoryboardFrameLimit,storyboardEvidenceInRow,validateCreatorDocument,type CreatorStoryboardDocument} from './creator-storyboard-document';
 import {digestValue} from '../agent-runs/store-values';
 
 type Row = CreatorStoryboardDocument['rows'][number];
@@ -68,7 +68,7 @@ function currentRows(doc:ProjectDoc) {
   for(const item of visual){
    if(!item)continue;
    const observed=item.source_range_seconds;
-   if(!observed||observed[1]<=range[0]||observed[0]>=range[1])continue;
+   if(!observed||!storyboardEvidenceInRow(observed,range))continue;
    for(const id of item.supporting_evidence_ids){
     const frame=evidence.get(id);
     const number=frame?.source_frame;
@@ -83,7 +83,7 @@ function currentRows(doc:ProjectDoc) {
   const claims=(segment?.claim_evidence_ids??[]).flatMap(id=>{
    const item=evidence.get(id);
    const r=item?.source_range_seconds;
-   return item?.kind==='original_claim'&&item.call_status!=='failed'&&r&&r[0]<range[1]&&r[1]>range[0]?[item]:[];
+   return item?.kind==='original_claim'&&item.call_status!=='failed'&&r&&storyboardEvidenceInRow(r,range)?[item]:[];
   });
   const binding=digestValue([hash,fps,range,segment?.segment_id??null,visual,seen,claims]);
   const saved=draft?.source_sha256===hash?draft.rows?.[binding]:undefined;
