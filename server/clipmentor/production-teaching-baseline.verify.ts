@@ -53,12 +53,17 @@ import { confirmedOpeningResultsMatch,deliveryReview,type DeliverySection } from
  duplicatePlan[duplicatePlan.current_picture_plan].phases=[structuredClone(original),...midPlan.phases];
  const repeated=earlierPlayback(duplicateDoc)[last][lastLine].filter(ref=>ref.frame===15);
  assert.deepEqual(repeated.map(ref=>ref.source_unit),[opening,middle],'the same frame played twice retains both origins');
+ const requested=new Set([15]);
+ assert(earlierPlayback(doc,requested)[last][lastLine].some(ref=>ref.source_unit===opening&&ref.frame===15));
  original.source_asset_id='different-asset';
+ assert(!earlierPlayback(doc,requested)[last][lastLine].some(ref=>ref.source_unit===opening));
  assert(!earlierPlayback(doc)[last][lastLine].some(option=>option.source_unit===opening),'a matching time in a different asset cannot be cited');
  original.source_asset_id=analysis.source.asset_id;
  original.source_range_seconds=[0,0.25];
  assert(!earlierPlayback(doc)[last][lastLine].some(option=>option.source_unit===opening&&option.seconds>=0.25),'a registered but unplayed frame cannot cross groups');
+ assert(!earlierPlayback(doc,requested)[last][lastLine].some(ref=>ref.source_unit===opening),'a saved frame outside the cut stays out of the menu');
  groups.reverse();
+ assert(!earlierPlayback(doc,requested)[last][lastLine].some(ref=>ref.source_unit),'the expanded lookup respects actual edit order');
  assert(Object.values(earlierPlayback(doc)[last]).flat().every(option=>!option.source_unit),'later playback cannot supply an earlier citation');
 }
 
@@ -1702,6 +1707,48 @@ try{
     assert.doesNotThrow(()=>amend([{...update,earlier_citations:[{...citation,choice:2}]}]));
     Object.assign(boundary,{source_choices:[[1,1],[1]],earlier_citations:[{...citation,choice:2,source_unit:'forged'}]});
     assert.equal(read()[2].earlier_citations?.[0].source_unit,'earlier-group','the chosen frame owns its group');
+    const saved=validateTeachingBaselineReview(raw,callback,true,true,false,paired);
+    const reread=(report=saved,images=paired)=>validateTeachingBaselineReview(report,callback,true,true,false,images,{forUnit:()=>true});
+    const sourceOf=(report:typeof saved)=>report.creator_checks!.groups[0].checks[2];
+    const original=sourceOf(saved);
+    menu.reverse();
+    assert.deepEqual(sourceOf(reread()).earlier_citations,[{...original.earlier_citations![0],choice:1}]);
+    const withoutCurrent=sourceOf(reread(saved,[frame]));
+    assert.equal(withoutCurrent.status,'unresolved','a real earlier frame cannot supply the current action');
+    const wanted=menu.shift()!;
+    menu.push({...wanted,source_unit:'another-group'});
+    const cut=reread(),open=sourceOf(cut);
+    assert.equal(open.status,'unresolved');
+    assert.equal(open.line_id,wrongId);
+    assert.deepEqual(open.source_locations,original.source_locations!.slice(0,2));
+    assert.deepEqual(open.source_choices,[1,1,null]);
+    assert.deepEqual(reread(cut),cut,'reopening preserves every unaffected sentence and its verdict');
+    const frozen={forUnit:()=>false,amendment:{prior:cut.creator_checks,targets:pending,crossGroup:true}};
+    menu.pop();
+    menu.push(wanted);
+    const attempted=structuredClone(raw);
+    Object.assign(attempted.creator_checks.groups[0].checks[2],{line_id:wrongId,source_choices:[[999,999],[1]]});
+    const amended=validateTeachingBaselineReview(attempted,callback,true,true,false,paired,frozen);
+    assert.deepEqual(sourceOf(amended).source_locations,original.source_locations,'a scoped answer cannot rewrite a checked sibling');
+
+    const twoOpen=structuredClone(cut);
+    Object.assign(sourceOf(twoOpen),{source_choices:[null,1,null],source_locations:[original.source_locations![1]]});
+    const partial=validateTeachingBaselineReview(attempted,callback,true,true,false,paired,
+     {...frozen,amendment:{...frozen.amendment,prior:twoOpen.creator_checks}});
+    assert.equal(sourceOf(partial).status,'unresolved');
+    assert.equal(sourceOf(partial).line_id,goodId,'a targeted recheck cannot clear a second open sentence');
+    assert.deepEqual(sourceOf(partial).source_choices,[null,1,1]);
+    assert.deepEqual(reread(partial),partial);
+    const identical=structuredClone(callback);
+    const duplicated=identical.creatorWorksheet!.copy![0].lines.find(line=>line.id===goodId)!;
+    const repeatedWords=original.source_locations![1].sentence;
+    duplicated.narration=repeatedWords+' '+repeatedWords;
+    assert.deepEqual(validateTeachingBaselineReview(partial,identical,true,true,false,paired,{forUnit:()=>true}).creator_checks
+     ?.groups[0].checks[2].source_choices,[null,1,1],'identical spoken words cannot give the pending slot its sibling’s source');
+
+    // A model submission selects only a menu entry, even if it also supplies plausible host fields.
+    Object.assign(boundary,{earlier_citations:[{...citation,choice:2,source_unit:'different-group',frame:20}]});
+    assert.equal(read()[2].earlier_citations?.[0].frame,wanted.frame);
     Object.assign(boundary,{source_choices:[[1,1],[null]]});
     assert.equal(read()[2].status,'unresolved','cross-group evidence cannot substitute for current action');
     Object.assign(boundary,{source_choices:[[1,1],[1]],earlier_citations:[{...citation,choice:2,quote:'not in this sentence'}]});

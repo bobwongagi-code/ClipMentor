@@ -1,4 +1,4 @@
-import type {PlayedReference} from './production-review-evidence';
+import {earlierPlayback,type PlayedReference} from './production-review-evidence';
 import {creatorTeachingLines,teachingLineMirrorMatches} from '../../src/clipmentor/teaching-line-binding';
 import {teachingVisualWindows} from '../../src/clipmentor/teaching-source-evidence';
 import {groupTeachingLayers,hasReaderDecision,teachingLayerQuestions,teachingLayerOrder} from '../../src/clipmentor/teaching-layers';
@@ -570,9 +570,153 @@ function readCriteria<Q extends string>(value: unknown, questions: readonly Q[],
   });
 }
 
+function sentenceChoices(selections: unknown, options: EditLine[]) {
+  let selected = Array.isArray(selections) ? selections : [];
+  if (selected.some(Array.isArray)) {
+    const rows = selected;
+    const matchesLines = rows.length === options.length && options.every((line, index) =>
+      Array.isArray(rows[index]) && rows[index].length === line.sentences.length);
+    selected = matchesLines ? rows.flat() : [];
+  }
+  return selected;
+}
+
+function readBoundaryChoices(submitted: Row, boundary: Criterion<string>, options: EditLine[]) {
+  const invalid = () => Error('creator_review_criteria_invalid');
+  const sentences=options.flatMap(line=>line.sentences.map((sentence,index)=>({...line,sentence,ordinal:index+1})));
+  const selected = sentenceChoices(submitted.source_choices, options);
+  const citations=submitted?.earlier_citations;
+  if(citations!==undefined){
+    if(!Array.isArray(citations))throw invalid();
+    boundary.earlier_citations=citations.map(c=>{
+      const line=options.find(line=>line.line_id===c?.line_id);
+      const frame=line?.earlier?.[c?.choice-1];
+      const sentence=line?.sentences[c?.sentence-1];
+      if(!line||!frame||!sentence||!Number.isSafeInteger(c.sentence)||!Number.isSafeInteger(c.choice)
+        ||typeof c.quote!=='string'||!c.quote.trim()||!sentence.includes(c.quote)
+        ||(c.only_earlier===true&&sentence.trim()!==c.quote.trim()))throw invalid();
+      return {line_id:line.line_id,sentence:c.sentence,quote:c.quote,choice:c.choice,frame:frame.frame,...(frame.source_unit?{source_unit:frame.source_unit}:{}),
+        ...(c.only_earlier===true?{only_earlier:true as const}:{})};
+    });
+  }
+  const locations=sentences.map(({line_id,sentence,ordinal,choices,earlier},index)=>{
+    const choice=selected[index];
+    const prior=boundary.earlier_citations?.filter(c=>c.line_id===line_id&&c.sentence===ordinal);
+    if(choice===null&&prior?.length===1&&prior[0].only_earlier){
+      const seconds=earlier![prior[0].choice-1].seconds;
+      return {line_id,sentence,kind:'picture' as const,range:[seconds,seconds] as const};
+    }
+    if(!Number.isSafeInteger(choice)||choice<1||choice>choices.length||prior?.some(c=>c.only_earlier))return;
+    const {kind,range}=choices[choice-1];
+    if(prior?.length&&kind!=='picture')return;
+    return {line_id,sentence,kind,range};
+  });
+  const missing=locations.findIndex(location=>!location);
+  if(missing>=0||selected.length!==sentences.length||!sentences.length){
+    boundary.status='unresolved';
+    if(missing>=0)boundary.line_id=sentences[missing].line_id;
+    boundary.answer=missing>=0?'这句口播的原片位置还需核对。'+sentences[missing].sentence.slice(0,400):'这组口播的原片位置还未逐句核实。';
+    delete boundary.earlier_citations;
+  }else{
+    boundary.source_choices=[...selected];
+    boundary.source_locations=locations.filter(location=>location!==undefined);
+  }
+}
+
+export type SavedBoundaryEvidence = {
+  forUnit: (unit: string) => boolean;
+  project?: ProjectDoc;
+  amendment?: {prior?: CreatorChecks; targets: readonly {unit_id:string;question:string}[]; crossGroup: boolean};
+};
+
+// A receipt's menu numbers belong to its original request. Re-resolve its actual
+// frames and sentence sources in the current cut before carrying the verdict over.
+function restoreCallbackEvidence(saved: Criterion<string>, boundary: Criterion<string>, lines: EditLine[], unit: string, project?: ProjectDoc,
+  amendment?: {raw: Row; crossGroup: boolean}) {
+  const citations = saved.earlier_citations ?? [];
+  // Widening a shot can change its representative thumbnail while the cited frame still plays.
+  const absent = citations.filter(ref => !lines.find(line => line.line_id === ref.line_id)?.earlier
+    ?.some(frame => frame.source_unit === ref.source_unit && frame.frame === ref.frame));
+  const extras = project && absent.length ? earlierPlayback(project, new Set(absent.map(ref => ref.frame)))[unit] : undefined;
+  const retained: NonNullable<typeof saved.earlier_citations> = [];
+  const locations: NonNullable<typeof saved.source_locations> = [];
+  const choices: Array<number | null> = [];
+  const previous = [...(saved.source_locations ?? [])];
+  const consumed = new Set<typeof citations[number]>();
+  let missing: {line: string; sentence: string} | undefined;
+  let amended = false;
+  const rawChoices = amendment && sentenceChoices(amendment.raw.source_choices, lines);
+
+  for (const line of lines) {
+    const menu = extras?.[line.line_id]?.length ? [...(line.earlier ?? []), ...extras[line.line_id]] : line.earlier;
+    for (const [index, sentence] of line.sentences.entries()) {
+      const matches = citations.filter(ref => ref.line_id === line.line_id && ref.sentence === index + 1);
+      const resolved: typeof retained = [];
+      for (const ref of matches) {
+        consumed.add(ref);
+        const position = menu?.findIndex(frame => frame.source_unit === ref.source_unit && frame.frame === ref.frame) ?? -1;
+        if (position >= 0 && ref.quote?.trim() && sentence.includes(ref.quote)
+          && (!ref.only_earlier || sentence.trim() === ref.quote.trim())) {
+          resolved.push({...ref, choice: position + 1});
+        }
+      }
+      const oldChoice = saved.source_choices?.[choices.length];
+      // Partial receipts keep a null slot for the unverified sentence, even if the next sentence has identical words.
+      const hasLocation = oldChoice != null || matches.some(ref => ref.only_earlier);
+      const sourceIndex = !hasLocation ? -1 : previous.findIndex(item => item.line_id === line.line_id && item.sentence === sentence);
+      const location = sourceIndex < 0 ? undefined : previous.splice(sourceIndex, 1)[0];
+      // Only the first open sentence on the named line belongs to this amendment.
+      // All other sentences keep their saved sources, even if the reply resubmits the group.
+      if (amendment && !hasLocation && !amended && line.line_id === boundary.line_id && boundary.status === 'ok') {
+        amended = true;
+        const submitted = amendment.raw.earlier_citations;
+        if (submitted !== undefined && !Array.isArray(submitted)) throw Error('creator_review_criteria_invalid');
+        const cited = (submitted ?? []).filter((ref: Row) => ref?.line_id === line.line_id && ref.sentence === index + 1);
+        const fresh = {...boundary};
+        readBoundaryChoices({source_choices:[rawChoices![choices.length]], earlier_citations:cited.map((ref: Row)=>({...ref,sentence:1}))},
+          fresh, [{...line,sentences:[sentence]}]);
+        if (fresh.status === 'ok' && amendment.crossGroup && !fresh.earlier_citations?.some(ref => ref.source_unit)) {
+          throw Error('通过跨组回指复核需要选出本句实际引用的前组原片');
+        }
+        if (fresh.status === 'ok') {
+          choices.push(fresh.source_choices![0]);
+          locations.push(fresh.source_locations![0]);
+          retained.push(...(fresh.earlier_citations ?? []).map(ref=>({...ref,sentence:index+1})));
+          continue;
+        }
+      }
+      const retrospective = resolved.length === 1 && resolved[0].only_earlier;
+      const sameLocation = (option: BoundarySourceOption | undefined) => !!location && option?.kind === location.kind
+        && option.range[0] === location.range[0] && option.range[1] === location.range[1];
+      const position = oldChoice && sameLocation(line.choices[oldChoice - 1]) ? oldChoice - 1 : line.choices.findIndex(sameLocation);
+      if (!location || resolved.length !== matches.length
+        || (!retrospective && (position < 0 || (matches.length > 0 && location.kind !== 'picture')))) {
+        missing ??= {line: line.line_id, sentence};
+        choices.push(null);
+        continue;
+      }
+      retained.push(...resolved);
+      locations.push(location);
+      choices.push(retrospective ? null : position + 1);
+    }
+  }
+  if (amendment && !amended && boundary.status === 'ok') throw Error('teaching_evidence_recheck_scope_invalid');
+  // A deleted or split sentence must not silently discard its original citation.
+  const orphan = citations.find(ref => !consumed.has(ref));
+  if (orphan) missing ??= {line: orphan.line_id, sentence: orphan.quote};
+  if (missing && boundary.status === 'ok') {
+    boundary.status = 'unresolved';
+    boundary.line_id = missing.line;
+    boundary.answer = '这句口播的原片位置还需核对。' + missing.sentence.slice(0, 400);
+  }
+  boundary.source_choices = choices;
+  boundary.source_locations = locations;
+  boundary.earlier_citations = retained;
+}
+
 export function readCreatorChecks(value: unknown, input: ReturnType<typeof creatorReviewWorksheet>,
  boundaryOptions?:Array<{unit_id:string;lines:EditLine[]}>,
- selectionAlreadyRejected=false): CreatorChecks {
+ selectionAlreadyRejected=false, savedEvidence?: SavedBoundaryEvidence): CreatorChecks {
   const invalid = () => Error('creator_review_criteria_invalid');
   if (!row(value) || !Array.isArray(value.groups) || value.groups.length !== input.groups.length) throw invalid();
   const groups = value.groups;
@@ -606,56 +750,22 @@ export function readCreatorChecks(value: unknown, input: ReturnType<typeof creat
       }
       const checks = readCriteria(answers, questions.group,input.threeLayers?copy?.lines:undefined,input.layerVersion==='three-layers-v2');
       const boundary=checks.find(check=>check.question==='evidence_boundary');
-      if(input.layerVersion==='three-layers-v2'&&copy?.lines.length&&boundary?.status==='ok'){
-        const options=boundaryOptions?.find(group=>group.unit_id===unit_id)?.lines;
-        const submitted=Array.isArray(item.checks)?item.checks.find(check=>row(check)&&check.question==='evidence_boundary'):undefined;
-        const selections=submitted?.source_choices;
-        if(!options||options.length!==copy.lines.length||options.some((line,index)=>line.line_id!==copy.lines[index].id))
-          throw invalid();
-        const sentences=options.flatMap(line=>line.sentences.map((sentence,index)=>({...line,sentence,ordinal:index+1})));
-        let selected = Array.isArray(selections) ? selections : [];
-        if (selected.some(Array.isArray)) {
-          const rows = selected;
-          const matchesLines = rows.length === options.length && options.every((line, index) =>
-            Array.isArray(rows[index]) && rows[index].length === line.sentences.length);
-          selected = matchesLines ? rows.flat() : [];
-        }
-        const citations=submitted?.earlier_citations;
-        if(citations!==undefined){
-          if(!Array.isArray(citations))throw invalid();
-          boundary.earlier_citations=citations.map(c=>{
-            const line=options.find(line=>line.line_id===c?.line_id);
-            const frame=line?.earlier?.[c?.choice-1];
-            const sentence=line?.sentences[c?.sentence-1];
-            if(!line||!frame||!sentence||!Number.isSafeInteger(c.sentence)||!Number.isSafeInteger(c.choice)
-              ||typeof c.quote!=='string'||!c.quote.trim()||!sentence.includes(c.quote)
-              ||(c.only_earlier===true&&sentence.trim()!==c.quote.trim()))throw invalid();
-            return {line_id:line.line_id,sentence:c.sentence,quote:c.quote,choice:c.choice,frame:frame.frame,...(frame.source_unit?{source_unit:frame.source_unit}:{}),
-              ...(c.only_earlier===true?{only_earlier:true as const}:{})};
-          });
-        }
-        const locations=sentences.map(({line_id,sentence,ordinal,choices,earlier},index)=>{
-          const choice=selected[index];
-          const prior=boundary.earlier_citations?.filter(c=>c.line_id===line_id&&c.sentence===ordinal);
-          if(choice===null&&prior?.length===1&&prior[0].only_earlier){
-            const seconds=earlier![prior[0].choice-1].seconds;
-            return {line_id,sentence,kind:'picture' as const,range:[seconds,seconds] as const};
-          }
-          if(!Number.isSafeInteger(choice)||choice<1||choice>choices.length||prior?.some(c=>c.only_earlier))return;
-          const {kind,range}=choices[choice-1];
-          if(prior?.length&&kind!=='picture')return;
-          return {line_id,sentence,kind,range};
-        });
-        const missing=locations.findIndex(location=>!location);
-        if(missing>=0||selected.length!==sentences.length||!sentences.length){
-          boundary.status='unresolved';
-          if(missing>=0)boundary.line_id=sentences[missing].line_id;
-          boundary.answer=missing>=0?'这句口播的原片位置还需核对。'+sentences[missing].sentence.slice(0,400):'这组口播的原片位置还未逐句核实。';
-          delete boundary.earlier_citations;
-        }else{
-          boundary.source_choices=[...selected];
-          boundary.source_locations=locations.filter(location=>location!==undefined);
-        }
+      const submitted = Array.isArray(answers) ? answers.find(check => check?.question === 'evidence_boundary') : undefined;
+      const amendment = savedEvidence?.amendment;
+      const prior = amendment?.targets.some(target => target.unit_id === unit_id && target.question === 'evidence_boundary')
+        ? amendment.prior?.groups.find(group=>group.unit_id===unit_id)?.checks.find(check=>check.question==='evidence_boundary') : undefined;
+      // Older unresolved receipts have no individually approved sentence to carry forward.
+      const partial = prior?.source_locations && prior.source_choices ? prior : undefined;
+      const savedCallback = savedEvidence?.forUnit(unit_id) && Array.isArray(submitted?.earlier_citations)
+        && (submitted.earlier_citations.length > 0 || Array.isArray(submitted.source_locations));
+      if (input.layerVersion === 'three-layers-v2' && copy?.lines.length && boundary
+        && (boundary.status === 'ok' || savedCallback || partial)) {
+        const options = boundaryOptions?.find(group => group.unit_id === unit_id)?.lines;
+        if (!options || options.length !== copy.lines.length || options.some((line, index) => line.line_id !== copy.lines[index].id)) throw invalid();
+        if (partial) restoreCallbackEvidence(partial, boundary, options, unit_id, savedEvidence?.project,
+          {raw:submitted, crossGroup:amendment!.crossGroup});
+        else if (savedCallback) restoreCallbackEvidence(submitted, boundary, options, unit_id, savedEvidence?.project);
+        else readBoundaryChoices(submitted, boundary, options);
       }
       const verdict = item.analogy;
       if (!row(verdict) || !creatorAnswer(verdict.answer)

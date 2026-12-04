@@ -10,13 +10,13 @@ export const earlierInstruction='source_choices 仍逐句选本行 choices，当
 
 export type PlayedReference={evidence_id:string;frame:number;seconds:number;description:string;source_unit?:string};
 export type PlayedLines=Record<string,Record<string,PlayedReference[]>>;
-export function earlierPlayback(doc:ProjectDoc):PlayedLines {
+export function earlierPlayback(doc:ProjectDoc, requestedFrames?:ReadonlySet<number>):PlayedLines {
  const analysis=doc.clipMentorAnalysis;
  const breakdown=analysis?.source_breakdown;
  if(!analysis||!breakdown)return {};
  const visible=teachingSourceEvidence(analysis).filter(item=>item.kind==='visible_action');
  const byId=new Map(analysis.evidence.map(item=>[item.evidence_id,item]));
- const frames=teachingVisualWindows(analysis,visible);
+ const frames=requestedFrames?undefined:teachingVisualWindows(analysis,visible);
  const segments=new Map(breakdown.segments.map(s=>[s.segment_id,s]));
  const blueprint=readBlueprint(doc);
  const spoken=new Map(blueprint.lines.map(line=>[line.id,line.raw]));
@@ -57,18 +57,24 @@ export function earlierPlayback(doc:ProjectDoc):PlayedLines {
     const displayed=(seconds:number)=>seconds>=shown[0]&&(shown[0]===shown[1]?seconds===shown[1]:seconds<shown[1]);
     for(const item of visible){
      if(!segment.visible_evidence_ids.includes(item.id))continue;
-     const overlap=teachingWindowIntersection(shown,item.range);
-     const supporting=byId.get(item.id)?.supporting_evidence_ids??[];
-     const times=supporting.flatMap(id=>{
-      const range=frames.get(id);
-      return byId.get(id)?.kind==='source_frame'&&range&&displayed(range[0])
-       &&range[0]>=item.range[0]&&range[0]<=item.range[1]?[range[0]]:[];
-     });
-     const cue=times.length?Math.min(...times):overlap?.[0];
-     if(cue===undefined)continue;
-     const frame=Math.max(0,Math.ceil(cue*analysis.source.fps-1e-8));
-     const seconds=frame/analysis.source.fps;
-     if(displayed(seconds)&&seconds>=item.range[0]&&seconds<=item.range[1]){
+     let candidates: Iterable<number>;
+     if(requestedFrames) {
+      candidates=requestedFrames;
+     } else {
+      const overlap=teachingWindowIntersection(shown,item.range);
+      const supporting=byId.get(item.id)?.supporting_evidence_ids??[];
+      const times=supporting.flatMap(id=>{
+       const range=frames?.get(id);
+       return byId.get(id)?.kind==='source_frame'&&range&&displayed(range[0])
+        &&range[0]>=item.range[0]&&range[0]<=item.range[1]?[range[0]]:[];
+      });
+      const cue=times.length?Math.min(...times):overlap?.[0];
+      if(cue===undefined)continue;
+      candidates=[Math.max(0,Math.ceil(cue*analysis.source.fps-1e-8))];
+     }
+     for(const frame of candidates){
+      const seconds=frame/analysis.source.fps;
+      if(!displayed(seconds)||seconds<item.range[0]||seconds>item.range[1])continue;
       const key=item.id+':'+frame;
       const ref={evidence_id:item.id,frame,seconds,description:item.text};
       seen.set(key,ref);

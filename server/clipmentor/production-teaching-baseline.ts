@@ -7,7 +7,7 @@ import {inheritedEndingWords} from './production-ending-copy';
 import {type SpokenReadingSource,readingSources,recoverReadingSources,spokenReviewGroups,spokenReaderDigest,readSpokenGroups,editorSpokenReadback,spokenTeachingComparison,spokenComparisonInstruction,editorialComparisonInstruction,replayEditingInstruction,groupReplayEditingInstruction,spokenEndingInstruction} from './production-spoken-readback';
 import {usesCreatorRubric,usesThreeTeachingLayers,usesBoundTeachingWindows,usesReplayEditing} from './production-generation';
 import {supplementalWholeFilmFinding} from '../../shared/clipmentor-review-feedback';
-import {filmPriorityInstruction,creatorAnalogyEvidenceIssues,creatorBlueprintFacts,assertEditorMarkKinds,retainListenerCues,creatorSpokenSentences,creatorSpokenParts,creatorNarrationRelationships,creatorRelationshipGaps,creatorRubricFindings,creatorReviewWorksheet,reviewWorksheetQuestions,readCreatorChecks,creatorReviewIssues,hasBoundCreatorRejection,type BoundarySourceOption,type CreatorChecks} from './production-creator-quality';
+import {filmPriorityInstruction,creatorAnalogyEvidenceIssues,creatorBlueprintFacts,assertEditorMarkKinds,retainListenerCues,creatorSpokenSentences,creatorSpokenParts,creatorNarrationRelationships,creatorRelationshipGaps,creatorRubricFindings,creatorReviewWorksheet,reviewWorksheetQuestions,readCreatorChecks,creatorReviewIssues,hasBoundCreatorRejection,type BoundarySourceOption,type SavedBoundaryEvidence,type CreatorChecks} from './production-creator-quality';
 import {productionWorkDeadline} from './production-shared-clock';
 import type { ProjectDoc } from '../../src/editor/types';
 import type { SourceBreakdown } from '../../src/clipmentor/source-breakdown';
@@ -488,7 +488,7 @@ export function panelNarrationPublication(doc:ProjectDoc,task:ProductionTask,dig
   &&(!row(receipt.visualBinding)||receipt.visualBinding.revision!==task.projectRevision))
   throw Error('human_blueprint_picture_receipt_missing');
  const frames=row(receipt.visualBinding)&&Array.isArray(receipt.visualBinding.frames)?receipt.visualBinding.frames:[];
- const creatorChecks=worksheet?readCreatorChecks(receipt.review.creator_checks,worksheet,boundarySourceOptions(source,frames)):undefined;
+ const creatorChecks=worksheet?readCreatorChecks(receipt.review.creator_checks,worksheet,boundarySourceOptions(source,frames),false,{forUnit:()=>true,project:doc}):undefined;
  if(worksheet?.questions.teaching_readback)
   verifyTeachingReadbackPictures(creatorChecks,frames,worksheet.threeLayers);
  const reviewedUnits=receipt.review.units;
@@ -967,7 +967,7 @@ function corroborateCreatorConclusion(checks:CreatorChecks,answers:NarrationDeci
  }
 }
 
-export function validateTeachingBaselineReview(input: unknown, source: BaselineSource, requireNarrationCriterion=true,visualReview=false,requireDeclaredScope=false,frames:readonly SubmittedTeachingFrame[]=[]): BaselineReview {
+export function validateTeachingBaselineReview(input: unknown, source: BaselineSource, requireNarrationCriterion=true,visualReview=false,requireDeclaredScope=false,frames:readonly SubmittedTeachingFrame[]=[],savedEvidence?: SavedBoundaryEvidence): BaselineReview {
  if(row(input)&&!Array.isArray(input.units)&&['fix','unresolved'].includes(String(input.status)))throw Error('teaching_baseline_review_invalid: '+unlocatedTeachingRepair);
  if(row(input)&&row(input.whole_film)&&['fix','unresolved'].includes(String(input.whole_film.status))
   &&(!Array.isArray(input.whole_film.affected_unit_ids)||!input.whole_film.affected_unit_ids.length))
@@ -990,7 +990,7 @@ export function validateTeachingBaselineReview(input: unknown, source: BaselineS
  const decisions = value.units;
  const confirmed=readConfirmedTeachingChecks(value.confirmed_teaching_checks,source,requireDeclaredScope);
  const whole_film=source.pointReview?readWholeFilmDecision(value.whole_film,source,requireDeclaredScope):undefined;
- const layerChecks=source.creatorWorksheet?.threeLayers?readCreatorChecks(value.creator_checks,source.creatorWorksheet,boundarySourceOptions(source,frames)):undefined;
+ const layerChecks=source.creatorWorksheet?.threeLayers?readCreatorChecks(value.creator_checks,source.creatorWorksheet,boundarySourceOptions(source,frames),false,savedEvidence):undefined;
  if(source.copyEvidence&&layerChecks){
   const requirements=source.requirements.flatMap(item=>typeof item==='string'?[item]:row(item)&&typeof item.quote==='string'?[item.quote]:[]);
   const directions=[source.task,source.objective,source.feedback?.text,...Object.values(source.endingRequest??{}),...requirements]
@@ -1418,7 +1418,7 @@ export function mergeTargetReview(raw:unknown,source:BaselineSource,target:Basel
 }
 
 export async function checkTeachingBaseline(task:ProductionTask,stage:StageContext,source:BaselineSource,requirementsDigest?:string,qualifiedSelection?:string,
- visuals?:{revision:string;frames:Awaited<ReturnType<typeof blueprintReviewPictures>>;loadUnits?:(ids:readonly string[])=>ReturnType<typeof blueprintReviewPictures>;sampleEarlier?:(frames:number[])=>ReturnType<typeof blueprintSourceSample>},repairScope?:TeachingRepairScope) {
+ visuals?:{revision:string;frames:Awaited<ReturnType<typeof blueprintReviewPictures>>;loadUnits?:(ids:readonly string[])=>ReturnType<typeof blueprintReviewPictures>;sampleEarlier?:(frames:number[])=>ReturnType<typeof blueprintSourceSample>},repairScope?:TeachingRepairScope,project?:ProjectDoc) {
  const copyOnlyRepair=task.stage==='blueprint'&&repairScope?.stage==='copy_review';
  const scope=copyOnlyRepair?undefined:repairScope;
  const modelSource=scope?reviewTargetSource(source,scope):source;
@@ -1511,7 +1511,7 @@ export async function checkTeachingBaseline(task:ProductionTask,stage:StageConte
   const result=effect?.result;
   if(!effect||!row(result)||result.runId!==effect.operationId||result.digest!==digest
    ||result.narrationSubject!==narrationSubject||digestValue(result.visualBinding)!==digestValue(binding))return;
-  const review=validateTeachingBaselineReview(result.review,previous,true,true,false,binding.frames);
+  const review=validateTeachingBaselineReview(result.review,previous,true,true,false,binding.frames,{forUnit:()=>true,project});
   const eligible=previouslyHadEarlier?copyEvidence.earlier:sameGroupPlayback(copyEvidence.earlier);
   const targets=evidenceRecheckTargets(review,eligible).filter(t=>!previouslyHadEarlier||
    (selected?.previousReview===result.runId&&matchesRequest({previousReview:result.runId,recheckItems:[t]})
@@ -1553,7 +1553,7 @@ export async function checkTeachingBaseline(task:ProductionTask,stage:StageConte
  const read = (value:unknown,operationId:string) => {
   if (!row(value) || value.digest!==digest || value.runId!==operationId) throw Error('teaching_baseline_receipt_binding_mismatch');
   readVisualBinding(value);
-  const review=validateBoundReview(value.review);
+  const review=validateBoundReview(value.review,false,{forUnit:()=>true,project});
   // Only the host writes these links after validating a model verdict.
   const sources=row(value.review)?value.review.spokenReadingSources:undefined;
   if(Array.isArray(sources))review.spokenReadingSources=sources.filter((item):item is SpokenReadingSource=>
@@ -1564,19 +1564,24 @@ export async function checkTeachingBaseline(task:ProductionTask,stage:StageConte
   }
   return review;
  };
- const validateBoundReview=(value:unknown,requireDeclaredScope=false)=>{
-  const review=validateTeachingBaselineReview(value,source,requireCriterion,!!visuals,requireDeclaredScope,visualBinding?.frames);
+ const validateBoundReview=(value:unknown,requireDeclaredScope=false,savedEvidence?: SavedBoundaryEvidence)=>{
+  const review=validateTeachingBaselineReview(value,source,requireCriterion,!!visuals,requireDeclaredScope,visualBinding?.frames,savedEvidence);
   if(source.creatorWorksheet?.questions.teaching_readback)
    verifyTeachingReadbackPictures(review.creator_checks,visualBinding?.frames,source.creatorWorksheet.threeLayers);
   return review;
  };
  const validateOriginal=(value:unknown,requireDeclaredScope=false)=>{
-  if(amendment)return validateBoundReview(mergeEvidenceRecheck(amendment.review,amendment.targets,value,
-   new Map(source.creatorWorksheet?.copy?.map(g=>[g.unit_id,g.conclusion])),amendment.previouslyHadEarlier?copyEvidence?.earlier:undefined));
+  if(amendment){
+   const merged=mergeEvidenceRecheck(amendment.review,amendment.targets,value,
+    new Map(source.creatorWorksheet?.copy?.map(g=>[g.unit_id,g.conclusion])),amendment.previouslyHadEarlier?copyEvidence?.earlier:undefined);
+   return validateBoundReview(merged,false,
+    {forUnit:unit=>!amendment.targets.some(target=>target.unit_id===unit&&target.question==='evidence_boundary'),project,
+     amendment:{prior:amendment.review.creator_checks,targets:amendment.targets,crossGroup:amendment.previouslyHadEarlier}});
+  }
   if(modelSource.creatorWorksheet?.replayEditing)assertEditorMarkKinds(value);
   return validateBoundReview(scope
   ?mergeTargetReview(value,source,modelSource,scope,visualBinding?.frames?.filter(frame=>scope.reviewUnits.includes(frame.unit)).length??0,requireDeclaredScope)
-  :value,requireDeclaredScope&&!scope);
+  :value,requireDeclaredScope&&!scope,scope?{forUnit:unit=>!scope.reviewUnits.includes(unit),project}:undefined);
  };
  const declaredSubmission=!!modelSource.confirmedDecisions?.length&&!modelSource.confirmedGroups;
  const readOriginal=async(operationId:string)=>{
