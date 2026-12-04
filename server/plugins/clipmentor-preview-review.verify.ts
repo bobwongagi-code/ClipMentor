@@ -54,7 +54,7 @@ const testDoc=structuredClone(saved.cases[0].doc) as unknown as ProjectDoc;
 const ctx={getDoc:()=>testDoc,getProjectId:()=> 'project-a',getAgentRunId:()=> 'agent-run-test'} as AgentContext;
 try {
   const b=body();
-  assert.equal((await previewBridge(b,deps)).status,'completed');assert.equal(calls,1);
+  assert.equal((await previewBridge(b,{...deps,readProject:async()=>{throw Error('A new operation for an old task must not activate speech measurement');}})).status,'completed');assert.equal(calls,1);
   assert.equal((await previewBridge(b,deps)).requestsSent,0);assert.equal(calls,1,'same operation cannot send a second call');
   assert.equal((await previewBridge({action:'read',operationId:b.operationId,projectId:'project-a'},deps)).status,'completed');
   await assert.rejects(previewBridge({...b,input:{...input,duration_seconds:11}},deps));assert.equal(calls,1);

@@ -506,6 +506,9 @@ try{
   salesAssetId:allSections[0].picture.asset_id,ctaAssetId:allSections[1].picture.asset_id,ctaAssetHash:allSections[1].picture.sha256};
  const confirmationParent={...structuredClone(panelTask),status:'blocked' as const,error:'original HTTP 502',attempts:{...panelTask.attempts,model:7,review:8},
   input:{...panelTask.input,brief:'只补指定句，禁止新增配音、剪辑或渲染。',sourceAssetId:full.clipMentorAnalysis!.source.asset_id,panelDelivery:suppliedScope,voice:{provider:'minimax',voiceId:'Malay_female_1_v1'},budget:{...panelTask.input.budget,model:20,review:8}}};
+ const frozenClaims={'U-3':[{kind:'reference',quote:'yang dipakai semalam',line_id:'U3-L1'}]};
+ confirmationParent.completed.blueprint={at:Date.now(),artifact:{...confirmationParent.completed.blueprint?.artifact,approved_claims:frozenClaims}};
+ delete confirmationParent.completed.copy_review;
  const variantHandoff=await import('../clipmentor/handoff');
  await variantHandoff.registerHandoff({projectId:panelTask.projectId,expectedProjectRevision:sourceSnapshot.revision,previousDigest:null,brief:{
   version:1,briefId:'variant-source-requirements',revision:1,mode:'collaborative',phase:'planning',planner:'external_codex',executor:'builtin_agent',
@@ -523,6 +526,7 @@ try{
  assert(firstChild);assert.equal(firstChild.status,'awaiting_blueprint','first persisted child must not auto-launch source analysis');assert.equal(firstChild.stage,'copy_review');assert.equal(firstChild.blueprintApproval?.sourceTaskId,interruptedParent.taskId);
  const resumedChild=await createBlueprintContinuation(interruptedParent,sourceSnapshot,'existing_partner',variantRequirements,origin);
  assert.equal(resumedChild.taskId,firstChild.taskId,'confirmation after first-checkpoint crash reuses the fully bound child');
+ assert.deepEqual(resumedChild.completed.blueprint?.artifact.approved_claims,frozenClaims);
  assert.equal(resumedChild.attempts.model,0);assert.equal(resumedChild.attempts.review,0);
  const output=await createBlueprintContinuation(confirmationParent,sourceSnapshot,'existing_partner',variantRequirements,origin);
  const replayedOutput=await createBlueprintContinuation(confirmationParent,sourceSnapshot,'existing_partner',variantRequirements,origin);
@@ -582,6 +586,10 @@ try{
  assert.deepEqual(batch.map(t=>t.taskId),replayedBatch.map(t=>t.taskId),'one confirmation always creates the same two outputs');
  assert.deepEqual(confirmationParent.productionChildren!.map(t=>t.audience),['existing_partner','new_contact']);
  assert.deepEqual((await productionTaskStore.load(confirmationParent.projectId,confirmationParent.taskId)).blueprintReview,confirmationReview);
+ for(const child of batch){
+  const reopened=await productionTaskStore.load(child.projectId,child.taskId);
+  assert.deepEqual(reopened.completed.blueprint?.artifact.approved_claims,frozenClaims,'both audience outputs inherit the approved blueprint checkpoint on disk');
+ }
  assert.equal(batch[1].sharedProduction!.taskId,batch[0].taskId);
  const reversedLabels=structuredClone(confirmationParent);
  reversedLabels.productionChildren!.forEach(entry=>{entry.audience=entry.audience==='new_contact'?'existing_partner':'new_contact';});

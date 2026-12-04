@@ -1,4 +1,5 @@
-import {earlierPlayback,type PlayedReference} from './production-review-evidence';
+import {bindBlueprintClaims,sentenceWithoutClaim,type BlueprintClaim,type BlueprintClaimLine} from './production-blueprint-claim-review';
+import {earlierPlayback} from './production-review-evidence';
 import {creatorTeachingLines,teachingLineMirrorMatches} from '../../src/clipmentor/teaching-line-binding';
 import {teachingVisualWindows} from '../../src/clipmentor/teaching-source-evidence';
 import {groupTeachingLayers,hasReaderDecision,teachingLayerQuestions,teachingLayerOrder} from '../../src/clipmentor/teaching-layers';
@@ -434,12 +435,12 @@ export function creatorReviewWorksheet(doc: ProjectDoc, copy: boolean, evidence:
 
 export type BoundarySourceLocation={kind:'picture'|'original_claim';range:readonly [number,number]};
 export type BoundarySourceOption=BoundarySourceLocation&({evidence_id:string}|{frame_index:number});
-type Criterion<Q> = { question: Q; status: 'ok' | 'fix' | 'unresolved'; answer: string; comparison_quote?:string; earlier_citations?:Array<{line_id:string;sentence:number;quote:string;choice:number;frame:number;source_unit?:string;only_earlier?:true}>; source_choices?:Array<number|null>; source_locations?:Array<BoundarySourceLocation&{line_id:string;sentence:string}>; frame_index?:number; line_id?:string; corrects_readback?:true; pending_for?:'category_comparison'|'picture' };
+type Criterion<Q> = { question: Q; status: 'ok' | 'fix' | 'unresolved'; answer: string; comparison_quote?:string; claim_checks?:BlueprintClaim[]; pending_claims?:Array<{line_id:string;sentence:number;quote:string}>; earlier_citations?:Array<{line_id:string;sentence:number;quote:string;choice:number;frame:number;source_unit?:string;only_earlier?:true}>; source_choices?:Array<number|null>; source_locations?:Array<BoundarySourceLocation&{line_id:string;sentence:string}>; frame_index?:number; line_id?:string; corrects_readback?:true; pending_for?:'category_comparison'|'picture' };
 type SpokenEdit = {
   line:number; sentence:number; part?:number; words?:[number,number]; kind:'notice'|'repeat'|'listen'; reason:string; line_id:string; quote:string;
 };
 
-type EditLine = {line_id:string; sentences:string[]; choices:BoundarySourceOption[];earlier?:PlayedReference[]};
+type EditLine = BlueprintClaimLine & {choices:BoundarySourceOption[]};
 
 // The editor selects words by position. The saved transcript owns their spelling and punctuation.
 export function spokenEditRange(sentence:string,selection:{part?:number;words?:readonly [number,number]}):[number,number] {
@@ -581,27 +582,34 @@ function sentenceChoices(selections: unknown, options: EditLine[]) {
   return selected;
 }
 
-function readBoundaryChoices(submitted: Row, boundary: Criterion<string>, options: EditLine[]) {
+function readEarlierCitations(submitted:Row,boundary:Criterion<string>,options:EditLine[],savedFrames?:ReturnType<typeof earlierPlayback>[string]){
   const invalid = () => Error('creator_review_criteria_invalid');
-  const sentences=options.flatMap(line=>line.sentences.map((sentence,index)=>({...line,sentence,ordinal:index+1})));
-  const selected = sentenceChoices(submitted.source_choices, options);
   const citations=submitted?.earlier_citations;
   if(citations!==undefined){
     if(!Array.isArray(citations))throw invalid();
     boundary.earlier_citations=citations.map(c=>{
       const line=options.find(line=>line.line_id===c?.line_id);
-      const frame=line?.earlier?.[c?.choice-1];
+      const menu=line&&savedFrames?[...(line.earlier??[]),...(savedFrames[line.line_id]??[])]:line?.earlier;
+      const position=savedFrames?menu?.findIndex(f=>f.source_unit===c.source_unit&&f.frame===c.frame):c?.choice-1;
+      const frame=position!==undefined?menu?.[position]:undefined;
+      if(savedFrames&&(!frame||!line?.sentences[c?.sentence-1]?.includes(c.quote)))return;
       const sentence=line?.sentences[c?.sentence-1];
       if(!line||!frame||!sentence||!Number.isSafeInteger(c.sentence)||!Number.isSafeInteger(c.choice)
         ||typeof c.quote!=='string'||!c.quote.trim()||!sentence.includes(c.quote)
         ||(c.only_earlier===true&&sentence.trim()!==c.quote.trim()))throw invalid();
-      return {line_id:line.line_id,sentence:c.sentence,quote:c.quote,choice:c.choice,frame:frame.frame,...(frame.source_unit?{source_unit:frame.source_unit}:{}),
+      return {line_id:line.line_id,sentence:c.sentence,quote:c.quote,choice:position!+1,frame:frame.frame,...(frame.source_unit?{source_unit:frame.source_unit}:{}),
         ...(c.only_earlier===true?{only_earlier:true as const}:{})};
-    });
+    }).filter(c=>c!==undefined);
   }
-  const locations=sentences.map(({line_id,sentence,ordinal,choices,earlier},index)=>{
+}
+function readBoundaryChoices(submitted: Row, boundary: Criterion<string>, options: EditLine[]) {
+  const sentences=options.flatMap(line=>line.sentences.map((sentence,index)=>({...line,sentence,ordinal:index+1})));
+  const selected = sentenceChoices(submitted.source_choices, options);
+  readEarlierCitations(submitted,boundary,options);
+  const locations=sentences.map(({line_id,sentence,ordinal,choices,earlier,claimSource},index)=>{
     const choice=selected[index];
     const prior=boundary.earlier_citations?.filter(c=>c.line_id===line_id&&c.sentence===ordinal);
+    if(choice===null&&claimSource&&!prior?.length&&sentenceWithoutClaim(submitted.claim_checks,line_id,ordinal))return null;
     if(choice===null&&prior?.length===1&&prior[0].only_earlier){
       const seconds=earlier![prior[0].choice-1].seconds;
       return {line_id,sentence,kind:'picture' as const,range:[seconds,seconds] as const};
@@ -611,7 +619,7 @@ function readBoundaryChoices(submitted: Row, boundary: Criterion<string>, option
     if(prior?.length&&kind!=='picture')return;
     return {line_id,sentence,kind,range};
   });
-  const missing=locations.findIndex(location=>!location);
+  const missing=locations.findIndex(location=>location===undefined);
   if(missing>=0||selected.length!==sentences.length||!sentences.length){
     boundary.status='unresolved';
     if(missing>=0)boundary.line_id=sentences[missing].line_id;
@@ -619,7 +627,7 @@ function readBoundaryChoices(submitted: Row, boundary: Criterion<string>, option
     delete boundary.earlier_citations;
   }else{
     boundary.source_choices=[...selected];
-    boundary.source_locations=locations.filter(location=>location!==undefined);
+    boundary.source_locations=locations.filter(location=>location!=null);
   }
 }
 
@@ -661,6 +669,10 @@ function restoreCallbackEvidence(saved: Criterion<string>, boundary: Criterion<s
         }
       }
       const oldChoice = saved.source_choices?.[choices.length];
+      if(line.claimSource&&oldChoice===null&&!matches.length&&sentenceWithoutClaim(saved.claim_checks,line.line_id,index+1)){
+        choices.push(null);
+        continue;
+      }
       // Partial receipts keep a null slot for the unverified sentence, even if the next sentence has identical words.
       const hasLocation = oldChoice != null || matches.some(ref => ref.only_earlier);
       const sourceIndex = !hasLocation ? -1 : previous.findIndex(item => item.line_id === line.line_id && item.sentence === sentence);
@@ -756,7 +768,7 @@ export function readCreatorChecks(value: unknown, input: ReturnType<typeof creat
         ? amendment.prior?.groups.find(group=>group.unit_id===unit_id)?.checks.find(check=>check.question==='evidence_boundary') : undefined;
       // Older unresolved receipts have no individually approved sentence to carry forward.
       const partial = prior?.source_locations && prior.source_choices ? prior : undefined;
-      const savedCallback = savedEvidence?.forUnit(unit_id) && Array.isArray(submitted?.earlier_citations)
+      const savedCallback = savedEvidence?.forUnit(unit_id) && (!submitted?.claim_checks||Array.isArray(submitted?.source_locations)) && Array.isArray(submitted?.earlier_citations)
         && (submitted.earlier_citations.length > 0 || Array.isArray(submitted.source_locations));
       if (input.layerVersion === 'three-layers-v2' && copy?.lines.length && boundary
         && (boundary.status === 'ok' || savedCallback || partial)) {
@@ -766,6 +778,17 @@ export function readCreatorChecks(value: unknown, input: ReturnType<typeof creat
           {raw:submitted, crossGroup:amendment!.crossGroup});
         else if (savedCallback) restoreCallbackEvidence(submitted, boundary, options, unit_id, savedEvidence?.project);
         else readBoundaryChoices(submitted, boundary, options);
+      }
+      const claimLines=boundaryOptions?.find(group=>group.unit_id===unit_id)?.lines;
+      if(boundary&&claimLines?.some(line=>line.claimSource)){
+        const fromArchive=!!savedEvidence?.forUnit(unit_id);
+        if(submitted?.earlier_citations&&!boundary.earlier_citations){
+          if(!Array.isArray(submitted.earlier_citations))throw invalid();
+          const cited=new Set<number>(submitted.earlier_citations.map((c:{frame:number})=>c.frame));
+          const extra=fromArchive&&savedEvidence?.project?earlierPlayback(savedEvidence.project,cited)[unit_id]:undefined;
+          readEarlierCitations(submitted,boundary,claimLines,fromArchive?(extra??{}):undefined);
+        }
+        bindBlueprintClaims(submitted?.claim_checks,boundary,claimLines,fromArchive);
       }
       const verdict = item.analogy;
       if (!row(verdict) || !creatorAnswer(verdict.answer)

@@ -1,3 +1,6 @@
+import { previewSpeechWindows, previewOnsetBindings, previewSourceEntries } from '../clipmentor/preview-speech-windows';
+import { loadOfflineStoredProject } from '../external-agent/offline-project-store';
+import type { ProjectDoc } from '../../src/editor/types';
 import {readSavedExternalResponse} from '../clipmentor/external-call';
 import { getKey } from '../keystore';
 import { PREVIEW_REVIEW_PROCESS_TIMEOUT_MS } from '../clipmentor/preview-review-deadline';
@@ -44,11 +47,13 @@ export interface PreviewBridgeDependencies {
   resolve: (name: string) => string | null;
   run: (args: string[], signal?: AbortSignal) => Promise<void>;
   visualCriteria?(projectId:string):Promise<BoundVisualCriteria|undefined>;
+  readProject?(projectId:string):Promise<ProjectDoc|undefined>;
   visualEvidenceIO?:VisualEvidenceIO;
 }
 function dependencies(): PreviewBridgeDependencies {
   const environment=()=>Object.fromEntries((['ROOTIFY_GATEWAY_API_KEY','CLIPMENTOR_VIDEO_TRANSPORT','CLIPMENTOR_R2_ACCOUNT_ID','CLIPMENTOR_R2_BUCKET','CLIPMENTOR_R2_API_TOKEN','PROXY_URL','R2_ACCOUNT_ID','R2_ACCESS_KEY_ID','R2_SECRET_ACCESS_KEY','R2_BUCKET','R2_ENABLED'] as const).map(name=>[name,getKey(name)]));
   return {preparationIdentity:()=>digest(environment()), directory: join(runtimeProfile().rootDir, 'clipmentor-preview-reviews'), resolve: resolveUploadFile,
+    async readProject(projectId){return (await loadOfflineStoredProject(projectId))?.doc;},
     async visualCriteria(projectId){return boundVisualCriteria(await productionReviewRequirements(projectId));},
     visualEvidenceIO:{hash:sha256File,async frame(file,seconds,output,signal){
       await extractOneFrame(file,sourceFrameSeekMs(seconds*1000),output,false,undefined,signal);
@@ -116,6 +121,7 @@ export async function previewBridge(body: Record<string, unknown>, deps: Preview
     let evaluated: ReturnType<typeof evaluatePreviewTeachingJudgment> | null = null;
     let roundingRevalidation:ReturnType<typeof previewBoundaryRevalidation>=null;
     let alignmentDigest:string|undefined;
+    let onsetBindings:ReturnType<typeof previewOnsetBindings>|undefined;
     if (!result) blockers.push('review_not_completed');
     else {
       const receiptFailure=previewReceiptFailure({result});
@@ -154,6 +160,7 @@ export async function previewBridge(body: Record<string, unknown>, deps: Preview
         if (manifest === undefined) blockers.push('execution_manifest_missing');
         else {
           timelineCheck = checkPreviewTimelineObservations(manifest, result, input);
+          if(input.speech_windows && manifestBinding==='frozen_at_request')onsetBindings=previewOnsetBindings(result.judgment,input,manifest);
           for (const u of timelineCheck.units) blockers.push(...u.issues.map(i => `${u.unit_id}:${i.code}`));
         }
       } catch { blockers.push('saved_evidence_invalid_or_binding_mismatch'); }
@@ -210,7 +217,7 @@ export async function previewBridge(body: Record<string, unknown>, deps: Preview
     const failed = !result && ledger?.status === 'failed' && [0,1].includes(ledger.requests_attempted);
     const diagnostic = failed ? safeSourceTransportDiagnostic(ledger.transport_diagnostic,'',operationId) : undefined;
     return { operationId: body.operationId, projectId: body.projectId, videoSha256: binding.videoSha256,
-      ...(visualComparison?{visual_comparison:visualComparison}:{}),
+      ...(visualComparison?{visual_comparison:visualComparison}:{}),...(onsetBindings?.length?{speech_onset_bindings:onsetBindings}:{}),
       ...(binding.visualCriteriaDigest?{visualCriteriaDigest:binding.visualCriteriaDigest}:{}),
       ...(failed?{receipt_persisted:true}:{}), ...(diagnostic?{transport_diagnostic:diagnostic}:{}),
       status: result ? 'completed' : preparing?'preparing':ledger?.status==='preparing'?'reserved':ledger?.status ?? 'reserved',...(locallyRecovered?{local_response_recovery:true,original_operation_status:ledger?.status}:{}),
@@ -225,7 +232,7 @@ export async function previewBridge(body: Record<string, unknown>, deps: Preview
   if (Object.keys(body).some(k => !['action','projectId','operationId','maxRequests','src','videoSha256','input','executionManifest'].includes(k))
     || body.maxRequests !== 1 || typeof body.src !== 'string' || !/^\/media\/uploads\/[^/?#]+\.mp4$/.test(body.src)
     || typeof body.videoSha256 !== 'string' || !SHA.test(body.videoSha256) || !object(body.input)
-    || Object.keys(body.input).some(k => !['duration_seconds','points','units','reference_text','check_blueprint_alignment'].includes(k))) throw new Error('One authorized immutable preview required');
+    || Object.keys(body.input).some(k => !['duration_seconds','points','units','reference_text','check_blueprint_alignment','claim_review'].includes(k))) throw new Error('One authorized immutable preview required');
   const input = validatePreviewReviewInput(body.input);
   const criteria=await deps.visualCriteria?.(body.projectId);
   if(criteria){
@@ -250,20 +257,37 @@ export async function previewBridge(body: Record<string, unknown>, deps: Preview
   const name = body.src.slice('/media/uploads/'.length);
   const video = isSafeUploadName(name) ? deps.resolve(name) : null;
   if (!video || (await stat(video)).size > 70_000_000 || await sha256File(video) !== body.videoSha256) throw new Error('Preview hash or file invalid');
-  // Deterministic original-byte preflight; the CLI selects the configured transport without re-encoding.
-  const prepared = previewReviewIdentity(body.videoSha256, (await stat(video)).size, input);
-  if (prepared.video_sha256 !== body.videoSha256) throw new Error('Preview changed during preflight');
-  const fingerprint = digest({ src: body.src, videoSha256: body.videoSha256, input,...(criteria?{visualCriteriaDigest:criteria.digest}:{}),
-    ...(manifestHash === undefined ? {} : { executionManifestSha256: manifestHash }) });
-  await mkdir(directory, { recursive: true, mode: 0o700 });
-  const preparationIdentity=deps.preparationIdentity?.();
-  const bound={...(preparationIdentity?{preparationIdentity}:{}),projectId:body.projectId,operationId:body.operationId,src:body.src,launchProtocol:1,
-    fingerprint, videoSha256: body.videoSha256, inputSha256: prepared.input_sha256,...(criteria?{visualCriteriaDigest:criteria.digest}:{}),
-    ...(manifestHash === undefined ? {} : { executionManifestSha256: manifestHash }) };
   const prior=await readFile(bindingFile,'utf8').then(JSON.parse,error=>{
     if((error as NodeJS.ErrnoException).code==='ENOENT')return null;
     throw error;
   });
+  if(prior?.speechContract===1 || (!prior && input.claim_review==='source-claims-v1')) {
+    const saved=prior?await readFile(join(directory,'input.json'),'utf8').then(JSON.parse,error=>{
+      if((error as NodeJS.ErrnoException).code==='ENOENT')return null;
+      throw error;
+    }):null;
+    if(saved){
+      const frozen=validatePreviewReviewInput(saved);
+      if(digest(frozen)!==prior.inputSha256||!frozen.speech_windows)throw Error('Invalid frozen speech evidence');
+      input.speech_windows=frozen.speech_windows;
+      if(frozen.source_entries)input.source_entries=frozen.source_entries;
+    } else {
+      const doc=input.reference_text.some(r=>r.channel==='narration')?await deps.readProject?.(body.projectId):undefined;
+      [input.speech_windows,input.source_entries]=await Promise.all([previewSpeechWindows(video,input,body.executionManifest,doc,deps.resolve,signal),
+        previewSourceEntries(video,input,body.executionManifest,signal)]);
+    }
+  }
+  // Deterministic original-byte preflight; the CLI selects the configured transport without re-encoding.
+  const prepared = previewReviewIdentity(body.videoSha256, (await stat(video)).size, input);
+  if (prepared.video_sha256 !== body.videoSha256) throw new Error('Preview changed during preflight');
+  const fingerprint = digest({ src: body.src, videoSha256: body.videoSha256, input:input.claim_review?prepared.input:input,...(criteria?{visualCriteriaDigest:criteria.digest}:{}),
+    ...(manifestHash === undefined ? {} : { executionManifestSha256: manifestHash }) });
+  await mkdir(directory, { recursive: true, mode: 0o700 });
+  const preparationIdentity=deps.preparationIdentity?.();
+  const bound={...(preparationIdentity?{preparationIdentity}:{}),projectId:body.projectId,operationId:body.operationId,src:body.src,launchProtocol:1,
+    ...(input.speech_windows?{speechContract:1}:{}),fingerprint, videoSha256: body.videoSha256, inputSha256: prepared.input_sha256,...(criteria?{visualCriteriaDigest:criteria.digest}:{}),
+    ...(manifestHash === undefined ? {} : { executionManifestSha256: manifestHash }) };
+
   const childPreparing=async()=>{
     const ledger=await readFile(ledgerFile,'utf8').then(JSON.parse).catch(()=>null);
     return object(ledger)&&isResumablePreparation(ledger)&&!await exists(output);
@@ -280,7 +304,7 @@ export async function previewBridge(body: Record<string, unknown>, deps: Preview
   }
   if(prior&&prior.preparationIdentity!==preparationIdentity)throw Error('Preview preparation configuration changed');
   const inputFile = join(directory, 'input.json');
-  await publishExactPreviewFile(inputFile,JSON.stringify(input));
+  await publishExactPreviewFile(inputFile,JSON.stringify(input.claim_review?prepared.input:input));
   if(manifestHash!==undefined)await publishExactPreviewFile(manifestFile,JSON.stringify(body.executionManifest));
   signal?.throwIfAborted();
   if(deps.preparationIdentity?.()!==preparationIdentity)throw Error('Preview preparation configuration changed');

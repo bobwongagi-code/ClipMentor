@@ -331,17 +331,19 @@ assert.deepEqual(pending.repairContext?.pending_review_repair,{status:'bound'});
  const task=fresh();task.input.humanBlueprintReview=true;
  task.input.panelDelivery={productAssetId:'product',salesAssetId:'sales',ctaAssetId:'cta'};
  const visited:string[]=[];
+ const approvedClaims={'U-3':[{kind:'reference',quote:'yang dipakai semalam',line_id:'U3-L1'}]};
  const worker:production.StageWorker=async t=>{
   visited.push(t.stage);
   const revision=t.blueprintFeedback?'draft-2':'draft-1';
   return t.stage==='copy_review'
-   ?{artifact:{revision,authorSelfCheck:'passed',author_self_check_source_digest:'a'.repeat(64),teaching_baseline_digest:'d'.repeat(64),requirementsDigest:'b'.repeat(64)},awaitBlueprintFeedback:true}
+   ?{artifact:{revision,approved_claims:approvedClaims,authorSelfCheck:'passed',author_self_check_source_digest:'a'.repeat(64),teaching_baseline_digest:'d'.repeat(64),requirementsDigest:'b'.repeat(64)},awaitBlueprintFeedback:true}
    :{artifact:{revision}};
  };
  await advanceProductionTask(task,worker,store);
  assert.deepEqual(visited,['analysis','blueprint','copy_review']);
  assert.equal(task.status,'awaiting_blueprint');
  assert.equal(task.completed.copy_review,undefined,'presenting a draft must not synthesize a review receipt');
+ assert.deepEqual(task.completed.blueprint?.artifact.approved_claims,approvedClaims);
  assert.equal(production.panelAuthorCheckMatches(task,'draft-1','b'.repeat(64)),true);
  assert.equal(production.panelAuthorCheckMatches(task,'draft-2','b'.repeat(64)),false);
  assert.equal(production.panelAuthorCheckMatches(task,'draft-1','c'.repeat(64)),false);

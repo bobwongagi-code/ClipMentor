@@ -1,3 +1,5 @@
+import { claimEvidenceInstruction, claimEvidenceKinds } from '../../shared/clipmentor-claim-evidence';
+import type { SpeechWindow, PreviewSourceEntry } from './preview-speech-windows';
 import { createHash } from 'node:crypto';
 import { echoesMediaSecret, videoRequestDigest, videoInput, VIDEO_URL_MAX_BYTES, VIDEO_REQUEST_MAX_BYTES, type VideoInput } from './video-input';
 import { PREVIEW_REVIEW_TIMEOUT_MS } from './preview-review-deadline';
@@ -32,8 +34,14 @@ export interface PreviewReferenceText {
 }
 export interface PreviewReviewInput {
   duration_seconds: number;
+  claim_review?: 'source-claims-v1';
+  speech_windows?: SpeechWindow[];
+  source_entries?: PreviewSourceEntry[];
   points: PreviewFocus[];
   units: Array<{ unit_id: string; point_ids: string[]; output_range_seconds?: [number, number];
+    approved_claims?: Array<{kind:(typeof claimEvidenceKinds)[number];quote:string;anchor?:'speech_onset'|'source_entry';
+      line_narration?:string;source_frame?:{source_hash:string;seconds:number};
+      earlier_playback?:Array<{source_unit:string;source_hash:string;source_frame:number;output_seconds:number|null}>}>;
     approved_teaching_ranges?: Array<[number, number]>;
     approved_narration?: string[];
     approved_cues?: PreviewCue[] }>;
@@ -78,6 +86,13 @@ const range = (v: Record<string, unknown>, duration: number, observation=false) 
   && v.start_seconds >= 0 && v.start_seconds < duration && v.end_seconds > v.start_seconds
   && v.end_seconds <= (observation ? Math.max(duration,Number(duration.toFixed(2))) : duration);
 
+function validNativeStrip(strip:unknown):strip is PreviewSourceEntry['native_strip'] {
+  return object(strip)&&typeof strip.fps==='number'&&Number.isFinite(strip.fps)&&strip.fps>0&&strip.fps<=120
+    &&[strip.first_frame,strip.onset_frame,strip.last_frame,strip.columns].every(Number.isSafeInteger)
+    &&Number(strip.first_frame)>=0&&Number(strip.first_frame)<=Number(strip.onset_frame)&&Number(strip.onset_frame)<=Number(strip.last_frame)
+    &&Number(strip.columns)>=1&&text(strip.base64)&&strip.base64.length<=2_000_000&&/^[A-Za-z0-9+/]+={0,2}$/.test(strip.base64);
+}
+
 export function validatePreviewReviewInput(value: unknown): PreviewReviewInput {
   if (!object(value) || typeof value.duration_seconds !== 'number' || !Number.isFinite(value.duration_seconds)
     || value.duration_seconds <= 0 || !Array.isArray(value.points) || !value.points.length
@@ -96,6 +111,7 @@ export function validatePreviewReviewInput(value: unknown): PreviewReviewInput {
     if (!object(reference) || !(typeof reference.channel === 'string' && ['narration', 'annotation'].includes(reference.channel))
       || !range(reference, value.duration_seconds) || !text(reference.text)) throw new Error('Invalid reference text');
   }
+  if(value.claim_review!==undefined&&value.claim_review!=='source-claims-v1')throw Error('Invalid claim review version');
   const units = new Set<string>();
   for (const unit of value.units) {
     if (!object(unit) || !text(unit.unit_id) || units.has(unit.unit_id) || !Array.isArray(unit.point_ids)
@@ -109,6 +125,15 @@ export function validatePreviewReviewInput(value: unknown): PreviewReviewInput {
         &&s[0]>=outputRange[0]&&s[1]<=outputRange[1]&&s[1]>s[0]);
     if(alignment&&((unit.approved_narration!==undefined&&!textList(unit.approved_narration))||!validRanges(unit.approved_teaching_ranges)))
       throw Error('Invalid approved teaching ranges or narration');
+    const claims=unit.approved_claims;
+    if(claims!==undefined&&(value.claim_review!=='source-claims-v1'||!Array.isArray(claims)||!claims.every(c=>object(c)
+      &&claimEvidenceKinds.some(kind=>kind===c.kind)&&text(c.quote)&&(c.line_narration===undefined||text(c.line_narration)&&c.line_narration.includes(c.quote))
+      &&(c.source_frame===undefined||object(c.source_frame)&&typeof c.source_frame.source_hash==='string'&&/^[a-f0-9]{64}$/.test(c.source_frame.source_hash)
+        &&typeof c.source_frame.seconds==='number'&&Number.isFinite(c.source_frame.seconds)&&c.source_frame.seconds>=0)
+      &&(c.earlier_playback===undefined||Array.isArray(c.earlier_playback)&&c.earlier_playback.every(p=>object(p)&&text(p.source_unit)
+        &&typeof p.source_hash==='string'&&/^[a-f0-9]{64}$/.test(p.source_hash)&&Number.isSafeInteger(p.source_frame)&&Number(p.source_frame)>=0
+        &&(p.output_seconds===null||typeof p.output_seconds==='number'&&p.output_seconds>=0&&p.output_seconds<Number(value.duration_seconds))))
+      &&(c.anchor===undefined||c.kind==='timing'&&['source_entry','speech_onset'].includes(String(c.anchor))))))throw Error('Invalid frozen claims');
     const cues=unit.approved_cues;
     if(alignment&&cues!==undefined&&(!Array.isArray(cues)||!cues.every(c=>object(c)&&text(c.text)
       &&(c.phase==='original'||c.phase==='explanation')&&(c.narration===undefined||textList(c.narration))&&validRanges(c.output_ranges))))
@@ -122,11 +147,29 @@ export function validatePreviewReviewInput(value: unknown): PreviewReviewInput {
       &&(v.pictureStage===undefined||text(v.pictureStage)&&v.pictureStage.length<=80)&&text(v.quote)&&v.quote.length<=1000&&text(v.question)&&v.question.length<=300&&text(v.fileName)&&v.fileName.length<=240
       &&typeof v.seconds==='number'&&Number.isFinite(v.seconds)&&v.seconds>=0&&text(v.base64)&&v.base64.length<=1_500_000&&/^[A-Za-z0-9+/]+={0,2}$/.test(v.base64))))
     throw Error('Invalid preview visual criteria');
+  const speech=value.speech_windows;
+  if(speech!==undefined&&(!Array.isArray(speech)||!speech.every(w=>{
+    if(!object(w)||!Number.isInteger(w.reference_index)||typeof w.voice_sha256!=='string'||!/^[a-f0-9]{64}$/.test(w.voice_sha256))return false;
+    const ref=(value.reference_text as PreviewReferenceText[])[Number(w.reference_index)];
+    const strip=w.native_strip;
+    if(strip!==undefined&&!validNativeStrip(strip))return false;
+    return ref?.channel==='narration'&&typeof w.start_seconds==='number'&&typeof w.onset_seconds==='number'&&typeof w.end_seconds==='number'
+      &&w.start_seconds>=ref.start_seconds&&w.start_seconds<=w.onset_seconds&&w.onset_seconds<w.end_seconds&&w.end_seconds<=ref.end_seconds
+      &&typeof w.voice_onset_seconds==='number'&&Number.isFinite(w.voice_onset_seconds)&&w.voice_onset_seconds>=0
+      &&(w.basis==='reported_word'||w.basis==='sentence_candidate')&&text(w.opening)&&(w.basis!=='reported_word'||Number.isSafeInteger(w.word_index)&&Number(w.word_index)>=0);
+  }))) throw Error('Invalid rendered speech evidence');
+  const entries=value.source_entries;
+  if(entries!==undefined&&(!Array.isArray(entries)||!entries.every(e=>object(e)&&text(e.unit_id)&&units.has(e.unit_id)
+    &&typeof e.output_seconds==='number'&&e.output_seconds>=0&&e.output_seconds<Number(value.duration_seconds)
+    &&text(e.quote)&&validNativeStrip(e.native_strip))))throw Error('Invalid source entry evidence');
   return { duration_seconds: value.duration_seconds,
     points: value.points.map((p) => ({ point_id: p.point_id, teaching_goal_zh: p.teaching_goal_zh, product_relevance: p.product_relevance,
       ...(alignment&&p.approved_connection!==undefined?{approved_connection:p.approved_connection}:{}),
       ...(alignment&&p.filming_conditions!==undefined?{filming_conditions:[...p.filming_conditions]}:{}) })),
     units: value.units.map((u) => ({ unit_id: u.unit_id, point_ids: [...u.point_ids], ...(u.output_range_seconds === undefined ? {} : { output_range_seconds: [...u.output_range_seconds] as [number, number] }),
+      ...(u.approved_claims?{approved_claims:u.approved_claims.map((c:NonNullable<PreviewReviewInput['units'][number]['approved_claims']>[number])=>({kind:c.kind,quote:c.quote,...(c.anchor?{anchor:c.anchor}:{}),
+        ...(c.line_narration?{line_narration:c.line_narration}:{}),...(c.source_frame?{source_frame:{source_hash:c.source_frame.source_hash,seconds:c.source_frame.seconds}}:{}),
+        ...(c.earlier_playback?{earlier_playback:c.earlier_playback.map(p=>({source_unit:p.source_unit,source_hash:p.source_hash,source_frame:p.source_frame,output_seconds:p.output_seconds}))}:{})}))}:{}),
       ...(alignment&&u.approved_teaching_ranges?{approved_teaching_ranges:u.approved_teaching_ranges.map((r:[number,number])=>[...r] as [number,number])}:{}),
       ...(alignment&&u.approved_narration?{approved_narration:[...u.approved_narration]}:{}),
       ...(alignment&&u.approved_cues?{approved_cues:u.approved_cues.map((c:PreviewCue)=>({text:c.text,phase:c.phase,
@@ -134,6 +177,10 @@ export function validatePreviewReviewInput(value: unknown): PreviewReviewInput {
     reference_text: value.reference_text.map((r) => ({ channel: r.channel, start_seconds: r.start_seconds,
       end_seconds: r.end_seconds, text: r.text })),
     ...(Array.isArray(visual)?{visual_criteria:visual.map(v=>({point_id:v.point_id,quote:v.quote,question:v.question,...(v.pictureStage===undefined?{}:{pictureStage:v.pictureStage}),fileName:v.fileName,seconds:v.seconds,base64:v.base64}))}:{}),
+    ...(Array.isArray(entries)?{source_entries:entries.map(e=>({unit_id:e.unit_id,quote:e.quote,output_seconds:e.output_seconds,native_strip:e.native_strip}))}:{}),
+    ...(value.claim_review==='source-claims-v1'?{claim_review:'source-claims-v1' as const}:{}),
+    ...(Array.isArray(speech)?{speech_windows:speech.map(w=>({reference_index:w.reference_index,voice_sha256:w.voice_sha256,
+      voice_onset_seconds:w.voice_onset_seconds,start_seconds:w.start_seconds,onset_seconds:w.onset_seconds,end_seconds:w.end_seconds,basis:w.basis,opening:w.opening,...(w.word_index===undefined?{}:{word_index:w.word_index}),...(w.native_strip?{native_strip:{fps:w.native_strip.fps,first_frame:w.native_strip.first_frame,onset_frame:w.native_strip.onset_frame,last_frame:w.native_strip.last_frame,columns:w.native_strip.columns,base64:w.native_strip.base64}}:{})}))}:{}),
     ...(alignment?{check_blueprint_alignment:true as const}:{}) };
 }
 
@@ -145,7 +192,7 @@ export function assertExternalVideoUrlSize(bytes: number): void {
 
 export function previewBlueprintAlignmentDigest(input:PreviewReviewInput) {
   if(!input.check_blueprint_alignment)return undefined;
-  const {visual_criteria,...approved}=validatePreviewReviewInput(input);
+  const {visual_criteria,speech_windows: _renderEvidence,source_entries:_entryEvidence,...approved}=validatePreviewReviewInput(input);
   const criteria=new Set(visual_criteria?.map(c=>c.point_id));
   return hash(JSON.stringify({...approved,
     points:approved.points.filter(p=>!criteria.has(p.point_id)),
@@ -209,7 +256,8 @@ export type PreviewReviewFormat=(typeof previewReviewFormats)[number];
 
 function previewReviewShell(part: ReturnType<typeof videoInput>['part'], input: PreviewReviewInput, format:PreviewReviewFormat) {
   const clean = validatePreviewReviewInput(input);
-  const {visual_criteria:criteria,...material}=clean;
+  const {visual_criteria:criteria,speech_windows,source_entries,...rest}=clean;
+  const material={...rest,...(source_entries?{source_entries:source_entries.map(({unit_id,quote,output_seconds})=>({unit_id,quote,output_seconds}))}:{}),...(speech_windows?{speech_windows:speech_windows.map(({native_strip,voice_sha256:_hash,...window})=>window)}:{})};
   const visualInstruction=criteria?.some(c=>c.pictureStage!==undefined)?'用实际导出视频指定pictureStage的画面回答问题；同一point的多个单元逐个核对，每段给定位在本单元窗口内的视觉证据，不能以一组代全部，缺该阶段填insufficient_evidence。参照图仅用于对比。':'用实际导出视频的本段画面回答每个问题，参照图仅用于对比。';
   const instruction = `你是独立视听复核员，面向创作者学习产品表达的教学预览。正常顺序看完视频，只按视频和下列学习目标评审，不改稿，不猜作者意图，不强行找问题。
 分别判断动作是否出现、教学作用是否传达，以及叙事承接和教学承接。顺序可理解不等于为什么值得学已经传达；可以回顾，也可以由清晰的画面组织承担解释，不强制每点一句旁白或固定回看用语。原片有动作不自动完成教学解释。目标是表达方式，不是产品功效认证。
@@ -224,15 +272,27 @@ function previewReviewShell(part: ReturnType<typeof videoInput>['part'], input: 
  '\n逐点用本组实际画面、字幕或口播核对 approved_connection 和 filming_conditions：具体说出实际内容怎样兑现已审手法和购买判断依据，没兑现填 not_supported，证据不清填 insufficient_evidence。逐组 continuity.teaching 核对已审原声与讲解顺序、approved_narration 和 approved_cues 是否在对应阶段或句子出现且指向本组。短标附 output_ranges 时，在给定阶段时窗内引用。教学证据必须落在 approved_teaching_ranges 内（没有时用 output_range_seconds），跨段则分条。逐项短标给本组 visual_organization 证据，quote 逐字记录实际看到的文字，同一短标在本组可共用一条证据。reference_text 是工程记录，不可充当实际听到或看到的证明，也不代表额外文字已获批准。\n顶层另必填 blueprint_alignment（同“判断”结构）：连续检查整片（含组间及片尾），核查是否有未审新增、替换的教学论断、口播、短标或视觉主张。发现则填 not_supported 并给成片位置；无法核清填 insufficient_evidence；确认兑现已审范围且无此类新增才填 supported，简述检查范围并给实际时间证据。允许已审原声、背景、片头片尾和正常画面组织。':''
  }`+(format==='compact'?
   '\n先完成全部 coverage、continuity 和要求的全片判断，再检查 JSON 闭合。observed 与 reasoning 只写短句，指出当前判断所需的对象和位置，避免重述任务或复制一整段画面。相同承接证据可以引用同一实际区间。只保留足以支撑当前判断的证据，必须的单元、时间、引文和独立视觉证据仍逐项填写。':'');
+  const claimInstruction=clean.speech_windows===undefined?'':('\n'+claimEvidenceInstruction+
+    '\n每个 continuity 单元填 claims 数组，逐项写 {point_id,kind}，覆盖本单元每个问题，可为同题分列多项。若已有 approved_claims，逐条照录 quote、kind 和已指定的 anchor；纯教学建议可将 point_id 放在 teaching_only_points 数组，沿用教学判断。另从实际成片判断口播所指对象是否须在起声时已经可见，若是，新增 timing/speech_onset 判项，不能用蓝图的入点、存在或回指判词代替本次成片核对。时序题另填 anchor 为 source_entry 或 speech_onset。以口播起声为条件时，从 speech_windows 选本句候选，在所附实际视频连续播放候选前后，先听到原话，再看起声当下和随后。reported_word 是已绑定录音的词时标。sentence_candidate 仅为独立录音中唯一顺序匹配的句子候选，必须亲耳确认 opening 的开头，歧义待核。不要把后来出现、音轨排期或切点当起声。每个 speech_onset 项填 reference_index、onset_seconds（照录）、heard_quote（从起声开始听到的原词，重复开头须引到可区分为止）、start_seconds、end_seconds（连续观看范围）、at_onset、later（分别写实际画面）。起声附件是实际导出相邻采样点之间的每个原生帧，按行从左至右，onset_frame 指示实际起声所在帧。缺附件或分辨率不足留待核。source_entry 仅检查 source_entries 中与本句原片窗匹配的实际入点，填 start_seconds、end_seconds、at_entry；没有入点附件或看不清则待核。已有 earlier_playback 的回指须在原视频中核实各处，填写 earlier_observations 数组，每项给 output_seconds 和实际 observed；定位缺失待核。在当前教学 evidence 中给实际画面观察。不能确认原词、位置或画面精度，或缺所需声画，teaching 填 insufficient_evidence。');
   const responseInstruction=format==='bounded-thinking'||format==='decision-first'?instruction+
     '\n使用紧凑 JSON，无 Markdown 或额外说明。先在每个判断中填 status，再写一句 reasoning，再给必要证据。observed 只写区分现象所需的一句话。承接只给最近的前后证据，删除重复举例。所有组、跨组和整片检查必须齐全。对于 not_supported，给实际成片时间、对象和可复核的内容差异。无法定位就填 insufficient_evidence。保持引文原样。':instruction;
   const shell = { contents: [{ role: 'user', parts: [
-    part, { text: responseInstruction },
+    part, { text: responseInstruction + claimInstruction },
   ] }], generationConfig: { maxOutputTokens: PREVIEW_REVIEW_MAX_OUTPUT_TOKENS, temperature: 0, responseMimeType: 'application/json',
     ...(format==='bounded-thinking'?{thinkingConfig:{thinkingLevel:'LOW' as const}}:{}) } };
   for(const {base64,...criterion} of criteria??[])shell.contents[0].parts.push({text:JSON.stringify(criterion)},
     {inlineData:{mimeType:'image/jpeg',data:base64}} as typeof shell.contents[0]['parts'][number]);
-  return {shell,clean,instruction:responseInstruction};
+  for(const entry of source_entries??[]){
+    const {base64,...frames}=entry.native_strip;
+    shell.contents[0].parts.push({text:JSON.stringify({unit_id:entry.unit_id,source_entry_seconds:entry.output_seconds,...frames})},
+      {inlineData:{mimeType:'image/jpeg',data:base64}} as typeof shell.contents[0]['parts'][number]);
+  }
+  for(const window of speech_windows??[])if(window.native_strip){
+    const {base64,...frames}=window.native_strip;
+    shell.contents[0].parts.push({text:JSON.stringify({reference_index:window.reference_index,onset_seconds:window.onset_seconds,...frames})},
+      {inlineData:{mimeType:'image/jpeg',data:base64}} as typeof shell.contents[0]['parts'][number]);
+  }
+  return {shell,clean,instruction:responseInstruction + claimInstruction};
 }
 
 /** Pure bounded preflight without reading/base64-encoding the whole file or minting an unverified URL. */
@@ -338,6 +398,50 @@ export function evaluatePreviewTeachingJudgment(value: unknown, input: PreviewRe
     units.add(row.unit_id);
     const expected = input.units.find((u) => u.unit_id === row.unit_id)!;
     const window=expected.output_range_seconds;
+    if(input.claim_review==='source-claims-v1'&&row.teaching.status!=='insufficient_evidence') {
+      const claims=row.claims;
+      if(!Array.isArray(claims)||expected.approved_claims?.some(frozen=>!claims.some(c=>object(c)&&c.kind===frozen.kind
+        &&text(c.quote)&&c.quote===frozen.quote&&(!frozen.anchor||c.anchor===frozen.anchor)))
+        ||!expected.point_ids.every(id=>claims.some(c=>object(c)&&c.point_id===id)||Array.isArray(row.teaching_only_points)&&row.teaching_only_points.includes(id))
+        ||!claims.every(c=>object(c)&&typeof c.point_id==='string'&&expected.point_ids.includes(c.point_id)&&claimEvidenceKinds.some(kind=>kind===c.kind))) {
+        issues.push(`${row.unit_id}:claim_kind_missing`);
+      } else for(const claim of claims) {
+        const frozen=expected.approved_claims?.find(c=>c.kind===claim.kind&&c.quote===claim.quote);
+        if(row.teaching.status==='supported'&&frozen?.earlier_playback){
+          if(!frozen.earlier_playback.every(p=>p.output_seconds!==null&&Array.isArray(claim.earlier_observations)
+            &&claim.earlier_observations.some((e:unknown)=>object(e)&&e.output_seconds===p.output_seconds&&text(e.observed))))
+            issues.push(`${row.unit_id}:earlier_playback_unverified`);
+        }
+        if(claim.kind!=='timing')continue;
+        if(claim.anchor==='source_entry'){
+          if(!input.source_entries?.some(e=>e.unit_id===row.unit_id&&e.quote===claim.quote&&e.output_seconds===claim.start_seconds)
+            ||!window||claim.start_seconds<window[0]||!range(claim,input.duration_seconds)||claim.end_seconds>window[1]
+            ||!text(claim.at_entry)||!row.teaching.evidence.some(e=>e.channel==='visual_organization'&&e.start_seconds===claim.start_seconds
+              &&e.end_seconds<=claim.end_seconds))issues.push(`${row.unit_id}:source_entry_evidence_unverified`);
+          continue;
+        }
+        const anchor=input.speech_windows?.find(w=>w.reference_index===claim.reference_index&&w.onset_seconds===claim.onset_seconds);
+        const ref=anchor&&input.reference_text[anchor.reference_index];
+        const heard=text(claim.heard_quote)?normalize(claim.heard_quote):'';
+        const phraseWords=(value:string)=>value.normalize('NFC').toLowerCase().match(/[\p{L}\p{N}\p{M}]+/gu)??[];
+        const words=text(claim.heard_quote)?phraseWords(claim.heard_quote):[];
+        const referenceWords=ref?phraseWords(ref.text):[];
+        if(claim.anchor!=='speech_onset'||!anchor||!ref||!window||!heard||!words.length||!text(claim.quote)||!normalize(ref.text).includes(normalize(claim.quote))
+          ||(frozen?.line_narration&&ref.text!==frozen.line_narration)
+          ||(expected.approved_narration?.length&&!expected.approved_narration.includes(ref.text))
+          ||referenceWords.filter((_,index)=>words.every((word,i)=>referenceWords[index+i]===word)).length!==1
+          ||!(anchor.basis==='reported_word'?words.every((w,i)=>referenceWords[anchor.word_index!+i]===w):words.every((w,i)=>phraseWords(anchor.opening)[i]===w))
+          ||(text(claim.quote)&&!phraseWords(claim.quote).some((_,i)=>words.every((w,j)=>phraseWords(claim.quote)[i+j]===w)))
+          ||!anchor.native_strip
+          ||!text(claim.at_onset)||!text(claim.later)
+          ||!range(claim,input.duration_seconds)||claim.start_seconds<Math.max(window[0],ref.start_seconds)
+          ||claim.start_seconds>anchor.onset_seconds||(anchor.start_seconds<anchor.onset_seconds&&claim.start_seconds===anchor.onset_seconds)
+          ||claim.end_seconds<=anchor.onset_seconds||claim.end_seconds>Math.min(window[1],ref.end_seconds)
+          ||!row.teaching.evidence.some(e=>e.channel==='visual_organization'&&e.start_seconds<=anchor.onset_seconds&&e.end_seconds>anchor.onset_seconds)) {
+          issues.push(`${row.unit_id}:speech_onset_evidence_unverified`);
+        }
+      }
+    }
     if(input.check_blueprint_alignment&&!expected.unit_id.startsWith('delivery/')&&row.teaching.status==='supported'
       &&(!row.current.some(e=>inApprovedUnit(e,expected))||!row.teaching.evidence.some(e=>e.channel!=='original'&&inApprovedUnit(e,expected))))
       issues.push(`${row.unit_id}:teaching_evidence_outside_approved_unit`);

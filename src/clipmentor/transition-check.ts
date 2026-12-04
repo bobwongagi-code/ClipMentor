@@ -3,6 +3,7 @@ export interface PictureLayer {
   item_id: string; track: string; kind: string;
   origin: 'original_video' | 'source_frame' | 'media_asset' | 'authored';
   asset_id?: string; source_hash?: string; source_revision?: string;
+  parent_asset_id?: string; parent_source_hash?: string; parent_fps?: number;
   source_start_seconds?: number; playback_rate?: number;
   item_start_frame: number; item_end_frame: number;
   layout_digest: string; render_digest: string; render_state: Record<string, unknown>;
@@ -27,6 +28,11 @@ export function validPictureLayers(value: unknown, start: number, end: number): 
       || (l.source_revision !== undefined && typeof l.source_revision !== 'string')
       || (l.source_start_seconds !== undefined && (!finite(l.source_start_seconds) || l.source_start_seconds < 0))
       || (l.playback_rate !== undefined && (!finite(l.playback_rate) || l.playback_rate <= 0))) return false;
+    if (l.parent_asset_id !== undefined || l.parent_source_hash !== undefined || l.parent_fps !== undefined) {
+      if (!['original_video', 'source_frame'].includes(String(l.origin)) || typeof l.parent_asset_id !== 'string' || !l.parent_asset_id
+        || typeof l.parent_source_hash !== 'string' || !/^[a-f0-9]{64}$/.test(l.parent_source_hash)
+        || !finite(l.parent_fps) || l.parent_fps <= 0) return false;
+    }
     if ((l.origin === 'original_video' || l.origin === 'source_frame') && !finite(l.source_start_seconds)) return false;
     if (l.origin === 'source_frame' && l.kind !== 'image') return false;
     if (l.origin === 'original_video' && l.kind !== 'video') return false;

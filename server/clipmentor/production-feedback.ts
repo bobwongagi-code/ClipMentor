@@ -49,7 +49,7 @@ export async function productionFeedbackAnchor(task:ProductionTask,doc:ProjectDo
   // freshly derived projection. Algorithm upgrades must not stale an unchanged preview.
   factsDigest=exported.facts_digest;
  }else{
-  const packet=await copyTeachingPacketFromDoc(doc),facts=productionPreviewFacts(doc,t,packet);
+  const packet=await copyTeachingPacketFromDoc(doc),facts=productionPreviewFacts(doc,t,packet,{claimReview:task.input.blueprintGeneration?.claimReview});
   assertPreviewExportBinding(exported,revision,facts);factsDigest=previewFactsDigest(facts);
  }
  if(typeof exported?.renderId!=='string')throw new Error('feedback_render_missing');

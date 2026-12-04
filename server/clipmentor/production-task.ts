@@ -537,6 +537,7 @@ export function validateProductionInput(v:ProductionInput){
   if(!generation||v.panelDelivery?.blueprintQuality!=='v1'||generation.qualityRules!=='v1'
    ||generation.referenceRules!==undefined&&generation.referenceRules!=='registered-v1'
    ||generation.spokenReview!==undefined&&generation.spokenReview!=='blind-v1'&&!usesThreeTeachingLayers(generation.spokenReview)
+   ||generation.claimReview!==undefined&&generation.claimReview!=='source-claims-v1'
    ||generation.visualReview!==undefined&&generation.visualReview!=='candidate-frames-v1'
    ||generation.authorEvidence!==undefined&&generation.authorEvidence!=='scoped-source-v1'
    ||generation.analysisRegistration!==undefined&&generation.analysisRegistration!=='source-breakdown-v1'
@@ -780,14 +781,14 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
   if(task.stage==='export'||task.stage==='self_check'){check();await notifySavedExport();}
   check();
   if(task.input.panelDelivery?.blueprintQuality==='v1'){
-   const {creatorRules,analysisRegistration:_loadedAnalysisRegistration,revisitPolicy:_loadedRevisitPolicy,spokenReview:_loadedSpokenReview,...generation}=await loadedProductionGeneration;
+   const {creatorRules,claimReview:_loadedClaimReview,analysisRegistration:_loadedAnalysisRegistration,revisitPolicy:_loadedRevisitPolicy,spokenReview:_loadedSpokenReview,...generation}=await loadedProductionGeneration;
    check();await published();check();
    const history=task.executionGenerations??[];
    const started=history.length||task.attempts.model>0||task.repairs>0||task.status!=='queued';
    const analysisRegistration=task.input.blueprintGeneration?.analysisRegistration;
    const revisitPolicy=task.input.blueprintGeneration?.revisitPolicy;
    const spokenReview=task.input.blueprintGeneration?.spokenReview;
-   task.executionGenerations=[...history,{...generation,...(analysisRegistration?{analysisRegistration}:{}),
+   task.executionGenerations=[...history,{...generation,...(task.input.blueprintGeneration?.claimReview?{claimReview:task.input.blueprintGeneration.claimReview}:{}),...(analysisRegistration?{analysisRegistration}:{}),
     ...(revisitPolicy?{revisitPolicy}:{}),...(spokenReview?{spokenReview}:{}),
     ...(task.input.panelDelivery.creatorQuality==='v1'?{creatorRules:task.input.blueprintGeneration?.creatorRules??'creator-teaching-v2',loadedCreatorRules:creatorRules}:{}),checkpoint:task.sequence+1,repairEpoch:task.repairs,
     stage:task.stage,kind:started?'resume':'start'}];

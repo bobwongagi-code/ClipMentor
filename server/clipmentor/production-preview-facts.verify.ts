@@ -1,3 +1,4 @@
+import './production-preview-callbacks.verify';
 import assert from 'node:assert/strict';
 import {productionPreviewFacts} from './production-worker';
 import {projectDoc} from '../external-agent/offline-runtime.verify-fixtures';
@@ -18,7 +19,7 @@ assert.equal(facts.executionManifest.scenes.at(-1)?.kind,'composition');
 assert.equal(checkTransitionManifest(facts.executionManifest).full_film_accepted,false);
 console.log('multi-track native product-image manifest accepted without invented source seconds; no provider calls');
 
-import {productionPreviewFacts as build,previewFactsDigest,assertPreviewExportBinding} from './production-preview-facts';
+import {productionPreviewFacts as build,productionPreviewReviewInput,previewFactsDigest,assertPreviewExportBinding} from './production-preview-facts';
 import {checkPreviewTimelineObservations} from './preview-timeline-check';
 import {buildPreviewReviewRequest,evaluatePreviewTeachingJudgment} from './preview-review';
 import type {ProjectDoc} from '../../src/editor/types';
@@ -32,6 +33,28 @@ const reject=(change:()=>void,pattern:RegExp)=>{restore();change();assert.throws
 const layers=()=>{const s=build(doc,state(),packet).executionManifest.scenes.at(-1)!;assert.equal(s.kind,'composition');return s.kind==='composition'?s.layers:[];};
 test('source asset image has no fabricated original-video time',()=>{
  const image=layers().find(l=>l.item_id==='image')!;assert.equal(image.origin,'media_asset');assert.equal(image.source_start_seconds,undefined);
+});
+test('a rendered frame retains both its image identity and the parent video clock',()=>{
+ const d=structuredClone(doc),videoHash='a'.repeat(64),imageHash='b'.repeat(64);
+ Object.assign(d.clipMentorAnalysis!.source,{fps:30,sourceContentHash:videoHash});
+ d.assets=[{id:'source',kind:'video',src:'/media/uploads/source.mp4',sourceContentHash:videoHash},
+  {id:'product',kind:'image',src:'/media/uploads/product.png',sourceContentHash:imageHash,
+   props:{sourceSeconds:17,sourceAssetId:'source',sourceHash:videoHash}}] as typeof d.assets;
+ const last=build(d,makeDraft(d).getState(),packet,{claimReview:'source-claims-v1'}).executionManifest.scenes.at(-1)!;
+ assert(last.kind==='composition');
+ const frame=last.layers.find(l=>l.origin==='source_frame')!;
+ assert.deepEqual([frame.source_hash,frame.parent_asset_id,frame.parent_source_hash,frame.parent_fps,frame.source_start_seconds],
+  [imageHash,'source',videoHash,30,17]);
+});
+test('preview keeps the approved question tied to its current line and rejects a rewritten quote',()=>{
+ const p=structuredClone(packet);
+ p.units[0].lines=[{line_id:'spoken-1',point_ids:['P'],narration_ms:'Gelas jernih.',meaning_zh:'透明杯',labels:[],caption_lines:[]}];
+ const contract={version:'source-claims-v1' as const,scenes:facts.executionManifest.scenes,groups:{U:[{line_id:'spoken-1',quote:'Gelas jernih.',kind:'timing',anchor:'source_entry'}]}};
+ const saved=productionPreviewReviewInput(doc,facts.input,p,contract);
+ assert.deepEqual(saved.units[0].approved_claims,[{kind:'timing',quote:'Gelas jernih.',anchor:'source_entry',line_narration:'Gelas jernih.'}]);
+ assert.equal(productionPreviewReviewInput(doc,facts.input,p).claim_review,undefined);
+ p.units[0].lines[0].narration_ms='Lihat warna.';
+ assert.throws(()=>productionPreviewReviewInput(doc,facts.input,p,contract),/approved_claim_stale/);
 });
 test('media replacement alone is not a layout change',()=>{
  const d=structuredClone(doc);d.timelines[0].items[0].durationInFrames=100;d.timelines[0].items[1].track='track-v1';

@@ -103,6 +103,7 @@ export async function createBlueprintContinuation(parent:ProductionTask,source:{
    objective:selectedRequirements?.brief.objective,feedback:parent.blueprintFeedback,sourceAdviceSeparated:true as const,
    ...(confirmedGroups?.length?{confirmedGroups}:{}),
    ...(teachingCriteria.length?{doneCriteria:teachingCriteria}:{})}}:{})};
+ const approvedClaims=parent.completed.blueprint?.artifact.approved_claims ?? parent.completed.copy_review?.artifact.approved_claims;
  const task=await createProductionTask({...parent.input,projectId,
   author:{...parent.input.author,origin},reviewer:{...parent.input.reviewer,origin},
   brief:continuationBrief(parent.input.product.name,audience),
@@ -112,7 +113,8 @@ export async function createBlueprintContinuation(parent:ProductionTask,source:{
   // Publish a complete, non-runnable continuation in the first durable checkpoint.
   // Restart or duplicate confirmation can then reuse it before the parent links both outputs.
   task.stage='copy_review';task.status='awaiting_blueprint';task.projectRevision=saved.revision;
-  task.completed.blueprint={at:Date.now(),artifact:{revision:saved.revision,sourceRevision:source.revision}};
+  task.completed.blueprint={at:Date.now(),artifact:{revision:saved.revision,sourceRevision:source.revision,
+   ...(approvedClaims ? {approved_claims:structuredClone(approvedClaims)} : {})}};
   task.blueprintApproval=approval;
   await productionTaskStore.save(task);
  }});
@@ -610,6 +612,7 @@ export async function prepareSharedProduction(task:ProductionTask,signal?:AbortS
   task.status='queued';delete task.error;
  }
  if(rebased)task.completed.blueprint={at:Date.now(),artifact:{revision:saved.revision,sharedFromProject:first.projectId,
+  ...(task.completed.blueprint?.artifact.approved_claims ? {approved_claims:task.completed.blueprint.artifact.approved_claims} : {}),
   sharedFromTask:first.taskId,sharedSourceRevision:source.revision,ownEndingPreserved:true,formalReviewRequired:true,shared_preparation:proposal}};
  task.input.budget.model=Math.min(task.input.budget.model,Math.max(0,currentProducer.input.budget.model-currentProducer.attempts.model));
  task.input.budget.tts=Math.min(task.input.budget.tts,Math.max(0,currentProducer.input.budget.tts-currentProducer.attempts.tts));

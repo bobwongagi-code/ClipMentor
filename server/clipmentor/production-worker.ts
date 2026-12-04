@@ -551,11 +551,16 @@ async function runProductionCopyReview({
   ...(task.input.panelDelivery?{panelDeliveryVerified:true}:{})}};
 }
 
+function approvedClaimContract(task:ProductionTask, scenes:ReturnType<typeof productionPreviewFacts>['executionManifest']['scenes']) {
+ const version=task.input.blueprintGeneration?.claimReview;
+ return version && {version,scenes,groups:task.completed.blueprint?.artifact.approved_claims ?? task.completed.copy_review?.artifact.approved_claims};
+}
+
 async function runProductionExport(task:ProductionTask,editor:Awaited<ReturnType<typeof openHeadlessEditor>>,doc:ProjectDoc,signal:AbortSignal):Promise<StageResult>{
  await verifyProductionNarrationFiles(doc,task.input.voice);
  const packet=await copyTeachingPacketFromDoc(doc);
- const facts=productionPreviewFacts(doc,editor.context.getState(),packet);
- const alignmentDigest=previewBlueprintAlignmentDigest(productionPreviewReviewInput(doc,facts.input,packet));
+ const facts=productionPreviewFacts(doc,editor.context.getState(),packet,{claimReview:task.input.blueprintGeneration?.claimReview});
+ const alignmentDigest=previewBlueprintAlignmentDigest(productionPreviewReviewInput(doc,facts.input,packet,approvedClaimContract(task,facts.executionManifest.scenes)));
  const exportedRevision=editor.revision,factsDigest=previewFactsDigest(facts);
  const result=await editor.execute('submit_render_job',{format:'video',codec:'h264',resolution:'720p',videoBitrate:3000000,name:'ClipMentor-review-preview.mp4'},'export') as RenderSnapshotBinding;
  if(!result.renderId)throw new Error('Missing render ID');
@@ -1106,6 +1111,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
    task.repairContext={...task.repairContext,teaching_repair_scope:repairScope};
   }
   let teachingDigest:string|undefined;
+  let approvedClaims:Record<string,unknown[]>|undefined;
   let teachingDefinition:string|undefined;
   let pictureReviewPending:string[]|undefined;
   let copyInput:Awaited<ReturnType<typeof prepareProductionCopyReview>>|undefined;
@@ -1218,7 +1224,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
    const reviewScope=task.stage==='copy_review'?copyTeachingRepairScope(repairScope):teachingSelectionReviewScope(repairScope);
    if(reviewScope?.stage===task.stage)assertTeachingRepairProgress(reviewScope,doc,task.stage as 'blueprint'|'copy_review');
    const visualReview=panelDraft&&task.stage==='copy_review'&&task.input.blueprintGeneration?.visualReview==='candidate-frames-v1';
-   const loadUnits=(ids?:readonly string[])=>blueprintReviewPictures(doc,AbortSignal.any([stage.signal,AbortSignal.timeout(30_000)]),ids);
+   const loadUnits=(ids?:readonly string[])=>blueprintReviewPictures(doc,AbortSignal.any([stage.signal,AbortSignal.timeout(30_000)]),ids,task.input.blueprintGeneration?.claimReview);
    const visuals=visualReview?{revision:editor.revision,loadUnits,sampleEarlier:(frames:number[])=>blueprintSourceSample(doc,frames,stage.signal),frames:await loadUnits(reviewScope?.reviewUnits).catch(error=>{
     if(stage.signal.aborted||error instanceof BlueprintReviewSourceError)throw error;
     task.repairContext={...task.repairContext,blueprint_picture_review_error:error instanceof Error?error.message:String(error)};
@@ -1333,6 +1339,16 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
    const reviewPause=selectionWork.pause??work.pause;
    if(reviewPause)return {artifact:{revision:editor.revision,teaching_baseline_digest:checked.digest},pause:reviewPause};
    teachingDigest=checked.digest;
+   if(task.stage==='copy_review' && task.input.blueprintGeneration?.claimReview){
+    approvedClaims=Object.fromEntries((checked.review.creator_checks?.groups??[]).map(group=>{
+     const claims=group.checks.find(check=>check.question==='evidence_boundary')?.claim_checks??[];
+     return [group.unit_id,claims.filter(c=>c.status==='ok' && c.verdictValidity==='valid' && c.kind!=='none')
+      .map(c=>({line_id:c.line_id,quote:c.quote,kind:c.kind,...(c.kind==='timing'?{anchor:c.basis}:{}),
+       ...(c.basis==='source_entry' && c.seconds!==undefined ? {source_frame:{source_hash:c.sourceHash,seconds:c.seconds}} : {}),
+       ...(c.earlierSources?.length ? {earlier:c.earlierSources.map(ref=>({source_unit:ref.source_unit??group.unit_id,
+        source_hash:c.sourceHash,source_frame:ref.frame}))} : {})}))];
+    }));
+   }
    if(task.stage==='blueprint'&&panelScope){
     let qualifiedCopy=teachingDraftPointersDigest(doc);
     assertQualifiedWrite=next=>{
@@ -1354,9 +1370,11 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
    // Keep the editor lease through review and receipt publication.
    copyInput??=await prepareProductionCopyReview(task,doc,editor.revision,criteria,openingComparison,stage.signal);
    if(!('prepared' in copyInput))return copyInput;
-   return await runProductionCopyReview({task,stage,editor,doc,policy,criteria,prepared:copyInput.prepared,teachingBriefDigest,
+   const result=await runProductionCopyReview({task,stage,editor,doc,policy,criteria,prepared:copyInput.prepared,teachingBriefDigest,
     baselinePolicyDigest,confirmedSelection:!!teachingBrief?.confirmedGroups,approvedDraft,
     teachingDigest,pictureReviewPending,panelScope,panelDraft,strictEditorial,executeWithRecovery,operation,reviewScope:copyTeachingRepairScope(repairScope)});
+   if(approvedClaims && !result.repair && !result.pause)result.artifact.approved_claims=approvedClaims;
+   return result;
   }
   if(['audio','edit','export','self_check'].includes(task.stage)){
    assertSharedProduction(task,doc);
@@ -1399,11 +1417,11 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
    if(task.input.panelDelivery)await verifyProductionOutput(file,stage.signal);
    const packet=await copyTeachingPacketFromDoc(doc),t=editor.context.getState();
    const alignmentDigest=exported?.blueprint_alignment_input_sha256;
-   const facts=productionPreviewFacts(doc,t,packet,alignmentDigest===undefined?{legacyExport:true}:undefined);
+   const facts=productionPreviewFacts(doc,t,packet,alignmentDigest===undefined?{legacyExport:true}:{claimReview:task.input.blueprintGeneration?.claimReview});
    assertPreviewExportBinding(exported,editor.revision,facts);
    const deliverables=(await productionDeliverables(doc,undefined,task.completed.export?.at,task.input.panelDelivery)).map(({bytes:_bytes,...output})=>output);
    const {executionManifest}=facts;
-   const alignedInput=alignmentDigest===undefined?undefined:productionPreviewReviewInput(doc,facts.input,packet);
+   const alignedInput=alignmentDigest===undefined?undefined:productionPreviewReviewInput(doc,facts.input,packet,approvedClaimContract(task,facts.executionManifest.scenes));
    if(alignedInput&&previewBlueprintAlignmentDigest(alignedInput)!==alignmentDigest)throw Error('preview_blueprint_alignment_binding_stale');
    const input=alignedInput??facts.input;
    const videoSha256=await sha256File(file);

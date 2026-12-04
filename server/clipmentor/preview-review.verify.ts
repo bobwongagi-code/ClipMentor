@@ -215,3 +215,42 @@ assert.equal(previewBoundaryRevalidation({...originSaved,finish_reasons:['MAX_TO
 const negativeOrigin=structuredClone(originGood);negativeOrigin.continuity[0].teaching.status='insufficient_evidence';
 assert.equal(previewBoundaryRevalidation({...originSaved,judgment:negativeOrigin,raw_public_judgment:JSON.stringify(negativeOrigin)},originInput),null,'no semantic result is overridden');
 console.log('Film origin: exact first-unit scope, empty/zero boundary markers, real current/teaching evidence, later-unit refusal and immutable raw-bound revalidation passed');
+
+// One spoken sentence can ask for identity, recall, and synchronization separately.
+{
+  const quote='Gelas jernih.',at=31/30;
+  const strip={fps:30,first_frame:30,onset_frame:31,last_frame:36,columns:4,base64:'YQ=='};
+  const reviewed:PreviewReviewInput={claim_review:'source-claims-v1',duration_seconds:3,
+    points:[{point_id:'P',teaching_goal_zh:'起声时看得到吗',product_relevance:'辨认可见位置'}],
+    units:[{unit_id:'U',point_ids:['P'],output_range_seconds:[0,3],approved_claims:[{kind:'timing',anchor:'speech_onset',quote}]}],
+    reference_text:[{channel:'narration',start_seconds:0,end_seconds:3,text:'Gelas lama. Gelas jernih.'}],
+    speech_windows:[{reference_index:0,voice_sha256:'a'.repeat(64),voice_onset_seconds:at,start_seconds:.9,onset_seconds:at,
+      end_seconds:2,basis:'reported_word',opening:'Gelas',word_index:2,native_strip:strip}]};
+  const receipt={start_seconds:0,end_seconds:2,observed:'当下的目标位置，随后仍可看见。',channel:'visual_organization'};
+  const finding={status:'supported',reasoning:'指向目标出现的时间',evidence:[receipt]};
+  const claim={point_id:'P',kind:'timing',anchor:'speech_onset',quote,reference_index:0,onset_seconds:at,heard_quote:'Gelas jernih',
+    start_seconds:.9,end_seconds:2,at_onset:'目标可见',later:'仍在画面'};
+  const judge=(input:PreviewReviewInput,claims:unknown[])=>evaluatePreviewTeachingJudgment({coverage:[{point_id:'P',depiction:[receipt],teaching:finding}],
+    continuity:[{unit_id:'U',point_ids:['P'],previous:[],current:[receipt],narrative:finding,teaching:finding,relation:'new_information',claims}]},input);
+  assert.equal(judge(reviewed,[claim]).status,'pass');
+  assert.equal(judge(reviewed,[{...claim,kind:'existence'}]).status,'review_required');
+  assert.equal(judge(reviewed,[{...claim,onset_seconds:1}]).status,'review_required');
+  assert.equal(judge(reviewed,[{...claim,reference_index:1}]).status,'review_required');
+  assert.equal(judge(reviewed,[{...claim,start_seconds:at+.01}]).status,'review_required');
+  assert.equal(judge(reviewed,[{...claim,heard_quote:'Gelas lama'}]).status,'review_required');
+  assert.equal(judge(reviewed,[{...claim,heard_quote:'Gelas'}]).status,'review_required','repeated lead word alone cannot identify the intended occurrence');
+  assert.equal(judge({...reviewed,speech_windows:[{...reviewed.speech_windows![0],word_index:0}]},[claim]).status,'review_required');
+  assert.equal(judge({...reviewed,speech_windows:[{...reviewed.speech_windows![0],native_strip:undefined}]},[claim]).status,'review_required');
+  const shifted:PreviewReviewInput={...reviewed,units:[{...reviewed.units[0],output_range_seconds:[2,3]}]};
+  assert.equal(judge(shifted,[claim]).status,'review_required');
+  const entry={kind:'timing' as const,anchor:'source_entry' as const,quote,source_frame:{source_hash:'b'.repeat(64),seconds:7}};
+  const shot:PreviewReviewInput={...reviewed,units:[{...reviewed.units[0],approved_claims:[entry]}],
+    source_entries:[{unit_id:'U',quote,output_seconds:0,native_strip:strip}]};
+  const evidence={...claim,...entry,start_seconds:0,at_entry:'能看到对象'};
+  assert.equal(judge(shot,[evidence]).status,'pass');
+  assert.equal(judge(shot,[{...evidence,start_seconds:.2}]).status,'review_required');
+  assert.equal(judge({...shot,source_entries:[]},[evidence]).status,'review_required');
+  const callback={kind:'reference' as const,quote,earlier_playback:[{source_unit:'before',source_hash:'b'.repeat(64),source_frame:12,output_seconds:null}]};
+  assert.equal(judge({...reviewed,units:[{...reviewed.units[0],approved_claims:[callback]}]},[{...claim,kind:'reference'}]).status,'review_required');
+}
+await import('./preview-speech-windows.verify');

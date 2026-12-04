@@ -1,3 +1,4 @@
+import {blueprintClaimInstruction} from './production-blueprint-claim-review';
 import {comparisonInstruction,earlierInstruction,earlierPlayback,sameGroupPlayback,evidenceRecheckTargets,mergeEvidenceRecheck} from './production-review-evidence';
 import {spokenTeachingView} from './source-viewer-lesson';
 import {teachingSourceEvidence} from '../../src/clipmentor/teaching-source-evidence';
@@ -245,6 +246,7 @@ export function teachingBaselineSource(doc: ProjectDoc, task: ProductionTask, re
    task.input.openingComparison?.results,creatorNarrationRelationships(confirmedDecisions),usesCreatorRubric(task.input),
    task.input.panelDelivery.creatorReference?.originalSha256===analysis.source.sourceContentHash,compareConfirmedTeaching,blindSpoken,usesCreatorRubric(task.input)&&usesBoundTeachingWindows(spokenRule)?'three-layers-v2':threeLayers,usesReplayEditing(spokenRule))}:{}),
   ...(reviewNarration&&usesBoundTeachingWindows(spokenRule)&&usesCreatorRubric(task.input)?{copyEvidence:{
+   ...(task.input.blueprintGeneration?.claimReview?{claimReview:task.input.blueprintGeneration.claimReview}:{}),
    earlier:earlierPlayback(storedDoc),delivery:deliverySectionsFromDoc(doc).map(section=>section.line.narration_ms),
   }}:{}),
   ...(reviewNarration?{narrationTargets:finalNarrationTargets(doc,baseline,requireFirstGlance,strictQuality,usesBoundTeachingWindows(spokenRule)),...(selectionRationale.length?{selectionRationale}:{})}:{}),
@@ -368,7 +370,7 @@ function narrationReviewSubject(task:ProductionTask,targets:NonNullable<Baseline
   ...(creatorWorksheet?.replayEditing&&task.input.blueprintGeneration?.spokenReview==='three-layers-v5'?{spokenReview:'three-layers-v5',readbackCriterion:firstListeningReadbackCriterion,registeredDecisionCriterion:registeredListeningDecision}:{}),...(revisitPlans?{revisitPlans}:{})});
 }
 
-type SubmittedTeachingFrame={unit:string;seconds?:number;contextOnly?:true;lineIds?:readonly string[]};
+type SubmittedTeachingFrame={unit:string;seconds?:number;contextOnly?:true;lineIds?:readonly string[];entryLineIds?:readonly string[];sha256?:string;window?:readonly [number,number]};
 function illustratesSelectedLine(frame:SubmittedTeachingFrame|undefined,unit:string,check:{line_id?:string}){
  return frame?.unit===unit&&!frame.contextOnly&&(!check.line_id||frame.lineIds?.includes(check.line_id));
 }
@@ -413,7 +415,16 @@ export function boundarySourceOptions(source:BaselineSource,frames:readonly Subm
     return parts.length>1?[[index+1,parts]]:[];
    })):undefined;
    const earlier=source.copyEvidence?.earlier[group.unit_id]?.[line.id];
-   return {line_id:line.id,sentences,choices,...(earlier?.length?{earlier}:{}),...(clauses&&Object.keys(clauses).length?{clauses}:{})};
+   const claimSource=source.copyEvidence?.claimReview?{
+    sourceHash:source.source.sourceContentHash!,
+    frames:frames.flatMap((f,i)=>illustratesSelectedLine(f,group.unit_id,{line_id:line.id})&&f.sha256&&typeof f.seconds==='number'
+     ?[{frame_index:i+1,sha256:f.sha256,seconds:f.seconds,window:f.window,entry:!!f.entryLineIds?.includes(line.id)}]:[]),
+    originalClaims:choices.flatMap(choice=>{
+     const item='evidence_id' in choice&&registered.get(choice.evidence_id);
+     return item&&choice.kind==='original_claim'?[{id:item.id,text:item.text,range:choice.range}]:[];
+    }),
+   }:undefined;
+   return {line_id:line.id,sentences,choices,...(claimSource?{claimSource}:{}),...(earlier?.length?{earlier}:{}),...(clauses&&Object.keys(clauses).length?{clauses}:{})};
   })};
  });
 }
@@ -1520,7 +1531,7 @@ export async function checkTeachingBaseline(task:ProductionTask,stage:StageConte
    review.spokenReadingSources=result.review.spokenReadingSources as SpokenReadingSource[];
   return {parent:result,review,targets,digest,operationId:effect.operationId,previouslyHadEarlier};
  };
- const old=copyEvidence&&priorReviews.length&&!current.effects.some(([,effect])=>effect.status==='completed')
+ const old=copyEvidence&&!copyEvidence.claimReview&&priorReviews.length&&!current.effects.some(([,effect])=>effect.status==='completed')
   ?findPriorEvidenceReview({...source,copyEvidence:{...copyEvidence,earlier:sameGroupPlayback(copyEvidence.earlier)}},true)
    ??(!scope&&!selected?findPriorEvidenceReview(legacyEvidenceSource,false):undefined)
   :undefined;
@@ -1673,6 +1684,7 @@ export async function checkTeachingBaseline(task:ProductionTask,stage:StageConte
  const sample=earlierFrames.length&&visuals?.sampleEarlier?await visuals.sampleEarlier(earlierFrames):undefined;
  if(earlierFrames.length&&visuals?.sampleEarlier&&sample?.pictures.size!==earlierFrames.length)throw Error('先前已播画面的原片未能核实');
  const evidenceInstructions='只复核 items 列出的组与题目。保留已经核对的教学、口播、片头和片尾。'+comparisonInstruction+earlierInstruction
+  +(source.copyEvidence?.claimReview?blueprintClaimInstruction:'')
   +' 输入 earlier 的编号按每行从 1 开始。本行 choices 和 earlier 分别编号。若回指和当前动作同时成立，证据项同时交 source_choices（本组逐行逐自然句的当前选项编号二维数组）和 earlier_citations。若当前画面不支撑动作，判 fix 或 unresolved。'
   +'同组其他行只用于还原整组依据编号，不重新评判已核的内容。引用前组时指出回指的原话和前组原片；本句若转述原作者，同时核对所附的原声登记，只能证明她这样说过。'
   +'只输出 {"items":[...]}，每项保留给定的 unit_id、question、line_id，填写 status、answer。picture_support 另交原编号 frame_index。已核的主讲行由宿主保留。不得改其他结论。';
@@ -1702,7 +1714,7 @@ export async function checkTeachingBaseline(task:ProductionTask,stage:StageConte
   })))+'。每张图片紧跟本图的编号、所属组和原片位置。引用时对照该图的可见对象。'},
   ...pictures.flatMap(({frame,index})=>[
    {type:'text' as const,text:JSON.stringify({frame_index:index,unit_id:frame.unit,line_ids:frame.lineIds,row:frame.row,
-    source_seconds:frame.seconds,window:frame.window,short_label:frame.shortLabel,
+    source_seconds:frame.seconds,window:frame.window,short_label:frame.shortLabel,...(frame.entryLineIds?{entry_line_ids:frame.entryLineIds}:{}),
     ...(frame.contextOnly?{context_only:'同组短标冲突。原帧只帮助读口播，画面判据待核。'}:{})})},
    {type:'image' as const,image:new Uint8Array(Buffer.from(frame.base64,'base64')),mediaType:'image/jpeg'},
   ]),
@@ -1731,7 +1743,7 @@ export async function checkTeachingBaseline(task:ProductionTask,stage:StageConte
     +(!worksheet?.threeLayers&&source.creatorWorksheet?.copy?.some(group=>group.required_relationship)
      ?' 对 copy 中有 required_relationship 的组，先读 conclusion 对应的马来语原句。可用同组相邻的马来语口播确定这句承接的镜头或指代。判断原句是否交代登记的关系。只提到了两样东西、只报动作，或者关系只见于回译、字幕、标题、画面说明或作者的答案，均将 creator_checks 的 narration_why 判 fix，并指出缺失的联系。无法核对判 unresolved。现有教学基线判据也有同一缺口时，在对应 narration_checks 引用那个判据；关系要求可以比教学基线更具体，不得为它编造基线引文。已有组、教学点和原片证据仍支持该决定时，保留已确认选题。允许不同句式。实际原片与证据边界照原规则核对。':'')
     +(modelSource.approvedPictures&&!heard?' approvedPictures 是同一原片的人工确认稿，按 confirmedDecisionId 对照。先用本版马来语口播和附图复述达人下条会怎么拍，再核对旧稿每组的读图用途；说清本版保住或丢掉的是哪个可用选择。只保住主题名称或关系关键词时，若买家少了原来能据此做的判断，在 next_decision 或 narration_why 定位到现行句子；画面和时机的问题写 picture_support，只引本版真实附图。没有该组附图，画面判 unresolved。允许有证据的不同措辞、镜头和节奏；建议项本身不作为退回理由。':'')
-    +(modelSource.copyEvidence?earlierInstruction:'')
+    +(modelSource.copyEvidence?earlierInstruction:'')+(modelSource.copyEvidence?.claimReview?blueprintClaimInstruction:'')
     +(lineSources?' 第三问 evidence_boundary 判 ok 时，按 lineSources 中本组的行顺序交 source_choices 二维数组，每行一个数组。逐行读 sentences，数组内每个句子对应一个整数，从 1 开始选本行 choices 中能支持该句的一项。多句可选同一项。整组证据通过时不用再写第三项的 line_id。有一处缺依据就判 fix，line_id 点名该行并说明哪句话无据；看不清可判 unresolved。这两种情况无需重复选依据。拍摄建议可引对应原片作示例，无须声称建议的动作已发生。纯画面组没有口播行。':'')
     +(!worksheet?.threeLayers&&modelSource.creatorWorksheet?.questions.teaching_readback&&!heard?' 逐组另答 teaching_readback，和关系句、事实边界分开判。先只读本版马来语和实际附图，在 answer 复述她怎么拍、哪张图中哪个可见动作或对象让观众看懂什么、达人下条具体改哪一个镜头决定。再用 approvedPictures 中本组确认稿的画面、原句和事实边界核对具体程度。分别指出现行马来语哪一句教了这个取舍、哪张附图支撑它。能从画面猜出来的拍法不能补足口播中缺掉的教学判断；遮住备注后，若口播只指挥达人做动作，读不出原作者按什么条件选镜，在 teaching_readback 指出少教的选择；若选择已讲清，仅叙述人称不合适，留在 copy_form。把斜侧构图讲成转脸过程时，核对所引连续画面。仅靠看图就能读懂的辅助细节仍可由画面交代。只提主题、泛称动作或只有关系词，漏掉具体拍法时判 fix 并指出本组实际句子或窗口及少教的判断。没有实际图可支持复述时判 unresolved。允许达到同等教学用途的不同措辞和同源画面。此项是独立读者判断，供用户抽查。':'')
     +(heard&&!scope&&worksheet?.endings?.length?' film 另答 ending_speech。'+spokenEndingInstruction:'')

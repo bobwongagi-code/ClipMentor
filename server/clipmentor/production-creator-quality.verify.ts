@@ -709,3 +709,48 @@ console.log('Creator quality replay passed: canonical narration, required conclu
  }
  console.log('Three-layer receipt replay passed: saved misread, missed teaching, unproved turn, both approved groups, wrong-line frame, missing images, generic readback and authorized commission.');
 }
+
+{
+ const {bindBlueprintClaims}=await import('./production-blueprint-claim-review');
+ type Boundary=Parameters<typeof bindBlueprintClaims>[1];
+ type Line=Parameters<typeof bindBlueprintClaims>[2][number];
+ const line:Line={line_id:'line-a',sentences:['Pada awal video, dia tunjukkan bekas yang sama.','Cuba lihat.'],
+  claimSource:{sourceHash:'source-A',frames:[{frame_index:1,sha256:'first',seconds:2,entry:true,window:[2,5]},
+   {frame_index:2,sha256:'later',seconds:4,entry:false,window:[2,5]}],originalClaims:[{id:'spoken',text:'Ini bekas semalam.',range:[5,7]}]}};
+ const prior={line_id:'line-a',sentence:1,quote:'Pada awal video',frame:30,source_unit:'opening'};
+ const bind=(items:unknown,l=line,saved=false,status:Boundary['status']='ok',citations=[prior])=>{
+  const b:Boundary={status,answer:'决定待核',line_id:'line-a',earlier_citations:citations};
+  bindBlueprintClaims(items,b,[l],saved);return b;
+ };
+ const none={line_id:'line-a',sentence:2,kind:'none',basis:'no_claim',status:'ok'};
+ const claim={line_id:'line-a',sentence:1,kind:'timing',basis:'source_entry',status:'ok',frame_index:1};
+ assert.equal(bind([claim,none]).status,'ok');
+ assert.equal(bind([{...claim,frame_index:2},none]).status,'unresolved');
+ assert.equal(bind([{...claim,frame_index:2,status:'fix'},none],line,false,'fix').status,'unresolved');
+ assert.equal(bind([{...claim,basis:'speech_onset'},none]).status,'unresolved');
+ const attributed={...claim,kind:'reference',basis:'attributed',original_claim_ids:['spoken']};
+ const old=bind([attributed,none]);assert.equal(old.status,'ok');
+ const added=structuredClone(line);added.sentences.push('Dia menambah satu fakta.');
+ const extended=bind(old.claim_checks,added,true);
+ assert.equal(extended.status,'unresolved');assert.deepEqual(extended.pending_claims,[{line_id:line.line_id,sentence:3,quote:added.sentences[2]}]);
+ assert.deepEqual(extended.claim_checks!.map(c=>c.verdictValidity),['valid','valid']);
+ const changed=structuredClone(line);changed.claimSource!.originalClaims[0].text='Different claim at the same range.';
+ assert.equal(bind(old.claim_checks,changed,true).claim_checks![0].verdictValidity,'stale');
+ assert.equal(bind(old.claim_checks,line,true,'ok',[]).status,'unresolved');
+ const wrong=bind([{...claim,kind:'identity',basis:'endpoints',status:'fix'},none],line,false,'fix');
+ assert.equal(wrong.status,'fix');
+ assert.equal(bind([{...claim,kind:'identity',basis:'identifier'},none]).status,'unresolved');
+ const renamed=structuredClone(line);renamed.sentences[0]='Dia pernah menceritakannya.';
+ const stale=bind(wrong.claim_checks,renamed,true,'fix');
+ assert.equal(stale.status,'unresolved');assert.equal(stale.claim_checks![0].quote,line.sentences[0]);
+ assert.deepEqual(stale.claim_checks!.map(c=>c.verdictValidity),['stale','valid']);
+ const bothWrong=bind([{...claim,status:'fix'},{...claim,sentence:2,kind:'existence',basis:'picture',status:'fix'}],line,false,'fix');
+ const partlyStale=bind(bothWrong.claim_checks,renamed,true,'fix');
+ assert.equal(partlyStale.status,'fix');assert.deepEqual(partlyStale.claim_checks!.map(c=>c.status),['unresolved','fix']);
+ const existence=bind([{...claim,kind:'existence',basis:'picture',frame_index:2},none]);
+ const swapped=structuredClone(line);swapped.claimSource!.frames.pop();
+ assert.equal(bind(existence.claim_checks,swapped,true).claim_checks![0].verdictValidity,'valid','the original source frame remains inside the cut');
+ swapped.claimSource!.frames[0].window=[2,4];
+ assert.equal(bind(existence.claim_checks,swapped,true).claim_checks![0].verdictValidity,'stale','a frame at the exclusive cut end is no longer visible');
+ console.log('Blueprint claim routing, original audio attribution, source-frame reuse and negative verdict invalidation passed.');
+}

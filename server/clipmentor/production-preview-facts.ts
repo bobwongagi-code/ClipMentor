@@ -1,3 +1,4 @@
+import {scheduledPreviewCallback} from './production-preview-callbacks';
 import {createHash} from 'node:crypto';
 import {timelineTrackIds,trackKind,isVisualItemKind} from '../../src/editor/timelineTypes';
 import {checkTransitionManifest,type Scene,type PictureLayer} from '../../src/clipmentor/transition-check';
@@ -29,7 +30,7 @@ function assertLinear(i:TimelineItem) {
   throw new Error(`preview_source_timing_invalid:${i.id}`);
 }
 /** Extend the existing scenes/audios contract from native items; no second handwritten Shot table. */
-export function productionPreviewFacts(doc:ProjectDoc,t:TimelineState,packet:TeachingPacket,options?:{legacyExport?:true}){
+export function productionPreviewFacts(doc:ProjectDoc,t:TimelineState,packet:TeachingPacket,options?:{legacyExport?:true;claimReview?:'source-claims-v1'}){
  if(!Number.isFinite(t.fps)||t.fps<=0||!t.items.length)throw new Error('preview_timeline_invalid');
  if(t.transitions?.length)throw new Error('preview_composition_unsupported:transitions');
  const ids=new Set<string>();
@@ -69,6 +70,8 @@ export function productionPreviewFacts(doc:ProjectDoc,t:TimelineState,packet:Tea
   const layer:PictureLayer={item_id:i.id,track:i.track,kind:i.kind,origin:original?'original_video':hasFrameProvenance?'source_frame':media?'media_asset':'authored',
    ...(assetId?{asset_id:assetId}:{}),...(i.sourceContentHash??asset?.sourceContentHash?{source_hash:i.sourceContentHash??asset?.sourceContentHash}:{}),
    ...(i.sourceRevision??asset?.sourceRevision?{source_revision:i.sourceRevision??asset?.sourceRevision}:{}),
+   ...(options?.claimReview && (hasFrameProvenance || original) && base?.sourceContentHash
+    ? {parent_asset_id:base.asset_id,parent_source_hash:base.sourceContentHash,parent_fps:base.fps} : {}),
    ...(hasFrameProvenance?{source_start_seconds:Number(asset!.props!.sourceSeconds)}:{}),
    item_start_frame:i.startFrame,item_end_frame:i.startFrame+i.durationInFrames,layout_digest:previewFactsDigest(Object.fromEntries(['width','height','transform','keyframes','fadeInFrames','fadeOutFrames'].filter(k=>state[k as keyof typeof state]!==undefined).map(k=>[k,state[k as keyof typeof state]]))),render_digest:previewFactsDigest(state),render_state:state};
   return [i.id,layer] as const;
@@ -140,7 +143,8 @@ export function assertPreviewExportBinding(exported:Record<string,unknown>|undef
 
 /** Project approved content into the existing independent preview request.
  * Keep the original export facts shape so older bound reviews remain readable. */
-export function productionPreviewReviewInput(doc:ProjectDoc,rawInput:unknown,packet:TeachingPacket):PreviewReviewInput{
+export function productionPreviewReviewInput(doc:ProjectDoc,rawInput:unknown,packet:TeachingPacket,
+  contract?: {version:'source-claims-v1'; groups:unknown;scenes:readonly Scene[]}):PreviewReviewInput{
  const input=validatePreviewReviewInput(rawInput);
  const approval=new Map(packet.units.flatMap(unit=>unit.points.map(point=>[point.point_id,point] as const)));
  const points=input.points.filter(point=>approval.get(point.point_id)?.treatment!=='omit').map(point=>{
@@ -151,6 +155,8 @@ export function productionPreviewReviewInput(doc:ProjectDoc,rawInput:unknown,pac
  const placements=new Map(doc.clipMentorAnalysis?.source_breakdown?.units.map(unit=>[unit.unit_id,unit.placement]));
  const native=packet.units.some(unit=>!placements.get(unit.unit_id))?nativeExecutionMapping(doc):undefined;
  const fps=doc.timelines.find(t=>t.id===doc.activeTimelineId)!.fps;
+ const placedUnits=input.units.flatMap(unit=>unit.output_range_seconds && (placements.get(unit.unit_id) || native?.placements[unit.unit_id])
+  ? [{unit_id:unit.unit_id,output_range_seconds:unit.output_range_seconds}] : []);
  const units=input.units.flatMap(unit=>{
   const point_ids=unit.point_ids.filter(id=>kept.has(id));
   if(!point_ids.length)return [];
@@ -187,11 +193,26 @@ export function productionPreviewReviewInput(doc:ProjectDoc,rawInput:unknown,pac
   }catch(error){if(!(error instanceof SyntaxError))throw error;}
   const approved_cues=[...[...original,...revisit].filter(cue=>!exactCues.some(exact=>exact.phase===cue.phase)),...exactCues,...labels];
   const windows=phases?contiguousPlaybackRuns([...phases.original,...phases.explanation].sort((a,b)=>a[0]-b[0]),0):undefined;
-  return [{...unit,point_ids,approved_narration:approved.lines.map(line=>line.narration_ms),
+  const checks = contract && record(contract.groups) ? contract.groups[unit.unit_id] : undefined;
+  const approved_claims = Array.isArray(checks) ? checks.map(check => {
+   const line = approved.lines.find(line => line.line_id === check.line_id);
+   if (!line || !nonblank(check.quote) || !line.narration_ms.includes(check.quote))
+    throw Error('preview_approved_claim_stale:'+unit.unit_id);
+   const earlier_playback = Array.isArray(check.earlier) ? check.earlier.map((ref:Parameters<typeof scheduledPreviewCallback>[0])=>{
+    const scheduled=scheduledPreviewCallback(ref,{unit_id:unit.unit_id,narration:line.narration_ms},
+     contract!.scenes,fps,doc.clipMentorAnalysis!.source.fps,placedUnits,input.reference_text);
+    return {...ref,output_seconds:scheduled.status==='scheduled'?scheduled.output_seconds:null};
+   }) : [];
+   return {kind:check.kind,quote:check.quote,...(check.anchor==='source_entry'?{line_narration:line.narration_ms}:{}),
+    ...(earlier_playback.length?{earlier_playback}:{}),
+    ...(check.anchor?{anchor:check.anchor}:{}),
+    ...(check.source_frame?{source_frame:check.source_frame}:{})};
+  }) : [];
+  return [{...unit,point_ids,...(Array.isArray(checks)?{approved_claims}:{}),approved_narration:approved.lines.map(line=>line.narration_ms),
    ...(windows?{approved_teaching_ranges:toSeconds(windows)}:{}),
    ...(approved_cues.length?{approved_cues:Object.values(Object.fromEntries(approved_cues.map(cue=>[JSON.stringify(cue),cue])))}:{})}];
  });
- return validatePreviewReviewInput({...input,points,units,check_blueprint_alignment:true});
+ return validatePreviewReviewInput({...input,points,units,check_blueprint_alignment:true,...(contract?{claim_review:contract.version}:{})});
 }
 
 /** A successful plan/export is not evidence that this current file was inspected. */

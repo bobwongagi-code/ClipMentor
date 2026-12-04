@@ -127,7 +127,7 @@ export async function blueprintSourceSample(doc:ProjectDoc,frames:readonly numbe
 export interface ReviewBoardRow {
  key:string;unit_id:string;stage:'opening'|'original'|'explanation'|'closing';line_ids:string[];
  lines:Array<{id:string;ms:string;zh:string;cards:string[][];labels:string[]}>;
- range:[number,number]|null;asset_id:string;asset_hash:string;picture:string;
+ range:[number,number]|null;claimEntry?:[number,number];asset_id:string;asset_hash:string;picture:string;
  stage_text:string;colors:string[];notices:string[];lint:ReturnType<typeof lintBlueprint>['findings'];
  crop?:{left:number;top:number;right:number;bottom:number};tool_crop_px?:unknown;
  frames:Array<{key:string;frame:number;seconds:number;seekSeconds?:number;label:string;jpeg?:string;
@@ -150,6 +150,7 @@ export interface BoardInput {
  visualReferences?:VisualReferenceFrame[];
  deliveryFindings?:ReturnType<typeof lintBlueprint>['findings'];
  embedded?:boolean;
+ claimReview?:'source-claims-v1';
  teachingExcerptUnit?:string;
  teachingGoals?:ReadonlyMap<string,import('./source-viewer-lesson').ReviewTeachingGoal>;
  narrationDecisions?:readonly PublishedNarrationDecision[];
@@ -310,7 +311,13 @@ export function planReviewBoards(input:BoardInput,variant?:string):{plans:Review
     }
     if(replayFrames?.length===0)replayIncomplete=true;
    }
-   body.push({key:`${txt(selected.unit.unit_id)}/${index}`,unit_id:txt(selected.unit.unit_id),stage,line_ids:ids,lines,range,asset_id:txt(source.asset_id),asset_hash:sourceHash,picture,stage_text:cueRows.map(r=>txt(r.text)).filter(Boolean).join(' / ')||'未登记阶段标识',colors,notices,lint:lint.findings.filter(f=>['B04','B05','B07'].includes(f.rule_id)&&(ids.some(id=>f.location.includes(id))||f.location.includes(selected.path)||f.location.includes(txt(selected.unit.unit_id)))),frames:samples(frames),...(replayFrames?{replayFrames,replayIncomplete}:{}),reuse:[]});
+   // Detail inserts can sort before the main evidence in the review gallery. They do not move the cut.
+   const explicitEntry=window(obj(explicitRanges[0]).source_range_seconds);
+   const firstBound=boundRanges.reduce<typeof boundRanges[number]|undefined>((first,item)=>
+    !first||item.source_range_seconds[0]<first.source_range_seconds[0]?item:first,undefined);
+   const claimEntry=input.claimReview&&stage==='explanation'
+    ?(binding?(explicitEntry??window(firstBound?.source_range_seconds)??range):range):undefined;
+   body.push({...(claimEntry?{claimEntry}:{}),key:`${txt(selected.unit.unit_id)}/${index}`,unit_id:txt(selected.unit.unit_id),stage,line_ids:ids,lines,range,asset_id:txt(source.asset_id),asset_hash:sourceHash,picture,stage_text:cueRows.map(r=>txt(r.text)).filter(Boolean).join(' / ')||'未登记阶段标识',colors,notices,lint:lint.findings.filter(f=>['B04','B05','B07'].includes(f.rule_id)&&(ids.some(id=>f.location.includes(id))||f.location.includes(selected.path)||f.location.includes(txt(selected.unit.unit_id)))),frames:samples(frames),...(replayFrames?{replayFrames,replayIncomplete}:{}),reuse:[]});
   }
  }
  if(!body.length)fail('没有可读的阶段');
@@ -363,8 +370,8 @@ export function requiredReviewViewIssues(plans:ReviewBoardPlan[],views:SourceRev
 }
 
 /** Review the same selected images, plus the edges of motion windows whose cut can change the lesson. */
-export async function blueprintReviewPictures(doc:ProjectDoc,signal?:AbortSignal,unitIds?:readonly string[]){
- const {plans,assets}=planReviewBoards({value:doc,sha256:hash(JSON.stringify(doc)),hashMode:'project',assertUnchanged:async()=>{}});
+export async function blueprintReviewPictures(doc:ProjectDoc,signal?:AbortSignal,unitIds?:readonly string[],claimReview?:'source-claims-v1'){
+ const {plans,assets}=planReviewBoards({value:doc,sha256:hash(JSON.stringify(doc)),hashMode:'project',assertUnchanged:async()=>{},claimReview});
  const rows=humanBoardRows(plans).filter(row=>row.stage==='explanation'&&(!unitIds||unitIds.includes(row.unit_id)));
  const temp=await mkdtemp(join(tmpdir(),'blueprint-review-pictures-'));
  try{
@@ -411,6 +418,18 @@ export async function blueprintReviewPictures(doc:ProjectDoc,signal?:AbortSignal
     }
    }
   }
+  // Only the first actual window assigned to a line can describe its planned entrance.
+  // Multiple sentences on a line share a picture plan, not an audio onset.
+  const entryForLine = new Map<string,string>();
+  if(claimReview)for(const row of rows){
+   const window=row.claimEntry;
+   if(!window)continue;
+   const first=window[0]===window[1]?contextReviewFrame(window,source.fps,source.duration_seconds,false):Math.ceil(window[0]*source.fps-1e-8);
+   for(const id of row.line_ids){
+    const line=JSON.stringify([row.unit_id,id]);
+    if(!entryForLine.has(line))entryForLine.set(line,row.line_ids.length===1?JSON.stringify([row.key,window,first]):'');
+   }
+  }
   const required=[...selected.values()].filter(selection=>!selection.contextOnly);
   // A review that exceeds the current wire cap is explicitly left for human picture review.
   if(required.length>COPY_REVIEW_IMAGE_LIMIT)return [];
@@ -426,7 +445,8 @@ export async function blueprintReviewPictures(doc:ProjectDoc,signal?:AbortSignal
     const bytes=result.value;
     encodedBytes+=4*Math.ceil(bytes.length/3);
     if(encodedBytes>8*1024*1024)break;
-    pictures.push({...selection,seconds:frame.seconds,shortLabel:selection.contextOnly?undefined:frame.selection?.shortLabel,
+    const entryLineIds=claimReview&&!selection.contextOnly?selection.lineIds.filter(id=>entryForLine.get(JSON.stringify([selection.unit,id]))===JSON.stringify([selection.row,selection.window,frame.frame])):[];
+    pictures.push({...selection,...(entryLineIds.length?{entryLineIds}:{}),seconds:frame.seconds,shortLabel:selection.contextOnly?undefined:frame.selection?.shortLabel,
      sha256:hash(bytes),base64:bytes.toString('base64')});
    }
   }finally{

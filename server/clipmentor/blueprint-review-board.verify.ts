@@ -568,6 +568,13 @@ try{
   const {blueprintReviewPictures}=await import('./blueprint-review-board');
   const pictures=await blueprintReviewPictures(doc,undefined,[unit.unit_id]);
   assert.equal(pictures[0].seconds,23.5);
+  const entry=doc.clipMentorAnalysis!.blueprint.find(group=>group.unit_id===unit.unit_id)!.internal_review as any;
+  const phase=entry[entry.current_picture_plan].phases.find((p:any)=>p.mode==='explanation');
+  phase.detail_source_ranges=[{segment_id:base.segment_id,source_range_seconds:[25,26],purpose:'局部补看'}];
+  const selected=await blueprintReviewPictures(doc,undefined,[unit.unit_id],'source-claims-v1');
+  assert(selected.some(f=>f.window[0]===25),'detail is present in the actual reviewer input');
+  assert.deepEqual(selected.filter(f=>f.entryLineIds?.length).map(f=>f.seconds),[23.5],'the main cut anchors the entry, even when a detail is listed first');
+
  });
  await test('Author pairing adds only media and preserves the first actual explanation window',async()=>{
   const {prepareAuthorPictures}=await import('./production-author-pictures');
