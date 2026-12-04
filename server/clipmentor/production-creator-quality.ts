@@ -1,3 +1,4 @@
+import type {PlayedReference} from './production-review-evidence';
 import {creatorTeachingLines,teachingLineMirrorMatches} from '../../src/clipmentor/teaching-line-binding';
 import {teachingVisualWindows} from '../../src/clipmentor/teaching-source-evidence';
 import {groupTeachingLayers,hasReaderDecision,teachingLayerQuestions,teachingLayerOrder} from '../../src/clipmentor/teaching-layers';
@@ -430,12 +431,12 @@ export function creatorReviewWorksheet(doc: ProjectDoc, copy: boolean, evidence:
 
 export type BoundarySourceLocation={kind:'picture'|'original_claim';range:readonly [number,number]};
 export type BoundarySourceOption=BoundarySourceLocation&({evidence_id:string}|{frame_index:number});
-type Criterion<Q> = { question: Q; status: 'ok' | 'fix' | 'unresolved'; answer: string; source_choices?:number[]; source_locations?:Array<BoundarySourceLocation&{line_id:string;sentence:string}>; frame_index?:number; line_id?:string; corrects_readback?:true; pending_for?:'category_comparison'|'picture' };
+type Criterion<Q> = { question: Q; status: 'ok' | 'fix' | 'unresolved'; answer: string; comparison_quote?:string; earlier_citations?:Array<{line_id:string;sentence:number;quote:string;choice:number;frame:number;only_earlier?:true}>; source_choices?:Array<number|null>; source_locations?:Array<BoundarySourceLocation&{line_id:string;sentence:string}>; frame_index?:number; line_id?:string; corrects_readback?:true; pending_for?:'category_comparison'|'picture' };
 type SpokenEdit = {
   line:number; sentence:number; part?:number; words?:[number,number]; kind:'notice'|'repeat'|'listen'; reason:string; line_id:string; quote:string;
 };
 
-type EditLine = {line_id:string; sentences:string[]; choices:BoundarySourceOption[]};
+type EditLine = {line_id:string; sentences:string[]; choices:BoundarySourceOption[];earlier?:PlayedReference[]};
 
 // The editor selects words by position. The saved transcript owns their spelling and punctuation.
 export function spokenEditRange(sentence:string,selection:{part?:number;words?:readonly [number,number]}):[number,number] {
@@ -558,6 +559,7 @@ function readCriteria<Q extends string>(value: unknown, questions: readonly Q[],
       ?item.pending_for as 'category_comparison'|'picture':undefined;
     return { question, status: pendingFor?'unresolved':item.status, answer: item.answer,
       ...(pendingFor?{pending_for:pendingFor}:{}),
+      ...(pendingFor==='category_comparison'&&typeof item.comparison_quote==='string'?{comparison_quote:item.comparison_quote}:{}),
       ...(lines?.length&&question==='teaching_readback'&&pendingFor!=='picture'&&item.corrects_readback===true?{corrects_readback:true as const}:{}),
       ...(lines?.length?{line_id:lineId as string}:{}),
       ...(question==='picture_support'&&Number.isSafeInteger(item.frame_index)&&Number(item.frame_index)>0
@@ -603,10 +605,11 @@ export function readCreatorChecks(value: unknown, input: ReturnType<typeof creat
       const boundary=checks.find(check=>check.question==='evidence_boundary');
       if(input.layerVersion==='three-layers-v2'&&copy?.lines.length&&boundary?.status==='ok'){
         const options=boundaryOptions?.find(group=>group.unit_id===unit_id)?.lines;
-        const selections=Array.isArray(item.checks)?item.checks.find(check=>row(check)&&check.question==='evidence_boundary')?.source_choices:undefined;
+        const submitted=Array.isArray(item.checks)?item.checks.find(check=>row(check)&&check.question==='evidence_boundary'):undefined;
+        const selections=submitted?.source_choices;
         if(!options||options.length!==copy.lines.length||options.some((line,index)=>line.line_id!==copy.lines[index].id))
           throw invalid();
-        const sentences=options.flatMap(line=>line.sentences.map(sentence=>({...line,sentence})));
+        const sentences=options.flatMap(line=>line.sentences.map((sentence,index)=>({...line,sentence,ordinal:index+1})));
         let selected = Array.isArray(selections) ? selections : [];
         if (selected.some(Array.isArray)) {
           const rows = selected;
@@ -614,17 +617,41 @@ export function readCreatorChecks(value: unknown, input: ReturnType<typeof creat
             Array.isArray(rows[index]) && rows[index].length === line.sentences.length);
           selected = matchesLines ? rows.flat() : [];
         }
-        const missing=sentences.find(({choices},index)=>!Number.isSafeInteger(selected[index])||selected[index]<1||selected[index]>choices.length);
-        if(missing||selected.length!==sentences.length||!sentences.length){
+        const citations=submitted?.earlier_citations;
+        if(citations!==undefined){
+          if(!Array.isArray(citations))throw invalid();
+          boundary.earlier_citations=citations.map(c=>{
+            const line=options.find(line=>line.line_id===c?.line_id);
+            const frame=line?.earlier?.[c?.choice-1];
+            const sentence=line?.sentences[c?.sentence-1];
+            if(!line||!frame||!sentence||!Number.isSafeInteger(c.sentence)||!Number.isSafeInteger(c.choice)
+              ||typeof c.quote!=='string'||!c.quote.trim()||!sentence.includes(c.quote)
+              ||(c.only_earlier===true&&sentence.trim()!==c.quote.trim()))throw invalid();
+            return {line_id:line.line_id,sentence:c.sentence,quote:c.quote,choice:c.choice,frame:frame.frame,
+              ...(c.only_earlier===true?{only_earlier:true as const}:{})};
+          });
+        }
+        const locations=sentences.map(({line_id,sentence,ordinal,choices,earlier},index)=>{
+          const choice=selected[index];
+          const prior=boundary.earlier_citations?.filter(c=>c.line_id===line_id&&c.sentence===ordinal);
+          if(choice===null&&prior?.length===1&&prior[0].only_earlier){
+            const seconds=earlier![prior[0].choice-1].seconds;
+            return {line_id,sentence,kind:'picture' as const,range:[seconds,seconds] as const};
+          }
+          if(!Number.isSafeInteger(choice)||choice<1||choice>choices.length||prior?.some(c=>c.only_earlier))return;
+          const {kind,range}=choices[choice-1];
+          if(prior?.length&&kind!=='picture')return;
+          return {line_id,sentence,kind,range};
+        });
+        const missing=locations.findIndex(location=>!location);
+        if(missing>=0||selected.length!==sentences.length||!sentences.length){
           boundary.status='unresolved';
-          if(missing)boundary.line_id=missing.line_id;
-          boundary.answer=missing?'这句口播的原片位置还需核对。'+missing.sentence.slice(0,400):'这组口播的原片位置还未逐句核实。';
+          if(missing>=0)boundary.line_id=sentences[missing].line_id;
+          boundary.answer=missing>=0?'这句口播的原片位置还需核对。'+sentences[missing].sentence.slice(0,400):'这组口播的原片位置还未逐句核实。';
+          delete boundary.earlier_citations;
         }else{
           boundary.source_choices=[...selected];
-          boundary.source_locations=sentences.map(({line_id,sentence,choices},index)=>{
-            const {kind,range}=choices[selected[index]-1];
-            return {line_id,sentence,kind,range};
-          });
+          boundary.source_locations=locations.filter(location=>location!==undefined);
         }
       }
       const verdict = item.analogy;

@@ -21,7 +21,7 @@ import {openingUnderlayShortfall,pictureRepairWriteError} from './production-cap
 import {teachingReplayRisks} from '../../src/clipmentor/blueprint-lint';
 import {stageCuePalette} from '../../src/clipmentor/blueprint-picture-notices';
 import {comparisonSelectionReview,firstGlanceWritingUnits,primarySpokenPoints,spokenRegistrationGaps,teachingSelectionGaps} from '../../src/clipmentor/teaching-selection';
-import {BlueprintReviewSourceError,blueprintReviewPictures,planReviewBoards,requiredReviewViewIssues} from './blueprint-review-board';
+import {BlueprintReviewSourceError,blueprintSourceSample,blueprintReviewPictures,planReviewBoards,requiredReviewViewIssues} from './blueprint-review-board';
 import {frozenParameterEdits} from '../../src/clipmentor/execution-parameters';
 import {productionTeachingPresentation} from './production-teaching-presentation';
 import {assertLocalFeedbackPreservation,feedbackProjectDigest,captureBlueprintFeedbackSummary} from './production-feedback';
@@ -1213,7 +1213,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
    const reviewScope=task.stage==='copy_review'?copyTeachingRepairScope(repairScope):teachingSelectionReviewScope(repairScope);
    if(reviewScope?.stage===task.stage)assertTeachingRepairProgress(reviewScope,doc,task.stage as 'blueprint'|'copy_review');
    const visualReview=panelDraft&&task.stage==='copy_review'&&task.input.blueprintGeneration?.visualReview==='candidate-frames-v1';
-   const visuals=visualReview?{revision:editor.revision,frames:await blueprintReviewPictures(doc,
+   const visuals=visualReview?{revision:editor.revision,sampleEarlier:(frames:number[])=>blueprintSourceSample(doc,frames,stage.signal),frames:await blueprintReviewPictures(doc,
     AbortSignal.any([stage.signal,AbortSignal.timeout(30_000)]),reviewScope?.reviewUnits).catch(error=>{
     if(stage.signal.aborted||error instanceof BlueprintReviewSourceError)throw error;
     task.repairContext={...task.repairContext,blueprint_picture_review_error:error instanceof Error?error.message:String(error)};

@@ -1,3 +1,4 @@
+import {comparisonInstruction,earlierInstruction,earlierPlayback,evidenceRecheckTargets,mergeEvidenceRecheck} from './production-review-evidence';
 import {spokenTeachingView} from './source-viewer-lesson';
 import {teachingSourceEvidence} from '../../src/clipmentor/teaching-source-evidence';
 export {teachingSourceEvidence} from '../../src/clipmentor/teaching-source-evidence';
@@ -26,7 +27,7 @@ import { authorInvitationPicture,authorSelfCheckMessage,authorSelfCheckReceiptTe
 import {failedFirstGlanceReceipt} from './production-decisions';
 import type { ProductionTask, StageContext } from './production-task';
 import type { UserContent } from 'ai';
-import type { blueprintReviewPictures } from './blueprint-review-board';
+import type { blueprintReviewPictures,blueprintSourceSample } from './blueprint-review-board';
 import {assertTeachingDependencies,scopedReviewFrames,unlocatedTeachingRepair,type TeachingRepairScope} from './production-teaching-repair-scope';
 import {submittedTeachingEdits} from './production-teaching-edits';
 
@@ -243,6 +244,9 @@ export function teachingBaselineSource(doc: ProjectDoc, task: ProductionTask, re
   ...(task.input.panelDelivery?.creatorQuality==='v1'?{creatorWorksheet:creatorReviewWorksheet(doc,reviewNarration,new Set(evidence.map(item=>item.id)),
    task.input.openingComparison?.results,creatorNarrationRelationships(confirmedDecisions),usesCreatorRubric(task.input),
    task.input.panelDelivery.creatorReference?.originalSha256===analysis.source.sourceContentHash,compareConfirmedTeaching,blindSpoken,usesCreatorRubric(task.input)&&usesBoundTeachingWindows(spokenRule)?'three-layers-v2':threeLayers,usesReplayEditing(spokenRule))}:{}),
+  ...(reviewNarration&&usesBoundTeachingWindows(spokenRule)&&usesCreatorRubric(task.input)?{copyEvidence:{
+   earlier:earlierPlayback(storedDoc),delivery:deliverySectionsFromDoc(doc).map(section=>section.line.narration_ms),
+  }}:{}),
   ...(reviewNarration?{narrationTargets:finalNarrationTargets(doc,baseline,requireFirstGlance,strictQuality,usesBoundTeachingWindows(spokenRule)),...(selectionRationale.length?{selectionRationale}:{})}:{}),
   ...(revisitPlans.length?{revisitPlans}:{}),
   ...(task.input.panelDelivery?.selectionPolicy==='v1'?{selection:{
@@ -408,7 +412,8 @@ export function boundarySourceOptions(source:BaselineSource,frames:readonly Subm
     const parts=creatorSpokenParts(sentence);
     return parts.length>1?[[index+1,parts]]:[];
    })):undefined;
-   return {line_id:line.id,sentences,choices,...(clauses&&Object.keys(clauses).length?{clauses}:{})};
+   const earlier=source.copyEvidence?.earlier[group.unit_id]?.[line.id];
+   return {line_id:line.id,sentences,choices,...(earlier?.length?{earlier}:{}),...(clauses&&Object.keys(clauses).length?{clauses}:{})};
   })};
  });
 }
@@ -717,14 +722,15 @@ const firstListeningReadbackCriterion = teachingLayerQuestions.teaching_readback
   + '有口播的教学组，听者在封存的首次复述中用自己的话说出下一条改什么了吗？指出首次复述中的决定及支撑它的本组马来语原句。逐一核对听者归于口播的拍法。漏教选定的决定，或原句另教了超出本组教学问题的拍法，第二层判 fix，定位到原句并说明会让达人多做或少做什么。目标听出来仍不能抵销误教。用法示范要从首读复述中听出达人准备怎样示范、自己的观众能跟着试什么。只说选短镜、同框或位置清楚，仍缺用法，定位到原句判 fix。已听懂示范与用处，无需复述剪排步骤。其他组按各自的教学决定判。逐项用首次复述及现行原句核对：两种价值只听出一种，写明缺的那一项；画面可以证明给到了构图。只有原句能证明口播教了怎样选角度，单张结果图也不能证明发生过转动。听者自己的延伸不扣分。拆解片的画面安排只说明如何展示；原片有依据且本组确实选来教的手法可以讲。编辑不得从第一层画面或第三层事实边界补出决定。纯画面组单列画面可学的内容。';
 
 export function baselineReviewInput(source:BaselineSource,gradeFirstListening=false){
- const {referenceBinding:_reference,evidenceBinding:_evidence,narrationTargets,frozenTopics:_advice,...input}=source;
+ const {referenceBinding:_reference,evidenceBinding:_evidence,copyEvidence:_copyEvidence,narrationTargets,frozenTopics:_advice,...input}=source;
  const scope=source.confirmedDecisions?.length&&_advice&&'guidance' in _advice
   ?_advice.guidance?.map(({category,text,confirmedDecisionId})=>({category,text,confirmedDecisionId})):undefined;
  const worksheet=input.creatorWorksheet;
  const reviewerWorksheet=worksheet?.threeLayers?{...worksheet,
-  ...(gradeFirstListening?{questions:{...worksheet.questions,
-   picture_support:worksheet.questions.picture_support+'对照当句实配的入点与关键帧。已有绑定且画面明确不符，判 fix 并点名该句和帧；缺实配画面，或取样不足以确认所述过程，记待核。品类参照缺失另记。已听懂的决定如果只是配错画面，返修定位在画面。',
-   teaching_readback:firstListeningReadbackCriterion}}:{}),
+  questions:{...worksheet.questions,...(source.copyEvidence?{picture_support:comparisonInstruction}:{}),
+   ...(gradeFirstListening?{
+   picture_support:(source.copyEvidence?comparisonInstruction:worksheet.questions.picture_support)+'对照当句实配的入点与关键帧。已有绑定且画面明确不符，判 fix 并点名该句和帧；缺实配画面，或取样不足以确认所述过程，记待核。已听懂的决定如果只是配错画面，返修定位在画面。',
+   teaching_readback:firstListeningReadbackCriterion}:{})},
   film:undefined,groups:worksheet.groups.map(group=>({
   unit_id:group.unit_id,layers:gradeFirstListening&&group.layers?{...group.layers,decision:group.next_decision}:group.layers,analogy:group.analogy&&{
     evidence_ids:group.analogy.evidence_ids,strength:group.analogy.strength,dimension:group.analogy.dimension,
@@ -931,6 +937,7 @@ function corroborateCreatorConclusion(checks:CreatorChecks,answers:NarrationDeci
      delete check.corrects_readback;
      delete check.source_choices;
      delete check.source_locations;
+     delete check.earlier_citations;
     }
    }
    const readback=group.checks.find(item=>item.question==='teaching_readback');
@@ -984,6 +991,19 @@ export function validateTeachingBaselineReview(input: unknown, source: BaselineS
  const confirmed=readConfirmedTeachingChecks(value.confirmed_teaching_checks,source,requireDeclaredScope);
  const whole_film=source.pointReview?readWholeFilmDecision(value.whole_film,source,requireDeclaredScope):undefined;
  const layerChecks=source.creatorWorksheet?.threeLayers?readCreatorChecks(value.creator_checks,source.creatorWorksheet,boundarySourceOptions(source,frames)):undefined;
+ if(source.copyEvidence&&layerChecks){
+  const requirements=source.requirements.flatMap(item=>typeof item==='string'?[item]:row(item)&&typeof item.quote==='string'?[item.quote]:[]);
+  const directions=[source.task,source.objective,source.feedback?.text,...Object.values(source.endingRequest??{}),...requirements]
+   .filter((text):text is string=>typeof text==='string');
+  for(const group of layerChecks.groups){
+   const comparison=group.checks.find(check=>check.pending_for==='category_comparison');
+   if(!comparison)continue;
+   const material=[...source.copyEvidence.delivery,...(source.creatorWorksheet?.copy?.find(g=>g.unit_id===group.unit_id)?.lines.map(l=>l.narration)??[]),
+    ...directions];
+   if(!comparison.comparison_quote||!material.some(text=>exactExcerpt(comparison.comparison_quote,text)))
+    throw Error('teaching_comparison_requires_spoken_or_delivery_reference');
+  }
+ }
  const legacyChecks={...(whole_film?{whole_film}:{}),...(confirmed?{confirmed_teaching_checks:confirmed}:{}),...(source.narrationTargets?.length
   ?{narration_checks:checkedNarration(value.narration_checks,source.narrationTargets,requireNarrationCriterion?source.units:undefined,layerChecks)}:{})};
  const units = source.units.map(unit => {
@@ -1398,7 +1418,7 @@ export function mergeTargetReview(raw:unknown,source:BaselineSource,target:Basel
 }
 
 export async function checkTeachingBaseline(task:ProductionTask,stage:StageContext,source:BaselineSource,requirementsDigest?:string,qualifiedSelection?:string,
- visuals?:{revision:string;frames:Awaited<ReturnType<typeof blueprintReviewPictures>>},repairScope?:TeachingRepairScope) {
+ visuals?:{revision:string;frames:Awaited<ReturnType<typeof blueprintReviewPictures>>;sampleEarlier?:(frames:number[])=>ReturnType<typeof blueprintSourceSample>},repairScope?:TeachingRepairScope) {
  const copyOnlyRepair=task.stage==='blueprint'&&repairScope?.stage==='copy_review';
  const scope=copyOnlyRepair?undefined:repairScope;
  const modelSource=scope?reviewTargetSource(source,scope):source;
@@ -1451,6 +1471,21 @@ export async function checkTeachingBaseline(task:ProductionTask,stage:StageConte
  if(retryEffect&&!(visuals?readArchivedVisual(retryEffect):versions.some(version=>
   retryEffect[0].endsWith(':teaching-baseline:'+version.digest))))
   throw Error('teaching_baseline_recovery_subject_changed');
+ // A pre-change verdict is reusable only against the identical manuscript, frame manifest and requirements.
+ const {copyEvidence,...legacyEvidenceSource}=source;
+ const legacyBase=copyEvidence&&currentVisualBinding&&!scope?teachingBaselineDigest(legacyEvidenceSource):undefined;
+ const legacyBinding=legacyBase&&{...currentVisualBinding,baselineDigest:legacyBase};
+ const legacyEvidenceKey=legacyBinding&&digestValue({baselineDigest:legacyBase,narrationSubject,visualBinding:legacyBinding});
+ const oldEffect=legacyEvidenceKey?effectsFor(legacyEvidenceKey).find(([,e])=>e.status==='completed')?.[1]:undefined;
+ const old=oldEffect&&row(oldEffect.result)&&oldEffect.operationId===oldEffect.result.runId
+  &&oldEffect.result.digest===legacyEvidenceKey&&oldEffect.result.narrationSubject===narrationSubject
+  &&digestValue(oldEffect.result.visualBinding)===digestValue(legacyBinding)?oldEffect.result:undefined;
+ const previousReview=old?validateTeachingBaselineReview(old.review,legacyEvidenceSource,true,true,false,frameManifest):undefined;
+ const targets=previousReview&&copyEvidence?evidenceRecheckTargets(previousReview,copyEvidence.earlier):[];
+ const amendment=old&&previousReview&&targets.length?{parent:old,review:previousReview,targets}:undefined;
+ if(old&&previousReview&&!targets.length&&!current.effects.length){
+  return {digest:legacyEvidenceKey!,review:previousReview,operationId:oldEffect!.operationId,reviewFrames:frameManifest};
+ }
  const {digest,requireCriterion,effects}=versions.find(version=>version.effects.some(([,effect])=>effect.status==='completed'))
   ??versions.find(version=>version.effects.length)??current;
  const qualification=task.stage==='blueprint'&&qualifiedSelection&&!narrationSubject
@@ -1462,9 +1497,9 @@ export async function checkTeachingBaseline(task:ProductionTask,stage:StageConte
  if(copyOnlyRepair)throw Error('teaching_selection_review_contract_changed');
  // A saved review of the same stage and repair epoch may have used the
  // retired window gate. Keep its receipt and require a new editorial subject.
- if((source.frozenTopics||visuals)&&!effects.length&&priorReviews.some(([id])=>id.startsWith(epoch)))
+ if(!amendment&&(source.frozenTopics||visuals)&&!effects.length&&priorReviews.some(([id])=>id.startsWith(epoch)))
   throw Error('teaching_selection_review_contract_changed');
- const bind=(runId:string,review:BaselineReview,executionGeneration?:NonNullable<ProductionTask['executionGenerations']>[number])=>({digest,runId,review,...(executionGeneration?{executionGeneration}:{}),...(qualification?{qualification}:{}),...(narrationSubject?{narrationSubject}:{})});
+ const bind=(runId:string,review:BaselineReview,executionGeneration?:NonNullable<ProductionTask['executionGenerations']>[number])=>({digest,runId,review,...(executionGeneration?{executionGeneration}:{}),...(qualification?{qualification}:{}),...(amendment?{previousReview:amendment.parent.runId}:{}),...(narrationSubject?{narrationSubject}:{})});
  const key = 'teaching-baseline:'+digest;
  const saved = effects.find(([,effect])=>effect.status==='completed')?.[1];
  const readVisualBinding=(value:unknown)=>{
@@ -1492,6 +1527,8 @@ export async function checkTeachingBaseline(task:ProductionTask,stage:StageConte
   return review;
  };
  const validateOriginal=(value:unknown,requireDeclaredScope=false)=>{
+  if(amendment)return validateBoundReview(mergeEvidenceRecheck(amendment.review,amendment.targets,value,
+   new Map(source.creatorWorksheet?.copy?.map(g=>[g.unit_id,g.conclusion]))));
   if(modelSource.creatorWorksheet?.replayEditing)assertEditorMarkKinds(value);
   return validateBoundReview(scope
   ?mergeTargetReview(value,source,modelSource,scope,visualBinding?.frames?.filter(frame=>scope.reviewUnits.includes(frame.unit)).length??0,requireDeclaredScope)
@@ -1530,9 +1567,10 @@ export async function checkTeachingBaseline(task:ProductionTask,stage:StageConte
  const selectionWorksheetInstruction=selectionQuestions
   ?` creatorWorksheet 是选题计划与范例判断。这里只审选题。creator_checks={groups:[{unit_id,checks:[{question,status,answer}],analogy:{status,answer,evidence_id?}}],suggestions?:string[]}。组题只填 ${selectionQuestions.group.join('、')}，每题一次。片级${scope?'沿用原判':`在 film 填 ${selectionQuestions.film.join('、')}，每题一次`}。按原片证据说明具体拍摄决定。片头只核计划与登记数字。成稿题没有输入，留给成稿阶段。类比通过选 worksheet 对应组的 analogy.evidence_ids。额外方向只作建议。`
   :undefined;
- const groupsToHear=modelSource.blindSpoken?spokenReviewGroups(worksheet,!scope):[];
+ const groupsToHear=!amendment&&modelSource.blindSpoken?spokenReviewGroups(worksheet,!scope):[];
  const heard=groupsToHear.length?await readSpokenGroups(task,stage,groupsToHear):undefined;
  const withReadingSources=(review:BaselineReview)=>{
+  if(amendment&&row(amendment.parent.review))return {...review,spokenReadingSources:amendment.parent.review.spokenReadingSources as SpokenReadingSource[]|undefined};
   if(!worksheet?.threeLayers||!modelSource.blindSpoken)return review;
   if(worksheet.replayEditing&&heard)retainListenerCues(review.creator_checks,worksheet,heard);
   let previous=scope?.review.spokenReadingSources;
@@ -1562,7 +1600,7 @@ export async function checkTeachingBaseline(task:ProductionTask,stage:StageConte
  const spokenReadback=heard?.map(reading=>editorSpokenReadback(reading,
   lineSources?.find(group=>group.unit_id===reading.unit_id)?.lines,task.input.blueprintGeneration?.spokenReview));
  const gradeFirstListening=!!heard&&task.input.blueprintGeneration?.spokenReview==='three-layers-v5';
- const modelInput={...baselineReviewInput(modelSource,gradeFirstListening),...(lineSources?{lineSources}:{}),...(spokenReadback?{spokenReadback}:{}),...(teachingComparison?{teachingComparison}:{}),
+ const modelInput={...baselineReviewInput(modelSource,gradeFirstListening),...(modelSource.copyEvidence?{deliverySpeech:modelSource.copyEvidence.delivery}:{}),...(lineSources?{lineSources}:{}),...(spokenReadback?{spokenReadback}:{}),...(teachingComparison?{teachingComparison}:{}),
   ...(worksheet?.threeLayers?{approvedPictures:undefined}:{})};
  const retainedWhole=scope?retainedWholeFilm(source,scope):undefined;
  const changedLocations=scope?submittedTeachingEdits(task.completed.blueprint?.artifact,visuals?.revision,scope.reviewUnits):[];
@@ -1577,20 +1615,36 @@ export async function checkTeachingBaseline(task:ProductionTask,stage:StageConte
   ...(retainedWhole?{retainedMainPoint:retainedWhole.main_point_id,
    ...(retainedWhole.status==='unresolved'?{retainedWholeNote:'整片还有送审范围外的组待核。本轮只审所列组，整片沿用待核原判。'}:{})}
    :source.pointReview?{wholeFilmBindingRequired:true}:{})}:modelInput;
- const poster=modelSource.invitationPicture?await authorSelfCheckMessage('这是本任务新建联片尾的合作海报，用来核对可见事实。哪些条件要念出，请对照任务的口播要求。',modelSource.invitationPicture,stage.signal):undefined;
+ const poster=!amendment&&modelSource.invitationPicture?await authorSelfCheckMessage('这是本任务新建联片尾的合作海报，用来核对可见事实。哪些条件要念出，请对照任务的口播要求。',modelSource.invitationPicture,stage.signal):undefined;
  const editingInstructions=task.input.blueprintGeneration?.spokenReview==='three-layers-v5'?groupReplayEditingInstruction:replayEditingInstruction;
+ const evidenceGroups=lineSources?.filter(group=>!amendment||targets.some(t=>t.unit_id===group.unit_id));
+ const earlierFrames=[...new Set(evidenceGroups?.flatMap(g=>g.lines.flatMap(line=>
+  (!amendment||targets.some(t=>t.unit_id===g.unit_id&&t.question==='evidence_boundary'&&t.line_id===line.line_id))?
+   line.earlier?.map(option=>option.frame)??[]:[]))??[])];
+ const sample=earlierFrames.length&&visuals?.sampleEarlier?await visuals.sampleEarlier(earlierFrames):undefined;
+ if(earlierFrames.length&&visuals?.sampleEarlier&&sample?.pictures.size!==earlierFrames.length)throw Error('同组已播画面的原片未能核实');
+ const evidenceInstructions='只复核 items 列出的组与题目。保留已经核对的教学、口播、片头和片尾。'+comparisonInstruction+earlierInstruction
+  +' 输入 earlier 的编号按每行从 1 开始。本行 choices 和 earlier 分别编号。若回指和当前动作同时成立，证据项同时交 source_choices（本组逐行逐自然句的当前选项编号二维数组）和 earlier_citations。若当前画面不支撑动作，判 fix 或 unresolved。'
+  +'只输出 {"items":[...]}，每项保留给定的 unit_id、question、line_id，填写 status、answer。picture_support 另交原编号 frame_index。已核的主讲行由宿主保留。不得改其他结论。';
+ const focusedInput=amendment?{items:targets.map(t=>({...t,previous:amendment.review.creator_checks!.groups.find(g=>g.unit_id===t.unit_id)?.checks.find(c=>c.question===t.question)?.answer})),
+  copy:evidenceGroups?.map(g=>({...g,conclusion:worksheet?.copy?.find(c=>c.unit_id===g.unit_id)?.conclusion})),
+  deliverySpeech:copyEvidence?.delivery,endingRequests:source.endingRequest,brief:source.task,objective:source.objective,feedback:source.feedback,requirements:source.requirements}:undefined;
  const pictureMessage:UserContent|undefined=visuals||poster?[
-  {type:'text',text:(worksheet?.replayEditing?editingInstructions:'')+'先看本版实际画面和马来语口播。'+JSON.stringify(modelSource.narrationTargets?.map(({unit_id,lines})=>({
+  {type:'text',text:(!amendment&&worksheet?.replayEditing?editingInstructions:'')+'先看本版实际画面和马来语口播。'+JSON.stringify(modelSource.narrationTargets?.map(({unit_id,lines})=>({
    unit_id,lines:lines.map(({line_id,narration})=>({line_id,narration})),
   })))+'。每张图片紧跟本图的编号、所属组和原片位置。引用时对照该图的可见对象。'},
-  ...(visuals?.frames??[]).flatMap((frame,index)=>[
+  ...(visuals?.frames??[]).flatMap((frame,index)=>amendment&&!targets.some(t=>t.unit_id===frame.unit)?[]:[
    {type:'text' as const,text:JSON.stringify({frame_index:index+1,unit_id:frame.unit,line_ids:frame.lineIds,row:frame.row,
     source_seconds:frame.seconds,window:frame.window,short_label:frame.shortLabel,
     ...(frame.contextOnly?{context_only:'同组短标冲突。原帧只帮助读口播，画面判据待核。'}:{})})},
    {type:'image' as const,image:new Uint8Array(Buffer.from(frame.base64,'base64')),mediaType:'image/jpeg'},
   ]),
+  ...Array.from(sample?.pictures??[]).flatMap(([frame,image])=>[
+   {type:'text' as const,text:'本组先前已播的原片帧 '+frame+'，只能支持回指。'},
+   {type:'image' as const,image:new Uint8Array(image.bytes),mediaType:'image/jpeg'},
+  ]),
   ...(poster&&Array.isArray(poster.content)?poster.content:[]),
-  {type:'text',text:JSON.stringify(reviewInput)},
+  {type:'text',text:JSON.stringify(focusedInput??reviewInput)},
  ]:undefined;
  const result = await stage.effect('model',key,async operationId => {
   if(!requireCriterion)throw Error('teaching_baseline_prior_attempt_unresolved');
@@ -1604,21 +1658,22 @@ export async function checkTeachingBaseline(task:ProductionTask,stage:StageConte
   let attempts=0;
   await executeRun(run,{backend,provider:author.provider,model:author.model,origin:author.origin,openAiApiMode:author.apiMode,
    cacheMode:'short',maxOutputTokens:source.creatorWorksheet?6500:4096,autonomousAcceptance:false,maxAcceptanceIterations:1,tools:[],
-   ...(backend==='codex'?{localProductionCodex:true as const}:{}),instructions:baselineInstructions(modelSource,false,true,true,gradeFirstListening)
-    +(worksheet?.threeLayers?' 按 creatorWorksheet.questions 的顺序判。creator_checks={film:[{question,status,answer}],groups:[{unit_id,'+(worksheet.replayEditing?'spoken_edits:[{line,sentence,part?,words?,kind,reason}],':'')+'checks:[{question,status,answer,line_id?,frame_index?}],analogy:{status,answer,evidence_id?},conclusion_line_id?}],suggestions?:string[]}。每组 checks 只交 picture_support、teaching_readback、evidence_boundary 三项。每项选实际本组口播的 line_id 并在 answer 指明原片位置；纯画面组说明画面可学的决定。第一项选择本句实际配对的 frame_index，结合画面可见对象说明与常见拍法的差别和产品特性；若本句的原片画面清楚且唯一缺口是同类对照，第一项写 status=unresolved、pending_for="category_comparison" 并选实际帧；第二层仍按实际口播和配对画面判。画面本身不可核时不填此标记，分清选错画面和画面待核。'
+   ...(backend==='codex'?{localProductionCodex:true as const}:{}),instructions:amendment?evidenceInstructions:baselineInstructions(modelSource,false,true,true,gradeFirstListening)
+    +(worksheet?.threeLayers?' 按 creatorWorksheet.questions 的顺序判。creator_checks={film:[{question,status,answer}],groups:[{unit_id,'+(worksheet.replayEditing?'spoken_edits:[{line,sentence,part?,words?,kind,reason}],':'')+'checks:[{question,status,answer,line_id?,frame_index?}],analogy:{status,answer,evidence_id?},conclusion_line_id?}],suggestions?:string[]}。每组 checks 只交 picture_support、teaching_readback、evidence_boundary 三项。每项选实际本组口播的 line_id 并在 answer 指明原片位置；纯画面组说明画面可学的决定。第一项选择本句实际配对的 frame_index。'+(modelSource.copyEvidence?comparisonInstruction:'第一项选择本句实际配对的 frame_index，结合画面可见对象说明与常见拍法的差别和产品特性；若本句的原片画面清楚且唯一缺口是同类对照，第一项写 status=unresolved、pending_for="category_comparison" 并选实际帧；第二层仍按实际口播和配对画面判。')+'第二层按实际口播独立判断。画面本身不可核时不填此标记，分清选错画面和画面待核。'
     +(gradeFirstListening?'第二项先按问卷核对封存复述和本组原句。':'第二项用自己的话复述一个值得先改、在自己片场能做的决定，对照实际入点。')+'只写“能理解”无效，若听者没学到决定就判 fix。第三项逐句核对事实依据，指出缺依据的原句。'+(gradeFirstListening?'无图或单帧不足以证明过程时，画面项待核，原句涉及的事实按现有证据判断。第二项只凭封存复述和原句判教学是否到达，不用图片补分或扣分。':'无图或单帧无法判断过程时，第一和第二项不能判过。第二项若仅因缺图待核，填 pending_for="picture"；马来语本身含糊时单独判读，不填此标记。')+'每项 status 为 ok/fix/unresolved。片级回答 opening、balance、stage_visual；片尾另按口播授权判断。类比核实仍按本组 analogy.evidence_ids 选择，弱范例只供参考；全过的口播组选已讲清该决定的 conclusion_line_id。确认材料只比较具体度，新方向只作建议。':selectionWorksheetInstruction??(source.creatorWorksheet?' creatorWorksheet 是作者计划和匿名范例判断，二者均非证据。独立以达人视角答同一份问题。顶层 creator_checks={film:[{question,status,answer}],groups:[{unit_id,checks:[{question,status,answer}],analogy:{status,answer,evidence_id?},conclusion_line_id?}],suggestions?:string[]}。film 答 opening、balance，逐组答 decision、first_glance、omission_loss、next_decision、narration_why、still_focus。若 questions 有 stage_visual 则增入 film；有 evidence_boundary、copy_form、picture_support 则增入逐组。退回只可挂本表列出的条目，按现行稿或画面举例。弱锚点只供参考，差异本身不可作为退回理由。仅有参考区间提示时也不得退回。画面题按 picture_evidence 的阶段条与定格短标判读，术语和证据边界以现行马来语及原片为准。每题恰好一次，status 为 ok/fix/unresolved，answer 写当前材料中实际能学到什么或该题具体落空处，简短，不复述作者表。先看实际马来语及画面，报动作或缺可用取舍判 fix。本表本组所有必判项通过的口播组须选 creatorWorksheet.copy 的 conclusion 所对应的主讲句；只有该句真的解释拍法与作用才给通过。弱锚点或写稿对照的类比状态不影响结论句的选择。纯画面组在 copy_form 答不适用并说明原因，还是要检查该组的真实画面。类比通过须选本组 worksheet.analogy.evidence_ids 里的编号，用本片证据独立核对迁移与差异。分析预审还没有 copy，按本片证据检验选题与类比应用、按已登记成绩核对片头计划，实际分行和口播留到成稿阶段。现行路线之外的新方向只放 suggestions，最多三条。已有确认范围另填原有字段。':''))
     +(!worksheet?.threeLayers&&source.creatorWorksheet?.copy?.some(group=>group.required_relationship)
      ?' 对 copy 中有 required_relationship 的组，先读 conclusion 对应的马来语原句。可用同组相邻的马来语口播确定这句承接的镜头或指代。判断原句是否交代登记的关系。只提到了两样东西、只报动作，或者关系只见于回译、字幕、标题、画面说明或作者的答案，均将 creator_checks 的 narration_why 判 fix，并指出缺失的联系。无法核对判 unresolved。现有教学基线判据也有同一缺口时，在对应 narration_checks 引用那个判据；关系要求可以比教学基线更具体，不得为它编造基线引文。已有组、教学点和原片证据仍支持该决定时，保留已确认选题。允许不同句式。实际原片与证据边界照原规则核对。':'')
     +(modelSource.approvedPictures&&!heard?' approvedPictures 是同一原片的人工确认稿，按 confirmedDecisionId 对照。先用本版马来语口播和附图复述达人下条会怎么拍，再核对旧稿每组的读图用途；说清本版保住或丢掉的是哪个可用选择。只保住主题名称或关系关键词时，若买家少了原来能据此做的判断，在 next_decision 或 narration_why 定位到现行句子；画面和时机的问题写 picture_support，只引本版真实附图。没有该组附图，画面判 unresolved。允许有证据的不同措辞、镜头和节奏；建议项本身不作为退回理由。':'')
+    +(modelSource.copyEvidence?earlierInstruction:'')
     +(lineSources?' 第三问 evidence_boundary 判 ok 时，按 lineSources 中本组的行顺序交 source_choices 二维数组，每行一个数组。逐行读 sentences，数组内每个句子对应一个整数，从 1 开始选本行 choices 中能支持该句的一项。多句可选同一项。整组证据通过时不用再写第三项的 line_id。有一处缺依据就判 fix，line_id 点名该行并说明哪句话无据；看不清可判 unresolved。这两种情况无需重复选依据。拍摄建议可引对应原片作示例，无须声称建议的动作已发生。纯画面组没有口播行。':'')
     +(!worksheet?.threeLayers&&modelSource.creatorWorksheet?.questions.teaching_readback&&!heard?' 逐组另答 teaching_readback，和关系句、事实边界分开判。先只读本版马来语和实际附图，在 answer 复述她怎么拍、哪张图中哪个可见动作或对象让观众看懂什么、达人下条具体改哪一个镜头决定。再用 approvedPictures 中本组确认稿的画面、原句和事实边界核对具体程度。分别指出现行马来语哪一句教了这个取舍、哪张附图支撑它。能从画面猜出来的拍法不能补足口播中缺掉的教学判断；遮住备注后，若口播只指挥达人做动作，读不出原作者按什么条件选镜，在 teaching_readback 指出少教的选择；若选择已讲清，仅叙述人称不合适，留在 copy_form。把斜侧构图讲成转脸过程时，核对所引连续画面。仅靠看图就能读懂的辅助细节仍可由画面交代。只提主题、泛称动作或只有关系词，漏掉具体拍法时判 fix 并指出本组实际句子或窗口及少教的判断。没有实际图可支持复述时判 unresolved。允许达到同等教学用途的不同措辞和同源画面。此项是独立读者判断，供用户抽查。':'')
     +(heard&&!scope&&worksheet?.endings?.length?' film 另答 ending_speech。'+spokenEndingInstruction:'')
     +(heard?' whole_film.alternative 有备选时只填一条简短字符串，没有备选按现有约定填 null。片尾口播的授权问题在 ending_speech 核对，不改变整片教学选题。各组另答 teaching_readback。'+spokenComparisonInstruction+(task.input.blueprintGeneration?.spokenReview==='three-layers-v3'?editorialComparisonInstruction:worksheet?.replayEditing&&!pictureMessage?editingInstructions:'')+(worksheet?.threeLayers?' 只有复审明确纠正了封存复述中的某个理解，才在 teaching_readback 写 corrects_readback=true，选出依据的本组 line_id，并在 answer 用白话说明哪里理解不同和原句实际怎么说。只发现稿子比确认稿少教了一步，而首次读者也没听出这一步，属于意见一致。补充画面、措辞不同、退回稿件都不能单独算作纠正读者。 有 required_relationship 的组，关系需在本组马来语正文讲清；听到关系还须另判能否复述具体决定。':'')+' spokenReadback 是未见附图、原稿和作者问卷时封存的口播复述。以它为起点核对现行马来语和实际画面；有同源确认稿时对照具体拍摄选择。若听者只能照着用产品、没听懂达人怎样向观众示范，或只复述了拍摄命令、没讲出本组的用途，把缺口落到 teaching_readback 和本组原句。若复述有误可引本版口播原句说明；不得用后见的画面或确认稿代填听到的内容。先有可信拍摄选择，再独立判画面是否支持，尤其区分结果构图与实际运动。':'')
     +(source.confirmedDecisions?' confirmedDecisions 是本次编辑确认的教学决定。顶层 confirmed_teaching_checks 每项返回 {id:confirmedDecisionId,status:covered/missing,reason,unit_id?,point_id?,evidence_id?}。covered 要选择实际讲到该决定的现行点和本点的原片证据。只出现相关画面、属于同一商品，或者藏在备注中时标 missing。missing 说明切实漏掉的教学决定，不要求特定用词或旧窗口。':'')
-    +' 引用协议 selection-v1：输出 reference_protocol:"selection-v1"。选已有 point_id、source_evidence_id、evidence_id、line_id 和 baseline_criterion.field。不要输出 question_quote、source_quote、quote 或 baseline_criterion.quote，宿主从本版材料按编号还原。判断和理由仍按以上要求。没有可引落点的实质遗漏仍可只说明缺失和相应判据。'
+    +' 引用协议 selection-v1：输出 reference_protocol:"selection-v1"。选已有 point_id、source_evidence_id、evidence_id、line_id 和 baseline_criterion.field。选题、逐点和口播判据不要输出 question_quote、source_quote、quote 或 baseline_criterion.quote，宿主从本版材料按编号还原。判断和理由仍按以上要求。没有可引落点的实质遗漏仍可只说明缺失和相应判据。'
     +(visuals&&!worksheet?.threeLayers?' 先看对应附图与本版马来语，自己说明这组教哪一个拍摄决定、下条会改什么，再用作者说明核对证据。picture_support 的 ok 或 fix 都要同时填 JSON 字段 frame_index，选一张本组直接支持或反证的附图编号，使用整数。该条的结构为 {question:"picture_support",status:"ok"|"fix",answer:具体可见对象,frame_index:整数}。frame_index 与 answer 同级。注意入点是否已出现口播所讲的对象，示范镜头不能充当结果画面。缺图、静帧不足以确认切点时判 unresolved，依据只到实际能看到的画面。句数和措辞属于随稿表达意见，只在 copy_form 说明，不据此更改教学和画面判决。':'')
     +(scope?.balance?' 本轮复审片级主次。以 selectionBalance.current 和冻结组的实际教学点与原片证据核对原退回是否解决。提交 creator_checks:{groups:[],film:[{question:"balance",status,answer}]}，如另有待审组才在 groups 填本组。片级仅答 balance。有 wholeFilmBindingRequired 时另交本次 whole_film（沿用主讲点，填写 focus、alternative、reason、evidence_id、affected_unit_ids），两处状态一致；已有 retainedMainPoint 时省略 whole_film。冻结的片尾判断由宿主沿用。整片组号只是上下文，退回可引用 contextUnits。仅对输入 units 内另行点名的组提交组判，若 units 为空，请输出 units:[] 和 creator_checks.groups:[]。':scope?' 本轮只裁决输入 units 中的组，禁止重复评判 retainedGroupIds。creator_checks 填 groups 和可选 suggestions。片级问卷沿用原判，只有输入带 balanceRecheck 时另填 film 数组，仅重判 balance 一题。结合当前全片口播与本组画面独立判断原问题是否解决。有 retainedMainPoint 且无新问题时省略 whole_film；有 wholeFilmBindingRequired 时必须提交本次绑定的 whole_film。whole_film.affected_unit_ids 只能列本轮 units 中的组。若修改会影响尚未复审的相邻组，只在顶层 affected_unit_ids 提出这些组号，等该组送审后再给结论。':' 只在某个局部修正会影响相邻组时，另填 affected_unit_ids 并使用受影响的实际组号。'),
-   messages:[{role:'user',content:pictureMessage??JSON.stringify(reviewInput)}],
+   messages:[{role:'user',content:pictureMessage??JSON.stringify(focusedInput??reviewInput)}],
    host:{signal:stage.signal,maxTurns:1,deadlineAt:productionWorkDeadline(task),
     async beforeRequest(){if(attempts++!==0)throw Error('teaching_baseline_single_request');},
     async execute(){throw Error('teaching_baseline_read_only');}}});
@@ -1630,6 +1685,7 @@ export async function checkTeachingBaseline(task:ProductionTask,stage:StageConte
   runId=operationId;
   return {...bind(operationId,withReadingSources(await readOriginal(operationId))),...(visualBinding?{visualBinding}:{})};
  },visualBinding||declaredSubmission?{...(visualBinding?{visualBinding,narrationSubject}:{}),
+  ...(amendment?{previousReview:amendment.parent.runId,recheckItems:targets}:{}),
   ...(declaredSubmission?{declaredTeachingScope:true}:{})}:undefined);
  const id=runId??Object.entries(task.effects).find(([id])=>id.endsWith(':'+key))?.[1].operationId;
  if(!id)throw Error('teaching_baseline_receipt_binding_mismatch');

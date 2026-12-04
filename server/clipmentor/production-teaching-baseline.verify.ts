@@ -1605,7 +1605,8 @@ try{
    v2.units[0].points[0].teaching_basis!.evidence_ids.push('author-inference-without-original-evidence');
    const choices=boundarySourceOptions(v2,[frame])![0].lines;
    assert(choices[0].choices.length);
-   assert.deepEqual(choices[1],{line_id:wrongId,sentences:['Dia gerakkan berus.'],choices:[]});
+   assert.deepEqual(choices[1].choices,[],'a prior shot supplies no current-frame choices');
+   assert.deepEqual(choices[1].sentences,['Dia gerakkan berus.']);
    Object.assign(layerReport.creator_checks.groups[0].checks[2],{status:'ok',source_choices:[1,1,1]});
    const verify=(images:typeof paired)=>validateTeachingBaselineReview(layerReport,v2,true,true,false,images);
    const incomplete=verify([frame]);
@@ -1628,6 +1629,33 @@ try{
    Object.assign(layerReport.creator_checks.groups[0].checks[2],{source_choices:[[1,1],[1]]});
    assert.deepEqual(verify(paired).creator_checks!.groups[0].checks[2],grounded,
     'one source row per narration line binds the same sentences as the historical flat form');
+   {
+    const callback=structuredClone(v2);
+    const unit=callback.creatorWorksheet!.groups[0].unit_id;
+    callback.copyEvidence={delivery:[],earlier:{[unit]:{[wrongId]:[{frame:20,seconds:0.67,evidence_id:keptEvidence,description:'前面已播的刷头'}]}}};
+    const raw=structuredClone(layerReport),boundary=raw.creator_checks.groups[0].checks[2];
+    const citation={line_id:wrongId,sentence:1,quote:'Dia gerakkan',choice:1};
+    Object.assign(boundary,{source_choices:[[1,1],[1]],earlier_citations:[citation]});
+    const read=()=>validateTeachingBaselineReview(raw,callback,true,true,false,paired).creator_checks!.groups[0].checks;
+    assert.equal(read()[2].earlier_citations?.[0].frame,20);
+    Object.assign(boundary,{source_choices:[[1,1],[]]});
+    assert.equal(read()[2].status,'unresolved','prior evidence cannot replace current evidence');
+    Object.assign(boundary,{source_choices:[[1,1],[null]]});
+    assert.equal(read()[2].status,'unresolved','a past clause cannot stand in for a whole sentence');
+    const allPast={...citation,quote:choices[1].sentences[0],only_earlier:true};
+    Object.assign(boundary,{earlier_citations:[allPast]});
+    assert.deepEqual(read()[2].source_locations?.at(-1)?.range,[0.67,0.67],'an entirely retrospective sentence can cite the earlier shot');
+    Object.assign(boundary,{earlier_citations:[{...allPast,quote:citation.quote}]});
+    assert.throws(read,/creator_review_criteria_invalid/);
+    Object.assign(boundary,{source_choices:[[1,1],[1]],earlier_citations:[{...citation,choice:2}]});
+    assert.throws(read,/creator_review_criteria_invalid/);
+    Object.assign(boundary,{earlier_citations:[]});
+    const quote='Compare this video with other videos in the same category.';
+    Object.assign(raw.creator_checks.groups[0].checks[0],{status:'unresolved',pending_for:'category_comparison',comparison_quote:quote});
+    assert.throws(read,/teaching_comparison_requires_spoken_or_delivery_reference/);
+    callback.requirements=[quote];
+    assert.equal(read()[0].pending_for,'category_comparison','a comparison required for delivery still needs a reference');
+   }
    Object.assign(layerReport.creator_checks.groups[0].checks[2],{source_choices:[[1],[1,1]]});
    assert.equal(verify(paired).creator_checks!.groups[0].checks[2].status,'unresolved',
     'equal total length cannot shift a source choice onto a different narration line');
@@ -1709,7 +1737,9 @@ try{
    assert.match(firstHearing,/不得从第一层画面或第三层事实边界补出决定/);
    assert.match(firstHearing,/原句另教了超出本组教学问题的拍法，第二层判 fix/);
    assert.match(sentToEditor.creatorWorksheet.questions.picture_support,/已有绑定且画面明确不符，判 fix/);
-   assert.deepEqual(baselineReviewInput(nextSource).creatorWorksheet!.questions,nextSource.creatorWorksheet!.questions);
+   const reviewerQuestions=baselineReviewInput(nextSource).creatorWorksheet!.questions;
+   assert.match(reviewerQuestions.picture_support,/只有实际口播明确拿本片与同品类视频比较/);
+   assert.deepEqual({...reviewerQuestions,picture_support:nextSource.creatorWorksheet!.questions.picture_support},nextSource.creatorWorksheet!.questions);
    assert.throws(()=>panelNarrationPublication(doc,nextEdition,digest,requirements),/human_blueprint_narration_receipt_missing/,
     'the prior editorial verdict cannot qualify a new whole-group listening contract');
    const edits=readNotes([{...mark,kind:'repeat',reason:'前句已经交代位置，这里又念了一遍动作。'}]);
