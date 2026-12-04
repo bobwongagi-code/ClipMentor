@@ -22,7 +22,7 @@ import { deliveryPictureBindings } from '../../clipmentor/delivery-sections';
 import {deliveryOpeningTextIssue,deliverySectionFieldIssues,deliverySectionsFromDoc,missingDeliverySectionKinds}from'../../clipmentor/delivery-bindings';
 import {readClipMentorStoryboard} from '../../clipmentor/read-storyboard';
 import {renderClipMentorReviewBoard} from '../../clipmentor/render-review-board';
-import {registerInitialBreakdown} from '../../clipmentor/initial-breakdown';
+import {ownsDraftBreakdownIndexes, registerInitialBreakdown} from '../../clipmentor/initial-breakdown';
 
 type Args = Record<string, unknown>;
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
@@ -399,7 +399,7 @@ export async function execClipMentorAnalysisTool(name: string, args: Args, ctx: 
         const error = breakdownRevisionError(a.source_breakdown, record, confirmed);
         if (error) return { error };
         const changes = selectedPointChanges(a.source_breakdown, record);
-        if (ctx.registerInitialClipMentorBreakdown && !a.source_breakdown && !a.points.length && !a.blueprint.length) {
+        if (ctx.registerInitialClipMentorBreakdown && ownsDraftBreakdownIndexes(a)) {
           const registration = registerInitialBreakdown(a, record);
           if ('error' in registration) return registration;
           a.points = registration.points;

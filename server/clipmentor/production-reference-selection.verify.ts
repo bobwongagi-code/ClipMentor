@@ -48,7 +48,7 @@ if(!fixture){
  delete analysis.source_breakdown;
  analysis.points=[];
  analysis.blueprint=[];
- const {registerInitialBreakdown}=await import('../../src/clipmentor/initial-breakdown');
+ const {registerInitialBreakdown,ownsDraftBreakdownIndexes}=await import('../../src/clipmentor/initial-breakdown');
  const repeated=structuredClone(baseline);
  const shared=repeated.units[0].coverage[0];
  repeated.units[1].coverage.push({...shared,treatment:'visual_only',reason:'The second clip reuses the first comparison as context'});
@@ -114,6 +114,29 @@ if(!fixture){
   await session.commit();
   const reread=await session.execute('read_clipmentor_analysis',{view:'source_breakdown'},'single-breakdown-read') as {revision:number};
   assert.equal(reread.revision,next.revision);
+  // An editor can keep the last point on screen without assigning a third voice-over.
+  const updated=structuredClone(baseline), auxiliary=updated.units.pop()!, host=updated.units.at(-1)!;
+  host.coverage.push(...auxiliary.coverage.map(item=>({...item,treatment:'visual_only' as const,reason:'Show the item without an extra commentary'})));
+  const refresh=await session.execute('revise_clipmentor_analysis',{...call,record:updated,expectedRevision:next.revision},'move-visual-only') as {ok?:boolean;error?:string};
+  assert.equal(refresh.ok,true,refresh.error);
+  await session.commit();
+  const refreshed=session.getDoc().clipMentorAnalysis!;
+  assert.deepEqual(refreshed.blueprint.map(unit=>unit.unit_id),updated.units.map(unit=>unit.unit_id));
+  assert(refreshed.points.every(point=>point.unit_id!==auxiliary.unit_id));
+  assert.deepEqual(refreshed.source_breakdown!.units.at(-1)!.coverage,host.coverage);
+  const authored=structuredClone(refreshed);
+  authored.blueprint[0].narration_budget_seconds=[2,4];
+  assert.equal(ownsDraftBreakdownIndexes(authored),false);
+  assert.equal(ownsDraftBreakdownIndexes({...refreshed,blueprint:refreshed.blueprint.map(u=>({...u,internal_review:{current_script_candidate:'saved'}}))}),false);
+  assert.equal(ownsDraftBreakdownIndexes({...refreshed,audit:[...refreshed.audit,{...refreshed.audit.at(-1)!,action:'revise',target_id:refreshed.points[0].point_id}]}),false);
+  assert.equal(ownsDraftBreakdownIndexes({...refreshed,points:refreshed.points.map(p=>({...p,review_status:'confirmed'}))}),false);
+  const explicit=await session.execute('revise_clipmentor_analysis',{...call,action:'revise',collection:'blueprint',
+   id:authored.blueprint[0].unit_id,record:authored.blueprint[0],expectedRevision:refreshed.revision},'author-budget') as {ok?:boolean;error?:string};
+  assert.equal(explicit.ok,true,explicit.error);
+  const protectedUpdate=await session.execute('revise_clipmentor_analysis',{...call,record:updated,
+   expectedRevision:session.getDoc().clipMentorAnalysis!.revision},'keep-author-budget') as {ok?:boolean;error?:string};
+  assert.equal(protectedUpdate.ok,true,protectedUpdate.error);
+  assert.deepEqual(session.getDoc().clipMentorAnalysis!.blueprint,authored.blueprint);
  }finally{await session.close();}
 }
 

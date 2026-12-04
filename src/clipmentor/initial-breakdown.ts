@@ -1,6 +1,20 @@
 import type {AnalysisPoint, AnalysisUnit, ClipMentorAnalysis} from './analysis';
 import {breakdownPointEvidence, type SourceBreakdown} from './source-breakdown';
 
+/** Refresh only the host's pre-copy indexes. An author's or reviewer's work owns its own history. */
+export function ownsDraftBreakdownIndexes(analysis: ClipMentorAnalysis) {
+  if (!analysis.source_breakdown) return !analysis.points.length && !analysis.blueprint.length;
+  const ids = new Set([...analysis.points.map(point => point.point_id), ...analysis.blueprint.map(unit => unit.unit_id)]);
+  const registeredUnits = new Set(analysis.source_breakdown.units.map(unit => unit.unit_id));
+  return !analysis.production_copy_review && !analysis.reviews.length
+    && !analysis.audit.some(entry => entry.action === 'revise' && ids.has(entry.target_id))
+    && analysis.points.every(point => point.provenance === 'source_breakdown'
+      && point.status === 'candidate' && point.review_status === 'pending')
+    && analysis.blueprint.every(unit => (registeredUnits.has(unit.unit_id)
+      || analysis.points.some(point => point.unit_id === unit.unit_id)) && unit.line_guidance === ''
+      && Object.keys(unit).every(key => ['unit_id', 'point_ids', 'intent_zh', 'line_guidance'].includes(key)));
+}
+
 /** The first breakdown owns teaching choices. Older readers still need its point and unit indexes. */
 export function registerInitialBreakdown(analysis: ClipMentorAnalysis, breakdown: SourceBreakdown) {
   const points: AnalysisPoint[] = [];
