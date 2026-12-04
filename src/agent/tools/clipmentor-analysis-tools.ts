@@ -1,3 +1,4 @@
+import {bindTeachingLine,pendingTeachingLine,selectTeachingLine,teachingLineMirrorMatches} from '../../clipmentor/teaching-line-binding';
 import {labelTranslationsShape} from '../../clipmentor/author-translations';
 export { CLIPMENTOR_ANALYSIS_TOOL_SCHEMAS, CLIPMENTOR_ANALYSIS_TOOL_NAMES } from './schemas/clipmentor-analysis-tools';
 import type { AgentContext } from '../context';
@@ -218,6 +219,8 @@ export async function execClipMentorAnalysisTool(name: string, args: Args, ctx: 
     const { doc, isCurrent, projectId } = captureAnalysisSnapshot(ctx, initial, signal);
     let a = doc.clipMentorAnalysis ? structuredClone(doc.clipMentorAnalysis) : undefined;
     const now = Date.now();
+    const savedLineSelection=name==='revise_clipmentor_analysis' && args.action==='set_picture_plan'
+      && object(args.record) && Object.hasOwn(args.record,'conclusion_sentence') ? args.record : undefined;
     if (name === 'revise_clipmentor_analysis' && ['set_copy_candidate', 'select_copy_lines', 'set_picture_plan'].includes(String(args.action))
       && object(args.record) && object(args.record.plan)) {
       try {
@@ -338,6 +341,19 @@ export async function execClipMentorAnalysisTool(name: string, args: Args, ctx: 
         internal.current_script_candidate = input.candidate_id;
         internal.current_picture_plan = input.plan_id;
         unit.line_guidance = input.line_guidance;
+      } else if (savedLineSelection) {
+        if (Object.keys(savedLineSelection).length!==1) return {error:'补选主讲行只提交 record.conclusion_sentence。'};
+        const pending=pendingTeachingLine(doc,args.id);
+        if (!pending) return {error:'请回读当前待审稿。只可为缺少主讲行、原片及口播仍一致的组补选。'};
+        const number=savedLineSelection.conclusion_sentence;
+        const binding=selectTeachingLine(pending.unit.unit_id,pending.options,number==='auto'?{id:undefined}:{number});
+        if ('error' in binding) return binding;
+        // Copy only the active plan. Re-saving pictures would also recompute historical playback ranges.
+        const unit=a.blueprint.find(entry=>entry.unit_id===args.id)!;
+        const internal=(unit as unknown as {internal_review:Record<string,unknown>}).internal_review;
+        const planId='picture_plan_'+crypto.randomUUID();
+        internal[planId]={...structuredClone(pending.plan),creator_conclusion_line_id:binding.id};
+        internal.current_picture_plan=planId;
       } else if (args.action === 'set_picture_plan') {
         const unit = a.blueprint.find((entry) => entry.unit_id === args.id);
         const input = args.record as Record<string, unknown> | undefined;
@@ -423,7 +439,7 @@ export async function execClipMentorAnalysisTool(name: string, args: Args, ctx: 
         if (!isClipMentorAnalysis(a)) return { error: 'Invalid analysis record; nothing changed' };
         await invalidateChangedReviews(a);
       }
-      if (name === 'revise_clipmentor_analysis' && ['set_copy_candidate', 'select_copy_lines', 'set_picture_plan'].includes(String(args.action))) {
+      if (!savedLineSelection && name === 'revise_clipmentor_analysis' && ['set_copy_candidate', 'select_copy_lines', 'set_picture_plan'].includes(String(args.action))) {
         const unit = a.blueprint.find(entry => entry.unit_id === args.id)!;
         const internal = (unit as unknown as { internal_review: Record<string, unknown> }).internal_review;
         const candidate = internal[String(internal.current_script_candidate)];
@@ -435,6 +451,24 @@ export async function execClipMentorAnalysisTool(name: string, args: Args, ctx: 
         if (copyError) return { error: copyError };
         const registered = a.source_breakdown?.units.find(entry => entry.unit_id === unit.unit_id);
         if (registered && object(plan) && object(candidate)) {
+          if (ctx.requireClipMentorTeachingLine && Array.isArray(candidate.lines)
+            && (candidate.lines.length||registered.coverage.some(c=>c.treatment==='explain'))) {
+            let requested=plan.creator_conclusion_line_id;
+            if (requested===undefined && args.action!=='set_copy_candidate') {
+              // Picture-only edits keep the same script. Line selections reuse its words verbatim.
+              const before=doc.clipMentorAnalysis?.blueprint.find(u=>u.unit_id===unit.unit_id);
+              const previous=object(before)&&object(before.internal_review)?before.internal_review:undefined;
+              const previousPlan=previous?.[String(previous.current_picture_plan)];
+              const previousCopy=previous?.[String(previous.current_script_candidate)];
+              if (object(previousPlan) && previousPlan.script_candidate_id===previous?.current_script_candidate
+                && object(previousCopy) && Array.isArray(previousCopy.lines) && teachingLineMirrorMatches(previousCopy.lines,previousPlan.selected_narration)
+                && candidate.lines.some(line=>object(line)&&text(line.id)&&line.id===previousPlan.creator_conclusion_line_id))
+                requested=previousPlan.creator_conclusion_line_id;
+            }
+            const binding=bindTeachingLine(a.source_breakdown!,registered,candidate.lines,{id:requested});
+            if ('error' in binding) return {...binding,next_step:'从当前口播行读取所选行的 ID，填入 plan.creator_conclusion_line_id。'};
+            plan.creator_conclusion_line_id=binding.id;
+          }
           registerGroupedPlayback(registered, plan, candidate);
           if(registered.revisit_purpose!==undefined){
             const findings=checkSourceBreakdown({...doc,clipMentorAnalysis:a}).issues.filter(issue=>issue.id===unit.unit_id

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import Ajv from 'ajv';
+import {bindTeachingLine} from '../../src/clipmentor/teaching-line-binding';
 import {firstCopyAuthor,firstCopyFrameSchema,firstCopyPreviewFrames,firstCopySchemaForModel} from './production-first-copy';
 import type {ProjectDoc} from '../../src/editor/types';
 import type {AnalysisEvidence} from '../../src/clipmentor/analysis';
@@ -80,7 +81,7 @@ forwardAnalysis.source_breakdown!.segments[0].visible_evidence_ids=['failed'];
 assert.equal(firstCopyAuthor(()=>forwardDoc,undefined,{},true).choices[0].after_original_choices?.length,0);
 // An explanation may follow any original, or another explanation. A sampled
 // instant is usable only if it is inside the half-open segment being played.
-const forwardAuthor = (originals:[number,number][], ids:string[], segmentEnd=10, splitEvidence=false) => {
+const forwardAuthor = (originals:[number,number][], ids:string[], segmentEnd=10, splitEvidence=false, requireConclusion=false) => {
   const project=structuredClone(forwardDoc);
   const analysis=project.clipMentorAnalysis!;
   analysis.blueprint=[{unit_id:'group',point_ids:['name'],intent_zh:'同框示范',line_guidance:'对应句子'}];
@@ -95,7 +96,7 @@ const forwardAuthor = (originals:[number,number][], ids:string[], segmentEnd=10,
     b.units[0].explanation_segment_ids.push('later');
     b.points[0].segment_ids.push('later');
   }
-  return firstCopyAuthor(()=>project,undefined,{},true);
+  return firstCopyAuthor(()=>project,undefined,{},true,undefined,requireConclusion);
 };
 for (const {originals,split} of [
   {originals:[[0,0.5],[5,6]],split:false}, {originals:[[0,0.5]],split:false}, {originals:[[0,0.5]],split:true},
@@ -119,6 +120,19 @@ for (const {originals,split} of [
   const save=(request:typeof record)=>writer.resolve({action:'set_copy_candidate',group:1,record:request},'forward', {});
   const saved=save(record);
   assert(!saved.failure,JSON.stringify(saved.failure));
+  const strict=forwardAuthor(originals,['frame-1','frame-8'],10,split,true);
+  const select=(number?:number)=>strict.resolve({action:'set_copy_candidate',group:1,
+    record:{...record,...(number===undefined?{}:{conclusion_sentence:number})}},'bind', {});
+  const ambiguous=select().failure;
+  assert.equal(ambiguous?.code,'first_copy_conclusion');
+  assert.match(String(ambiguous?.error),/1「Contoh 1」、2「Contoh 2」/);
+  assert.equal(select(3).failure?.code,'first_copy_conclusion');
+  for (const number of [1,2]) {
+    const choice=select(number);
+    assert(!choice.failure);
+    assert.equal((choice.args.record as {plan:{creator_conclusion_line_id:string}}).plan.creator_conclusion_line_id,'group-L'+number);
+  }
+  assert.equal((saved.args.record as {plan:{creator_conclusion_line_id?:string}}).plan.creator_conclusion_line_id,undefined);
   const plan=(saved.args.record as {plan:{phases:unknown[]}}).plan;
   const playback=groupedPlaybackRelations(plan.phases,['group-L1','group-L2'],'group');
   assert.deepEqual(playback?.originals,originals);
@@ -129,6 +143,30 @@ for (const {originals,split} of [
     wrong.phases.at(-1)!.window_choice=invalid;
     assert.equal(save(wrong).failure?.error?.toString().split('可选编号：').at(-1),alternatives.join('、'));
   }
+}
+{
+  const writer=forwardAuthor([[0,0.5]],['frame-1','frame-8'],10,false,true);
+  const window=writer.choices[0].after_original_choices![0];
+  const cue={text:'Ulasan',enter:'开始',exit:'结束'};
+  const line={narration_ms:'Lihat warnanya. Bandingkan.',zh:'看颜色。作比较。',point_choices:[1],cue};
+  const save=(lines:typeof line[],conclusion_sentence?:number)=>writer.resolve({action:'set_copy_candidate',group:1,record:{
+    original_cue:cue,line_guidance:'对应句子',lines,...(conclusion_sentence===undefined?{}:{conclusion_sentence}),phases:[{window_choice:window,sentence:1,picture:'讲解'}],
+  }},'binding', {});
+  const single=save([line]);
+  assert(!single.failure,JSON.stringify(single.failure));
+  assert.equal((single.args.record as {plan:{creator_conclusion_line_id?:string}}).plan.creator_conclusion_line_id,'group-L1',
+    'the sole eligible saved line binds even when it contains two spoken sentences');
+}
+{
+  const primary={id:'main',point_ids:['name'],narration_ms:'Lihat warna.'};
+  const other={id:'other',point_ids:['unselected'],narration_ms:'Kemudian.'};
+  const bind=(lines:unknown[],selection:{id:undefined}|{number:number}={id:undefined})=>
+    bindTeachingLine(breakdown,breakdown.units[0],lines,selection);
+  assert.deepEqual(bind([other,primary]),{id:'main'});
+  assert.deepEqual(bind([other,primary],{number:2}),{id:'main'});
+  assert('error' in bind([other,primary],{number:1}));
+  assert('error' in bind([other]));
+  assert('error' in bind([primary,{...primary,narration_ms:''}]));
 }
 const outside=forwardAuthor([[0,5]],['frame-8'],8).choices[0];
 assert.deepEqual(outside.after_original_choices,[],'a frame at the exclusive segment end cannot support the preceding cut');

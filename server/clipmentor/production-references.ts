@@ -214,10 +214,11 @@ export function productionReferenceSelection(getDoc:()=>ProjectDoc,sourceId:stri
     creator_quality:{type:'object',properties:{analogy:{type:'object',properties:{evidence_ids:{...references.evidence_ids,description:'Select visible or spoken evidence from a segment used by this unit and a point covered by this unit.'}}}}},
    }}}};
    const {properties:recordsProperties,...records}=properties.records as {properties:Row}&Row;
-   properties.record={...properties.record as Row,properties:{...references,segments:recordArray,points:{type:'array',items:point},units:{type:'array',items:unit},
+   const baseRecord=properties.record as {properties?:Row}&Row;
+   properties.record={...baseRecord,properties:{...baseRecord.properties,...references,segments:recordArray,points:{type:'array',items:point},units:{type:'array',items:unit},
     source_closing:{type:'object',required:['status','segment_id','note'],properties:{
      status:{type:'string',enum:sourceClosingStatuses},segment_id:{type:'string'},note:{type:'string',maxLength:300}}},
-    plan:{type:'object',properties:{...references,phases:recordArray,delivery_sections:{type:'array',items:{
+    plan:{type:'object',properties:{...references,creator_conclusion_line_id:{type:'string',description:'The selected current main teaching line ID, for a full copy/plan write.'},phases:recordArray,delivery_sections:{type:'array',items:{
      type:'object',properties:{...references,picture:record}}}}}}};
    const evidenceRecord={...record,required:['kind'],properties:{...references,kind:{type:'string',enum:writableEvidenceKinds}}};
    const appendProperties:Row={...recordsProperties,points:{type:'array',items:record}};

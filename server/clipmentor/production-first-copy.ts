@@ -1,3 +1,5 @@
+import {bindTeachingLine} from '../../src/clipmentor/teaching-line-binding';
+import {requiresTeachingLine} from './production-generation';
 import {spokenTeachingView} from './source-viewer-lesson';
 import {unsupportedFilmingInstruction} from './production-filming-action';
 import {applyEndingWords,type ConfirmedEndings} from './production-ending-copy';
@@ -72,7 +74,7 @@ const delivery = shape({
 });
 const record = shape({lines: list(line, 1), phases: {...list(phase, 1),
   description: 'List pictures in playback order. If this group has one registered original playback range, you may submit only the narrated pictures. The host inserts that original before them. For multiple original ranges, place the original pictures explicitly.'}, original_cue: cue,
-  conclusion_sentence: describedChoice('Select the 1-based relationship sentence when needed.'),
+  conclusion_sentence: describedChoice("Select the 1-based lines[] entry carrying this group's teaching decision. For creator-quality review the host binds a sole eligible main-point line. When several qualify, choose one explicitly. Count saved lines, not punctuation."),
   line_guidance: nonempty, delivery_sections: list(delivery, 1)},
   ['lines', 'phases', 'original_cue', 'line_guidance']);
 const firstCopySchema = shape({action: {const: copy}, group: choice, record,
@@ -491,7 +493,7 @@ export function firstCopySchemaForModel(schema: AgentToolSchema, endings:Confirm
       ]}};
 }
 
-export function firstCopyAuthor(getDoc: () => ProjectDoc, required?:RequiredViews, endings:ConfirmedEndings={}, scopedWindowEvidence=false, lessonTask?:Pick<ProductionTask,'input'>) {
+export function firstCopyAuthor(getDoc: () => ProjectDoc, required?:RequiredViews, endings:ConfirmedEndings={}, scopedWindowEvidence=false, lessonTask?:Pick<ProductionTask,'input'>,requireTeachingLine=!!lessonTask&&requiresTeachingLine(lessonTask.input)) {
   const readView = () => spokenTeachingView(getDoc(),lessonTask);
   const view=readView(), doc=view.doc;
   const groups = structuredClone(groupChoices(view,required));
@@ -555,7 +557,7 @@ export function firstCopyAuthor(getDoc: () => ProjectDoc, required?:RequiredView
           return failure(args, groups[index].unit.unit_id, 'first_copy_choices_changed', '本组使用的原片、证据或窗口已更新，请从现行分析重新取得写稿选项。');
         }
       }
-      return resolveFirstCopy(live, groups, groupId(args), applyEndingWords(args,endings,true), id, actor, voice, references,limits);
+      return resolveFirstCopy(live, groups, groupId(args), applyEndingWords(args,endings,true), id, actor, voice, references,limits,requireTeachingLine);
     },
   };
 }
@@ -613,7 +615,7 @@ function listsDemonstrationLabels(sentence: string, views: readonly SourceReview
 }
 
 function resolveFirstCopy(doc: ProjectDoc, groups: ReturnType<typeof groupChoices>, unitId: string | undefined, args: Row, id: string, actor: Row,
-  voice?: {provider: string; voiceId: string}, resolve?: References, limits?:ConfirmedCopyLimit[]): ReturnType<References> {
+  voice?: {provider: string; voiceId: string}, resolve?: References, limits?:ConfirmedCopyLimit[], requireTeachingLine=false): ReturnType<References> {
   const fail = (code: string, error: string, fields?: string[], allowed?: string[]) => failure(args, unitId, code, error, fields, allowed);
   if (laterWrites.includes(String(args.action))) return fail('first_copy_action', '首轮请用 set_copy_candidate 保存本组口播和画面安排。');
   if (args.action !== copy) return resolve?.(tool, args, id) ?? {args};
@@ -767,8 +769,13 @@ function resolveFirstCopy(doc: ProjectDoc, groups: ReturnType<typeof groupChoice
       ?`请把 required_views 中的动态示范窗直接选为讲解主窗，用同一编号绑定对应短标。待选：${missing.map(view=>view.labelZh).join('、')}。`
       :'请将已确认的示范放在同一段连续讲解中，沿用同一个阶段提示。');
   }
-  const conclusion = draft.conclusion_sentence === undefined ? undefined : content[draft.conclusion_sentence - 1];
-  if (draft.conclusion_sentence !== undefined && !conclusion) return fail('first_copy_conclusion', '关系句请选择本组这一稿里的句序号。');
+  let conclusionId=draft.conclusion_sentence===undefined?undefined:content[draft.conclusion_sentence-1]?.id;
+  if (requireTeachingLine) {
+    const selection=draft.conclusion_sentence===undefined?{id:undefined}:{number:draft.conclusion_sentence};
+    const binding=bindTeachingLine(analysis.source_breakdown!,group.unit,content,selection);
+    if ('error' in binding) return fail(binding.code,binding.error);
+    conclusionId=binding.id;
+  } else if (draft.conclusion_sentence!==undefined&&!conclusionId) return fail('first_copy_conclusion','请选择本组现行稿中的口播行号。');
   const internal = (liveUnit as {internal_review?: Row}).internal_review;
   const oldPlanId = internal?.current_picture_plan;
   const oldPlan = typeof oldPlanId === 'string' ? internal?.[oldPlanId] as Row | undefined : undefined;
@@ -795,7 +802,7 @@ function resolveFirstCopy(doc: ProjectDoc, groups: ReturnType<typeof groupChoice
       lines: content.map((line, index) => ({...line, source_seconds: [
         Math.min(...ranges[index].map(window => window[0])), Math.max(...ranges[index].map(window => window[1])),
       ]})),
-      plan: {phases, ...(conclusion ? {creator_conclusion_line_id: conclusion.id} : {}),
+      plan: {phases, ...(conclusionId ? {creator_conclusion_line_id: conclusionId} : {}),
         viewer_stage_cues: {original: draft.original_cue, revisit: draft.lines.map(({cue}, index) => ({...cue, line_ids: [content[index].id]})),
           layout: {placement: 'top_strip'}}, ...(sections ? {delivery_sections: sections} : {})},
     }}};

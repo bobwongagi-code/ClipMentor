@@ -45,6 +45,8 @@ export interface AgentContext {
   registerInitialClipMentorBreakdown?: boolean;
   /** Frozen workbench contract for author-written revisit purpose. */
   requireClipMentorRevisitPurpose?: boolean;
+  /** Apply the same teaching-line contract as this task’s independent review. */
+  requireClipMentorTeachingLine?: boolean;
   commands: EditorCommands;
   /** the ACTIVE timeline (per-clip tools read this) */
   getState: () => TimelineState;

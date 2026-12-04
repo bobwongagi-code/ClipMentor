@@ -1,9 +1,10 @@
+import {pendingTeachingLine} from '../../src/clipmentor/teaching-line-binding';
 import {spokenTeachingView} from './source-viewer-lesson';
 import {hasCurrentTeachingSource,teachingSourceEvidence,teachingVisualWindows} from '../../src/clipmentor/teaching-source-evidence';
 import {groupTeachingLayers,teachingLayerQuestions} from '../../src/clipmentor/teaching-layers';
 import {applyEndingWords,inheritedEndingWords} from './production-ending-copy';
 import {intactAsset} from './material-intake';
-import {usesCreatorRubric,usesThreeTeachingLayers,usesBoundTeachingWindows,usesReplayEditing} from './production-generation';
+import {requiresTeachingLine,usesCreatorRubric,usesThreeTeachingLayers,usesBoundTeachingWindows,usesReplayEditing} from './production-generation';
 import {creatorAuthorInstruction,creatorBlueprintFacts,creatorNarrationRelationships,creatorOpeningMetricsValid,creatorRegressionGaps,creatorRubricFindings,creatorReviewIssues,creatorSharedTeaching,creatorWorksheetGaps} from './production-creator-quality';
 import {productionWorkDeadline} from './production-shared-clock';
 import {recoveredAnalysisWrite,restoreTeachingAnalysis,sourceBreakdownFailures,teachingAnalysisAuthority} from './production-analysis-recovery';
@@ -165,7 +166,8 @@ export function firstCopySystemInstruction(task:ProductionTask){
  const teaching=usesListenerBrief(task)
   ?'主讲口播回应本点的 teachingQuestion。登记了逐处示范时，各部位由我们的画面、短标和总览负责辨认。'+spokenFocus+'要求达人另拍、补拍或重录须有本句原片窗内的同动作依据。用 pembeli 指买家。question 是买家疑问，问题中的前提和结论都须有画面或原话支持。'
   :'';
- return direction+teaching+'按 revise_clipmentor_analysis 当前工具说明逐组保存首稿。证据和画面从 firstCopyGroups 选择，片头铺底从第一组标为 opening_underlay 的窗口选择。本组只登记一个可用原声窗时，可只交讲解画面，宿主会在前面接上原声。有多个原声窗时，从 original_playback_choices 按登记顺序安排原声，讲解阶段选 explanation。顺接组在最后一段原声后可选 after_original_choices；交错播放或连续讲解时，查看上一窗可从 next_explanation_choices 选下一段讲解。画面要承担口播的判断时，先用 view_asset_frames 的 group 和 window_choice 看该窗实际入点。细节窗从主窗对应的 detail_choices 里选。口播和画面按实际播放顺序安排，交付段按所附交付要求登记。ID、版本、绑定和配音参数由宿主填写。';
+ const lineChoice=requiresTeachingLine(task.input)?'本组有多行承载主讲点时，选出真正讲教学决定的一行；唯一合格行由宿主绑定。':'';
+ return direction+teaching+lineChoice+'按 revise_clipmentor_analysis 当前工具说明逐组保存首稿。证据和画面从 firstCopyGroups 选择，片头铺底从第一组标为 opening_underlay 的窗口选择。本组只登记一个可用原声窗时，可只交讲解画面，宿主会在前面接上原声。有多个原声窗时，从 original_playback_choices 按登记顺序安排原声，讲解阶段选 explanation。顺接组在最后一段原声后可选 after_original_choices；交错播放或连续讲解时，查看上一窗可从 next_explanation_choices 选下一段讲解。画面要承担口播的判断时，先用 view_asset_frames 的 group 和 window_choice 看该窗实际入点。细节窗从主窗对应的 detail_choices 里选。口播和画面按实际播放顺序安排，交付段按所附交付要求登记。ID、版本、绑定和配音参数由宿主填写。';
 }
 function usesListenerBrief(task:ProductionTask){
  return task.stage==='blueprint'&&task.input.blueprintGeneration?.visualReview==='candidate-frames-v1'
@@ -313,7 +315,7 @@ export async function prepareProductionCopyReview(
  task:ProductionTask,doc:ProjectDoc,revision:string,criteria:ReturnType<typeof boundVisualCriteria>,
  openingComparison:ReturnType<typeof productionOpeningComparison>,signal:AbortSignal,
 ):Promise<{prepared:Awaited<ReturnType<typeof createProductionPreparation>>;
- requiredGallery?:{decisionId:string;unitIds:string[]}}|(StageResult&{repair:'blueprint'})>{
+ requiredGallery?:{decisionId:string;unitIds:string[]}}|(StageResult&({repair:'blueprint'}|{pause:string}))>{
  const issues:ReturnType<typeof blueprintFindings>=task.input.panelDelivery?productionBoardPhaseIssues(doc):[];
  const add=(code:string,id='delivery',targets?:string[])=>issues.push({code,id,...(targets?.length?{targets}:{})});
  let prepared:Awaited<ReturnType<typeof createProductionPreparation>>|undefined;
@@ -352,9 +354,9 @@ export async function prepareProductionCopyReview(
    }
   }
   const topics=task.input.panelDelivery?.blueprintQuality==='v1'?frozenTeachingTopics(doc,task):undefined;
-  if(task.input.panelDelivery?.creatorQuality==='v1'){
+  if(requiresTeachingLine(task.input)){
    if(!creatorOpeningMetricsValid(openingComparison?.results))add('creator_opening_metrics_unconfirmed');
-   const reference=task.input.panelDelivery.creatorReference;
+   const reference=task.input.panelDelivery?.creatorReference;
    if(reference&&reference.originalSha256!==doc.clipMentorAnalysis?.source.sourceContentHash)
     throw Error('creator_confirmed_reference_source_changed');
    const relationships=creatorNarrationRelationships(topics&&'guidance' in topics?topics.guidance:undefined);
@@ -399,7 +401,22 @@ export async function prepareProductionCopyReview(
  }
  if(issues.length){
   const unique=[...new Map(issues.map(issue=>[digestValue(issue),issue])).values()];
-  return {artifact:{revision,blueprint_structure_issue:`blueprint_stage_incomplete:${JSON.stringify(unique)}`},repair:'blueprint'};
+  const artifact={revision,blueprint_structure_issue:`blueprint_stage_incomplete:${JSON.stringify(unique)}`};
+  // A saved manuscript needing only a line choice does not consume a content rewrite.
+  const choices=unique.flatMap(issue=>{
+   if(issue.code!=='creator_conclusion_missing'&&issue.code!=='creator_narration_relationship_missing')return [];
+   const pending=pendingTeachingLine(doc,issue.id);
+   if(!pending)return [];
+   if(issue.code==='creator_narration_relationship_missing'){
+    const units=doc.clipMentorAnalysis!.source_breakdown!.units;
+    const decision=units.find(unit=>unit.unit_id===issue.id)?.teaching_selection?.creator_quality?.confirmed_decision_id;
+    if(!decision||units.filter(unit=>unit.teaching_selection?.creator_quality?.confirmed_decision_id===decision).length!==1)return [];
+   }
+   return [{unit:issue.id,lines:pending.options.map(({number,narration})=>({number,narration}))}];
+  });
+  if(choices.length===unique.length)return {artifact:{...artifact,teaching_line_choices:choices},
+   pause:'现行口播已保存，待补选承载各组教学决定的口播行。'};
+  return {artifact,repair:'blueprint'};
  }
  if(!prepared)throw Error('blueprint_execution_plan_missing');
  return {prepared,requiredGallery};
@@ -793,7 +810,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
    assertQualifiedWrite?.(next);
   }}:{}),
   stageEditWrites:task.stage==='edit'||teachingAnalysis,registerInitialBreakdown:teachingAnalysis&&task.input.blueprintGeneration?.analysisRegistration==='source-breakdown-v1',
-  requireRevisitPurpose:phaseOwnedRevisits,
+  requireRevisitPurpose:phaseOwnedRevisits,requireTeachingLine:requiresTeachingLine(task.input),
   assertCurrent:stage.assertCurrent,effect:(kind,key,work,recover)=>stage.effect(kind,key,work,recover)});
  const openedRevision=editor.revision;
  if(panelDraft&&task.stage==='analysis')analysisCopyDigest=teachingDraftPointersDigest(editor.getDoc());
@@ -1166,10 +1183,12 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
    if(task.stage==='copy_review'&&task.input.panelDelivery?.blueprintQuality==='v1'){
     copyInput=await prepareProductionCopyReview(task,doc,editor.revision,criteria,openingComparison,stage.signal);
     if(!('prepared' in copyInput)){
+     if(copyInput.pause)return copyInput;
      if(creatorDecisions){
       const gaps=blueprintFindings(copyInput.artifact.blueprint_structure_issue).filter(finding=>finding.code.startsWith('creator_')||finding.code.startsWith('picture_plan_creator_'));
       if(gaps.length){
        const descriptions:Record<string,string>={
+        creator_conclusion_missing:'回读本组现行马来语原句、所讲的主点和当前画面计划，核对主讲行指向。正文确实缺少该决定时才改稿。',
         creator_narration_relationship_missing:'把已确认的关系写进现行马来语正文，并选择本组承载这层关系的主讲句编号。',
         creator_copy_buyer_term:'在这句中用 pembeli 指买家。',
         picture_plan_creator_stage_visual_invalid:'阶段条放在顶部，原片使用默认蓝底白字，讲解使用默认暖金底深棕字。',
@@ -1526,7 +1545,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
    generatedPartnerPicture=panelPartnerPicture(current,panelScope,await currentCreatorDocument(current));
   }
   const partnerGoal='各组正文和现有交付段已保存。按原片完成剩余 Storyboard 行，回读后只补已合作片尾。用 set_picture_plan 交 narration_ms 和 meaning_zh；已合作邀请收到产品后按自己的风格拍摄。素材只支持已登记的用途。';
-  const firstCopy=writingFirstCopy?firstCopyAuthor(editor.getDoc,requiredViews,inheritedEndings,scopedAuthorEvidence,usesListenerBrief(task)?task:undefined):undefined;
+  const firstCopy=writingFirstCopy?firstCopyAuthor(editor.getDoc,requiredViews,inheritedEndings,scopedAuthorEvidence,usesListenerBrief(task)?task:undefined,requiresTeachingLine(task.input)):undefined;
   let storyboardMenu=panelDraft&&task.stage==='blueprint'&&(!repairScope||writingFirstCopy)&&!editTargets&&!pictureOnlyRepair
    &&panelScope?.audience!=='new_contact'&&!await currentCreatorDocument(editor.getDoc())
    ?storyboardRowMenu(editor.getDoc()):undefined;

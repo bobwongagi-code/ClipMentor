@@ -37,6 +37,10 @@ export const loadedProductionGeneration:Promise<ProductionGeneration>=(async()=>
  return rules;
 })();
 
+export function requiresTeachingLine(input:{panelDelivery?:{creatorQuality?:'v1'}}) {
+ return input.panelDelivery?.creatorQuality==='v1';
+}
+
 /** A paused task retains the contract frozen at admission. */
 export function usesCreatorRubric(input: {blueprintGeneration?: ProductionGeneration; panelDelivery?: {creatorQuality?: 'v1'}}) {
  return input.panelDelivery?.creatorQuality === 'v1' && input.blueprintGeneration?.creatorRules === 'creator-teaching-v3';

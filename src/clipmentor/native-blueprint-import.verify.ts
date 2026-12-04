@@ -29,6 +29,58 @@ try{
   const a=r.doc.clipMentorAnalysis!;assert.deepEqual(a.source,d.clipMentorAnalysis!.source);assert(!a.production_copy_review);
   assert.deepEqual((await copyTeachingPacketFromDoc(r.doc)).units.map(u=>u.lines),(await copyTeachingPacketFromDoc(d)).units.map(u=>u.lines));assert(!(await checkCopyProduction(r.doc,'clipmentor')).allowed);
  });
+ await test('a saved multi-line group binds only its chosen teaching line and keeps it on picture and verbatim edits',async()=>{
+  const {default:grouped}=await import('./fixtures/grouped-registration-v1.json');
+  const doc=structuredClone(grouped) as unknown as ProjectDoc,draft=makeDraft(doc);
+  const context={...draft,getCreativeMode:()=> 'clipmentor',templates:[],audio:[],requireClipMentorTeachingLine:true};
+  const current=()=>draft.getDoc().clipMentorAnalysis!;
+  const unit=()=>current().blueprint[0];
+  const internal=()=> (unit() as unknown as {internal_review:Record<string,unknown>}).internal_review;
+  const plan=()=>internal()[String(internal().current_picture_plan)] as Record<string,unknown>;
+  const script=()=>internal()[String(internal().current_script_candidate)] as {lines:{id:string}[]};
+  const write=(action:string,record:Record<string,unknown>)=>execClipMentorAnalysisTool('revise_clipmentor_analysis',{
+   action,id:unit().unit_id,expectedRevision:current().revision,actor,reason:'Teaching line regression',record,
+  },context) as Promise<{ok?:boolean;code?:string;error?:string}>;
+  const {pendingTeachingLine}=await import('./teaching-line-binding');
+  const before=structuredClone(current()),historical=structuredClone(internal());
+  for(const invalid of [{review_status:'approved'},{creator_conclusion_line_id:'stale-id'},
+   {source_binding:{...before.source,asset_id:'other'}},{selected_narration:[]}]){
+   const changed=structuredClone(doc);
+   const ir=(changed.clipMentorAnalysis!.blueprint[0] as unknown as {internal_review:Record<string,unknown>}).internal_review;
+   Object.assign(ir[String(ir.current_picture_plan)] as object,invalid);
+   assert.equal(pendingTeachingLine(changed,unit().unit_id),undefined);
+  }
+  for(const selection of ['auto',3,99]){
+   assert.equal((await write('set_picture_plan',{conclusion_sentence:selection})).code,'first_copy_conclusion');
+  }
+  assert((await write('set_picture_plan',{conclusion_sentence:2,line_guidance:'unexpected'})).error);
+  assert.deepEqual(current(),before);
+  const bound=await write('set_picture_plan',{conclusion_sentence:2});
+  assert(bound.ok,JSON.stringify(bound));
+  assert.deepEqual(plan(),{...historical[String(historical.current_picture_plan)] as object,creator_conclusion_line_id:'BT-L02'});
+  assert.deepEqual(internal()[String(historical.current_picture_plan)],historical[String(historical.current_picture_plan)]);
+  assert.deepEqual(internal()[String(historical.current_script_candidate)],historical[String(historical.current_script_candidate)]);
+  assert.deepEqual(current().source_breakdown,before.source_breakdown);
+  assert.deepEqual(current().reviews,before.reviews);
+  const {creator_conclusion_line_id:_old,...picture}=plan();
+  const previous=internal().current_script_candidate;
+  const raw={plan:picture,line_guidance:unit().line_guidance};
+  const changed=await write('set_picture_plan',{...raw,plan_id:'picture_plan_picture_only',script_candidate_id:previous});
+  assert(changed.ok,JSON.stringify(changed));
+  assert.equal(plan().creator_conclusion_line_id,'BT-L02');
+  const verbatim=await write('select_copy_lines',{...raw,plan_id:'picture_plan_selected',source_candidate_id:previous,
+   candidate_id:'script_candidate_verbatim',line_ids:script().lines.map(l=>l.id)});
+  assert(verbatim.ok,JSON.stringify(verbatim));
+  assert.equal(plan().creator_conclusion_line_id,'BT-L02');
+  const newDraft={...raw,plan_id:'picture_plan_fresh',source_candidate_id:internal().current_script_candidate,
+   candidate_id:'script_candidate_fresh',lines:structuredClone(script().lines)};
+  const beforeFresh=structuredClone(current());
+  assert.equal((await write('set_copy_candidate',newDraft)).code,'first_copy_conclusion');
+  assert.deepEqual(current(),beforeFresh);
+  const explicit=await write('set_copy_candidate',{...newDraft,plan:{...picture,creator_conclusion_line_id:'BT-L01'}});
+  assert(explicit.ok,JSON.stringify(explicit));
+  assert.equal(plan().creator_conclusion_line_id,'BT-L01');
+ });
  await test('editing another group never releases an explicitly confirmed teaching decision',async()=>{
   const {pointDigest,pointReviewTargetDigest}=await import('./analysis');
   const {default:savedProduction}=await import('./fixtures/production-saved-projects-20261028.json');

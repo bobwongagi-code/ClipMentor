@@ -1,3 +1,4 @@
+import {creatorTeachingLines,teachingLineMirrorMatches} from '../../src/clipmentor/teaching-line-binding';
 import {teachingVisualWindows} from '../../src/clipmentor/teaching-source-evidence';
 import {groupTeachingLayers,hasReaderDecision,teachingLayerQuestions,teachingLayerOrder} from '../../src/clipmentor/teaching-layers';
 import {captureEndingWords,endingMaterialHash,endingAudiences,isConfirmedEndings,type ConfirmedEndings,type EndingAudience} from './production-ending-copy';
@@ -140,16 +141,11 @@ export function creatorBlueprintFacts(doc: ProjectDoc) {
     if (!unit) return [];
     const plan = plans.get(unit.unit_id);
     const explained = new Set(unit.coverage.filter(item => item.treatment === 'explain').map(item => item.point_id));
-    const primary = new Set(baseline.points.filter(point => point.role === 'primary' && explained.has(point.point_id)).map(point => point.point_id));
-    const anchors = primary.size ? primary : explained;
     const internal = row(plan?.unit.internal_review) ? plan.unit.internal_review : undefined;
     const candidate = plan && internal?.[plan.candidate_id];
     const currentLines = row(candidate) && Array.isArray(candidate.lines) ? candidate.lines : [];
-    const lines = currentLines.filter(row).flatMap(line =>
-      typeof line.id === 'string' && typeof line.narration_ms === 'string' && line.narration_ms.trim()
-        ? [{ id: line.id, narration: line.narration_ms, primary: (Array.isArray(line.point_ids) ? line.point_ids : [line.point]).some(id => typeof id === 'string' && anchors.has(id)) }] : []);
-    const bound = plan && (plan.plan.selected_narration === undefined
-      || JSON.stringify(currentLines) === JSON.stringify(plan.plan.selected_narration));
+    const lines = creatorTeachingLines(baseline,unit,currentLines).map(({number:_number,...fact})=>fact);
+    const bound = plan && teachingLineMirrorMatches(currentLines,plan.plan.selected_narration);
     const conclusion = text(plan?.plan.creator_conclusion_line_id);
     const original = originalPlaybackRanges(baseline, unit);
     const matches = currentLines.filter(line => row(line) && line.id === conclusion);
