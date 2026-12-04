@@ -166,8 +166,11 @@ export function firstCopySystemInstruction(task:ProductionTask){
  const teaching=usesListenerBrief(task)
   ?'主讲口播回应本点的 teachingQuestion。登记了逐处示范时，各部位由我们的画面、短标和总览负责辨认。'+spokenFocus+'要求达人另拍、补拍或重录须有本句原片窗内的同动作依据。用 pembeli 指买家。question 是买家疑问，问题中的前提和结论都须有画面或原话支持。'
   :'';
+ const storyboard=usesListenerBrief(task)&&task.input.blueprintGeneration?.claimReview
+  ?'先用本组买家疑问读原声和备选窗，把口播与画面放在同一组里取舍。现窗不足以分清先后时，回看相邻的已登记窗口；只换镜头仍要教会同一个决定。证据改变了达人要学的决定时，说明原因，交回选题修订。'
+  :'';
  const lineChoice=requiresTeachingLine(task.input)?'本组有多行承载主讲点时，选出真正讲教学决定的一行；唯一合格行由宿主绑定。':'';
- return direction+teaching+lineChoice+'按 revise_clipmentor_analysis 当前工具说明逐组保存首稿。证据和画面从 firstCopyGroups 选择，片头铺底从第一组标为 opening_underlay 的窗口选择。本组只登记一个可用原声窗时，可只交讲解画面，宿主会在前面接上原声。有多个原声窗时，从 original_playback_choices 按登记顺序安排原声，讲解阶段选 explanation。顺接组在最后一段原声后可选 after_original_choices；交错播放或连续讲解时，查看上一窗可从 next_explanation_choices 选下一段讲解。画面要承担口播的判断时，先用 view_asset_frames 的 group 和 window_choice 看该窗实际入点。细节窗从主窗对应的 detail_choices 里选。口播和画面按实际播放顺序安排，交付段按所附交付要求登记。ID、版本、绑定和配音参数由宿主填写。';
+ return direction+teaching+storyboard+lineChoice+'按 revise_clipmentor_analysis 当前工具说明逐组保存首稿。证据和画面从 firstCopyGroups 选择，片头铺底从第一组标为 opening_underlay 的窗口选择。本组只登记一个可用原声窗时，可只交讲解画面，宿主会在前面接上原声。有多个原声窗时，从 original_playback_choices 按登记顺序安排原声，讲解阶段选 explanation。顺接组在最后一段原声后可选 after_original_choices；交错播放或连续讲解时，查看上一窗可从 next_explanation_choices 选下一段讲解。画面要承担口播的判断时，先用 view_asset_frames 的 group 和 window_choice 看该窗实际入点。细节窗从主窗对应的 detail_choices 里选。口播和画面按实际播放顺序安排，交付段按所附交付要求登记。ID、版本、绑定和配音参数由宿主填写。';
 }
 function usesListenerBrief(task:ProductionTask){
  return task.stage==='blueprint'&&task.input.blueprintGeneration?.visualReview==='candidate-frames-v1'
@@ -1589,7 +1592,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
      beforeCopy:'分析只改基线；先证明整片主线和每组的证据能回答任务，再写稿。'}:{})}:{}),
    ...(panelDraft&&task.stage==='blueprint'&&rebuild?{teachingRebuild:rebuild.affected.map(({unitId,pointIds})=>({unitId,pointIds})),
     beforeCopy:'新教学基线已核。按受影响组原子保存新口播、同文字幕、短标和画面；只换标题、说明或候选ID无法交审。保持其余组已核内容。'}:{}),
-   ...((task.stage==='analysis'||task.stage==='blueprint')&&panelDraft&&!(writingFirstCopy&&usesListenerBrief(task))?{sourceObservationPlan:'宿主将在蓝图结构校验完成后，负责提交一次原片连续观察。当前先用本地抽帧和本机听写候选还原全片表达。每组的主要点是该段实际承担、达人可复用的表达作用。原作者的开场或转折若承担关键教学作用，可以成为主要点。只作过渡的片段并入同一教学关系。'}:{}),
+   ...((task.stage==='analysis'||task.stage==='blueprint')&&panelDraft&&!(writingFirstCopy&&usesListenerBrief(task))?{sourceObservationPlan:'宿主将在蓝图结构校验完成后，负责提交一次原片连续观察。当前先用本地抽帧和本机听写候选还原全片表达。每组的主要点是该段实际承担、达人可复用的表达作用。原作者的开场或转折若承担关键教学作用，可以成为主要点。只作过渡的片段并入同一教学关系。'+(task.stage==='analysis'&&task.input.blueprintGeneration?.claimReview?'先找改变买家理解的转折。即使画面没切，听到从顾虑转到推荐，也要在现有原声登记中保留这层关系。把已登记原声对回教学点；不教的转折在已有主次说明交代理由，过场可合并。':'')}:{}),
    ...(task.stage==='blueprint'&&task.sourceObservationUnavailableOperation?{savedObservation:{operationId:task.sourceObservationUnavailableOperation,
     instruction:'用 read_clipmentor_source_video 回读这次观察。无法取得连续视听时，依靠实际上传素材与本地画面证据完成整份蓝图。无法核实的原声、色号或动作留未知或缩窄稿件，不补写原话。优先用 set_picture_plan 逐组补齐现行稿的 phases，再分别登记片头和两种片尾。沿用已准备好的 Storyboard 及正式图片绑定。'}}:{}),
    ...(pictureOnlyRepair?{measuredExecution:await currentExecutionPreparation(doc,task.input.voice)}:{}),

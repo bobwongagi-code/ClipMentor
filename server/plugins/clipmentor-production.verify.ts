@@ -1167,6 +1167,8 @@ try{
   assert(usesFirstCopyAuthor(draft),'a new panel checkpoint goes through the first-copy author');
   const instruction=firstCopySystemInstruction(draft);
   assert.match(instruction,/按本组回放写达人实际听到的话/);
+  assert.match(instruction,/回看相邻的已登记窗口/);
+  assert.match(instruction,/证据改变了达人要学的决定时，说明原因，交回选题修订/);
   assert.match(instruction,/买家还知道怎么用或怎么判断吗？达人还知道怎样把它示范清楚吗？/);
   assert.doesNotMatch(instruction,/按 narrationBrief 本组的拍摄选择写口播/);
   assert.deepEqual(started.input.doneCriteria,[{...criteria[0],source:{...source,assetId:assets[0].id},evidence:{...evidence,assetId:assets[2].id}}]);

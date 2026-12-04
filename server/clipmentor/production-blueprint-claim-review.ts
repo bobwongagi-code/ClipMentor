@@ -1,9 +1,9 @@
 // The reviewer reads the words and pixels. The host checks that the chosen evidence
 // can answer that question in this edition, without promoting source frames to mixed audio.
-import {claimEvidenceInstruction,claimEvidenceKinds} from '../../shared/clipmentor-claim-evidence';
+import {claimEvidenceInstruction,claimEvidenceKinds,claimEvidenceLimits} from '../../shared/clipmentor-claim-evidence';
 import type {PlayedReference} from './production-review-evidence';
 
-export const blueprintClaimInstruction = claimEvidenceInstruction +
+export const blueprintClaimInstruction = claimEvidenceInstruction + claimEvidenceLimits +
  '在 evidence_boundary 的 claim_checks 先按现行马来语逐自然句判定要核什么，每项填 {line_id,sentence,kind,basis,status}，sentence 从1开始，一句含多个事实可交多项。' +
  'kind=existence 核本镜确实出现的对象或作为建议举例的画面，basis=picture，选本行实配 frame_index；若仅转述原声，用 basis=attributed、original_claim_ids 选能支持本句话的原声登记编号数组。' +
  'kind=reference 仅用于原句明确指回已播放画面，basis=earlier，按同句 earlier_citations 指到原镜；把旧画面接回作者讲述时用 basis=attributed，同时选 original_claim_ids。' +
