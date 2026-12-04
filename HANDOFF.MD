@@ -2,6 +2,10 @@
 
 ## 当前入口
 
+- 2026-12-04，剪辑与讲解共用同一教学问题。[冻结方案及执行台账](docs/clipmentor-story-picture-plan.md)登记了分析、首稿、蓝图与成片各自能判断什么。NIUMO 的原始独审漏填重复引文导致四处技术误报；同一原答离线重算后这四处消失，冷读仍保留历史待核。缺词时标时不能用句首证明句中同步，手触手机也不能证明测得温度。本轮没有新片首看效果。[真实回放](</Users/wangbo5/.openchatcut/clipmentor-story-freeze.kEBiFbTQ/真实回放.json>)
+
+- 2026-12-04，未参加三对声画校准的 NIUMO V7 已合作版走隔离成片独审一次，加载 `815213bb`。未给分组预设主张或人工选帧。模型六段均给 supported，工作台待核。四个起声都有可读画面和 heard_quote，但缺逐项 quote；只在副本填回后，本地四条错误归零。原判另把手触讲成“证明不发烫”；两处回指有内容而缺原镜头端点。请求 gemini-3.8-flash，返回 gemini-4-neon。正式 Cottonday 检查点 79 保留。[逐组主张、实发画面及首判复核](/Users/wangbo5/.openchatcut/clipmentor-niumo-unseen.V7n4GPFX/首次独审对照.md)
+
 - 2026-12-04，新工作台独审按口播区分存在、回指、实物同一性和时点。蓝图可核真实原片入点；成片时点要从实配人声定位，再看相邻原生帧。Green Makes R20 G4 两份导出同句起声时分别见手指和杯缘；陌生读者仅看两张清楚图也能分出画面，另一位对更晚的错版帧判待核。故这例支持查明迟到发生在哪一刻，不能推出连续段普遍提高通过判定准确率。Green Makes G3 48.800 与 50.133 秒仅判原片入点。Cottonday 原作者约 36 秒回指昨晚时手持包装，约 31 秒另有垫面叠图；实物身份缺证。旧判需回到原组、原素材和源帧；缺失时只重核受影响的句子。正式 Cottonday 仍在检查点 79。[三种入口复验及范围](/Users/wangbo5/.openchatcut/claim-entry-review.OiMAB29z/入口复验.md) · [前轮预登记与材料](/Users/wangbo5/.openchatcut/clipmentor-claim-calibration.n4kC1G0n/开审前口径.md)
 
 - 2026-12-04，沿用独审原判时，回指跟随已审句、来源组和原片帧。用 Cottonday 隔离保存稿 `v3-dd7182d3` 回放，U3-L1 的菜单选项从 5 变到 4 仍指向 U1 第 30 帧。删镜或把镜头移到该句后，只留下这句的证据待核，U3-L2 和教学原判保留。前镜仍在但缩略图换帧时按实际播放窗查找；当前动作失去画面依然阻断。定点复核只处理点名行的第一句待核口播，其余逐句沿用。正式任务留在检查点 79。[保存稿与反例回放](/Users/wangbo5/.openchatcut/cottonday-citation-replay.QWf718WV/回放结果.json) · [工作台接续入口离线回放](/Users/wangbo5/.openchatcut/cottonday-citation-replay.QWf718WV/工作台接续入口离线回放.json)
