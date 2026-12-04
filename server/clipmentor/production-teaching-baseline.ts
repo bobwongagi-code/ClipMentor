@@ -1,4 +1,4 @@
-import {comparisonInstruction,earlierInstruction,earlierPlayback,evidenceRecheckTargets,mergeEvidenceRecheck} from './production-review-evidence';
+import {comparisonInstruction,earlierInstruction,earlierPlayback,sameGroupPlayback,evidenceRecheckTargets,mergeEvidenceRecheck} from './production-review-evidence';
 import {spokenTeachingView} from './source-viewer-lesson';
 import {teachingSourceEvidence} from '../../src/clipmentor/teaching-source-evidence';
 export {teachingSourceEvidence} from '../../src/clipmentor/teaching-source-evidence';
@@ -7,7 +7,7 @@ import {inheritedEndingWords} from './production-ending-copy';
 import {type SpokenReadingSource,readingSources,recoverReadingSources,spokenReviewGroups,spokenReaderDigest,readSpokenGroups,editorSpokenReadback,spokenTeachingComparison,spokenComparisonInstruction,editorialComparisonInstruction,replayEditingInstruction,groupReplayEditingInstruction,spokenEndingInstruction} from './production-spoken-readback';
 import {usesCreatorRubric,usesThreeTeachingLayers,usesBoundTeachingWindows,usesReplayEditing} from './production-generation';
 import {supplementalWholeFilmFinding} from '../../shared/clipmentor-review-feedback';
-import {creatorAnalogyEvidenceIssues,creatorBlueprintFacts,assertEditorMarkKinds,retainListenerCues,creatorSpokenSentences,creatorSpokenParts,creatorNarrationRelationships,creatorRelationshipGaps,creatorRubricFindings,creatorReviewWorksheet,reviewWorksheetQuestions,readCreatorChecks,creatorReviewIssues,hasBoundCreatorRejection,type BoundarySourceOption,type CreatorChecks} from './production-creator-quality';
+import {filmPriorityInstruction,creatorAnalogyEvidenceIssues,creatorBlueprintFacts,assertEditorMarkKinds,retainListenerCues,creatorSpokenSentences,creatorSpokenParts,creatorNarrationRelationships,creatorRelationshipGaps,creatorRubricFindings,creatorReviewWorksheet,reviewWorksheetQuestions,readCreatorChecks,creatorReviewIssues,hasBoundCreatorRejection,type BoundarySourceOption,type CreatorChecks} from './production-creator-quality';
 import {productionWorkDeadline} from './production-shared-clock';
 import type { ProjectDoc } from '../../src/editor/types';
 import type { SourceBreakdown } from '../../src/clipmentor/source-breakdown';
@@ -1418,7 +1418,7 @@ export function mergeTargetReview(raw:unknown,source:BaselineSource,target:Basel
 }
 
 export async function checkTeachingBaseline(task:ProductionTask,stage:StageContext,source:BaselineSource,requirementsDigest?:string,qualifiedSelection?:string,
- visuals?:{revision:string;frames:Awaited<ReturnType<typeof blueprintReviewPictures>>;sampleEarlier?:(frames:number[])=>ReturnType<typeof blueprintSourceSample>},repairScope?:TeachingRepairScope) {
+ visuals?:{revision:string;frames:Awaited<ReturnType<typeof blueprintReviewPictures>>;loadUnits?:(ids:readonly string[])=>ReturnType<typeof blueprintReviewPictures>;sampleEarlier?:(frames:number[])=>ReturnType<typeof blueprintSourceSample>},repairScope?:TeachingRepairScope) {
  const copyOnlyRepair=task.stage==='blueprint'&&repairScope?.stage==='copy_review';
  const scope=copyOnlyRepair?undefined:repairScope;
  const modelSource=scope?reviewTargetSource(source,scope):source;
@@ -1473,18 +1473,62 @@ export async function checkTeachingBaseline(task:ProductionTask,stage:StageConte
   throw Error('teaching_baseline_recovery_subject_changed');
  // A pre-change verdict is reusable only against the identical manuscript, frame manifest and requirements.
  const {copyEvidence,...legacyEvidenceSource}=source;
- const legacyBase=copyEvidence&&currentVisualBinding&&!scope?teachingBaselineDigest(legacyEvidenceSource):undefined;
- const legacyBinding=legacyBase&&{...currentVisualBinding,baselineDigest:legacyBase};
- const legacyEvidenceKey=legacyBinding&&digestValue({baselineDigest:legacyBase,narrationSubject,visualBinding:legacyBinding});
- const oldEffect=legacyEvidenceKey?effectsFor(legacyEvidenceKey).find(([,e])=>e.status==='completed')?.[1]:undefined;
- const old=oldEffect&&row(oldEffect.result)&&oldEffect.operationId===oldEffect.result.runId
-  &&oldEffect.result.digest===legacyEvidenceKey&&oldEffect.result.narrationSubject===narrationSubject
-  &&digestValue(oldEffect.result.visualBinding)===digestValue(legacyBinding)?oldEffect.result:undefined;
- const previousReview=old?validateTeachingBaselineReview(old.review,legacyEvidenceSource,true,true,false,frameManifest):undefined;
- const targets=previousReview&&copyEvidence?evidenceRecheckTargets(previousReview,copyEvidence.earlier):[];
- const amendment=old&&previousReview&&targets.length?{parent:old,review:previousReview,targets}:undefined;
- if(old&&previousReview&&!targets.length&&!current.effects.length){
-  return {digest:legacyEvidenceKey!,review:previousReview,operationId:oldEffect!.operationId,reviewFrames:frameManifest};
+ // A new source option does not reopen an independent verdict by itself. A maintenance
+ // continuation names the signed parent and the exact unresolved line, as in the saved submission.
+ const requested=task.stage==='copy_review'?task.repairContext?.evidence_recheck:undefined;
+ const selected=requested===undefined?undefined:row(requested)&&typeof requested.previousReview==='string'
+  &&Array.isArray(requested.recheckItems)&&requested.recheckItems.length===1&&row(requested.recheckItems[0])
+  &&requested.recheckItems[0].question==='evidence_boundary'&&typeof requested.recheckItems[0].unit_id==='string'
+  &&typeof requested.recheckItems[0].line_id==='string'?requested:undefined;
+ if(requested!==undefined&&!selected)throw Error('teaching_evidence_recheck_scope_invalid');
+ const matchesRequest=(submission:unknown)=>!!selected&&row(submission)&&Array.isArray(submission.recheckItems)&&submission.previousReview===selected.previousReview
+  &&digestValue(submission.recheckItems)===digestValue(selected?.recheckItems);
+ if(selected)for(const [,effect] of current.effects){
+  const record=effect.status==='completed'?effect.result:effect.submission;
+  if(matchesRequest(record))continue;
+  // Completed legacy effects kept the parent but not the list of amended items.
+  // Recover the scope from the original bound model reply, never from the merged verdict.
+  if(effect.status==='completed'&&row(record)&&record.previousReview===selected.previousReview
+   &&record.runId===effect.operationId&&record.digest===currentDigest&&record.recheckItems===undefined){
+   const {runs}=await loadAgentRuntimeSidecar(task.projectId);
+   const run=selectAuthorSelfCheckReceipt(runs,task,effect.operationId,currentDigest,task.createdAt,false)?.run;
+   const raw=run&&authorSelfCheckReceiptText(run);
+   const reply=raw?.verified?parseTeachingBaselineText(raw.text):undefined;
+   if(row(reply)&&Array.isArray(reply.items)&&reply.items.every(row)){
+    const items=reply.items.map(({unit_id,question,line_id})=>({unit_id,question,line_id}));
+    if(matchesRequest({previousReview:record.previousReview,recheckItems:items}))continue;
+   }
+  }
+  throw Error('teaching_evidence_recheck_scope_invalid');
+ }
+ const findPriorEvidenceReview=(previous:BaselineSource,previouslyHadEarlier:boolean)=>{
+  if(!currentVisualBinding||!copyEvidence)return;
+  const base=scopeDigest(teachingBaselineDigest(previous));
+  if(base===baselineDigest)return;
+  const binding={...currentVisualBinding,baselineDigest:base};
+  const digest=digestValue({baselineDigest:base,narrationSubject,visualBinding:binding});
+  const effect=effectsFor(digest).find(([,entry])=>entry.status==='completed')?.[1];
+  const result=effect?.result;
+  if(!effect||!row(result)||result.runId!==effect.operationId||result.digest!==digest
+   ||result.narrationSubject!==narrationSubject||digestValue(result.visualBinding)!==digestValue(binding))return;
+  const review=validateTeachingBaselineReview(result.review,previous,true,true,false,binding.frames);
+  const eligible=previouslyHadEarlier?copyEvidence.earlier:sameGroupPlayback(copyEvidence.earlier);
+  const targets=evidenceRecheckTargets(review,eligible).filter(t=>!previouslyHadEarlier||
+   (selected?.previousReview===result.runId&&matchesRequest({previousReview:result.runId,recheckItems:[t]})
+    &&t.line_id&&copyEvidence.earlier[t.unit_id]?.[t.line_id]?.some(ref=>ref.source_unit)));
+  if(row(result.review)&&Array.isArray(result.review.spokenReadingSources))
+   review.spokenReadingSources=result.review.spokenReadingSources as SpokenReadingSource[];
+  return {parent:result,review,targets,digest,operationId:effect.operationId,previouslyHadEarlier};
+ };
+ const old=copyEvidence&&priorReviews.length&&!current.effects.some(([,effect])=>effect.status==='completed')
+  ?findPriorEvidenceReview({...source,copyEvidence:{...copyEvidence,earlier:sameGroupPlayback(copyEvidence.earlier)}},true)
+   ??(!scope&&!selected?findPriorEvidenceReview(legacyEvidenceSource,false):undefined)
+  :undefined;
+ const targets=old?.targets??[];
+ const amendment=old&&targets.length?old:undefined;
+ if(selected&&!current.effects.length&&!amendment)throw Error('teaching_evidence_recheck_scope_invalid');
+ if(old&&!targets.length&&!current.effects.length){
+  return {digest:old.digest,review:old.review,operationId:old.operationId,reviewFrames:currentVisualBinding?.frames};
  }
  const {digest,requireCriterion,effects}=versions.find(version=>version.effects.some(([,effect])=>effect.status==='completed'))
   ??versions.find(version=>version.effects.length)??current;
@@ -1499,7 +1543,7 @@ export async function checkTeachingBaseline(task:ProductionTask,stage:StageConte
  // retired window gate. Keep its receipt and require a new editorial subject.
  if(!amendment&&(source.frozenTopics||visuals)&&!effects.length&&priorReviews.some(([id])=>id.startsWith(epoch)))
   throw Error('teaching_selection_review_contract_changed');
- const bind=(runId:string,review:BaselineReview,executionGeneration?:NonNullable<ProductionTask['executionGenerations']>[number])=>({digest,runId,review,...(executionGeneration?{executionGeneration}:{}),...(qualification?{qualification}:{}),...(amendment?{previousReview:amendment.parent.runId}:{}),...(narrationSubject?{narrationSubject}:{})});
+ const bind=(runId:string,review:BaselineReview,executionGeneration?:NonNullable<ProductionTask['executionGenerations']>[number])=>({digest,runId,review,...(executionGeneration?{executionGeneration}:{}),...(qualification?{qualification}:{}),...(amendment?{previousReview:amendment.parent.runId,recheckItems:targets}:{}),...(narrationSubject?{narrationSubject}:{})});
  const key = 'teaching-baseline:'+digest;
  const saved = effects.find(([,effect])=>effect.status==='completed')?.[1];
  const readVisualBinding=(value:unknown)=>{
@@ -1528,7 +1572,7 @@ export async function checkTeachingBaseline(task:ProductionTask,stage:StageConte
  };
  const validateOriginal=(value:unknown,requireDeclaredScope=false)=>{
   if(amendment)return validateBoundReview(mergeEvidenceRecheck(amendment.review,amendment.targets,value,
-   new Map(source.creatorWorksheet?.copy?.map(g=>[g.unit_id,g.conclusion]))));
+   new Map(source.creatorWorksheet?.copy?.map(g=>[g.unit_id,g.conclusion])),amendment.previouslyHadEarlier?copyEvidence?.earlier:undefined));
   if(modelSource.creatorWorksheet?.replayEditing)assertEditorMarkKinds(value);
   return validateBoundReview(scope
   ?mergeTargetReview(value,source,modelSource,scope,visualBinding?.frames?.filter(frame=>scope.reviewUnits.includes(frame.unit)).length??0,requireDeclaredScope)
@@ -1565,7 +1609,7 @@ export async function checkTeachingBaseline(task:ProductionTask,stage:StageConte
  const worksheet=modelSource.creatorWorksheet;
  const selectionQuestions=worksheet&&!worksheet.copy?reviewWorksheetQuestions(worksheet):undefined;
  const selectionWorksheetInstruction=selectionQuestions
-  ?` creatorWorksheet 是选题计划与范例判断。这里只审选题。creator_checks={groups:[{unit_id,checks:[{question,status,answer}],analogy:{status,answer,evidence_id?}}],suggestions?:string[]}。组题只填 ${selectionQuestions.group.join('、')}，每题一次。片级${scope?'沿用原判':`在 film 填 ${selectionQuestions.film.join('、')}，每题一次`}。按原片证据说明具体拍摄决定。片头只核计划与登记数字。成稿题没有输入，留给成稿阶段。类比通过选 worksheet 对应组的 analogy.evidence_ids。额外方向只作建议。`
+  ?((!scope||scope.balance)&&!source.confirmedGroups?.length&&!source.confirmedDecisions?.length?filmPriorityInstruction:'')+` creatorWorksheet 是选题计划与范例判断。这里只审选题。creator_checks={groups:[{unit_id,checks:[{question,status,answer}],analogy:{status,answer,evidence_id?}}],suggestions?:string[]}。组题只填 ${selectionQuestions.group.join('、')}，每题一次。片级${scope?'沿用原判':`在 film 填 ${selectionQuestions.film.join('、')}，每题一次`}。按原片证据说明具体拍摄决定。片头只核计划与登记数字。成稿题没有输入，留给成稿阶段。类比通过选 worksheet 对应组的 analogy.evidence_ids。额外方向只作建议。`
   :undefined;
  const groupsToHear=!amendment&&modelSource.blindSpoken?spokenReviewGroups(worksheet,!scope):[];
  const heard=groupsToHear.length?await readSpokenGroups(task,stage,groupsToHear):undefined;
@@ -1596,7 +1640,7 @@ export async function checkTeachingBaseline(task:ProductionTask,stage:StageConte
  };
  const teachingComparison=(heard||worksheet?.threeLayers)?spokenTeachingComparison((worksheet?.copy??[]).filter(group=>group.narrated||worksheet?.threeLayers).map(group=>({...group,
   decision:modelSource.units.find(unit=>unit.unit_id===group.unit_id)?.teaching_selection?.creator_quality?.confirmed_decision_id})),heard??[],modelSource.approvedPictures?.groups,worksheet?.threeLayers,modelSource.confirmedDecisions?.filter(decision=>decision.category==='teaching_decision')):undefined;
- const lineSources=boundarySourceOptions(modelSource,visuals?.frames);
+ const lineSources=amendment?boundarySourceOptions(source,visualBinding?.frames):boundarySourceOptions(modelSource,visuals?.frames);
  const spokenReadback=heard?.map(reading=>editorSpokenReadback(reading,
   lineSources?.find(group=>group.unit_id===reading.unit_id)?.lines,task.input.blueprintGeneration?.spokenReview));
  const gradeFirstListening=!!heard&&task.input.blueprintGeneration?.spokenReview==='three-layers-v5';
@@ -1622,25 +1666,43 @@ export async function checkTeachingBaseline(task:ProductionTask,stage:StageConte
   (!amendment||targets.some(t=>t.unit_id===g.unit_id&&t.question==='evidence_boundary'&&t.line_id===line.line_id))?
    line.earlier?.map(option=>option.frame)??[]:[]))??[])];
  const sample=earlierFrames.length&&visuals?.sampleEarlier?await visuals.sampleEarlier(earlierFrames):undefined;
- if(earlierFrames.length&&visuals?.sampleEarlier&&sample?.pictures.size!==earlierFrames.length)throw Error('同组已播画面的原片未能核实');
+ if(earlierFrames.length&&visuals?.sampleEarlier&&sample?.pictures.size!==earlierFrames.length)throw Error('先前已播画面的原片未能核实');
  const evidenceInstructions='只复核 items 列出的组与题目。保留已经核对的教学、口播、片头和片尾。'+comparisonInstruction+earlierInstruction
   +' 输入 earlier 的编号按每行从 1 开始。本行 choices 和 earlier 分别编号。若回指和当前动作同时成立，证据项同时交 source_choices（本组逐行逐自然句的当前选项编号二维数组）和 earlier_citations。若当前画面不支撑动作，判 fix 或 unresolved。'
+  +'同组其他行只用于还原整组依据编号，不重新评判已核的内容。引用前组时指出回指的原话和前组原片；本句若转述原作者，同时核对所附的原声登记，只能证明她这样说过。'
   +'只输出 {"items":[...]}，每项保留给定的 unit_id、question、line_id，填写 status、answer。picture_support 另交原编号 frame_index。已核的主讲行由宿主保留。不得改其他结论。';
  const focusedInput=amendment?{items:targets.map(t=>({...t,previous:amendment.review.creator_checks!.groups.find(g=>g.unit_id===t.unit_id)?.checks.find(c=>c.question===t.question)?.answer})),
-  copy:evidenceGroups?.map(g=>({...g,conclusion:worksheet?.copy?.find(c=>c.unit_id===g.unit_id)?.conclusion})),
+  copy:evidenceGroups?.map(g=>({...g,conclusion:source.creatorWorksheet?.copy?.find(c=>c.unit_id===g.unit_id)?.conclusion})),
+  registeredEvidence:source.evidence.filter(item=>evidenceGroups?.some(group=>group.lines.some(line=>line.choices.some(choice=>'evidence_id' in choice&&choice.evidence_id===item.id)))),
   deliverySpeech:copyEvidence?.delivery,endingRequests:source.endingRequest,brief:source.task,objective:source.objective,feedback:source.feedback,requirements:source.requirements}:undefined;
+ // A newly reviewable citation can belong to a group frozen by the previous scoped verdict.
+ // Restore the submitted pixels and their original numbering before dispatch.
+ let pictures=visuals?.frames.map((frame,i)=>({frame,index:i+1}))??[];
+ if(amendment&&visualBinding?.frames){
+  const ids=[...new Set(targets.map(t=>t.unit_id))];
+  const expected=visualBinding.frames.filter(frame=>ids.includes(frame.unit));
+  const supplied=scope&&ids.some(id=>!scope.reviewUnits.includes(id))
+   ?await visuals?.loadUnits?.(ids):visuals?.frames.filter(frame=>ids.includes(frame.unit));
+  if(!supplied||supplied.length!==expected.length)throw Error('teaching_baseline_picture_binding_changed');
+  pictures=expected.map(({index,...manifest})=>{
+   const match=supplied.find(({base64:_,...frame})=>digestValue(frame)===digestValue(manifest));
+   if(!match)throw Error('teaching_baseline_picture_binding_changed');
+   return {frame:match,index};
+  });
+ }
+ const requestedNarration=amendment?source.narrationTargets?.filter(group=>targets.some(t=>t.unit_id===group.unit_id)):modelSource.narrationTargets;
  const pictureMessage:UserContent|undefined=visuals||poster?[
-  {type:'text',text:(!amendment&&worksheet?.replayEditing?editingInstructions:'')+'先看本版实际画面和马来语口播。'+JSON.stringify(modelSource.narrationTargets?.map(({unit_id,lines})=>({
+  {type:'text',text:(!amendment&&worksheet?.replayEditing?editingInstructions:'')+'先看本版实际画面和马来语口播。'+JSON.stringify(requestedNarration?.map(({unit_id,lines})=>({
    unit_id,lines:lines.map(({line_id,narration})=>({line_id,narration})),
   })))+'。每张图片紧跟本图的编号、所属组和原片位置。引用时对照该图的可见对象。'},
-  ...(visuals?.frames??[]).flatMap((frame,index)=>amendment&&!targets.some(t=>t.unit_id===frame.unit)?[]:[
-   {type:'text' as const,text:JSON.stringify({frame_index:index+1,unit_id:frame.unit,line_ids:frame.lineIds,row:frame.row,
+  ...pictures.flatMap(({frame,index})=>[
+   {type:'text' as const,text:JSON.stringify({frame_index:index,unit_id:frame.unit,line_ids:frame.lineIds,row:frame.row,
     source_seconds:frame.seconds,window:frame.window,short_label:frame.shortLabel,
     ...(frame.contextOnly?{context_only:'同组短标冲突。原帧只帮助读口播，画面判据待核。'}:{})})},
    {type:'image' as const,image:new Uint8Array(Buffer.from(frame.base64,'base64')),mediaType:'image/jpeg'},
   ]),
   ...Array.from(sample?.pictures??[]).flatMap(([frame,image])=>[
-   {type:'text' as const,text:'本组先前已播的原片帧 '+frame+'，只能支持回指。'},
+   {type:'text' as const,text:'先前已播的原片帧 '+frame+'，只能支持回指。'},
    {type:'image' as const,image:new Uint8Array(image.bytes),mediaType:'image/jpeg'},
   ]),
   ...(poster&&Array.isArray(poster.content)?poster.content:[]),

@@ -21,6 +21,47 @@ import type { SourceBreakdown } from '../../src/clipmentor/source-breakdown';
 import type { ProductionInput,ProductionTask } from './production-task';
 import { confirmedOpeningResultsMatch,deliveryReview,type DeliverySection } from '../../src/clipmentor/delivery-sections';
 
+// Use an independent saved project to check that options follow actual playback order.
+{
+ const {earlierPlayback,sameGroupPlayback}=await import('./production-review-evidence');
+ const analysis=structuredClone(fixture);
+ const groups=analysis.blueprint;
+ for(const group of groups){
+  const plan=group.internal_review[group.internal_review.current_picture_plan];
+  for(const phase of plan.phases)if(phase.mode==='original'){
+   phase.segment_ids=analysis.source_breakdown.units.find(unit=>unit.unit_id===group.unit_id)!.original_segment_ids;
+  }
+ }
+ const doc={clipMentorAnalysis:{...analysis,audit:[]}} as unknown as ProjectDoc;
+ const menus=earlierPlayback(doc);
+ const opening=groups[0].unit_id, middle=groups[1].unit_id, last=groups[2].unit_id;
+ assert(Object.values(menus[opening]).flat().every(option=>!option.source_unit));
+ const lastLine=Object.keys(menus[last])[0];
+ const choices=menus[last][lastLine];
+ assert.deepEqual([...new Set(choices.flatMap(option=>option.source_unit?[option.source_unit]:[]))],[opening,middle]);
+ const previous=sameGroupPlayback(menus)[last][lastLine];
+ assert.deepEqual(choices.slice(0,previous.length),previous,'old choices retain their numbers');
+ const first=groups[0].internal_review;
+ const original=first[first.current_picture_plan].phases.find(phase=>phase.mode==='original')!;
+ const mid=groups[1].internal_review;
+ const midPlan=mid[mid.current_picture_plan],reg=analysis.source_breakdown.units.find(unit=>unit.unit_id===middle)!;
+ const copiedSegments=[...reg.original_segment_ids,...original.segment_ids];
+ const duplicateDoc=structuredClone(doc);
+ const duplicate=duplicateDoc.clipMentorAnalysis!;
+ duplicate.source_breakdown!.units.find(unit=>unit.unit_id===middle)!.original_segment_ids=copiedSegments;
+ const duplicatePlan=duplicate.blueprint[1].internal_review as typeof mid;
+ duplicatePlan[duplicatePlan.current_picture_plan].phases=[structuredClone(original),...midPlan.phases];
+ const repeated=earlierPlayback(duplicateDoc)[last][lastLine].filter(ref=>ref.frame===15);
+ assert.deepEqual(repeated.map(ref=>ref.source_unit),[opening,middle],'the same frame played twice retains both origins');
+ original.source_asset_id='different-asset';
+ assert(!earlierPlayback(doc)[last][lastLine].some(option=>option.source_unit===opening),'a matching time in a different asset cannot be cited');
+ original.source_asset_id=analysis.source.asset_id;
+ original.source_range_seconds=[0,0.25];
+ assert(!earlierPlayback(doc)[last][lastLine].some(option=>option.source_unit===opening&&option.seconds>=0.25),'a registered but unplayed frame cannot cross groups');
+ groups.reverse();
+ assert(Object.values(earlierPlayback(doc)[last]).flat().every(option=>!option.source_unit),'later playback cannot supply an earlier citation');
+}
+
 const path=await mkdtemp(join(tmpdir(),'teaching-baseline-'));
 const prior=process.env.OPENCHATCUT_DATA_DIR,realFetch=globalThis.fetch;
 process.env.OPENCHATCUT_DATA_DIR=path;
@@ -1648,6 +1689,22 @@ try{
     Object.assign(boundary,{earlier_citations:[{...allPast,quote:citation.quote}]});
     assert.throws(read,/creator_review_criteria_invalid/);
     Object.assign(boundary,{source_choices:[[1,1],[1]],earlier_citations:[{...citation,choice:2}]});
+    assert.throws(read,/creator_review_criteria_invalid/);
+    const menu=callback.copyEvidence.earlier[unit][wrongId];
+    menu.push({...menu[0],frame:5,source_unit:'earlier-group'});
+    const {mergeEvidenceRecheck}=await import('./production-review-evidence');
+    const base={creator_checks:{groups:[{unit_id:unit,checks:[{question:'evidence_boundary',status:'unresolved',line_id:wrongId}]}]}};
+    const pending=[{unit_id:unit,question:'evidence_boundary',line_id:wrongId}];
+    const update={...pending[0],status:'ok',answer:'回指已有原片。'};
+    const amend=(items:unknown[])=>mergeEvidenceRecheck(base,pending,{items},undefined,callback.copyEvidence!.earlier);
+    assert.throws(()=>amend([update]),/需要选出/,'the evidence amendment cannot pass without the new source');
+    assert.throws(()=>amend([{...update,earlier_citations:[citation]}]),/需要选出/,'a same-group choice cannot substantiate a cross-group callback');
+    assert.doesNotThrow(()=>amend([{...update,earlier_citations:[{...citation,choice:2}]}]));
+    Object.assign(boundary,{source_choices:[[1,1],[1]],earlier_citations:[{...citation,choice:2,source_unit:'forged'}]});
+    assert.equal(read()[2].earlier_citations?.[0].source_unit,'earlier-group','the chosen frame owns its group');
+    Object.assign(boundary,{source_choices:[[1,1],[null]]});
+    assert.equal(read()[2].status,'unresolved','cross-group evidence cannot substitute for current action');
+    Object.assign(boundary,{source_choices:[[1,1],[1]],earlier_citations:[{...citation,choice:2,quote:'not in this sentence'}]});
     assert.throws(read,/creator_review_criteria_invalid/);
     Object.assign(boundary,{earlier_citations:[]});
     const quote='Compare this video with other videos in the same category.';

@@ -134,7 +134,7 @@ export function spokenWritingDirection(task:ProductionTask,pictureOnly:boolean,t
  const rule=task.input.blueprintGeneration?.spokenReview;
  if(task.stage!=='blueprint'||(rule!=='three-layers-v3'&&!usesReplayEditing(rule))||pictureOnly)return '';
  if(targets&&!targets.some(target=>target.action==='set_copy_candidate'))return '';
- if(rule==='three-layers-v5')return ' 对照本组教学问题和同一时刻的原片，一起选这句值得说的判断和能让人看懂它的画面。先看原片在帮观众解决什么。用法示范要讲清达人怎样让观众学会一个可跟做的动作。只有本组确实教选镜时，才把按什么挑写进口播。';
+ if(rule==='three-layers-v5')return ' 对照本组教学问题和同一时刻的原片，一起选这句值得说的判断和能让人看懂它的画面。有 hook_curiosity 的组，让人听懂这个细节为什么紧接在这里、买家由此会对什么产生疑问。画面里的商品说法只按原片归属，限定放在容易听成事实的那一句。用法示范要讲清达人怎样让观众学会一个可跟做的动作。只有本组确实教选镜时，才把按什么挑写进口播。';
  if(rule==='three-layers-v4')return ' 跟一位达人一起看本组回放。先让画面交代动作，开口只点她可能漏看的参照、差别或归属。逐句试着拿掉：如果她仍会看向同一处、作同一个判断，就删去或用发现替换重复的半句，删后再听：她还知道为什么看这里吗？若本组选题包含买家的疑问，检查的用途要听得出，原片没有证实的结果仍留未知。若拿掉会认错对象、错过先后或误会是谁在说，保留必要的指路和顺序。选镜理由写进画面安排，马来语和中文大意都说观众此刻需要听的话。';
  return ' 达人正和你一起看这段回放。她自己看这段最容易错过什么？把那个发现直接用马来语说给她听。可以从疑问、反应或一个不起眼的细节说起，按这一组的素材选讲法。分镜表已经交代先拍什么、再拍什么；只把听懂这个发现所需的动作、顺序和选镜条件说出口。把本轮可改的讲解连起来读，若都像在念分镜，把多余的动作叙述换成这组真正值得回看的那一点。';
 }
@@ -1146,8 +1146,13 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
    teachingDefinition=writingSelectionDigest(doc,!!creatorDecisions);
    const unchanged=rebuild?unchangedRejectedTeaching(source,rebuild,repairScope):[];
    if(unchanged.length)throw Error('teaching_baseline_repair_no_progress: '+unchanged.map(unit=>unit.unitId+' '+unit.reason).join('；'));
-   if(rebuild?.wholeFilm&&!repairScope?.balance&&unchangedWholeFilmTeaching(source,rebuild))
-    throw Error('teaching_baseline_repair_no_progress: 整片选题 '+rebuild.wholeFilm.reason);
+   if(rebuild?.wholeFilm&&!repairScope?.balance&&unchangedWholeFilmTeaching(source,rebuild)){
+    // A copy-only checkpoint may retain the original rejection after a film-only re-review.
+    // Match the saved approval to today's selection and requirements; group and stale-copy checks still run.
+    const selected=repairScope?.stage==='copy_review' && approvedTeachingSelection(task,
+     task.stage==='blueprint'?source:baselineSource(doc,{...task,stage:'blueprint'}),baselinePolicyDigest,teachingDefinition);
+    if(!selected)throw Error('teaching_baseline_repair_no_progress: 整片选题 '+rebuild.wholeFilm.reason);
+   }
    type NarrationReview=Awaited<ReturnType<typeof checkTeachingBaseline>>['review']['narration_checks'];
    const relationshipGroups=new Map(source.creatorWorksheet?.copy?.flatMap(group=>
     group.required_relationship?[[group.unit_id,group] as const]:[])??[]);
@@ -1213,8 +1218,8 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
    const reviewScope=task.stage==='copy_review'?copyTeachingRepairScope(repairScope):teachingSelectionReviewScope(repairScope);
    if(reviewScope?.stage===task.stage)assertTeachingRepairProgress(reviewScope,doc,task.stage as 'blueprint'|'copy_review');
    const visualReview=panelDraft&&task.stage==='copy_review'&&task.input.blueprintGeneration?.visualReview==='candidate-frames-v1';
-   const visuals=visualReview?{revision:editor.revision,sampleEarlier:(frames:number[])=>blueprintSourceSample(doc,frames,stage.signal),frames:await blueprintReviewPictures(doc,
-    AbortSignal.any([stage.signal,AbortSignal.timeout(30_000)]),reviewScope?.reviewUnits).catch(error=>{
+   const loadUnits=(ids?:readonly string[])=>blueprintReviewPictures(doc,AbortSignal.any([stage.signal,AbortSignal.timeout(30_000)]),ids);
+   const visuals=visualReview?{revision:editor.revision,loadUnits,sampleEarlier:(frames:number[])=>blueprintSourceSample(doc,frames,stage.signal),frames:await loadUnits(reviewScope?.reviewUnits).catch(error=>{
     if(stage.signal.aborted||error instanceof BlueprintReviewSourceError)throw error;
     task.repairContext={...task.repairContext,blueprint_picture_review_error:error instanceof Error?error.message:String(error)};
     return [];
@@ -1639,6 +1644,8 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
     +(editPictures?'registered_evidence 给编辑核实依据。':'')+(editPictures&&!editTargets.some(t=>t.action==='set_copy_candidate')?'':shotSelectionCopy(task)),
    teachingRepair:repairReflectionInput(repairScope,repairDoc,true,decisionFor),
    groups:teachingEditMaterial(repairDoc,editTargets,decisionFor),
+   ...(editTargets.some(target=>target.action==='set_copy_candidate') && taskData.filmEmphasis
+    ? {filmEmphasis:taskData.filmEmphasis} : {}),
    ...(taskData.narrationBrief?.questions?{questions:taskData.narrationBrief.questions}:{}),
    ...(editPictures?{teachingPresentation:{groups:editPictures}}:{}),
    narrationBrief:editPictures?{instruction:taskData.narrationBrief!.instruction,groups:editBrief}:editBrief,
@@ -2088,7 +2095,7 @@ export async function productionAuthorTaskData(task:ProductionTask,doc:ProjectDo
      :'每组不超过两句。')+'实配时长、画面覆盖及可读性沿用成片复核。'
   }:{}),
   ...(task.input.panelDelivery?.creatorQuality==='v1'&&['analysis','blueprint'].includes(task.stage)?{
-   ...(listenerBrief&&checked?.firstCopy&&doc.clipMentorAnalysis?.source_breakdown?.creator_quality?.balance
+   ...(listenerBrief&&(checked?.firstCopy||task.repairContext?.teaching_repair_scope)&&doc.clipMentorAnalysis?.source_breakdown?.creator_quality?.balance
     ?{filmEmphasis:doc.clipMentorAnalysis.source_breakdown.creator_quality.balance}:{}),
    ...(!listenerBrief?{creatorQuality:creatorAuthorInstruction(doc,creatorConfirmedDecisions(doc,task),relationships,creatorRubric,usesThreeTeachingLayers(spokenRule))}:{}),
    creatorQualityFindings:task.repairContext?.creator_quality_findings,

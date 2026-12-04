@@ -51,6 +51,9 @@ export function creatorOpeningMetricsValid(results: OpeningComparisonCriterion['
     && number.test(readable(results.revenue).replace(currency,''));
 }
 
+// The editor and the independent selector compare topics against the same editorial question.
+export const filmPriorityInstruction = '沿原声和画面先辨认买家在意什么，再定本片最值得教达人的一个决定。比较主讲和备选：拿掉各自的片段，达人分别少学什么？前后段若共同提出、回应一个问题，用原片说明这层联系。只在旁支会改变这个决定时才要求补讲。';
+
 export function creatorAuthorInstruction(doc: ProjectDoc, decisions: readonly string[] = [], relationships: ReadonlyMap<string,string> = new Map(), rubric=false,threeLayers=false) {
   const baseline = doc.clipMentorAnalysis?.source_breakdown;
   const needsExamples=!baseline?.units.length||baseline.units.some(unit=>
@@ -74,7 +77,7 @@ export function creatorAuthorInstruction(doc: ProjectDoc, decisions: readonly st
       const exemplar=rubric&&entry?creatorExemplars.get(entry):undefined;
       return {unit_id:unit.unit_id,...selection,...(exemplar?{exemplar}:{})};
     }),
-    instruction: '分析阶段保留 decision、first_glance、omission_loss。各组 teaching_selection.creator_quality 写 next_decision、narration_why、still_focus 及 analogy:{entry,evidence_ids,application,difference}。'+(rubric?'先看本组现有类比或用单条索引选相近例子。':'先看共同判断，再用 load_skill 按 file 读取最接近的一至两张卡，借其中对本片有用的判断。')+'只能用本任务该组已选证据编号。application 说清这项判断如何改变本组，difference 写本片成立条件和边界。如有已确认决定，从 confirmed_decision_ids 选择本组登记项，填在 teaching_selection.creator_quality.confirmed_decision_id。全片 source_breakdown.creator_quality 写 opening、balance，各用一句白话。写蓝图时按已核定的表编排实际原声、画面和马来语口播。每个讲解组按当前保存工具说明选择一个真正讲出取舍和作用的本组主讲句。只需要看图的细节作为组内画面或辅助点，写清读图任务。意外发现登记为建议。',
+    instruction: '分析阶段保留 decision、first_glance、omission_loss。各组 teaching_selection.creator_quality 写 next_decision、narration_why、still_focus 及 analogy:{entry,evidence_ids,application,difference}。'+(rubric?'先看本组现有类比或用单条索引选相近例子。':'先看共同判断，再用 load_skill 按 file 读取最接近的一至两张卡，借其中对本片有用的判断。')+'只能用本任务该组已选证据编号。application 说清这项判断如何改变本组，difference 写本片成立条件和边界。如有已确认决定，从 confirmed_decision_ids 选择本组登记项，填在 teaching_selection.creator_quality.confirmed_decision_id。全片 source_breakdown.creator_quality 写 opening、balance。'+(rubric&&!decisions.length?filmPriorityInstruction:'')+'写蓝图时按已核定的表编排实际原声、画面和马来语口播。每个讲解组按当前保存工具说明选择一个真正讲出取舍和作用的本组主讲句。只需要看图的细节作为组内画面或辅助点，写清读图任务。意外发现登记为建议。',
   };
 }
 
@@ -431,7 +434,7 @@ export function creatorReviewWorksheet(doc: ProjectDoc, copy: boolean, evidence:
 
 export type BoundarySourceLocation={kind:'picture'|'original_claim';range:readonly [number,number]};
 export type BoundarySourceOption=BoundarySourceLocation&({evidence_id:string}|{frame_index:number});
-type Criterion<Q> = { question: Q; status: 'ok' | 'fix' | 'unresolved'; answer: string; comparison_quote?:string; earlier_citations?:Array<{line_id:string;sentence:number;quote:string;choice:number;frame:number;only_earlier?:true}>; source_choices?:Array<number|null>; source_locations?:Array<BoundarySourceLocation&{line_id:string;sentence:string}>; frame_index?:number; line_id?:string; corrects_readback?:true; pending_for?:'category_comparison'|'picture' };
+type Criterion<Q> = { question: Q; status: 'ok' | 'fix' | 'unresolved'; answer: string; comparison_quote?:string; earlier_citations?:Array<{line_id:string;sentence:number;quote:string;choice:number;frame:number;source_unit?:string;only_earlier?:true}>; source_choices?:Array<number|null>; source_locations?:Array<BoundarySourceLocation&{line_id:string;sentence:string}>; frame_index?:number; line_id?:string; corrects_readback?:true; pending_for?:'category_comparison'|'picture' };
 type SpokenEdit = {
   line:number; sentence:number; part?:number; words?:[number,number]; kind:'notice'|'repeat'|'listen'; reason:string; line_id:string; quote:string;
 };
@@ -627,7 +630,7 @@ export function readCreatorChecks(value: unknown, input: ReturnType<typeof creat
             if(!line||!frame||!sentence||!Number.isSafeInteger(c.sentence)||!Number.isSafeInteger(c.choice)
               ||typeof c.quote!=='string'||!c.quote.trim()||!sentence.includes(c.quote)
               ||(c.only_earlier===true&&sentence.trim()!==c.quote.trim()))throw invalid();
-            return {line_id:line.line_id,sentence:c.sentence,quote:c.quote,choice:c.choice,frame:frame.frame,
+            return {line_id:line.line_id,sentence:c.sentence,quote:c.quote,choice:c.choice,frame:frame.frame,...(frame.source_unit?{source_unit:frame.source_unit}:{}),
               ...(c.only_earlier===true?{only_earlier:true as const}:{})};
           });
         }
