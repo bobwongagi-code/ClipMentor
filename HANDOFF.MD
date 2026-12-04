@@ -2,6 +2,8 @@
 
 ## 当前入口
 
+- 2026-12-04，退役本地 121 份一次性实验工具、输出及重复源码；既有七个历史包和 Green Makes ZIP 均已实际恢复。历史回归还在导入带日期的旧源码，清理前须核对导入链。[逐文件清单与恢复位置](</Users/wangbo5/.openchatcut/clipmentor-retired-experiments.AzGXdsnx/清理与恢复清单.md>)
+
 - 2026-12-04，剪辑与讲解共用同一教学问题。[冻结方案及执行台账](docs/clipmentor-story-picture-plan.md)登记了分析、首稿、蓝图与成片各自能判断什么。NIUMO 的原始独审漏填重复引文导致四处技术误报；同一原答离线重算后这四处消失，冷读仍保留历史待核。缺词时标时不能用句首证明句中同步，手触手机也不能证明测得温度。本轮没有新片首看效果。[真实回放](</Users/wangbo5/.openchatcut/clipmentor-story-freeze.kEBiFbTQ/真实回放.json>)
 
 - 2026-12-04，未参加三对声画校准的 NIUMO V7 已合作版走隔离成片独审一次，加载 `815213bb`。未给分组预设主张或人工选帧。模型六段均给 supported，工作台待核。四个起声都有可读画面和 heard_quote，但缺逐项 quote；只在副本填回后，本地四条错误归零。原判另把手触讲成“证明不发烫”；两处回指有内容而缺原镜头端点。请求 gemini-3.8-flash，返回 gemini-4-neon。正式 Cottonday 检查点 79 保留。[逐组主张、实发画面及首判复核](/Users/wangbo5/.openchatcut/clipmentor-niumo-unseen.V7n4GPFX/首次独审对照.md)
