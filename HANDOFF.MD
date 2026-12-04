@@ -2,6 +2,9 @@
 
 ## 当前入口
 
+- 2026-12-04，Cottonday 检查点 30 暴露选题预审的范围错位。按片级主次退回时，只开放篇幅分配；列作参照的组、原片证据、已通过的片尾均冻结。新判绑定本版主次，首稿从当前登记读取篇幅安排。两笔退件分别提取作者的主次原文，通过保存、重新打开和复审合并反例；当时尚未产生人审蓝图。[两笔零调用回放及原任务接续记录](/Users/wangbo5/.openchatcut/clipmentor-cottonday-7J5PJadQ/主次定点接续)
+
+
 - 2026-12-04，[Green Makes 修改版两问答卷与五组判读](CLIPMENTOR_R20_FIRST_VIEW_RUN.md#修改版两问答卷--bd-与模型共同参与)。用户确认新版答卷来自 BD 结合模型。五组核心选择在答卷中均有对应，G2 的亮货时机被理解，但被读成与 G1 重复的建议。内部编辑反馈已登记；两版真人首看数分别按各自来源计算。本轮没有修改影片。
 
 - 2026-12-04，新工程前清理。只剩一个本地分支 `main` 和一个 worktree。28 个旧实验脚本和 14 份隔离测试工具已归档，删除前后逐文件恢复核对通过；另清了 16 个 Vite 临时目录和网页生成物。Green Makes 修改版首看包与独立 MP4 均匹配发布摘要；旧工作台临时导出地址在清理前后均返回 404，看片请用[首看包](/Users/wangbo5/.openchatcut/clipmentor-r20-first-view.6WTDebq9/Tontonan.zip)。[清理清单与恢复说明](/Users/wangbo5/.openchatcut/clipmentor-preproject-cleanup.oTlJ6OZe/恢复说明.md)

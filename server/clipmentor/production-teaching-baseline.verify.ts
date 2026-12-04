@@ -435,6 +435,30 @@ try{
   }))};
   const target=reviewTargetSource(source,scope);
   {
+   const panel=structuredClone(old);
+   const breakdown=panel.clipMentorAnalysis!.source_breakdown!;
+   breakdown.creator_quality={opening:'已核成绩片头',balance:'以实物为重'};
+   const whole={...heldReport.whole_film!,status:'fix' as const,main_point_id:'P2',affected_unit_ids:['U-02','U-03']};
+   const original={...report,affected_unit_ids:[],units:report.units.map(unit=>({...unit,status:'ok' as const})),whole_film:whole,
+    creator_checks:{groups:[],film:[{question:'balance' as const,status:'fix' as const,answer:'顾虑应多讲，实物应简讲'}]}};
+   const repair=createTeachingRepairScope(panel,'old','criteria','blueprint',original,'selection',[],[]);
+   assert.deepEqual(repair.editable,[]);assert.deepEqual(repair.reviewUnits,[]);
+   assert.throws(()=>assertTeachingRepairProgress(repair,panel,'blueprint'),/主次未改变/);
+   const patch={creator_quality:{balance:'以穿衣顾虑为重'}};
+   assert.throws(()=>mergeTeachingRepairBreakdown(repair,panel,{...patch,units:[breakdown.units[0]]}),/只能提交待修组/);
+   const merged=mergeTeachingRepairBreakdown(repair,panel,patch);
+   assert.deepEqual(merged,{...breakdown,creator_quality:{...breakdown.creator_quality,...patch.creator_quality}});
+   const fixed=structuredClone(panel);fixed.clipMentorAnalysis!.source_breakdown!.creator_quality!.balance=patch.creator_quality.balance;
+   assertTeachingRepairScope(repair,fixed);assertTeachingRepairProgress(repair,fixed,'blueprint');
+   const different=structuredClone(fixed);different.clipMentorAnalysis!.source_breakdown!.points.reverse();
+   assert.throws(()=>assertTeachingRepairScope(repair,different));
+   const returning=copyTeachingRepairScope({...repair,priorCopy:{operationId:'copy',review:report,frames:[],reviewUnits:['U-03']}});
+   assert.equal(returning?.balance,undefined);
+   const filmOnly={...original,whole_film:{...whole,status:'ok' as const,affected_unit_ids:[]}};
+   const filmOnlyScope=createTeachingRepairScope(panel,'old','criteria','blueprint',filmOnly,'selection',[],[]);
+   assert.ok(filmOnlyScope.balance);assert.deepEqual(filmOnlyScope.reviewUnits,[]);
+  }
+  {
    // A film-level observation may cite one specific line already rejected by the reader.
    const balance={question:'balance',status:'fix',answer:'U-03-L1 没讲清定位参照。'} as const;
    const opening={question:'opening',status:'ok',answer:'成绩可读。'} as const;
