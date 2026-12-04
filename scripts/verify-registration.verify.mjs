@@ -4,12 +4,15 @@
 // reported it because the suite only ever ran what `test:serial` listed.
 //
 // This asserts every tracked *.verify.* file is reachable from an npm script.
-// npm test runs scripts/run-tests.mjs, which splits `test:serial` on `&&`, so
-// "registered" means "named somewhere in package.json scripts".
+// Start from named npm entry points and follow unconditional suite imports.
+// Reading the syntax tree keeps the check independent of running those tests.
 // node scripts/verify-registration.verify.mjs
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { posix } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
 
 /**
  * Verifies deliberately left out of the suite, each with the reason it cannot
@@ -18,7 +21,7 @@ import { readFileSync } from 'node:fs';
  */
 const EXCLUDED = new Map([]);
 
-const root = new URL('..', import.meta.url).pathname;
+const root = fileURLToPath(new URL('..', import.meta.url));
 const tracked = execFileSync('git', ['ls-files'], { cwd: root, encoding: 'utf8' })
   .split('\n')
   .filter((file) => /\.verify\.(ts|tsx|mjs)$/.test(file));
@@ -27,14 +30,6 @@ assert.ok(tracked.length > 100, `expected the repo to track many verifies, found
 
 const scripts = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).scripts;
 const allCommands = Object.values(scripts).join(' && ');
-
-const unregistered = tracked.filter((file) => !allCommands.includes(file) && !EXCLUDED.has(file));
-assert.deepEqual(
-  unregistered,
-  [],
-  `these verify files are never run — add them to package.json "test:serial", or to EXCLUDED in ${
-    'scripts/verify-registration.verify.mjs'} with the reason they cannot run:\n  ${unregistered.join('\n  ')}`,
-);
 
 // An exclusion for a file that no longer exists hides the next one behind it.
 const staleExclusions = [...EXCLUDED.keys()].filter((file) => !tracked.includes(file));
@@ -53,6 +48,58 @@ assert.deepEqual(
   untracked,
   [],
   `package.json scripts run verify files git does not track (check .gitignore):\n  ${untracked.join('\n  ')}`,
+);
+
+// Only these two forms intentionally execute a child suite at module scope.
+// Ignore type imports, comments, strings, conditionals and uncalled functions.
+function suiteImports(file, source) {
+  if (!source.includes('.verify')) return [];
+  const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest);
+  const imports = [];
+  for (const statement of ast.statements) {
+    let specifier;
+    if (ts.isImportDeclaration(statement) && !statement.importClause) {
+      specifier = statement.moduleSpecifier;
+    } else if (ts.isExpressionStatement(statement) && ts.isAwaitExpression(statement.expression)) {
+      const call = statement.expression.expression;
+      if (ts.isCallExpression(call) && call.expression.kind === ts.SyntaxKind.ImportKeyword) {
+        specifier = call.arguments[0];
+      }
+    }
+    if (specifier && ts.isStringLiteral(specifier) && /^\.{1,2}\/.*\.verify(?:\.(?:tsx?|mjs))?$/.test(specifier.text)) {
+      imports.push(posix.join(posix.dirname(file), specifier.text));
+    }
+  }
+  return imports;
+}
+
+// An example in a comment or a branch that never runs must not register an orphan.
+assert.deepEqual(suiteImports('parent.verify.ts', `
+  // import './orphan.verify';
+  import type {} from './orphan.verify';
+  const example = "await import('./orphan.verify')";
+  if (false) await import('./orphan.verify');
+`), []);
+
+const trackedFiles = new Set(tracked);
+const reachable = new Set(registered);
+// Set iteration includes newly reached suites, and visits cyclic imports only once.
+for (const file of reachable) {
+  const source = readFileSync(posix.join(root, file), 'utf8');
+  for (const target of suiteImports(file, source)) {
+    const candidates = target.endsWith('.verify') ? [target + '.ts', target + '.tsx', target + '.mjs'] : [target];
+    const matches = candidates.filter(path => trackedFiles.has(path));
+    assert.equal(matches.length, 1, `${file}: expected one tracked suite for ${target}, found ${matches.length}`);
+    reachable.add(matches[0]);
+  }
+}
+
+const unregistered = tracked.filter((file) => !reachable.has(file) && !EXCLUDED.has(file));
+assert.deepEqual(
+  unregistered,
+  [],
+  `these verify files have no registered entry or suite import — register them, or add them to EXCLUDED in ${
+    'scripts/verify-registration.verify.mjs'} with the reason they cannot run:\n  ${unregistered.join('\n  ')}`,
 );
 
 console.log(`verify-registration.verify: all ${tracked.length} tracked verify files are registered`);

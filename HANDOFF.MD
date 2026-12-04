@@ -2,6 +2,8 @@
 
 ## 当前入口
 
+- 2026-12-04，回归登记从 npm 入口跟随父套件的顶层副作用导入和顶层显式等待的动态导入。成片起声和前镜回指沿用原父套件。隔离复验中，逐个注释父导入只报对应子项；真正孤立的已跟踪测试仍报漏登。扫描未执行子套件。[扫描复验记录](</Users/wangbo5/.openchatcut/clipmentor-verify-registration.boRxRnjM/扫描复验.json>)
+
 - 2026-12-04，退役本地 121 份一次性实验工具、输出及重复源码；既有七个历史包和 Green Makes ZIP 均已实际恢复。历史回归还在导入带日期的旧源码，清理前须核对导入链。[逐文件清单与恢复位置](</Users/wangbo5/.openchatcut/clipmentor-retired-experiments.AzGXdsnx/清理与恢复清单.md>)
 
 - 2026-12-04，剪辑与讲解共用同一教学问题。[冻结方案及执行台账](docs/clipmentor-story-picture-plan.md)登记了分析、首稿、蓝图与成片各自能判断什么。NIUMO 的原始独审漏填重复引文导致四处技术误报；同一原答离线重算后这四处消失，冷读仍保留历史待核。缺词时标时不能用句首证明句中同步，手触手机也不能证明测得温度。本轮没有新片首看效果。[真实回放](</Users/wangbo5/.openchatcut/clipmentor-story-freeze.kEBiFbTQ/真实回放.json>)
