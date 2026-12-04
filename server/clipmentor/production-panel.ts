@@ -1,7 +1,7 @@
-import {panelSpokenReadings,spokenReviewGroups,recoverReadingSources,type SpokenReadingSource} from './production-spoken-readback';
-import {creatorBlueprintFacts,creatorOpeningMetricsValid} from './production-creator-quality';
+import {publicEndingSpeechFor} from './blueprint-review-board-ending';
+import {creatorOpeningMetricsValid} from './production-creator-quality';
 import {productionWorkDeadline} from './production-shared-clock';
-import {loadedProductionGeneration,usesThreeTeachingLayers} from './production-generation';
+import {loadedProductionGeneration} from './production-generation';
 import {canContinueTeachingAnalysis,failedInitialBreakdownWrite} from './production-analysis-recovery';
 import {panelProductionBudget} from './production-budget';
 import { open, readFile, stat } from 'node:fs/promises';
@@ -45,14 +45,13 @@ import {assertFinalPreviewEvidence} from './production-preview-facts';
 import {deliveryFileName,attachmentDisposition} from './delivery-filename';
 import {currentCreatorDocument} from './creator-storyboard-document';
 import { copyReviewDependencies } from './copy-review';
+import {spokenTeachingView} from './source-viewer-lesson';
 import {frozenTeachingTopics} from './production-source-policy';
 import {panelBlueprintConfirmation,readPanelSourceCriteria,readPanelSourceIntake} from './production-panel-source-requirements';
 import {canResumeFirstGlanceReview,resumeFirstGlanceReview} from './production-blueprint-recovery';
 import {readableSourceObservationDraft} from './production-observation-continuation';
 import {openingMetricImageLimit,readOpeningMetrics,type OpeningMetricsRead} from './production-opening-metrics';
 import type {PublishedNarrationDecision} from './production-teaching-baseline';
-import {loadAgentRuntimeSidecar} from '../../src/persist/agentRuntimeStore';
-import {authorSelfCheckReceiptText,selectAuthorSelfCheckReceipt} from './production-author-self-check';
 import {assertWholeBlueprintConfirmation,bindBlueprintReview,blueprintReviewEndings,blueprintReviewGroups,panelFeedbackTarget,panelReviewIssue,PanelReviewIssue} from './production-panel-review';
 import {prepareBlueprintOpinions,type BlueprintOpinionRecord} from './production-blueprint-opinions';
 import {
@@ -71,7 +70,7 @@ function needsSourceRequirementsMaintenance(task:ProductionTask){
 type PanelSettings = { unavailable: string } | { provider:'openai'; model:string; apiMode:'chat'|'responses'; backend:'api'|'codex' };
 
 export const panelServiceUnavailable = '制作服务暂时不可用。';
-const boardPresentationVersion='panel-opinions-v21';
+const boardPresentationVersion='panel-opinions-v24';
 function boardPresentation(doc:import('../../src/editor/types').ProjectDoc){
   return doc.clipMentorAnalysis?.source_breakdown?.units?.some(unit=>unit.teaching_selection?.first_glance?.trim())
     ?boardPresentationVersion:undefined;
@@ -535,7 +534,7 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
         // A shared-body task owns the current teaching plan; its sibling owns only
         // the other ending. Join read-only presentation, never execution documents.
         const subject=await boardSubject(revision,task,policy,access.notice);
-        const {identity,artifactIdentity,siblingEntry,sibling,siblingRevision,narrationDecisions,independentReview,notice}=subject;
+        const {identity,artifactIdentity,siblingEntry,sibling,siblingRevision}=subject;
         if(siblingEntry&&!sibling)throw Error('新建联片尾工程缺失');
         if(query.has('boardIdentity')&&query.get('boardIdentity')!==identity)throw Error('审片板已变化，请刷新');
         if(query.has('boardPresentation')&&query.get('boardPresentation')!==boardPresentation(saved.doc))
@@ -592,7 +591,17 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
           const reusable=board?.artifactIdentity===artifactIdentity?board:undefined;
           const file = reusable?.file??(async () => {
             const input = await loadReviewBoardInput(projectId);
-            if(sibling){
+            input.publicEndingSpeech=publicEndingSpeechFor(saved.doc,task.input);
+            if(task.input.panelDelivery){
+              input.deliveryFindings=panelDeliveryFindings(saved.doc,task.input.panelDelivery,await currentCreatorDocument(saved.doc));
+            }
+            if(sibling && siblingEntry){
+              const siblingTask=await productionTaskStore.load(siblingEntry.projectId,siblingEntry.taskId).catch(()=>undefined);
+              if(siblingTask?.input.panelDelivery?.audience==='new_contact'){
+                input.publicEndingSpeech=[...input.publicEndingSpeech,...publicEndingSpeechFor(sibling.doc,siblingTask.input)];
+                const siblingFindings=panelDeliveryFindings(sibling.doc,siblingTask.input.panelDelivery,await currentCreatorDocument(sibling.doc));
+                input.deliveryFindings=[...(input.deliveryFindings??[]),...siblingFindings.filter(item=>item.location==='delivery_sections.new_contact')];
+              }
               const primary=input.value as import('../../src/editor/types').ProjectDoc;
               input.value=combinePanelBlueprintEndings(primary,sibling.doc);
               input.sha256=digestValue(input.value);
@@ -603,49 +612,13 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
                 if(current?.revision!==siblingRevision)throw Error('片尾方案已变化，请刷新蓝图');
               };
             }
-            if(task.input.panelDelivery){
-              const doc=input.value as import('../../src/editor/types').ProjectDoc;
-              const scope=task.input.panelDelivery;
-              input.deliveryFindings=panelDeliveryFindings(doc,sibling?{...scope,audience:undefined}:scope,await currentCreatorDocument(doc));
-            }
             const cached=boards.get(projectId);
             if(cached?.identity===identity)cached.assertUnchanged=input.assertUnchanged;
             // Raw requirements and cross-project reference frames remain internal.
             // Human product review shows this project's storyboard and actual preview.
             if ((await snapshot()).revision !== revision) throw new Error('蓝图版本已变化，请刷新');
             input.embedded=true;
-            input.narrationDecisions=narrationDecisions;
-            if(independentReview||notice){
-              let verifiedOriginal=false;
-              let firstReadings:ReadonlyMap<string,string>|undefined;
-              if(independentReview)try{
-                const {runs}=await loadAgentRuntimeSidecar(projectId);
-                const run=selectAuthorSelfCheckReceipt(runs,task,independentReview.operationId,independentReview.digest,task.createdAt,false)?.run;
-                if(run){
-                  const receipt=authorSelfCheckReceiptText(run);
-                  verifiedOriginal=receipt.verified&&!!receipt.text.trim();
-                  if(verifiedOriginal&&independentReview.judgment&&usesThreeTeachingLayers(task.input.blueprintGeneration?.spokenReview)){
-                    const judgment=independentReview.judgment as {spokenReadingSources?:SpokenReadingSource[]};
-                    let sources=judgment.spokenReadingSources;
-                    if(!sources){
-                      // Older full reviews preceded explicit per-group links. Match the entire blind transcript in the same attempt.
-                      const sections=deliverySectionsFromDoc(saved.doc);
-                      const opening=sections.find(section=>section.kind==='performance_opening');
-                      const transcript=spokenReviewGroups({opening:opening&&{narration:opening.line.narration_ms},copy:creatorBlueprintFacts(saved.doc),
-                        endings:sections.filter(section=>section.kind==='creator_invitation').map(section=>({section_id:section.section_id,narration:section.line.narration_ms}))},true);
-                      sources=recoverReadingSources(task,independentReview.effectKey,transcript);
-                    }
-                    if(sources?.length)firstReadings=panelSpokenReadings(task,runs,sources,run.createdAt);
-                  }
-                }
-              }catch{/* A damaged original does not hide the saved board. */}
-              const board=task.completed.blueprint?.artifact;
-              const pendingPictures=board?.revision===revision&&Array.isArray(board.blueprint_picture_review_pending)
-                ?board.blueprint_picture_review_pending:undefined;
-              input.independentReview={judgment:verifiedOriginal?independentReview?.judgment:undefined,
-                frames:verifiedOriginal?independentReview?.frames:undefined,pendingPictures,firstReadings,
-                notice:notice??(!verifiedOriginal?'独立审核结果待核。':undefined)};
-            }
+            input.teachingGoals=spokenTeachingView(saved.doc,task).reviewGoals;
             input.qualityRules=task.input.panelDelivery?.blueprintQuality;
             if(isPanelBlueprintDraft(task))input.teachingExcerptUnit=representativeTeachingExcerpt(saved.doc)?.unitId;
             const result = await renderReviewBoards(input, join(reviewBoardArtifactRoot(projectId), boardPresentationVersion, artifactIdentity), undefined, 'human');

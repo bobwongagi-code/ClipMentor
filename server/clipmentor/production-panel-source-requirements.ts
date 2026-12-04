@@ -33,7 +33,7 @@ function declarationPath(projectId:string){
  return join(declarations(),projectId+'.json');
 }
 
-async function readReusableRegistration(source:MaterialBinding,sales:MaterialBinding){
+export async function readReusableRegistration(source:MaterialBinding,sales:MaterialBinding){
  const reusableFile=reusableDeclarationPath(source,sales);
  if(!reusableFile)return;
  const reusable=await readDeclaration(reusableFile);

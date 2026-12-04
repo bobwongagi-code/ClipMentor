@@ -1,6 +1,7 @@
-import {applyEndingWords,inheritedEndingWords,isConfirmedEndings,isEndingRequests} from './production-ending-copy';
+import {applyEndingWords,inheritedEndingWords,isConfirmedEndings,isEndingRequests,unrequestedSpokenCommission} from './production-ending-copy';
 import {panelSpokenReadings,readSpokenAnswers,editorSpokenReadback,recoverReadingSources,spokenReaderDigest,spokenReaderMessage,spokenTeachingComparison} from './production-spoken-readback';
 import {firstCopySchemaForModel} from './production-first-copy';
+import {publicEndingSpeechFor,publicEndingSpeechPending} from './blueprint-review-board-ending';
 import Ajv from 'ajv';
 import {creatorEditingAdvisories,creatorEditingFacts} from './creator-edit-calibration';
 import assert from 'node:assert/strict';
@@ -140,6 +141,46 @@ assert.deepEqual(saved.record,{delivery_sections:[{...compact.record.delivery_se
 assert(!('line' in compact.record.delivery_sections[0]));
 const withRequest=applyEndingWords(compact,inherited({...registered,endingNarrationRequests:request}),true);
 assert.deepEqual(withRequest,compact);
+const commissioned={...invitation,narration_ms:'Poster Rootify tunjuk komisen 11%.',meaning_zh:'海报标示 11% 佣金。',
+ caption_lines:['Poster Rootify tunjuk komisen 11%.']};
+const invitationSections=[{section_id:'new_contact',kind:'creator_invitation',line:commissioned}];
+const legacyReference={...before,endings:{new_contact:commissioned}};
+assert.deepEqual(inheritedEndingWords(strictDoc,{...panelInput,panelDelivery:{...registered,creatorReference:legacyReference}}),
+ {new_contact:commissioned},'historical writer still inherits its approved words');
+assert.equal(unrequestedSpokenCommission(invitationSections,{new_contact:'片尾口播报百分之五的佣金。'}),'new_contact');
+assert.equal(unrequestedSpokenCommission(invitationSections,{new_contact:'片尾口播报百分之十一的佣金。'}),undefined);
+assert.equal(unrequestedSpokenCommission(invitationSections,{new_contact:'片尾口播报佣金，比例是5%。'}),'new_contact');
+assert.equal(unrequestedSpokenCommission(invitationSections,{new_contact:'片尾口播可以说佣金，不要说11%。'}),'new_contact');
+assert.equal(unrequestedSpokenCommission(invitationSections), 'new_contact');
+assert.equal(unrequestedSpokenCommission(invitationSections,{existing_partner:request.new_contact}), 'new_contact');
+assert.equal(unrequestedSpokenCommission(invitationSections,{new_contact:'片尾口播只邀请联系。海报标示11%佣金。'}), 'new_contact');
+assert.equal(unrequestedSpokenCommission(invitationSections,{new_contact:'不要在口播里说佣金。'}), 'new_contact');
+assert.equal(unrequestedSpokenCommission(invitationSections,request), undefined);
+assert.equal(unrequestedSpokenCommission(invitationSections,{new_contact:'片尾口播报 5% 佣金。'}), 'new_contact');
+assert.equal(unrequestedSpokenCommission(invitationSections,undefined,{new_contact:commissioned}),undefined);
+assert.equal(unrequestedSpokenCommission([{...invitationSections[0],line:{...commissioned,narration_ms:'Komisen dua puluh peratus.'}}],
+ undefined,{new_contact:commissioned}), 'new_contact');
+assert.equal(unrequestedSpokenCommission([{...invitationSections[0],line:invitation,picture:{description:'海报标示11%佣金。'}}]), undefined);
+assert.equal(unrequestedSpokenCommission([{section_id:'performance_opening',line:commissioned}]),undefined);
+{
+ const fixture=JSON.parse(await readFile(new URL('./fixtures/blueprint-review-board-20261031.json',import.meta.url),'utf8'));
+ const doc=fixture.cases.newBinding as ProjectDoc;
+ const section=deliverySectionsFromDoc(doc).find(s=>s.kind==='creator_invitation')!;
+ const board=planReviewBoards(shape(doc)).plans[0];
+ const row=board.rows.find(row=>row.stage==='closing')!;
+ const legacyScope={ctaAssetHash:section.picture.sha256,salesAssetHash:before.salesSha256,
+   creatorReference:{...legacyReference,originalSha256:doc.clipMentorAnalysis!.source.sourceContentHash!,endings:{new_contact:section.line}}};
+ assert.deepEqual(publicEndingSpeechFor(doc,{sourceAssetId:doc.clipMentorAnalysis!.source.asset_id,panelDelivery:legacyScope}),[],
+   'legacy writer inheritance alone does not authorize public commission copy on a different poster');
+ const scope={audience:'new_contact' as const,ctaAssetHash:section.picture.sha256,endingNarrationRequests:request};
+ const authority=publicEndingSpeechFor(doc,{sourceAssetId:doc.clipMentorAnalysis!.source.asset_id,panelDelivery:scope});
+ assert(publicEndingSpeechPending(row),'detached copy has no audience permission by default');
+ assert(!publicEndingSpeechPending(row,authority),'the approved Green Makes spoken request is visible');
+ assert(publicEndingSpeechPending({...row,asset_hash:'a'.repeat(64)},authority));
+ assert(publicEndingSpeechPending({...row,unit_id:'existing_partner'},authority));
+ assert(publicEndingSpeechPending({...row,lines:row.lines.map(line=>({...line,ms:line.ms+' Komisen dua puluh peratus.'}))},authority));
+ assert(publicEndingSpeechPending({...row,lines:row.lines.map(line=>({...line,ms:'Hubungi kami.',zh:'联系合作。',cards:[['Komisen 11%.']]}))},authority));
+}
 const schema=firstCopySchemaForModel({name:'revise_clipmentor_analysis',input_schema:{type:'object'}},{new_contact:invitation});
 const deliverySchema=(schema.input_schema.properties as Row).record.properties.delivery_sections.items;
 const canSubmit=new Ajv({strict:false}).compile(deliverySchema);

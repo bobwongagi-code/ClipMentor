@@ -210,7 +210,7 @@ test('web feedback, new board, guarded confirmation, two outputs and bound downl
     await page.getByRole('button', { name: '提交意见' }).click()
     await expect.poll(async () => { const task=(await state()).task; return task?.status==='awaiting_blueprint'&&typeof task.blueprintRevision==='string'&&task.blueprintRevision!==firstRevision }, { timeout:30000 }).toBe(true)
     await page.reload()
-    await expect(page.frameLocator('iframe').getByRole('heading',{name:'剪辑蓝图',exact:true})).toBeVisible({timeout:30_000})
+    await expect(page.frameLocator('iframe').getByRole('heading',{name:'修订后测试 · 剪辑蓝图',exact:true})).toBeVisible({timeout:30_000})
     await page.getByText('整体意见 · 修改对照',{exact:true}).click()
     await expect(page.getByText('修订后测试',{exact:true})).toBeVisible()
     const revised = (await state()).task

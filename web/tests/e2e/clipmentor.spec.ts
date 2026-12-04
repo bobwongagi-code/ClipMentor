@@ -348,7 +348,7 @@ test('blueprint approval has optional opinions even when the server returns lega
     }
     return new URL(route.request().url()).searchParams.get('view')==='panel_board'
       ?route.fulfill({contentType:'text/html',headers:{'X-ClipMentor-Board-Identity':'current-board'},body:
-        '<h2>审核蓝图</h2><label>第 1 组意见<textarea data-blueprint-opinion="u"></textarea></label><section><h2>片尾</h2><h3>新建联达人</h3><h3>已合作达人</h3><p>请核对佣金等合作数字是否正确。</p></section>'})
+        '<h2>审核蓝图</h2><label>第 1 组意见<textarea data-blueprint-opinion="u"></textarea></label><section><h2>片尾</h2><h3>新建联达人</h3><h3>已合作达人</h3></section>'})
       :route.fulfill({json:{task:{status:'awaiting_blueprint',stage:'copy_review',active:false,sequence:1,
         blueprintRevision:'r1',boardIdentity:'current-board',canConfirmBlueprint:true,dualBlueprint:true,manualNarrationReview:true,
         reviewGroups:[{id:'u',label:'第 1 组'}],reviewEndings:[{id:'new_contact',label:'新建联达人',materials:[]}],
@@ -362,7 +362,7 @@ test('blueprint approval has optional opinions even when the server returns lega
   for(const surface of [page,board]){
     await expect(surface.getByRole('checkbox')).toHaveCount(0)
     await expect(surface.getByRole('combobox')).toHaveCount(0)
-    await expect(surface.getByText(/逐组确认|人工口播确认|两种片尾|片尾合作条款待核实|教达人改哪个决定|意见针对哪里/)).toHaveCount(0)
+    await expect(surface.getByText(/逐组确认|人工口播确认|两种片尾|片尾合作条款待核实|请核对佣金|审核依据|独立审核|教达人改哪个决定|意见针对哪里/)).toHaveCount(0)
   }
   await expect(board.getByRole('heading',{name:'新建联达人'})).toBeVisible()
   await expect(board.getByRole('heading',{name:'已合作达人'})).toBeVisible()
