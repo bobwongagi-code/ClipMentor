@@ -3,7 +3,7 @@ import Ajv from 'ajv';
 import {firstCopyAuthor,firstCopyFrameSchema,firstCopyPreviewFrames,firstCopySchemaForModel} from './production-first-copy';
 import type {ProjectDoc} from '../../src/editor/types';
 import type {AnalysisEvidence} from '../../src/clipmentor/analysis';
-import type {SourceBreakdown} from '../../src/clipmentor/source-breakdown';
+import {groupedPlaybackRelations,type SourceBreakdown} from '../../src/clipmentor/source-breakdown';
 
 const hash='a'.repeat(64);
 const evidence=(id:string,range:[number,number],extra:Partial<AnalysisEvidence>={}):AnalysisEvidence=>({
@@ -78,6 +78,64 @@ assert(forward.after_original_choices?.includes(cut.choice));
 assert.deepEqual(firstCopyPreviewFrames(cut.seconds,30,10,true),[153,240]);
 forwardAnalysis.source_breakdown!.segments[0].visible_evidence_ids=['failed'];
 assert.equal(firstCopyAuthor(()=>forwardDoc,undefined,{},true).choices[0].after_original_choices?.length,0);
+// An explanation may follow any original, or another explanation. A sampled
+// instant is usable only if it is inside the half-open segment being played.
+const forwardAuthor = (originals:[number,number][], ids:string[], segmentEnd=10, splitEvidence=false) => {
+  const project=structuredClone(forwardDoc);
+  const analysis=project.clipMentorAnalysis!;
+  analysis.blueprint=[{unit_id:'group',point_ids:['name'],intent_zh:'同框示范',line_guidance:'对应句子'}];
+  const b=analysis.source_breakdown!;
+  b.units[0].original_source_ranges=originals;
+  b.segments[0].visible_evidence_ids=ids;
+  b.points[0].teaching_basis!.evidence_ids=ids;
+  b.segments[0].source_range_seconds=[0,segmentEnd];
+  if (splitEvidence) {
+    b.segments[0].visible_evidence_ids=ids.slice(0,1);
+    b.segments.push({...b.segments[0],segment_id:'later',source_range_seconds:[0.4,9],visible_evidence_ids:ids.slice(1)});
+    b.units[0].explanation_segment_ids.push('later');
+    b.points[0].segment_ids.push('later');
+  }
+  return firstCopyAuthor(()=>project,undefined,{},true);
+};
+for (const {originals,split} of [
+  {originals:[[0,0.5],[5,6]],split:false}, {originals:[[0,0.5]],split:false}, {originals:[[0,0.5]],split:true},
+] as {originals:[number,number][];split:boolean}[]) {
+  const writer=forwardAuthor(originals,['frame-1','frame-8'],10,split);
+  const menu=writer.choices[0];
+  const endBefore=originals[1]?.[0]??8;
+  const first=menu.windows.find(w=>w.explanation&&w.seconds[0]>=0.5&&w.seconds[0]<=1&&1<w.seconds[1]&&w.seconds[1]<=endBefore);
+  assert(first,'the first explanation must contain its own sample before the next original or explanation');
+  const previousEnd=originals[1]?.[1]??first.seconds[1];
+  const last=menu.windows.find(w=>w.explanation&&w.seconds[0]>=previousEnd&&w.seconds[0]<=8&&8<w.seconds[1]&&w.point_choices.includes(1));
+  assert(last,'the second explanation must still have its own playable window');
+  assert(first.point_choices.includes(1)&&last.point_choices.includes(1));
+  const cue={text:'Ulasan',enter:'开始',exit:'结束'};
+  const lines=[1,2].map(i=>({narration_ms:'Contoh '+i,zh:'示范'+i,point_choices:[1],cue}));
+  const phases=[{window_choice:menu.original_playback_choices[0],picture:'原声'},
+    {window_choice:first.choice,picture:'讲解一',sentence:1},
+    ...menu.original_playback_choices.slice(1).map(window_choice=>({window_choice,picture:'原声'})),
+    {window_choice:last.choice,picture:'讲解二',sentence:2}];
+  const record={lines,original_cue:cue,line_guidance:'对应句子',phases};
+  const save=(request:typeof record)=>writer.resolve({action:'set_copy_candidate',group:1,record:request},'forward', {});
+  const saved=save(record);
+  assert(!saved.failure,JSON.stringify(saved.failure));
+  const plan=(saved.args.record as {plan:{phases:unknown[]}}).plan;
+  const playback=groupedPlaybackRelations(plan.phases,['group-L1','group-L2'],'group');
+  assert.deepEqual(playback?.originals,originals);
+  assert.deepEqual(playback?.backwardCuts,[]);
+  const alternatives=menu.windows.filter(w=>w.explanation&&w.seconds[0]>=previousEnd).map(w=>w.choice);
+  for (const invalid of [first.choice,999]) {
+    const wrong=structuredClone(record);
+    wrong.phases.at(-1)!.window_choice=invalid;
+    assert.equal(save(wrong).failure?.error?.toString().split('可选编号：').at(-1),alternatives.join('、'));
+  }
+}
+const outside=forwardAuthor([[0,5]],['frame-8'],8).choices[0];
+assert.deepEqual(outside.after_original_choices,[],'a frame at the exclusive segment end cannot support the preceding cut');
+const staleForward=structuredClone(forwardDoc);
+staleForward.clipMentorAnalysis!.source_breakdown!.segments[0].visible_evidence_ids=['frame-8'];
+staleForward.assets[0].sourceContentHash='b'.repeat(64);
+assert.deepEqual(firstCopyAuthor(()=>staleForward,undefined,{},true).choices[0].after_original_choices,[]);
 const exportedSchema=firstCopySchemaForModel({name:'revise_clipmentor_analysis',input_schema:{type:'object',properties:{},required:['action']}},{},true,true);
 const phaseSchema=(exportedSchema.input_schema.properties!.record as {properties:{phases:{items:object}}}).properties.phases.items;
 const acceptsPhase=new Ajv({strict:false}).compile(phaseSchema);

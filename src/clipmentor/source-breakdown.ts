@@ -324,6 +324,11 @@ export function contiguousPlaybackRuns(windows: Array<[number,number]>, toleranc
   return runs;
 }
 
+/** Playback ranges are half-open. Only tolerate numeric noise at a shared cut. */
+export function isBackwardPlaybackCut(previousEnd: number, nextStart: number) {
+  return nextStart < previousEnd - 1e-6;
+}
+
 /** Derive grouped playback relations once for both project checks and review projection.
  * Legacy picture phases without playback modes keep their existing ledger semantics. */
 export function groupedPlaybackRelations(phases: unknown, lineIds: string[], unitId: string) {
@@ -353,7 +358,7 @@ export function groupedPlaybackRelations(phases: unknown, lineIds: string[], uni
       group.explanations.push({lineId:phase.line_id,source});
       const revisit = { from_source_range: group.originals.at(-1)!, to_source_range: source };
       if (!revisits.some(r => JSON.stringify(r) === JSON.stringify(revisit))) revisits.push(revisit);
-      if (previous && source[0] < previous[1] - 1e-6)
+      if (previous && isBackwardPlaybackCut(previous[1],source[0]))
         backwardCuts.push({phase_index:i,line_id:phase.line_id,from_source_range:previous,to_source_range:source});
     }
     previous = source;

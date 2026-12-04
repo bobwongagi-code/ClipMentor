@@ -14,7 +14,7 @@ import type {ClipMentorAnalysis} from '../../src/clipmentor/analysis';
 import {teachingWindowIntersection} from '../../src/clipmentor/teaching-layers';
 import {hasCurrentTeachingSource,teachingVisualWindows} from '../../src/clipmentor/teaching-source-evidence';
 import {labelTranslationsShape} from '../../src/clipmentor/author-translations';
-import {originalPlaybackRanges, rangesCover} from '../../src/clipmentor/source-breakdown';
+import {isBackwardPlaybackCut, originalPlaybackRanges, rangesCover} from '../../src/clipmentor/source-breakdown';
 import {teachingCaptionLines} from './production-teaching-edits';
 import {blueprintSourceSample} from './blueprint-review-board';
 import {contextReviewFrame, matchesRequiredReviewView, movingWindowFrameBounds, reviewFrameLabelConflicts} from './blueprint-review-board-human-context';
@@ -120,6 +120,70 @@ export function firstCopyPreviewFrames(range:Range,fps:number,duration:number,bo
 
 type RequiredViews={decisionId:string;views:readonly SourceReviewView[]};
 
+// Build cuts only at actual playback boundaries and registered visual observations.
+// Sampled evidence supports its returned frames, not the gap between them.
+function forwardCutEvidence(segment: Range, lastOriginalEnd: number, evidenceIds: string[],
+  evidence: ReturnType<typeof windowEvidenceIndex>, fps: number) {
+  const [start,end]=segment;
+  const intervals: Range[]=[];
+  const boundaries=new Set<number>();
+  const firstFrame=(t:number)=>Math.ceil(t*fps-1e-8);
+  let longEnd=lastOriginalEnd;
+  for (const id of evidenceIds) {
+    const observation=evidence.index.get(id);
+    if (!observation || observation.archived) continue;
+    const [from,to]=observation.range;
+    const before=intervals.length;
+    if (observation.samples) {
+      for (const time of observation.samples) {
+        if (time<start || time>=end || time<from || time>to) continue;
+        const frame=Math.floor(time*fps+1e-8);
+        if (frame<firstFrame(start)) continue;
+        intervals.push([frame,frame+1]);
+      }
+    } else {
+      const left=Math.max(start,from),right=Math.min(end,to);
+      if (firstFrame(left)>=firstFrame(right)) continue;
+      intervals.push([firstFrame(left),firstFrame(right)]);
+      boundaries.add(right);
+    }
+    if (intervals.length>before && to>=lastOriginalEnd && to<=end) {
+      const exclusive=from===to?Math.min(end,(Math.floor(to*fps+1e-8)+1)/fps):to;
+      longEnd=Math.max(longEnd,exclusive);
+    }
+  }
+  // A run of consecutive sampled frames needs one boundary, not a menu item per frame.
+  const runs: Range[]=[];
+  for (const [first,limit] of intervals.sort((a,b)=>a[0]-b[0])) {
+    const last=runs.at(-1);
+    if (last && first<=last[1]) last[1]=Math.max(last[1],limit);
+    else runs.push([first,limit]);
+  }
+  for (const [,limit] of runs) boundaries.add(Math.min(end,limit/fps));
+  // Keep the previously published long option in its position when it has real support.
+  const originalCut: Range | undefined=start<lastOriginalEnd && lastOriginalEnd<longEnd
+    && firstFrame(lastOriginalEnd)<firstFrame(longEnd)
+    && runs.some(([first,limit])=>first<firstFrame(longEnd)&&firstFrame(lastOriginalEnd)<limit)
+    ? [lastOriginalEnd,longEnd] : undefined;
+  if (originalCut) boundaries.add(originalCut[1]);
+  return {originalCut,boundaries,runs};
+}
+
+function forwardSlices(start:number,end:number,cutTimes:number[],runs:Range[],fps:number) {
+  const cuts:Range[]=[];
+  let left=start,run=0;
+  for (const right of cutTimes) {
+    if (right<=left) continue;
+    if (right>end) break;
+    const first=Math.ceil(left*fps-1e-8),limit=Math.ceil(right*fps-1e-8);
+    while (run<runs.length && runs[run][1]<=first) run++;
+    if (run===runs.length) break;
+    if (first<limit && runs[run][0]<limit) cuts.push([left,right]);
+    left=right;
+  }
+  return cuts;
+}
+
 function groupChoices(view:ReturnType<typeof spokenTeachingView>, required?: RequiredViews) {
   const doc=view.doc;
   const analysis = doc.clipMentorAnalysis;
@@ -137,8 +201,8 @@ function groupChoices(view:ReturnType<typeof spokenTeachingView>, required?: Req
     });
   }))];
   const pointsById=new Map(breakdown.points.map(point=>[point.point_id,point]));
-  const visualWindows = breakdown.units.some(unit=>unit.revisit_purpose===null) && hasCurrentTeachingSource(doc)
-    ? teachingVisualWindows(analysis) : undefined;
+  const forwardEvidence = breakdown.units.some(unit=>unit.revisit_purpose===null) && hasCurrentTeachingSource(doc)
+    ? windowEvidenceIndex(analysis) : undefined;
   return breakdown.units.map((unit, index) => {
     const originalWindows=originalPlaybackRanges(breakdown,unit);
     const views = required && unit.teaching_selection?.creator_quality?.confirmed_decision_id === required.decisionId
@@ -183,25 +247,34 @@ function groupChoices(view:ReturnType<typeof spokenTeachingView>, required?: Req
       const points = breakdown.points.filter(p => segments.some(s => p.segment_ids.includes(s.segment_id)));
       windows.push({segments, seconds, original:true, explanation:false, still:false, openingUnderlay:index===0, points});
     }
-    // Offer a selectable cut within an already registered segment. A sampled end
-    // frame is a cut reference, not evidence of motion throughout the candidate.
-    const exit = originalWindows.at(-1)?.[1];
-    if (unit.revisit_purpose === null && exit !== undefined && visualWindows) {
-      for (const segment of breakdown.segments) {
-        const [start, end] = segment.source_range_seconds;
-        if (!unit.explanation_segment_ids.includes(segment.segment_id) || start >= exit || end <= exit) continue;
-        const ends = segment.visible_evidence_ids.flatMap(id => {
-          const seen = visualWindows.get(id);
-          if (!seen || seen[1] < exit || seen[1] > end) return [];
-          // Playback is half-open. Keep the sampled frame inside the cut.
-          return [seen[0] === seen[1] ? Math.min(end, (Math.floor(seen[1] * analysis.source.fps + 1e-8) + 1) / analysis.source.fps) : seen[1]];
-        });
-        if (!ends.length) continue;
-        const seconds: Range = [exit, Math.max(...ends)];
-        if (!firstCopyPreviewFrames(seconds, analysis.source.fps, analysis.source.duration_seconds, true).length || seconds[1] <= exit) continue;
-        if (windows.some(w => w.explanation && !w.still && w.segments.includes(segment) && w.seconds[0] >= exit && w.seconds[1] <= seconds[1])) continue;
-        windows.push({segments:[segment], seconds, original:false, explanation:true, still:false, openingUnderlay:false,
-          points:breakdown.points.filter(point => point.segment_ids.includes(segment.segment_id))});
+    const lastOriginalEnd=originalWindows.at(-1)?.[1];
+    if (unit.revisit_purpose===null && lastOriginalEnd!==undefined && forwardEvidence) {
+      const playable=windows.filter(w=>!w.still&&(w.original||w.explanation));
+      const firstOriginalEnd=Math.min(...originalWindows.map(([,end])=>end));
+      const exits=new Set(playable.map(w=>w.seconds[1]));
+      const segments=breakdown.segments.flatMap(segment=>{
+        if (!unit.explanation_segment_ids.includes(segment.segment_id) || firstOriginalEnd>=segment.source_range_seconds[1]) return [];
+        const moving=playable.filter(w=>w.explanation&&w.segments.includes(segment));
+        if (!moving.length) return [];
+        const {originalCut,boundaries,runs}=forwardCutEvidence(segment.source_range_seconds,lastOriginalEnd,
+          segment.visible_evidence_ids,forwardEvidence,analysis.source.fps);
+        for (const time of boundaries) exits.add(time);
+        const registered=new Set(moving.map(w=>w.seconds.join(':')));
+        const makeWindow=(seconds:Range)=>({...moving[0],seconds,original:false,openingUnderlay:false});
+        if (originalCut&&!moving.some(w=>w.seconds[0]>=originalCut[0]&&w.seconds[1]<=originalCut[1])) {
+          windows.push(makeWindow(originalCut));
+          registered.add(originalCut.join(':'));
+        }
+        return [{segment,runs,registered,makeWindow}];
+      });
+      // Playback can move between overlapping segment registrations. Share cut times
+      // across the group, but accept each slice only against its own segment's evidence.
+      const ordered=[...exits].filter(time=>time>=firstOriginalEnd).sort((a,b)=>a-b);
+      for (const {segment,runs,registered,makeWindow} of segments) {
+        const [start,end]=segment.source_range_seconds;
+        for (const seconds of forwardSlices(Math.max(start,firstOriginalEnd),end,ordered,runs,analysis.source.fps)) {
+          if (!registered.has(seconds.join(':'))) windows.push(makeWindow(seconds));
+        }
       }
     }
     const originalChoices = originalWindows.flatMap(([start, end]) => {
@@ -235,8 +308,14 @@ function matchesDeliveredLesson(delivered:Row|undefined,registered:ReturnType<ty
 
 type Window = Group['windows'][number];
 
+function nextExplanationChoices(windows: Window[], previousEnd?: number) {
+  return windows.flatMap((w,index)=>w.explanation && !w.still
+    && (previousEnd===undefined || !isBackwardPlaybackCut(previousEnd,w.seconds[0])) ? [index+1] : []);
+}
+
 function sameFirstCopyChoices(sent:Group,current:Group|undefined) {
   return current?.unit.unit_id === sent.unit.unit_id
+    && sent.unit.revisit_purpose===current.unit.revisit_purpose
     && isDeepStrictEqual(sent.unit.original_source_ranges,current.unit.original_source_ranges)
     && isDeepStrictEqual(sent.originalChoices,current.originalChoices)
     && isDeepStrictEqual(sent.points,current.points)
@@ -315,8 +394,8 @@ function firstCopyChoices(doc: ProjectDoc, groups: ReturnType<typeof groupChoice
   const windowEvidence=scopedWindowEvidence&&doc.clipMentorAnalysis&&hasCurrentTeachingSource(doc)?windowEvidenceIndex(doc.clipMentorAnalysis):undefined;
   return groups.map(({unit, group, windows, points, views, originalChoices}) => ({
     group, unit_id: unit.unit_id, original_playback_choices: originalChoices,
-    ...(unit.revisit_purpose === null && originalChoices.length ? {after_original_choices: windows.flatMap((w,i) =>
-      w.explanation && !w.still && w.seconds[0] >= windows[originalChoices.at(-1)!-1].seconds[1] - 1e-6 ? [i+1] : [])} : {}),
+    ...(unit.revisit_purpose === null && originalChoices.length ? {after_original_choices:
+      nextExplanationChoices(windows,windows[originalChoices.at(-1)!-1].seconds[1])} : {}),
     points: points.map(({choice, point_id, treatment, point}) =>
       ({choice, point_id, treatment, source_buyer_question: point?.buying_concern})),
     ...(source&&views.length?{required_views:views.map(({labelZh,labelMs,...view})=>({
@@ -438,8 +517,7 @@ export function firstCopyAuthor(getDoc: () => ProjectDoc, required?:RequiredView
       const selected=group?.windows[index];
       const view=readView(), live=view.doc;
       const liveGroup=groupChoices(view,required)[Number(args.group)-1];
-      if(!selected||liveGroup?.unit.unit_id!==group.unit.unit_id
-        ||!liveGroup.windows.some(window=>isDeepStrictEqual(window,selected))||!isDeepStrictEqual(live.clipMentorAnalysis?.source,doc.clipMentorAnalysis?.source))
+      if(!selected||!sameFirstCopyChoices(group,liveGroup)||!isDeepStrictEqual(live.clipMentorAnalysis?.source,doc.clipMentorAnalysis?.source))
         return {error:'请选择当前组登记的窗口。'};
       const source=live.clipMentorAnalysis!.source;
       const boundaries=args.sample==='boundaries';
@@ -448,6 +526,7 @@ export function firstCopyAuthor(getDoc: () => ProjectDoc, required?:RequiredView
       const sample=await blueprintSourceSample(live,frames,signal);
       if(!sample)return {error:'暂时无法读取已登记的原片帧。'};
       return {group:group.group,window_choice:index+1,assetId:source.asset_id,source_range_seconds:selected.seconds,
+        ...(!selected.still&&group.unit.revisit_purpose===null?{next_explanation_choices:nextExplanationChoices(group.windows,selected.seconds[1])}:{}),
         frames:frames.map((frame,index)=>({frame,sourceTimeMs:frame/source.fps*1000,role:selected.still?'定格':index===0?'实际入点':boundaries?'窗内末帧':'标注预览帧',
           sha256:sample.pictures.get(frame)!.sha256})),
         __images:frames.map(frame=>({frame,base64:sample.pictures.get(frame)!.bytes.toString('base64')}))};
@@ -590,20 +669,17 @@ function resolveFirstCopy(doc: ProjectDoc, groups: ReturnType<typeof groupChoice
     const window = group.windows[phase.window_choice - 1];
     const isOriginal = phase.sentence === undefined;
     const sentence = isOriginal ? undefined : content[phase.sentence! - 1];
-    if (!window || window.still || (isOriginal ? !window.original : !window.explanation)) {
-      const alternatives = isOriginal ? group.originalChoices : group.windows.flatMap((item, i) =>
-        item.explanation && !item.still ? [i + 1] : []);
-      const role = isOriginal ? '原声' : '讲解';
-      const hint = alternatives.length ? '可选编号：' + alternatives.join('、') : '本组尚无可用的' + role + '窗。';
-      return fail('first_copy_window', `第 ${index + 1} 个画面用于${role}，不能使用窗 ${phase.window_choice}。${hint}`);
-    }
-    const previous=draft.phases[index-1]?.window_choice??(group.originalChoices.length===1?group.originalChoices[0]:undefined);
-    const previousEnd=previous===undefined?undefined:group.windows[previous-1]?.seconds[1];
-    if(!isOriginal&&group.unit.revisit_purpose===null&&previousEnd!==undefined&&window.seconds[0]<previousEnd-1e-6){
-      const forward=group.windows.flatMap((w,i)=>w.explanation&&!w.still&&w.seconds[0]>=previousEnd-1e-6?[i+1]:[]);
-      return fail('picture_plan_revisit_purpose_missing',forward.length
-        ?'本组已登记顺接。请保留口播，讲解画面从上一窗结束后选：'+forward.join('、')+'。'
-        :'本组已登记顺接，当前原声结束后没有可用的讲解窗。');
+    const previousChoice=draft.phases[index-1]?.window_choice ?? (group.originalChoices.length===1?group.originalChoices[0]:undefined);
+    const previousEnd=group.unit.revisit_purpose===null && previousChoice!==undefined ? group.windows[previousChoice-1]?.seconds[1] : undefined;
+    const wrongRole=!window || window.still || (isOriginal ? !window.original : !window.explanation);
+    const backward=!wrongRole && !isOriginal && previousEnd!==undefined && isBackwardPlaybackCut(previousEnd,window.seconds[0]);
+    if (wrongRole || backward) {
+      const alternatives=isOriginal ? group.originalChoices : nextExplanationChoices(group.windows,previousEnd);
+      const role=isOriginal?'原声':'讲解';
+      const hint=alternatives.length ? '可选编号：'+alternatives.join('、')
+        : !isOriginal&&previousEnd!==undefined ? '上一窗结束后没有可用讲解窗，请核对登记片段和原片证据。' : '本组尚无可用的'+role+'窗。';
+      const reason=backward?'本组已登记顺接，该讲解窗从上一窗结束前起播。':`第 ${index + 1} 个画面用于${role}，不能使用窗 ${phase.window_choice}。`;
+      return fail(backward?'picture_plan_revisit_purpose_missing':'first_copy_window',reason+hint);
     }
     const source_range_seconds = window.seconds;
     const picture = {mode: isOriginal ? 'original' : 'explanation', source_range_seconds, segment_ids: window.segments.map(s => s.segment_id), picture: phase.picture};
