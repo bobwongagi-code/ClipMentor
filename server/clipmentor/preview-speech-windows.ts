@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { stat } from 'node:fs/promises';
+import { narrationSentences, reviewWords as tokens } from '../../shared/voice-word-timing';
 import type { Scene } from '../../src/clipmentor/transition-check';
 import type { ProjectDoc } from '../../src/editor/types';
 import { sha256File } from '../../shared/node-content-hash';
@@ -109,9 +110,8 @@ export async function previewSpeechWindows(file:string, input:PreviewReviewInput
       const n=Math.min(render.length,segment.length);
       if(n < RATE*.12 || Math.abs(n/RATE-duration) > .05 || !waveMatches(render,segment,0,n) || anchors?.status==='conflict') continue;
       const runs=voicedRuns(voice);
-      const sentences=Array.from(new Intl.Segmenter(undefined,{granularity:'sentence'}).segment(ref.text),s=>s.segment.trim());
+      const sentences=narrationSentences(ref.text);
       // A one-to-one ordered candidate is still subject to listening. Do not map ambiguous pauses to words.
-      const tokens=(text:string):string[]=>Array.from(text.normalize('NFC').toLowerCase().matchAll(/[\p{L}\p{M}\p{N}]+(?:['’-][\p{L}\p{M}\p{N}]+)*/gu),m=>m[0]);
       const targets=[...sentences,...timed.map(c=>c.quote)].map(tokens);
       const words=anchors?.status==='ready'?anchors.words.map(w=>tokens(w.text)[0]):[];
       const candidates=anchors?.status==='ready'?anchors.words.flatMap((w,i)=>{

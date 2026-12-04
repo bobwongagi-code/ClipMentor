@@ -1,4 +1,5 @@
-import { claimEvidenceInstruction, claimEvidenceKinds } from '../../shared/clipmentor-claim-evidence';
+import { claimEvidenceInstruction, claimEvidenceKinds, claimEvidenceLimits } from '../../shared/clipmentor-claim-evidence';
+import { narrationSentences, reviewWords as phraseWords } from '../../shared/voice-word-timing';
 import type { SpeechWindow, PreviewSourceEntry } from './preview-speech-windows';
 import { createHash } from 'node:crypto';
 import { echoesMediaSecret, videoRequestDigest, videoInput, VIDEO_URL_MAX_BYTES, VIDEO_REQUEST_MAX_BYTES, type VideoInput } from './video-input';
@@ -251,7 +252,7 @@ export function previewAlignmentRepairPause(previous:unknown,current:unknown):st
   if(Array.isArray(previous)&&previewAlignmentFindingKeys(current).some(key=>previous.includes(key)))return 'preview_blueprint_alignment_no_progress';
 }
 
-export const previewReviewFormats=['bounded-thinking','decision-first','compact','original'] as const;
+export const previewReviewFormats=['story-evidence','bounded-thinking','decision-first','compact','original'] as const;
 export type PreviewReviewFormat=(typeof previewReviewFormats)[number];
 
 function previewReviewShell(part: ReturnType<typeof videoInput>['part'], input: PreviewReviewInput, format:PreviewReviewFormat) {
@@ -274,12 +275,17 @@ function previewReviewShell(part: ReturnType<typeof videoInput>['part'], input: 
   '\n先完成全部 coverage、continuity 和要求的全片判断，再检查 JSON 闭合。observed 与 reasoning 只写短句，指出当前判断所需的对象和位置，避免重述任务或复制一整段画面。相同承接证据可以引用同一实际区间。只保留足以支撑当前判断的证据，必须的单元、时间、引文和独立视觉证据仍逐项填写。':'');
   const claimInstruction=clean.speech_windows===undefined?'':('\n'+claimEvidenceInstruction+
     '\n每个 continuity 单元填 claims 数组，逐项写 {point_id,kind}，覆盖本单元每个问题，可为同题分列多项。若已有 approved_claims，逐条照录 quote、kind 和已指定的 anchor；纯教学建议可将 point_id 放在 teaching_only_points 数组，沿用教学判断。另从实际成片判断口播所指对象是否须在起声时已经可见，若是，新增 timing/speech_onset 判项，不能用蓝图的入点、存在或回指判词代替本次成片核对。时序题另填 anchor 为 source_entry 或 speech_onset。以口播起声为条件时，从 speech_windows 选本句候选，在所附实际视频连续播放候选前后，先听到原话，再看起声当下和随后。reported_word 是已绑定录音的词时标。sentence_candidate 仅为独立录音中唯一顺序匹配的句子候选，必须亲耳确认 opening 的开头，歧义待核。不要把后来出现、音轨排期或切点当起声。每个 speech_onset 项填 reference_index、onset_seconds（照录）、heard_quote（从起声开始听到的原词，重复开头须引到可区分为止）、start_seconds、end_seconds（连续观看范围）、at_onset、later（分别写实际画面）。起声附件是实际导出相邻采样点之间的每个原生帧，按行从左至右，onset_frame 指示实际起声所在帧。缺附件或分辨率不足留待核。source_entry 仅检查 source_entries 中与本句原片窗匹配的实际入点，填 start_seconds、end_seconds、at_entry；没有入点附件或看不清则待核。已有 earlier_playback 的回指须在原视频中核实各处，填写 earlier_observations 数组，每项给 output_seconds 和实际 observed；定位缺失待核。在当前教学 evidence 中给实际画面观察。不能确认原词、位置或画面精度，或缺所需声画，teaching 填 insufficient_evidence。');
-  const responseInstruction=format==='bounded-thinking'||format==='decision-first'?instruction+
+  // Previously reserved requests must still reconstruct their exact wire fingerprint.
+  const boundedThinking=format==='story-evidence'||format==='bounded-thinking';
+  const storyInstruction=format==='story-evidence'&&clean.claim_review
+    ?'\n'+claimEvidenceLimits+' 未预设的时点主张，heard_quote 已唯一引完整现行句时，只交一次。只听到开头或主张另有范围时，quote 指出实际主张。已有 approved_claims 的原句仍按原绑定。'
+    :'';
+  const responseInstruction=boundedThinking||format==='decision-first'?instruction+
     '\n使用紧凑 JSON，无 Markdown 或额外说明。先在每个判断中填 status，再写一句 reasoning，再给必要证据。observed 只写区分现象所需的一句话。承接只给最近的前后证据，删除重复举例。所有组、跨组和整片检查必须齐全。对于 not_supported，给实际成片时间、对象和可复核的内容差异。无法定位就填 insufficient_evidence。保持引文原样。':instruction;
   const shell = { contents: [{ role: 'user', parts: [
-    part, { text: responseInstruction + claimInstruction },
+    part, { text: responseInstruction + claimInstruction + storyInstruction },
   ] }], generationConfig: { maxOutputTokens: PREVIEW_REVIEW_MAX_OUTPUT_TOKENS, temperature: 0, responseMimeType: 'application/json',
-    ...(format==='bounded-thinking'?{thinkingConfig:{thinkingLevel:'LOW' as const}}:{}) } };
+    ...(boundedThinking?{thinkingConfig:{thinkingLevel:'LOW' as const}}:{}) } };
   for(const {base64,...criterion} of criteria??[])shell.contents[0].parts.push({text:JSON.stringify(criterion)},
     {inlineData:{mimeType:'image/jpeg',data:base64}} as typeof shell.contents[0]['parts'][number]);
   for(const entry of source_entries??[]){
@@ -292,7 +298,7 @@ function previewReviewShell(part: ReturnType<typeof videoInput>['part'], input: 
     shell.contents[0].parts.push({text:JSON.stringify({reference_index:window.reference_index,onset_seconds:window.onset_seconds,...frames})},
       {inlineData:{mimeType:'image/jpeg',data:base64}} as typeof shell.contents[0]['parts'][number]);
   }
-  return {shell,clean,instruction:responseInstruction + claimInstruction};
+  return {shell,clean,instruction:responseInstruction + claimInstruction + storyInstruction};
 }
 
 /** Pure bounded preflight without reading/base64-encoding the whole file or minting an unverified URL. */
@@ -423,15 +429,19 @@ export function evaluatePreviewTeachingJudgment(value: unknown, input: PreviewRe
         const anchor=input.speech_windows?.find(w=>w.reference_index===claim.reference_index&&w.onset_seconds===claim.onset_seconds);
         const ref=anchor&&input.reference_text[anchor.reference_index];
         const heard=text(claim.heard_quote)?normalize(claim.heard_quote):'';
-        const phraseWords=(value:string)=>value.normalize('NFC').toLowerCase().match(/[\p{L}\p{N}\p{M}]+/gu)??[];
         const words=text(claim.heard_quote)?phraseWords(claim.heard_quote):[];
         const referenceWords=ref?phraseWords(ref.text):[];
-        if(claim.anchor!=='speech_onset'||!anchor||!ref||!window||!heard||!words.length||!text(claim.quote)||!normalize(ref.text).includes(normalize(claim.quote))
+        // An independently discovered claim may be the entire heard sentence. Never infer a
+        // larger assertion from an opening phrase or replace a quote the reviewer actually supplied.
+        const wholeHeard=claim.quote===undefined && !frozen && ref && text(claim.heard_quote)
+          && narrationSentences(ref.text).includes(claim.heard_quote.trim());
+        const claimQuote=wholeHeard?claim.heard_quote:claim.quote;
+        if(claim.anchor!=='speech_onset'||!anchor||!ref||!window||!heard||!words.length||!text(claimQuote)||!normalize(ref.text).includes(normalize(claimQuote))
           ||(frozen?.line_narration&&ref.text!==frozen.line_narration)
           ||(expected.approved_narration?.length&&!expected.approved_narration.includes(ref.text))
           ||referenceWords.filter((_,index)=>words.every((word,i)=>referenceWords[index+i]===word)).length!==1
           ||!(anchor.basis==='reported_word'?words.every((w,i)=>referenceWords[anchor.word_index!+i]===w):words.every((w,i)=>phraseWords(anchor.opening)[i]===w))
-          ||(text(claim.quote)&&!phraseWords(claim.quote).some((_,i)=>words.every((w,j)=>phraseWords(claim.quote)[i+j]===w)))
+          ||!phraseWords(claimQuote).some((_,i)=>words.every((w,j)=>phraseWords(claimQuote)[i+j]===w))
           ||!anchor.native_strip
           ||!text(claim.at_onset)||!text(claim.later)
           ||!range(claim,input.duration_seconds)||claim.start_seconds<Math.max(window[0],ref.start_seconds)

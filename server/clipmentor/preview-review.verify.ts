@@ -233,6 +233,30 @@ console.log('Film origin: exact first-unit scope, empty/zero boundary markers, r
   const judge=(input:PreviewReviewInput,claims:unknown[])=>evaluatePreviewTeachingJudgment({coverage:[{point_id:'P',depiction:[receipt],teaching:finding}],
     continuity:[{unit_id:'U',point_ids:['P'],previous:[],current:[receipt],narrative:finding,teaching:finding,relation:'new_information',claims}]},input);
   assert.equal(judge(reviewed,[claim]).status,'pass');
+  const discovered={...reviewed,units:[{unit_id:'U',point_ids:['P'],output_range_seconds:[0,3] as [number,number]}]};
+  const heardOnly={...claim,quote:undefined,heard_quote:'Gelas jernih.'};
+  const newWire=buildPreviewReviewRequest(video,discovered);
+  const oldWire=buildPreviewReviewRequest(video,discovered,'bounded-thinking');
+  assert.notEqual(newWire.instruction_sha256,oldWire.instruction_sha256);
+  assert.match(newWire.body,/个人体感、画面演示与实测/);
+  assert.doesNotMatch(oldWire.body,/个人体感、画面演示与实测/);
+  assert.equal(buildPreviewReviewRequest(video,input,'bounded-thinking').request_sha256,built.request_sha256,
+    'historical unversioned tasks keep their original wire request');
+
+  assert.equal(judge(discovered,[heardOnly]).status,'pass','NIUMO: a uniquely heard whole sentence can identify its own unfrozen claim');
+  assert.equal(judge(discovered,[{...heardOnly,heard_quote:'Gelas'}]).status,'review_required','the first word cannot stand for the whole claim');
+  assert.equal(judge(discovered,[{...heardOnly,quote:'Gelas lama.'}]).status,'review_required','a conflicting explicit quote cannot use the fallback');
+  assert.equal(judge(reviewed,[heardOnly]).status,'review_required','exact approved quotes still have to be bound');
+  assert.equal(judge({...discovered,speech_windows:[]},[heardOnly]).status,'review_required','words alone cannot supply a missing clock');
+
+  const midWord={...discovered,reference_text:[{...reviewed.reference_text[0],text:'Selepas cut-off, gelas jernih.'}]};
+  assert.equal(judge(midWord,[{...claim,quote:'gelas jernih',heard_quote:'gelas jernih'}]).status,'pass',
+    'a timed phrase after a hyphenated word keeps the word index from the recorded subtitle');
+  assert.equal(judge({...midWord,speech_windows:[{...reviewed.speech_windows![0],basis:'sentence_candidate',opening:'Selepas cut-off, gelas jernih.'}]},
+    [{...claim,quote:'gelas jernih',heard_quote:'gelas jernih'}]).status,'review_required','the start of the sentence cannot stand for a later word');
+  assert.equal(judge({...discovered,reference_text:[{...reviewed.reference_text[0],text:'Gelas jernih. Gelas jernih.'}]},
+    [heardOnly]).status,'review_required','duplicate whole sentences cannot identify one occurrence');
+
   assert.equal(judge(reviewed,[{...claim,kind:'existence'}]).status,'review_required');
   assert.equal(judge(reviewed,[{...claim,onset_seconds:1}]).status,'review_required');
   assert.equal(judge(reviewed,[{...claim,reference_index:1}]).status,'review_required');

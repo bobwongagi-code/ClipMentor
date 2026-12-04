@@ -1,15 +1,13 @@
 import {createHash} from 'node:crypto';
 import {open} from 'node:fs/promises';
 import type {MediaAsset,Timeline} from '../../src/editor/types';
-import type {MinimaxSubtitleBinding} from '../../shared/voice-word-timing';
+import {voiceWordMatches, voiceWords as tokens, type MinimaxSubtitleBinding} from '../../shared/voice-word-timing';
 import {resolveUploadFile} from '../media-dir';
 import {voiceDigest} from '../plugins/voice-word-timing';
 
 type Row=Record<string,unknown>;
 const row=(v:unknown):v is Row=>!!v&&typeof v==='object'&&!Array.isArray(v);
 const hash=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
-const TOKEN=/[\p{L}\p{M}\p{N}]+(?:['’-][\p{L}\p{M}\p{N}]+)*|[^\s\p{P}]/gu;
-const tokens=(text:string)=>text.normalize('NFC').match(TOKEN)??[];
 const same=(a:string[],b:string[])=>a.length===b.length&&a.every((s,i)=>s===b[i]);
 type Word={index:number;text:string;start_seconds:number;end_seconds:number;start_frame:number;end_frame:number};
 type Unavailable={status:'unavailable'|'conflict';reason:string};
@@ -59,7 +57,7 @@ function normalizeProviderFragments(raw:unknown,text:string):unknown{
   const segment=text.slice(begin,end);
   if(!same(tokens(segment),tokens(entry.text)))fail('subtitle_segment_text_conflict');
   let fragmentIndex=0;
-  const words=Array.from(segment.matchAll(TOKEN)).map(match=>{
+  const words=Array.from(voiceWordMatches(segment)).map(match=>{
    const a=begin+match.index,b=a+match[0].length;
    while(fragmentIndex<fragments.length&&Number(fragments[fragmentIndex].word_end)<=a)fragmentIndex++;
    const parts:Row[]=[];
@@ -80,7 +78,7 @@ function wordTimes(raw:unknown,text:string,duration:number,fps:number):Word[]{
  // tokens accepts e.g. the last 'a' of 'lama' as the next word 'a'. Punctuation may
  // still be included in the supplier's span, so do not require exact lexical ends.
  const insideToken=new Set<number>();
- for(const match of text.matchAll(TOKEN))for(let i=match.index+1;i<match.index+match[0].length;i++)insideToken.add(i);
+ for(const match of voiceWordMatches(text))for(let i=match.index+1;i<match.index+match[0].length;i++)insideToken.add(i);
  let lastSegmentEnd=0,lastWordEnd=0;
  for(const entry of raw as unknown[]){
   if(!row(entry)||Object.keys(entry).some(k=>!['text','text_begin','text_end','time_begin','time_end','timestamped_words'].includes(k))
