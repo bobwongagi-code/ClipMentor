@@ -2,6 +2,8 @@
 
 ## 当前入口
 
+- 2026-12-04，Cottonday 同一候选 `v3-26bc733b` 从检查点 66 接续，工作台与本机独审均加载 `5f1ae15e`。一次正式独审复核两件事：三组的现行口播及交付要求均未作同类比较，三组画面均通过；U3 句首回指包装由本组 38 秒的已播镜头支持，捏边与正面形状由 43.03 秒当前画面支持，不能据此推断连续拆封。上次首次盲读、其余判项及整份工程冷读一致。第一次派发前本地脚本对 0 和 -0、未定义可选字段比较过严，未发出请求；改用工作台同一份序列化摘要核验后送审。检查点 74 停在发布前自检，未派发自检、重跑原片或开始制作。下一步可复用本次独审。[定点复审原判](/Users/wangbo5/.openchatcut/clipmentor-cottonday-7J5PJadQ/检查点66定点复核/复审原判-2b4c55e9-2a72-47bc-b3b1-e9cfdeacf355.json) · [检查点与调用差异](/Users/wangbo5/.openchatcut/clipmentor-cottonday-7J5PJadQ/检查点66定点复核/正式复核结果.json) · [工作台读回](/Users/wangbo5/.openchatcut/clipmentor-cottonday-7J5PJadQ/检查点66定点复核/工作台复核后状态.json)
+
 - 2026-12-04，成稿独审分开核对本句画面与外部比较。缺同类样本须指到本版口播或交付要求中作比较的原句。回指只可选本组在该句之前实际播过的镜头，当前动作仍需本行画面。用 Cottonday 检查点 66 的原判及反例复验，38 秒包装与 42.03–44.03 秒单片有各自的依据，原盲读与通过项保留。[离线复验](/Users/wangbo5/.openchatcut/clipmentor-cottonday-7J5PJadQ/检查点66定点复核/离线复验.json)
 
 - 2026-12-04，Cottonday 从检查点 57 接续。工作台实际加载 `62d8b7a9`。作者在 U1 两条原句中选择第二句，U2、U3 各绑定唯一行。冷读 `v3-26bc733b` 后，口播、画面及原选题均与上版一致。本版完成首次盲读和带 12 帧的成稿独审。整片主次、三组教学与口播原判均为 ok；三组画面缺同类比较，第 3 组本行引用未覆盖句首的包装（约 38 秒），仍为待核。任务停在检查点 66，工作台提供本版审片板，暂不能确认制作。原连续观察按同一请求号读回仍为空，未重发。分开核对本片画面是否支持、同类比较是否有据和本行引用是否齐全。[正式绑定与冷读](/Users/wangbo5/.openchatcut/clipmentor-cottonday-7J5PJadQ/检查点57接续/正式绑定与冷读.json) · [独审原判](/Users/wangbo5/.openchatcut/clipmentor-cottonday-7J5PJadQ/检查点57接续/独审原判-bb1cd6e9-8594-4570-a652-28194302dd48.json) · [工作台人审入口](/Users/wangbo5/.openchatcut/clipmentor-cottonday-7J5PJadQ/检查点57接续/工作台人审入口.json)
