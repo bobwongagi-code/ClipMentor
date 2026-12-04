@@ -4,6 +4,8 @@
 
 - 2026-12-04，[Green Makes 修改版两问答卷与五组判读](CLIPMENTOR_R20_FIRST_VIEW_RUN.md#修改版两问答卷--bd-与模型共同参与)。用户确认新版答卷来自 BD 结合模型。五组核心选择在答卷中均有对应，G2 的亮货时机被理解，但被读成与 G1 重复的建议。内部编辑反馈已登记；两版真人首看数分别按各自来源计算。本轮没有修改影片。
 
+- 2026-12-04，新工程前清理。只剩一个本地分支 `main` 和一个 worktree。28 个旧实验脚本和 14 份隔离测试工具已归档，删除前后逐文件恢复核对通过；另清了 16 个 Vite 临时目录和网页生成物。Green Makes 修改版首看包与独立 MP4 均匹配发布摘要；旧工作台临时导出地址在清理前后均返回 404，看片请用[首看包](/Users/wangbo5/.openchatcut/clipmentor-r20-first-view.6WTDebq9/Tontonan.zip)。[清理清单与恢复说明](/Users/wangbo5/.openchatcut/clipmentor-preproject-cleanup.oTlJ6OZe/恢复说明.md)
+
 - 2026-12-04，[Green Makes r20 局部改剪台账与真人首看包](CLIPMENTOR_R20_FIRST_VIEW_RUN.md)。隔离修订 v3-b495acc3 只改 G1 讲解、短标、字幕及 G2 第二句。保留确认版镜头时长，用配音停顿对齐手测，避免后面几组越出原计划。影片原速播放到结束。首次观看者的原话尚待回收，先不要给观看者看评分表。
 
 - 2026-12-04，[Green Makes 首剪教学验收与局部修订冻结方案](CLIPMENTOR_R20_FIRST_VIEW_PLAN.md)。首看中第 1 组顺序倒置，第 2 组只留下推荐故事。引用片头先核对实际配音；旧候选的问句未进入首剪。下版只动第 1 组声画与字幕和第 2 组第二句，另请陌生马来语听者看一次。当前交付为方案，真人复测待执行。
