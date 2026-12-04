@@ -457,6 +457,13 @@ try{
    const filmOnly={...original,whole_film:{...whole,status:'ok' as const,affected_unit_ids:[]}};
    const filmOnlyScope=createTeachingRepairScope(panel,'old','criteria','blueprint',filmOnly,'selection',[],[]);
    assert.ok(filmOnlyScope.balance);assert.deepEqual(filmOnlyScope.reviewUnits,[]);
+   const selectionSource={...source,creatorWorksheet:{...source.creatorWorksheet!,groups:source.creatorWorksheet?.groups??[],questions:{balance:'主次'}}} as typeof source;
+   const scopedSource=reviewTargetSource(selectionSource,repair);
+   const answer={status:'ok',answer:'穿衣顾虑定位是主讲，辨认实物是简短辅助。'};
+   const payload={units:[],whole_film:{...whole,status:'ok',affected_unit_ids:[]},creator_checks:{groups:[],film:{balance:answer}}};
+   const read=(film:unknown)=>mergeTargetReview({...payload,creator_checks:{groups:[],film}},selectionSource,scopedSource,repair,0);
+   assert.deepEqual(read({balance:answer}),read([{question:'balance',...answer}]));
+   assert.throws(()=>read({balance:answer,opening:answer}));assert.throws(()=>read({balance:{...answer,question:'opening'}}));
   }
   {
    // A film-level observation may cite one specific line already rejected by the reader.
