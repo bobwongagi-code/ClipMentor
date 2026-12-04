@@ -1,7 +1,7 @@
 import {publicEndingSpeechPending} from './blueprint-review-board-ending';
 import {stageCuePalette,originalPhaseLabel} from '../../src/clipmentor/blueprint-picture-notices';
 import {inspectReviewReplay} from './blueprint-review-board-human-context';
-import {displayCopy,endingLabel,replayScript,embeddedOpinionsScript,excerptHtml,excerptScript} from './blueprint-review-board-controls';
+import {reviewPositionLabels,displayCopy,endingLabel,replayScript,embeddedOpinionsScript,excerptHtml,excerptScript} from './blueprint-review-board-controls';
 import {groupOpinionField,standaloneOpinionsFooter,standaloneOpinionsScript} from './blueprint-review-board-opinions';
 import type {maintenanceReviewBoardPage} from './blueprint-review-board-maintenance';
 import type {ReviewBoardRow} from './blueprint-review-board';
@@ -148,8 +148,9 @@ export const humanReviewBoardPage:typeof maintenanceReviewBoardPage=(board,data,
  const sections=groups.map((id,index)=>{
   const selection=saved?.units?.find(unit=>unit.unit_id===id)?.teaching_selection;
   const goal=generation?.teachingGoals?.get(id);
-  const lesson=displayCopy(goal?.takeaway??selection?.first_glance);
-  const decision=displayCopy(goal?.decision??selection?.decision)||displayCopy(data.selectedPlans.find(item=>item.unit.unit_id===id)?.unit.intent_zh);
+  const labels=reviewPositionLabels(body,groups,id);
+  const lesson=displayCopy(goal?.takeaway??selection?.first_glance,labels);
+  const decision=displayCopy(goal?.decision??selection?.decision,labels)||displayCopy(data.selectedPlans.find(item=>item.unit.unit_id===id)?.unit.intent_zh,labels);
   return `<section class="group" data-card="group-${index+1}"><h2><span>第${index+1}组 · 教什么</span>${esc(decision||lesson)}</h2>${lesson&&decision&&lesson!==decision?`<p class="gain">${esc(lesson)}</p>`:''}${id===excerpt?excerptHtml:''}${playback(body.filter(row=>row.unit_id===id))}${groupOpinionField(id,index,embedded)}</section>`;
  }).join('');
  const frames=(row:ReviewBoardRow,label:string)=>`<div class="provided">${row.frames.map((frame,index)=>{

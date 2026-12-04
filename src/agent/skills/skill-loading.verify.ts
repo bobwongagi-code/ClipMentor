@@ -190,6 +190,12 @@ try {
       lib: { entry: join(root, 'src/agent/skills/plugin-skills.ts'), formats: ['es'], fileName: () => 'skills.mjs' },
     } });
     const built = await import(pathToFileURL(join(dist, 'skills.mjs')).href);
+    const sharedFile = 'references/short-form-selection.md';
+    const selection = await readFile(new URL(`./long-video-to-shorts/${sharedFile}`, import.meta.url), 'utf8');
+    for (const skill of ['long-video-to-shorts', 'multi-clips-to-reels']) {
+      assert(built.getPluginSkill(skill).files.includes(sharedFile));
+      assert.equal(built.readPluginSkillFile(skill, sharedFile), selection);
+    }
     const installed = built.getPluginSkill('clipmentor');
     assert(installed);
     for (const slug of affectedSkills) {

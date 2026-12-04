@@ -11,6 +11,8 @@ import {
   describeDevCheckout,
 } from './dev-profile.mjs';
 
+import { isClipMentorRemote, mainlineStatus } from './mainline.mjs';
+
 const UUID_A = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
 const UUID_B = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
 const fixture = await mkdtemp(join(tmpdir(), 'openchatcut-dev-profile-'));
@@ -45,6 +47,15 @@ try {
   await writeFile(join(source, 'code.txt'), 'first');
   git('add', 'code.txt');
   git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--no-gpg-sign', '-qm', 'fixture');
+  git('branch', '-M', 'main');
+  assert(isClipMentorRemote('git@github.com:bobwongagi-code/ClipMentor.git'));
+  assert(!isClipMentorRemote('https://github.com/0xsline/OpenChatCut.git'));
+  git('remote', 'add', 'rootify', 'https://github.com/bobwongagi-code/ClipMentor.git');
+  git('remote', 'set-url', '--push', 'rootify', 'https://github.com/0xsline/OpenChatCut.git');
+  assert.throws(() => mainlineStatus(source), /rootify repository URL/);
+  git('checkout', '--quiet', '--detach');
+  assert.throws(() => mainlineStatus(source), /checkout holding main/);
+  git('checkout', '--quiet', 'main');
   assert.deepEqual(await describeDevCheckout(source), { repoRoot: source, commit: git('rev-parse', 'HEAD'), dirty: false });
   await writeFile(join(source, 'untracked-source.txt'), 'new');
   assert.equal((await describeDevCheckout(source)).dirty, true, 'untracked source must not be reported as a clean committed version');

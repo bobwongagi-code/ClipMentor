@@ -168,15 +168,6 @@ Any time you're about to edit shader `asset.properties`, applied effect/transiti
 
 It reinforces that shader `properties` is an array, but the allowed shader property types are only `number`, `boolean`, `color`, `select`, and `vec2`. Motion Graphic properties are also arrays, but use a different type set.
 
-## Parameters
-
-| Param               | Description                                                                                                                                                    | Default |
-| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
-| `type`              | `"effect"` or `"transition"` (req'd)                                                                                                                           | —       |
-| `prompt`            | Description of the shader (req'd)                                                                                                                              | —       |
-| `name`              | Asset name shown in library                                                                                                                                    | —       |
-| `referenceAssetIds` | Asset ids. Image id → model LOOKS AT it for visual inspiration. Effect/transition id → reuse its code as style anchor (≤1 per submit, kind must match `type`). | —       |
-
 ## Output
 
 Returns `{ success, job: { jobId, status }, manage: { status, wait, watch } }`.

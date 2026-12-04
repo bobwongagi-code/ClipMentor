@@ -3,6 +3,10 @@ export type ExportResolution = keyof typeof EXPORT_RESOLUTIONS;
 
 export const EXPORT_FPS_OPTIONS = [24, 25, 30, 50, 60] as const;
 
+export function isExportFps(value: unknown): value is typeof EXPORT_FPS_OPTIONS[number] {
+  return typeof value === 'number' && EXPORT_FPS_OPTIONS.some(fps => fps === value);
+}
+
 interface ExportDimensions {
   width: number;
   height: number;

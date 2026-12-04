@@ -1,3 +1,4 @@
+import {referenceSource} from '../../src/agent/skills/shared-reference';
 import {creatorExemplarCards,creatorExemplars,legacyCreatorExamples} from './creator-exemplar-cards';
 import {sourceFrameSeekMs}from'../../shared/source-frame-seek';
 import {voiceAssetProvenance} from '../../shared/voice-word-timing';
@@ -357,7 +358,7 @@ export async function openHeadlessEditor(options:HeadlessOptions) {
   const card=name==='clipmentor'?creatorExemplarCards.find(entry=>entry.file===file):undefined;
   if(card)return JSON.stringify({title:card.title,entries:card.entries.filter(entry=>legacyCreatorExamples.has(entry.id)).map(({id,payoff,why,mistake,limit})=>({id,payoff,why,mistake,limit}))},null,2)+'\n';
   if(!/^[a-z0-9_-]+$/.test(name)||!/^([a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_.-]+\.md$/.test(file)||file.includes('..'))throw new Error('Unsupported skill file');
-  return readFile(new URL(`../../src/agent/skills/${name}/${file}`,import.meta.url),'utf8');
+  return readFile(new URL(`../../src/agent/skills/${referenceSource(name,file)}/${file}`,import.meta.url),'utf8');
  }
  async function loadSkillTool(args:Record<string,unknown>){
   const name=String(args.name);

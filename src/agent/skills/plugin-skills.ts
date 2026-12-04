@@ -4,6 +4,7 @@
 // Architecture:
 // progressive disclosure. A deterministic, bounded index sits in the system
 // prompt when tools are available; full SKILL.md bodies load through load_skill.
+import { selectionAlias, selectionReference, selectionSource } from './shared-reference';
 import { parseSkillFrontmatter, type SkillFront } from './skill-frontmatter';
 
 // Vite raw-imports every file under skills/ (SKILL.md + references/examples/scripts).
@@ -14,6 +15,9 @@ const RAW = (typeof import.meta.env === 'undefined'
       import: 'default',
       eager: true,
     })) as Record<string, string>;
+
+const sharedSelection = RAW[`./${selectionSource}/${selectionReference}`];
+if (sharedSelection !== undefined) RAW[`./${selectionAlias}/${selectionReference}`] = sharedSelection;
 
 export interface SkillFile extends SkillFront {
   slug: string;

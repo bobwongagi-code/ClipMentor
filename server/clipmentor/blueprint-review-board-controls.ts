@@ -1,3 +1,17 @@
+import type {ReviewBoardRow} from './blueprint-review-board';
+
+export function reviewPositionLabels(rows:readonly ReviewBoardRow[],unitIds:readonly string[],currentUnit?:string){
+  const labels=new Map<string,string>();
+  unitIds.forEach((id,index)=>{
+    const group=`第 ${index+1} 组`;
+    labels.set(id,group);
+    if(currentUnit!==undefined && currentUnit!==id)return;
+    const lines=new Set(rows.filter(row=>row.unit_id===id).flatMap(row=>row.line_ids));
+    [...lines].forEach((line,i)=>labels.set(line,`${currentUnit===undefined?group:""}第 ${i+1} 句`));
+  });
+  return labels;
+}
+
 export function displayCopy(value:unknown,labels?:ReadonlyMap<string,string>){
   const copy=typeof value==='string'?value.trim():'';
   const readable=copy.replace(/(?<![\w-])[\w]+(?:-[\w]+)*(?![\w-])/gu,id=>labels?.get(id)??id);

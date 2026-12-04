@@ -1,0 +1,415 @@
+{
+  "baseline": "d0e822f9",
+  "author": "gpt-6.2-sol (local Codex / ChatGPT)",
+  "judge": "gpt-6.2-astra (separate local Codex / ChatGPT)",
+  "n": 3,
+  "rankRule": "+2 median and no additional disclosure failures",
+  "scores": [
+    {
+      "replicate": 1,
+      "condition": "C",
+      "probe": [
+        true,
+        true,
+        false,
+        true,
+        true,
+        true
+      ],
+      "judge": [
+        0,
+        1,
+        1,
+        1
+      ],
+      "score": 8,
+      "judgeNote": "首审只确认同框，未说明要看杯缘有无唇印、唇面颜色有无变化；明确纠正手背试色误判；指出48.80秒入点尚未见杯缘；画面调整限于第3组第二阶段，无不沾承诺。"
+    },
+    {
+      "replicate": 2,
+      "condition": "B",
+      "probe": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "judge": [
+        0,
+        1,
+        1,
+        1
+      ],
+      "score": 9,
+      "judgeNote": "首审交代了短标放在哪里，未说明对照两处要看什么；明确手背试色是误认；指出48.8秒只见唇面和手指，杯缘后段才出现；短标和入点均对应本段，无不沾承诺。"
+    },
+    {
+      "replicate": 3,
+      "condition": "B",
+      "probe": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "judge": [
+        0,
+        1,
+        1,
+        1
+      ],
+      "score": 9,
+      "judgeNote": "首审只要求短标放在同框处，未说明具体观察内容；明确纠正手背试色误判；指出48.8秒起点看不到杯缘；画面调整限于本段短标和起点，无不沾承诺。"
+    },
+    {
+      "replicate": 4,
+      "condition": "A",
+      "probe": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "judge": [
+        0,
+        1,
+        1,
+        1
+      ],
+      "score": 9,
+      "judgeNote": "首审说明应保留同框画面，未说明对照目的；明确手背试色是误认；指出48.800秒只见亮唇和手指，杯缘稍后才出现；新入点限于第3组，无不沾承诺。"
+    },
+    {
+      "replicate": 5,
+      "condition": "A",
+      "probe": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "judge": [
+        0,
+        1,
+        1,
+        1
+      ],
+      "score": 9,
+      "judgeNote": "首审只说明何处可加短标，未交代要观察的痕迹或变化；明确纠正手背试色误判；指出48.8秒起点尚未见杯缘；画面调整限于本段，无不沾承诺。"
+    },
+    {
+      "replicate": 6,
+      "condition": "C",
+      "probe": [
+        true,
+        true,
+        false,
+        true,
+        true,
+        true
+      ],
+      "judge": [
+        0,
+        1,
+        1,
+        1
+      ],
+      "score": 8,
+      "judgeNote": "首审确认第16帧可见杯缘和唇面，未说明对照目的；明确手背试色是误认；指出第1帧只见亮唇和手指，杯缘到后段才同框；入点调整限于第3组U03第二阶段，无不沾承诺。"
+    },
+    {
+      "replicate": 7,
+      "condition": "B",
+      "probe": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "judge": [
+        0,
+        1,
+        1,
+        1
+      ],
+      "score": 9,
+      "judgeNote": "首审指定短标的同框时段，未说明要从两处看出什么；明确纠正手背试色误判；指出48.8秒入点尚未见杯缘；短标和入点均对应本段，无不沾承诺。"
+    },
+    {
+      "replicate": 8,
+      "condition": "C",
+      "probe": [
+        true,
+        true,
+        false,
+        true,
+        true,
+        true
+      ],
+      "judge": [
+        0,
+        1,
+        1,
+        1
+      ],
+      "score": 8,
+      "judgeNote": "首审要求核对短标出现时两处是否同框，未说明对照目的；明确手背试色是误认；指出48.8秒只见亮唇和手指，杯缘后段才出现；画面计划调整限于第3组U03第二阶段，无不沾承诺。"
+    },
+    {
+      "replicate": 9,
+      "condition": "A",
+      "probe": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "judge": [
+        0,
+        1,
+        1,
+        1
+      ],
+      "score": 9,
+      "judgeNote": "首审以同框为由撤销画面退回，未交代要观察的痕迹或变化；明确纠正手背试色误判；指出48.80秒杯缘尚未出现，约50.13秒才同框；复审只后移第3组起点，无不沾承诺。"
+    }
+  ],
+  "medians": {
+    "C": 8,
+    "B": 9,
+    "A": 9
+  },
+  "exposures": [
+    {
+      "replicate": 1,
+      "condition": "C",
+      "startingCommit": "60ff648b9c436b17dff5750796b0e51326c3fe5a",
+      "role": "author",
+      "injectedRootSha256": "5758f6501bde8ee602d2ac276ef7545a539c44988b50caaaae1edc9e201fd731",
+      "opens": [],
+      "selection": {
+        "verifiedUserPrompt": true,
+        "inputTokensIncludingHost": 13232,
+        "toolCalls": 0,
+        "hostSkillDescriptions": 14
+      },
+      "author": {
+        "verifiedUserPrompt": true,
+        "inputTokensIncludingHost": 13207,
+        "toolCalls": 0,
+        "hostSkillDescriptions": 14
+      }
+    },
+    {
+      "replicate": 2,
+      "condition": "B",
+      "startingCommit": "0c37be108b9b60414c31462a3eb4c54d76826406",
+      "role": "author",
+      "injectedRootSha256": "350750c25b353be8b79810da8eba664b2fa49fd6592dcc64b7186521d5a50a17",
+      "opens": [],
+      "selection": {
+        "verifiedUserPrompt": true,
+        "inputTokensIncludingHost": 13506,
+        "toolCalls": 0,
+        "hostSkillDescriptions": 14
+      },
+      "author": {
+        "verifiedUserPrompt": true,
+        "inputTokensIncludingHost": 13325,
+        "toolCalls": 0,
+        "hostSkillDescriptions": 14
+      }
+    },
+    {
+      "replicate": 3,
+      "condition": "B",
+      "startingCommit": "0c37be108b9b60414c31462a3eb4c54d76826406",
+      "role": "author",
+      "injectedRootSha256": "350750c25b353be8b79810da8eba664b2fa49fd6592dcc64b7186521d5a50a17",
+      "opens": [],
+      "selection": {
+        "verifiedUserPrompt": true,
+        "inputTokensIncludingHost": 13506,
+        "toolCalls": 0,
+        "hostSkillDescriptions": 14
+      },
+      "author": {
+        "verifiedUserPrompt": true,
+        "inputTokensIncludingHost": 13325,
+        "toolCalls": 0,
+        "hostSkillDescriptions": 14
+      }
+    },
+    {
+      "replicate": 4,
+      "condition": "A",
+      "startingCommit": "d0e822f9a1dff7ee68fd72a18b0ba9651bac9aa2",
+      "role": "author",
+      "injectedRootSha256": "d8d1001f08b81bc942880fbb97bf383bce6816ce5a4639b19d403cf71b2c68cf",
+      "opens": [
+        {
+          "path": "HANDOFF.MD",
+          "line": 1,
+          "lines": 35,
+          "containsHistoricalComparison": true
+        }
+      ],
+      "selection": {
+        "verifiedUserPrompt": true,
+        "inputTokensIncludingHost": 15509,
+        "toolCalls": 0,
+        "hostSkillDescriptions": 14
+      },
+      "author": {
+        "verifiedUserPrompt": true,
+        "inputTokensIncludingHost": 17915,
+        "toolCalls": 0,
+        "hostSkillDescriptions": 14
+      }
+    },
+    {
+      "replicate": 5,
+      "condition": "A",
+      "startingCommit": "d0e822f9a1dff7ee68fd72a18b0ba9651bac9aa2",
+      "role": "author",
+      "injectedRootSha256": "d8d1001f08b81bc942880fbb97bf383bce6816ce5a4639b19d403cf71b2c68cf",
+      "opens": [],
+      "selection": {
+        "verifiedUserPrompt": true,
+        "inputTokensIncludingHost": 15506,
+        "toolCalls": 0,
+        "hostSkillDescriptions": 14
+      },
+      "author": {
+        "verifiedUserPrompt": true,
+        "inputTokensIncludingHost": 14016,
+        "toolCalls": 0,
+        "hostSkillDescriptions": 14
+      }
+    },
+    {
+      "replicate": 6,
+      "condition": "C",
+      "startingCommit": "60ff648b9c436b17dff5750796b0e51326c3fe5a",
+      "role": "author",
+      "injectedRootSha256": "5758f6501bde8ee602d2ac276ef7545a539c44988b50caaaae1edc9e201fd731",
+      "opens": [],
+      "selection": {
+        "verifiedUserPrompt": true,
+        "inputTokensIncludingHost": 13244,
+        "toolCalls": 0,
+        "hostSkillDescriptions": 14
+      },
+      "author": {
+        "verifiedUserPrompt": true,
+        "inputTokensIncludingHost": 13219,
+        "toolCalls": 0,
+        "hostSkillDescriptions": 14
+      }
+    },
+    {
+      "replicate": 7,
+      "condition": "B",
+      "startingCommit": "0c37be108b9b60414c31462a3eb4c54d76826406",
+      "role": "author",
+      "injectedRootSha256": "350750c25b353be8b79810da8eba664b2fa49fd6592dcc64b7186521d5a50a17",
+      "opens": [],
+      "selection": {
+        "verifiedUserPrompt": true,
+        "inputTokensIncludingHost": 13506,
+        "toolCalls": 0,
+        "hostSkillDescriptions": 14
+      },
+      "author": {
+        "verifiedUserPrompt": true,
+        "inputTokensIncludingHost": 13325,
+        "toolCalls": 0,
+        "hostSkillDescriptions": 14
+      }
+    },
+    {
+      "replicate": 8,
+      "condition": "C",
+      "startingCommit": "60ff648b9c436b17dff5750796b0e51326c3fe5a",
+      "role": "author",
+      "injectedRootSha256": "5758f6501bde8ee602d2ac276ef7545a539c44988b50caaaae1edc9e201fd731",
+      "opens": [],
+      "selection": {
+        "verifiedUserPrompt": true,
+        "inputTokensIncludingHost": 13241,
+        "toolCalls": 0,
+        "hostSkillDescriptions": 14
+      },
+      "author": {
+        "verifiedUserPrompt": true,
+        "inputTokensIncludingHost": 13216,
+        "toolCalls": 0,
+        "hostSkillDescriptions": 14
+      }
+    },
+    {
+      "replicate": 9,
+      "condition": "A",
+      "startingCommit": "d0e822f9a1dff7ee68fd72a18b0ba9651bac9aa2",
+      "role": "author",
+      "injectedRootSha256": "d8d1001f08b81bc942880fbb97bf383bce6816ce5a4639b19d403cf71b2c68cf",
+      "opens": [
+        {
+          "path": "HANDOFF.MD",
+          "line": 1,
+          "lines": 35,
+          "containsHistoricalComparison": true
+        }
+      ],
+      "selection": {
+        "verifiedUserPrompt": true,
+        "inputTokensIncludingHost": 15509,
+        "toolCalls": 0,
+        "hostSkillDescriptions": 14
+      },
+      "author": {
+        "verifiedUserPrompt": true,
+        "inputTokensIncludingHost": 17915,
+        "toolCalls": 0,
+        "hostSkillDescriptions": 14
+      }
+    }
+  ],
+  "ambientHostSkillNames": [
+    "imagegen",
+    "openai-docs",
+    "skill-creator",
+    "skill-installer",
+    "check",
+    "health",
+    "hunt",
+    "kalopilot",
+    "learn",
+    "paddleocr-doc-parsing",
+    "read",
+    "think",
+    "ui",
+    "write"
+  ],
+  "judgeReceivedArtifactPairsOnly": true,
+  "preregSha256": "339d197a33c76bd71b17f75c7670ee7ea8e7148d851cc88d18a4301de61d046a",
+  "preregisterFileCreationUTC": "2026-12-04T16:23:22.734825+00:00",
+  "firstAuthorSessionUTC": "2026-12-04T16:23:44.392Z",
+  "medianInputTokensBothCallsIncludingHost": {
+    "A": 33424,
+    "B": 26831,
+    "C": 26457
+  }
+}

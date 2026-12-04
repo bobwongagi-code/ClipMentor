@@ -1,3 +1,4 @@
+import { isExportFps } from '../export/mediaSettings';
 import { materializeTimelineExport } from '../export/materializeBlobMedia';
 import type { ProjectDoc, TimelineState } from '../editor/types';
 
@@ -52,7 +53,7 @@ export function applyExportGeometry(
     const width = Math.max(2, Math.round(height * aspect / 2) * 2); // even
     next = { ...next, width, height };
   }
-  if (typeof opts.fps === 'number' && [24, 25, 30, 50, 60].includes(opts.fps)) {
+  if (isExportFps(opts.fps)) {
     next = { ...next, fps: opts.fps };
   }
   return next;

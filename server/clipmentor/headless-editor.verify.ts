@@ -27,6 +27,11 @@ try{
   persistence,browserConnected:()=>false,fetch:transport,effect};
  await assert.rejects(openHeadlessEditor({...opts,browserConnected:()=>true}),/busy_browser/);
  const editor=await openHeadlessEditor(opts),item=editor.getDoc().timelines[0].items[0];
+ const selectionFile='references/short-form-selection.md';
+ const selection=await editor.loadSkill('long-video-to-shorts',selectionFile);
+ assert(selection.trim());
+ const oldAddress=await editor.loadSkillTool({name:'multi-clips-to-reels',file:selectionFile});
+ assert.equal((oldAddress as {contents:Record<string,string>}).contents[selectionFile],selection);
  const page=await editor.loadSkillTool({name:'clipmentor',file:'SKILL.md',offset:0,limit:40});assert.equal((page as {nextOffset:number}).nextOffset,40);
  await assert.rejects(editor.loadSkillTool({name:'clipmentor',file:'../SKILL.md'}));
  const beforeSkillReads=JSON.stringify(editor.getDoc());

@@ -1,3 +1,4 @@
+import { EXPORT_FPS_OPTIONS } from '../../export/mediaSettings';
 import type { AgentToolSchema } from '../tool-schema';
 import { MINIMAX_LANGUAGE_BOOSTS } from '../../../shared/media-provider-params';
 
@@ -233,7 +234,8 @@ export const GENERATE_TOOL_SCHEMAS: AgentToolSchema[] = [
         name: { type: 'string', description: 'Download filename.' },
         fps: {
           type: 'number',
-          description: 'Video output fps: 24|25|30|50|60. Omit to match timeline. Frame counts stay; real duration scales.',
+          enum: [...EXPORT_FPS_OPTIONS],
+          description: 'Omit to match timeline fps. Frame counts stay; real duration scales.',
         },
         resolution: {
           type: 'string',

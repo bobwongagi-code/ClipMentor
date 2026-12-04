@@ -375,32 +375,6 @@ submit_sound({
 - Include context: "Footsteps on wooden floor in an empty room"
 - Specify style: "Cinematic whoosh" or "8-bit game sound"
 
-## Parameters
-
-### TTS
-
-| Field | Description | Notes |
-| --- | --- | --- |
-| `provider` | `doubao`, `elevenlabs`, `minimax`, `inworld`, `fishaudio`, `speechify`, `openai`, `gemini`, `mistral`, or `cartesia` | Required; configured choices only |
-| `text` | Text to synthesize | Required |
-| `voiceId` | Concrete provider-specific voice ID | Required except MiniMax timbre mix |
-| `modelId` | Provider model override | ElevenLabs, Inworld, Fish Audio, Speechify, OpenAI, Gemini, Mistral, Cartesia |
-| `speed` | Speech speed | ElevenLabs, MiniMax, OpenAI, Cartesia |
-| `languageCode` | Language hint/code | ElevenLabs, Cartesia |
-| `outputFormat` | Provider-supported output format | ElevenLabs, OpenAI, Gemini, Mistral, Cartesia |
-| `instructions` | Natural-language delivery direction | OpenAI, Gemini |
-| `speedRatio` | Speech speed | Doubao only |
-| `name` | Media-pool asset name | Optional |
-
-### Sound Effects
-
-| Field             | Description       | Notes          |
-| ----------------- | ----------------- | -------------- |
-| `prompt`          | Sound description | Required       |
-| `durationSeconds` | Duration          | 0.5-22 seconds |
-| `promptInfluence` | Prompt adherence  | 0-1            |
-| `name`            | Asset name        | Optional       |
-
 ## Voices
 
 Use the `submit_voice` `voiceId` guide and

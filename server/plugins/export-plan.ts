@@ -6,6 +6,7 @@ import { runProjectMigrations } from '../../src/persist/migrations/index.ts';
 import { normalizeFrameRange } from '../../src/export/range.ts';
 import {
   EXPORT_FPS_OPTIONS,
+  isExportFps,
   EXPORT_RESOLUTIONS,
   exportScale,
   type ExportResolution,
@@ -79,8 +80,9 @@ export function validateVideoParams(
   }
   if (body?.fps !== undefined) {
     if (format !== 'video') throw new ExportRequestError('fps applies to video exports only');
-    if (typeof body.fps !== 'number' || !(EXPORT_FPS_OPTIONS as readonly number[]).includes(body.fps)) {
-      throw new ExportRequestError('fps must be 24, 25, 30, 50, or 60');
+    if (!isExportFps(body.fps)) {
+      const allowed = new Intl.ListFormat('en', { type: 'disjunction' }).format(EXPORT_FPS_OPTIONS.map(String));
+      throw new ExportRequestError(`fps must be ${allowed}`);
     }
   }
   if (body?.videoBitrate !== undefined) {

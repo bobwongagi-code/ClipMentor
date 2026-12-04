@@ -1,3 +1,4 @@
+import { EXPORT_FPS_OPTIONS, isExportFps } from '../../export/mediaSettings';
 import type { AgentContext } from '../context';
 import { committedAgentExportBlock } from '../../export/agentExportCheckpoint';
 import type { MediaAsset, ProjectDoc, Timeline, TimelineState } from '../../editor/types';
@@ -306,7 +307,7 @@ async function exportSubtitles(args: GenerateArgs, state: TimelineState): Promis
 
 async function exportMedia(args: GenerateArgs, target: ExportTarget, format: 'audio' | 'video'): Promise<unknown> {
   const fps = typeof args.fps === 'number' ? args.fps : undefined;
-  if (fps != null && ![24, 25, 30, 50, 60].includes(fps)) throw new Error('fps must be one of 24, 25, 30, 50, 60');
+  if (fps != null && !isExportFps(fps)) throw new Error(`fps must be one of ${EXPORT_FPS_OPTIONS.join(', ')}`);
   const resolution = args.resolution === '480p' || args.resolution === '720p' || args.resolution === '1080p' ? args.resolution : undefined;
   const input: SubmitMediaExportArgs = {
     format, codec: args.codec as SubmitMediaExportArgs['codec'], name: typeof args.name === 'string' ? args.name : undefined,

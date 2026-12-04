@@ -1,3 +1,5 @@
+import { GENERATE_TOOL_SCHEMAS } from './generate-schemas';
+import { EXPORT_FPS_OPTIONS, isExportFps } from '../../export/mediaSettings';
 // Runnable contract check: `npx tsx src/agent/export-tools.check.ts`.
 // fetch is stubbed — this NEVER touches the network or the dev server.
 import { CURRENT_PROJECT_VERSION } from '../../../shared/project-version';
@@ -285,6 +287,12 @@ assert.ok(!('ok' in missing), 'a transport error should not claim ok:true');
   const submitSchema = EXPORT_TOOL_SCHEMAS.find((t) => t.name === 'submit_render_job')!;
   const submitProperties = (submitSchema.input_schema as { properties: Record<string, unknown> }).properties;
   assert.ok('saveToMediaPool' in submitProperties, 'submit_render_job can retain a derived asset in My Media');
+  for (const tool of [submitSchema, GENERATE_TOOL_SCHEMAS.find(t => t.name === 'submit_export')!]) {
+    const fps = tool.input_schema.properties?.fps as { enum: number[] };
+    assert.deepEqual(fps.enum, [...EXPORT_FPS_OPTIONS]);
+    assert(fps.enum.every(isExportFps));
+  }
+  for (const invalid of [23.976, 29, '30', null]) assert.equal(isExportFps(invalid), false);
   const schema = EXPORT_TOOL_SCHEMAS.find((t) => t.name === 'track_export')!;
   const s = schema.input_schema as { required?: string[]; properties: Record<string, unknown> };
   assert.deepStrictEqual(s.required, ['action'], 'track_export requires only action (NOT renderId)');

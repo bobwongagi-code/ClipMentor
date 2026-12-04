@@ -1,4 +1,4 @@
-import {displayCopy,endingLabel,replayScript,embeddedOpinionsScript as opinionsScript,excerptHtml,excerptScript} from './blueprint-review-board-controls';
+import {reviewPositionLabels,displayCopy,endingLabel,replayScript,embeddedOpinionsScript as opinionsScript,excerptHtml,excerptScript} from './blueprint-review-board-controls';
 import {teachingVisualWindows} from '../../src/clipmentor/teaching-source-evidence';
 import {isClipMentorAnalysis} from '../../src/clipmentor/analysis';
 import {groupTeachingLayers,teachingLayerOrder} from '../../src/clipmentor/teaching-layers';
@@ -38,13 +38,7 @@ function independentReviewSummary({judgment,frames,pendingPictures=[],firstReadi
  const review=obj(judgment);
  const whole=obj(review.whole_film),worksheet=obj(review.creator_checks);
  const verdict=(status:unknown)=>status==='ok'?'通过':status==='fix'?'需修改':'待核';
- const labels=new Map<string,string>();
- unitIds.forEach((id,index)=>{
-  const group=`第 ${index+1} 组`;
-  labels.set(id,group);
-  const lines=new Set(rows.filter(row=>row.unit_id===id).flatMap(row=>row.line_ids));
-  [...lines].forEach((line,number)=>labels.set(line,`${group}第 ${number+1} 句`));
- });
+ const labels=reviewPositionLabels(rows,unitIds);
  const publicCopy=(value:unknown)=>displayCopy(value,labels);
  const concerns=(checks:Record<string,unknown>[])=>[...new Set(checks.filter(check=>
   check.status==='fix'||check.status==='unresolved'||check.status==='missing')

@@ -53,6 +53,16 @@ try{
    qualityRules:'v1'});
   for(const area of parts)assert.match(structure,new RegExp('data-show="[0-3]" aria-pressed="(?:false|true)">'+area));
   assert.doesNotMatch(structure,/蓝图规则|启动提交|未提交改动/u);
+  const compactUnit={...unit,unit_id:'U03',line_ids:['L03']};
+  const humanGoal={decision:'U03 的 L03 讲杯缘和唇面。',takeaway:'观察两处的变化。'};
+  const humanPage=humanReviewBoardPage({...board,rows:[compactUnit]},data,lint,[],[],true,undefined,[],{
+   teachingGoals:new Map([['U03',humanGoal]])});
+  assert.match(humanPage,/第 1 组 的 第 1 句 讲杯缘和唇面/);
+  assert.match(humanPage,/观察两处的变化/);
+  assert.doesNotMatch(humanPage,/>[^<]*(?:U03|L03)[^<]*</u);
+  const missingPurpose=humanReviewBoardPage({...board,rows:[compactUnit]},data,lint,[],[],true,undefined,[],{
+   teachingGoals:new Map([['U03',{...humanGoal,takeaway:''}]])});
+  assert.doesNotMatch(missingPurpose,/<p class="gain">/u,'missing buyer purpose cannot be inferred from the picture or status');
   const review={units:[{unit_id:unit.unit_id,status:'ok',takeaway:'看清工具落在哪一带。'}],
    creator_checks:{groups:[{unit_id:unit.unit_id,checks:[{question:'teaching_readback',status:'fix',answer:'少了看哪个部位的判断。'}]}]}};
   const reviewPage=(judgment:unknown,pendingPictures:string[]=[],firstReadings?:ReadonlyMap<string,string>)=>maintenanceReviewBoardPage(projected,data,lint,[],[],true,undefined,[],{

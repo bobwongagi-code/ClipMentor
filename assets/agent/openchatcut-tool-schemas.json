@@ -2203,7 +2203,14 @@
           },
           "fps": {
             "type": "number",
-            "description": "Video output fps: 24|25|30|50|60. Omit to match timeline. Frame counts stay; real duration scales."
+            "enum": [
+              24,
+              25,
+              30,
+              50,
+              60
+            ],
+            "description": "Omit to match timeline fps. Frame counts stay; real duration scales."
           },
           "resolution": {
             "type": "string",
@@ -2943,7 +2950,14 @@
           },
           "fps": {
             "type": "integer",
-            "description": "Video only. Target frame rate, one of 24/25/30/50/60; omit to use the timeline fps."
+            "enum": [
+              24,
+              25,
+              30,
+              50,
+              60
+            ],
+            "description": "Video only. Omit to use the timeline fps."
           },
           "videoBitrate": {
             "type": "integer",
