@@ -9,3 +9,4 @@
 - [上一份完整交接与本地证据索引](CLIPMENTOR_HANDOFF_HISTORY.md#handoff-20261205) · [蓝图交付验收](docs/clipmentor-blueprint-review.md) · [状态机与接续](CLIPMENTOR_STATE_HANDOFF.md)
 - 2026-12-05，首稿和独审允许用原片支持的选择直接点拨同行。Frosty 原稿、同事短稿及 Green Makes G3 在隔离副本保存读回。Dr.WOW 同画面单次写稿，Gemini 的合成配音比 Codex 短 0.35 秒，两版均超过 8 秒回放窗，母语首次复述待收。请求路由与回执模型名不同。[两组试听、原稿与测量](</Users/wangbo5/.codex/visualizations/2026/11/27/01a21c9d-2005-7e13-a0a2-f1d755678fdf/马来语首稿试听/编辑留存.md>)
 - 2026-12-05，六工程十份存档稿的 Gemini 编辑实验：单稿保留七份、改三份，两份改后更长。Frosty 单审留下同事嫌啰嗦的长稿，匿名换序两次都选同事短句。两对已有原判的教学关系题换序均判对。适用于定点比较，改稿的真人首次复述仍待验证。[逐份新旧原句、录音和原判](</Users/wangbo5/.codex/visualizations/2026/11/27/01a21c9d-2005-7e13-a0a2-f1d755678fdf/六工程马来语编辑回放/逐稿结果.md>)
+- 2026-12-05，Gemini 作马来语写作老师的隔离对照（3 个工程、4 份旧稿）。海绵稿删掉铺垫后保住同框比较；猫砂稿把“镜头留在落点”削成“一镜到底”，充电器两种改稿都把原作者的体感写成旁白亲历。按具体教学决定取舍老师的意见。真人听感待核。[逐稿试听与换序原判](</Users/wangbo5/.codex/visualizations/2026/11/27/01a21c9d-2005-7e13-a0a2-f1d755678fdf/Gemini马来语写作课/逐稿试听与判词.md>)
