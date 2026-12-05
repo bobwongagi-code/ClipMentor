@@ -175,6 +175,49 @@ for (const {originals,split} of [
   assert('error' in bind([other]));
   assert('error' in bind([primary,{...primary,narration_ms:''}]));
 }
+// A product-independent two-view gallery. Its opening line in playback is the second
+// submitted text row. Original sound between the views breaks the gallery.
+{
+  const project=structuredClone(doc), analysis=project.clipMentorAnalysis!;
+  const unit=analysis.source_breakdown!.units[0];
+  analysis.blueprint=[{unit_id:'group',point_ids:['name'],intent_zh:'两处对照',line_guidance:'对应句子'}];
+  Object.assign(unit,{original_source_ranges:[[0,0.5],[0.5,0.9]],teaching_selection:{creator_quality:{confirmed_decision_id:'gallery'}}});
+  const required={decisionId:'gallery',views:[
+    {labelMs:'Awal',labelZh:'前',range:[1,2],kind:'moving'},
+    {labelMs:'Akhir',labelZh:'后',range:[7,8],kind:'moving'},
+  ]} satisfies NonNullable<Parameters<typeof firstCopyAuthor>[1]>;
+  const author=firstCopyAuthor(()=>project,required);
+  const menu=author.choices[0];
+  const original=menu.original_playback_choices.map(window_choice=>({window_choice,picture:'原声'}));
+  const explanation=menu.required_views!.map((view,i)=>{
+    const window_choice=view.detail_choices.find(choice=>menu.windows[choice-1].explanation)!;
+    assert(window_choice);
+    return {sentence:2-i,window_choice,picture:view.label_zh,detail:[{window_choice,purpose:view.label_zh,label_choice:1}]};
+  });
+  const lines=required.views.map((view,i)=>({narration_ms:view.labelMs,zh:view.labelZh,point_choices:[1],
+    labels:[view.labelMs],labels_zh:[view.labelZh],cue:{text:view.labelMs,zh:view.labelZh,enter:'开始'+i,exit:'结束'+i}})).reverse();
+  const record={original_cue:{text:'Video asal',enter:'开始',exit:'结束'},line_guidance:'对应句子',lines,
+    phases:[...original,...explanation]};
+  const save=(data:Record<string,unknown>)=>author.resolve({action:'set_copy_candidate',group:1,record:data},'gallery',{});
+  const readCues=(result:ReturnType<typeof save>)=>{
+    assert(!result.failure,JSON.stringify(result.failure));
+    return (result.args.record as {plan:{viewer_stage_cues:{revisit:unknown[]}}}).plan.viewer_stage_cues.revisit;
+  };
+  assert.deepEqual(readCues(save(record)),[{text:'Lihat semula',zh:'回看讲解',enter:lines[1].cue.enter,exit:lines[0].cue.exit,line_ids:['group-L2','group-L1']}]);
+  const omitted=lines.map(({cue: _cue,...line})=>line);
+  assert.deepEqual(readCues(save({...record,lines:[omitted[0],lines[1]]})),[
+    {...lines[1].cue,exit:'讲解结束',line_ids:['group-L2','group-L1']},
+  ]);
+  const schema = firstCopySchemaForModel({name:'revise_clipmentor_analysis',input_schema:{type:'object',properties:{},required:['action']}},{},true,true);
+  const validateSubmission = new Ajv({strict:false}).compile(schema.input_schema);
+  assert(validateSubmission({action:'set_copy_candidate',group:1,record:{...record,lines:omitted}}));
+  assert(schema.description?.includes('set it once on the opening line or omit it'));
+  assert.deepEqual(readCues(save({...record,lines:omitted})),[
+    {text:'Lihat semula',zh:'回看讲解',enter:'讲解开始',exit:'讲解结束',line_ids:['group-L2','group-L1']},
+  ]);
+  assert.match(String(save({...record,phases:[original[0],explanation[0],original[1],explanation[1]]}).failure?.error),/不要插入原声/);
+  assert.match(String(save({...record,phases:[...original,explanation[0],{...explanation[1],detail:[]}]}).failure?.error),/待选：后/);
+}
 const outside=forwardAuthor([[0,5]],['frame-8'],8).choices[0];
 assert.deepEqual(outside.after_original_choices,[],'a frame at the exclusive segment end cannot support the preceding cut');
 const staleForward=structuredClone(forwardDoc);

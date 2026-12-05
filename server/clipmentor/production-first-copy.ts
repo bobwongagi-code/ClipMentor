@@ -30,6 +30,7 @@ type Row = Record<string, unknown>;
 type Range = [number, number];
 type Cue = {text: string; enter: string; exit: string; zh?: string};
 
+const defaultRevisitCue: Cue = {text: 'Lihat semula', zh: '回看讲解', enter: '讲解开始', exit: '讲解结束'};
 const choice = {type: 'integer', minimum: 1};
 const describedChoice = (description: string) => ({...choice, description});
 const nonempty = {type: 'string', pattern: '\\S'};
@@ -40,7 +41,8 @@ const labels = {labels: list(nonempty), labels_zh: list(nonempty)};
 const cue = shape({text: nonempty, enter: nonempty, exit: nonempty, zh: nonempty}, ['text', 'enter', 'exit']);
 const line = shape({narration_ms: nonempty, zh: nonempty, point_choices: {...list(choice, 1), uniqueItems: true,
   description: 'Select registered evidence points in this group.'},
-  cue, caption_lines: list(nonempty, 1), ...labels}, ['narration_ms', 'zh', 'point_choices', 'cue']);
+  cue: {...cue, description: 'Optional stage-strip copy. For a continuous block showing the registered required_views, set it once on the opening line or omit it. The host applies one strip to the whole block; no cue or conflicting legacy titles use Lihat semula.'},
+  caption_lines: list(nonempty, 1), ...labels}, ['narration_ms', 'zh', 'point_choices']);
 const detail = shape({window_choice: choice, purpose: nonempty,
   label_choice: describedChoice('For a named demonstration, select the 1-based index in the chosen sentence’s labels and labels_zh. Omit for an unlabeled window. Purpose is prose, never a label selector.')},
   ['window_choice', 'purpose']);
@@ -82,7 +84,7 @@ const firstCopySchema = shape({action: {const: copy}, group: choice, record,
   ['action', 'group', 'record']);
 const validate = new Ajv({allErrors: true, strict: false}).compile(firstCopySchema);
 
-type DraftLine = {narration_ms: string; zh: string; point_choices: number[]; cue: Cue; caption_lines?: string[];
+type DraftLine = {narration_ms: string; zh: string; point_choices: number[]; cue?: Cue; caption_lines?: string[];
   labels?: string[]; labels_zh?: string[]};
 type Picture = {window_choice: number; picture: string; sentence?: number;
   detail?: {window_choice: number; purpose: string; label_choice?: number}[]};
@@ -698,7 +700,7 @@ function resolveFirstCopy(doc: ProjectDoc, groups: ReturnType<typeof groupChoice
   if (content.some(line => line.point_ids.some(id => !id))) return fail('first_copy_evidence', '请选择本组已登记的证据点编号。');
   const phases = [];
   const focusFrames:NonNullable<ReturnType<typeof focusPicture>>[]=[];
-  const galleryRuns:Array<{cue:string;each:typeof focusFrames;oneCue:boolean}>=[];
+  const galleryRuns:Array<{each:typeof focusFrames;sentences:number[]}>=[];
   let galleryRun:typeof galleryRuns[number]|undefined;
   const ranges: Range[][] = content.map(() => []);
   for (const [index, phase] of draft.phases.entries()) {
@@ -726,11 +728,11 @@ function resolveFirstCopy(doc: ProjectDoc, groups: ReturnType<typeof groupChoice
       continue;
     }
     if (!sentence) return fail('first_copy_sentence', `第 ${index + 1} 个画面请选择本组这一稿中的口播句序号。`);
-    const cue=draft.lines[phase.sentence! - 1].cue.text;
     if(!galleryRun){
-      galleryRun={cue,each:[],oneCue:true};
+      galleryRun={each:[],sentences:[]};
       galleryRuns.push(galleryRun);
-    }else if(galleryRun.cue!==cue)galleryRun.oneCue=false;
+    }
+    galleryRun.sentences.push(phase.sentence!);
     const options=detailChoices(group,window);
     const details = (phase.detail ?? []).map(detail => ({...detail, window: group.windows[detail.window_choice - 1]}));
     const outside = details.find(({window_choice}) => !options.includes(window_choice));
@@ -797,11 +799,30 @@ function resolveFirstCopy(doc: ProjectDoc, groups: ReturnType<typeof groupChoice
   const conflicts=reviewFrameLabelConflicts(focusFrames);
   if(conflicts.length)return fail('first_copy_window_labels',`${conflicts.join('。')}。请为不同对象选择各自可见的窗口；同一结果帧要一起读时，使用一条能说明两个对象的短标。`);
   const shows=(frames:typeof focusFrames,view:SourceReviewView)=>frames.some(frame=>matchesRequiredReviewView(frame,view,analysis.source.fps));
-  if(group.views.length&&!galleryRuns.some(run=>run.oneCue&&group.views.every(view=>shows(run.each,view)))){
+  const continuousGallery = group.views.length
+    ? galleryRuns.find(run=>group.views.every(view=>shows(run.each,view))) : undefined;
+  if(group.views.length&&!continuousGallery){
     const missing=group.views.filter(view=>!galleryRuns.some(run=>shows(run.each,view)));
     return fail('first_copy_required_views',missing.length
       ?`请把 required_views 中的动态示范窗直接选为讲解主窗，用同一编号绑定对应短标。待选：${missing.map(view=>view.labelZh).join('、')}。`
-      :'请将已确认的示范放在同一段连续讲解中，沿用同一个阶段提示。');
+      :'请将已确认的示范放在同一段连续讲解中，中间不要插入原声段。');
+  }
+  // Stage cues are bound to saved lines. A registered gallery uses its actual playback order.
+  const galleryLines = new Set(continuousGallery?.sentences);
+  const revisit = draft.lines.flatMap(({cue}, index) => galleryLines.has(index + 1) ? [] :
+    [{...(cue ?? defaultRevisitCue), line_ids: [content[index].id]}]);
+  if (continuousGallery) {
+    const first = continuousGallery.sentences[0] - 1;
+    const last = continuousGallery.sentences.at(-1)! - 1;
+    const opening = draft.lines[first].cue ?? defaultRevisitCue;
+    const conflicting = [...galleryLines].some(number => {
+      const cue = draft.lines[number - 1].cue;
+      return cue && cue.text !== opening.text;
+    });
+    // Conflicting legacy titles describe individual lines, not the whole stage.
+    const stage = conflicting ? defaultRevisitCue : opening;
+    revisit.push({...stage, enter: opening.enter, exit: draft.lines[last].cue?.exit ?? defaultRevisitCue.exit,
+      line_ids: [...galleryLines].map(number => content[number - 1].id)});
   }
   let conclusionId=draft.conclusion_sentence===undefined?undefined:content[draft.conclusion_sentence-1]?.id;
   if (requireTeachingLine) {
@@ -837,7 +858,7 @@ function resolveFirstCopy(doc: ProjectDoc, groups: ReturnType<typeof groupChoice
         Math.min(...ranges[index].map(window => window[0])), Math.max(...ranges[index].map(window => window[1])),
       ]})),
       plan: {phases, ...(conclusionId ? {creator_conclusion_line_id: conclusionId} : {}),
-        viewer_stage_cues: {original: draft.original_cue, revisit: draft.lines.map(({cue}, index) => ({...cue, line_ids: [content[index].id]})),
+        viewer_stage_cues: {original: draft.original_cue, revisit,
           layout: {placement: 'top_strip'}}, ...(sections ? {delivery_sections: sections} : {})},
     }}};
 }
