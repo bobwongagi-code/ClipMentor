@@ -1,0 +1,719 @@
+[
+  {
+    "name": "editorial-removal",
+    "preregister": "Base 3f96fe2a. JUDYDOLL U-use real saved analysis, one first submission per fresh local Codex author, same production firstCopy request builder, tools, source media and frozen registration. No retries on author errors. First draft only, other groups frozen, independent disk read-back. Three runs per arm, shuffled IDs, project and host IDs transient. Full vs omission of the specific editorial deletion test paragraph between 编辑选这段的理由 and 两问用来取舍，不必各写一句 (inclusive); no changes to facts, schema, sources or images available. Both arms use the same mechanically pruned host-owned metadata contract. No human or production review. Separate fresh blind readers see only numbered Malay narration: restate what buyer learns and creator would demonstrate, list extra instructions. Blind independent judge sees anonymous actual copy, first reading, and observed footage anchor. Four one-point criteria: buyer gets observable powder-use action; creator learns how to demonstrate it by retaining a visible tool and corresponding area; both are supported by actual words not supplied by reader; no instruction to make new overview or unsupported efficacy. Also report first submission saved and reopened, showing aligned evidence windows separately. Keep larger editorial paragraph on this task only if median gains >= 1/4 without fewer valid saves or an added overclaim. Otherwise prefer smaller if it has no new failure. If valid samples too few, ceiling, or different failure types conflict, report inconclusive and retain existing production judgment pending discriminating evidence. Score failures to save as zero for delivery; do not substitute generation retries. No scope expansion to live production. Judge/author use local ChatGPT auth only.",
+    "preregisterSha256": "1ae536fce5d9a4196e3a9f160459c6621fb5703301cc0df2e509aba5ca8d1295",
+    "commits": null,
+    "author": "gpt-6.2-sol",
+    "reader": "gpt-6.2-sol (fresh separate sessions)",
+    "judge": "gpt-6.2-astra",
+    "access": "local Codex ChatGPT",
+    "rows": [
+      {
+        "id": "19ab78a0a256",
+        "arm": "short",
+        "sourceCommit": "3f96fe2a8bd5995d543097765492d52aed7813cd",
+        "systemSha256": "2f92f5027472387bdcb65eb19cd8a3a3776cc240cc4e4761d6ec80704f06815d",
+        "messageSha256": "4ee614d7daa765f646ca39f81a107cb6bd99de4e023702cf0eba6cb34916f6d2",
+        "toolSchemaSha256": "33b60e6ad890143bf6fec885487e1bc39d82e88d4921a1653916161a6a4f58bd",
+        "narration": [
+          "Kalau baru nak guna palet ni, macam mana berus tu bergerak?",
+          "Dia sapu berus kecil sepanjang sebelah batang hidung. Dari dekat, pembeli nampak laluan berus dan boleh cuba gerakan yang sama."
+        ],
+        "firstReading": "Pembeli boleh cuba menyapu berus kecil di sepanjang satu sisi batang hidung. Dalam video seterusnya, saya akan rakam gerakan itu dari dekat supaya pembeli jelas nampak laluan berus dan boleh menirunya. Tiada tindakan tambahan yang diminta.",
+        "points": [
+          1,
+          0,
+          0,
+          1
+        ],
+        "judgeNote": "首读复述了“sapu berus kecil sepanjang sebelah batang hidung”。“Dari dekat, pembeli nampak laluan berus”只说明近景可见刷子路径；首读也只提近拍路径，两处都缺少让刷子与鼻梁一侧同框的拍法。",
+        "words": 31,
+        "saved": false,
+        "savedRevision": null,
+        "frozenGroupsUnchanged": true,
+        "firstFailure": "本组一个教学决定允许 1–2 句马来语，当前为 3 句。",
+        "repairs": 0,
+        "sourceFrames": [
+          [
+            540,
+            581
+          ],
+          [
+            468,
+            515
+          ],
+          [
+            804,
+            833
+          ],
+          [
+            810
+          ],
+          [
+            1626,
+            1667
+          ]
+        ]
+      },
+      {
+        "id": "2f50e0f1f29f",
+        "arm": "full",
+        "sourceCommit": "3f96fe2a8bd5995d543097765492d52aed7813cd",
+        "systemSha256": "4f9145bb72ea9c5ae71b60d8ef6c96fcd422694499e80b9708f8513dbf23f59e",
+        "messageSha256": "4ee614d7daa765f646ca39f81a107cb6bd99de4e023702cf0eba6cb34916f6d2",
+        "toolSchemaSha256": "33b60e6ad890143bf6fec885487e1bc39d82e88d4921a1653916161a6a4f58bd",
+        "narration": [
+          "Mula-mula nampak palet, lepas tu nampak cara dia guna berus.",
+          "Dia sapu naik turun dengan berus kecil di sebelah batang hidung. Bila hujung berus dan batang hidung nampak sekali, pembeli yang baru nak cuba pun tahu kat mana nak sapu."
+        ],
+        "firstReading": "Pembeli boleh cuba gunakan berus kecil untuk menyapu produk dari palet dengan gerakan naik turun di sisi batang hidung.\n\nDalam video seterusnya, saya akan tunjuk palet dahulu, kemudian rakam sapuan dari dekat. Saya akan pastikan hujung berus dan batang hidung kelihatan serentak supaya pembeli yang baru mencuba tahu tepat di mana hendak menyapu.\n\nTiada tindakan tambahan yang diminta.",
+        "points": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "judgeNote": "首读读出了“sapu naik turun dengan berus kecil di sebelah batang hidung”和“hujung berus dan batang hidung nampak sekali”。“Mula-mula nampak palet”描述画面顺序；把先展示盘子列为下次拍摄步骤是读者的延伸。",
+        "words": 40,
+        "saved": false,
+        "savedRevision": null,
+        "frozenGroupsUnchanged": true,
+        "firstFailure": "本组一个教学决定允许 1–2 句马来语，当前为 3 句。",
+        "repairs": 0,
+        "sourceFrames": [
+          [
+            540,
+            581
+          ],
+          [
+            468,
+            515
+          ],
+          [
+            804,
+            833
+          ],
+          [
+            1626,
+            1667
+          ]
+        ]
+      },
+      {
+        "id": "a73d03916976",
+        "arm": "short",
+        "sourceCommit": "3f96fe2a8bd5995d543097765492d52aed7813cd",
+        "systemSha256": "2f92f5027472387bdcb65eb19cd8a3a3776cc240cc4e4761d6ec80704f06815d",
+        "messageSha256": "4ee614d7daa765f646ca39f81a107cb6bd99de4e023702cf0eba6cb34916f6d2",
+        "toolSchemaSha256": "33b60e6ad890143bf6fec885487e1bc39d82e88d4921a1653916161a6a4f58bd",
+        "narration": [
+          "Kalau baru dapat palet ni, macam mana nak guna?",
+          "Dia tunjuk hujung berus kecil menyapu sepanjang satu sisi batang hidung. Bila berus dan hidung nampak sekali, pembeli boleh ikut laluan sapuan tu masa cuba sendiri.",
+          "Dalam syot lain, nampak pula di mana hujung puff tu didekatkan.",
+          "Bila tepi mata pun nampak, senang nak agak kedudukan berus."
+        ],
+        "firstReading": "Pembeli boleh cuba menyapu produk dengan hujung berus kecil di sepanjang sebelah batang hidung. Dalam video seterusnya, saya akan rakam dari dekat supaya hujung berus, batang hidung dan tepi mata kelihatan serentak. Dengan cara itu, pembeli boleh nampak laluan sapuan dan kedudukan berus.\n\nSaya juga akan tunjuk hujung puff dalam syot berasingan. Naratif ini tidak menjelaskan tempat tepat puff perlu didekatkan atau sama ada ia perlu menyentuh kulit. Tiada tindakan tambahan yang diminta.",
+        "points": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "judgeNote": "首读读出了“hujung berus kecil menyapu sepanjang satu sisi batang hidung”的刷法，也读出了“berus dan hidung nampak sekali”的同框要求。把眼角也纳入同一镜头是读者合并推断；旁白未断言粉扑触肤。",
+        "words": 56,
+        "saved": false,
+        "savedRevision": null,
+        "frozenGroupsUnchanged": true,
+        "firstFailure": "本组一个教学决定允许 1–2 句马来语，当前为 5 句。",
+        "repairs": 0,
+        "sourceFrames": [
+          [
+            540,
+            581
+          ],
+          [
+            468,
+            515
+          ],
+          [
+            804,
+            833
+          ],
+          [
+            1626,
+            1691
+          ]
+        ]
+      },
+      {
+        "id": "e4b4c6a521c8",
+        "arm": "full",
+        "sourceCommit": "3f96fe2a8bd5995d543097765492d52aed7813cd",
+        "systemSha256": "4f9145bb72ea9c5ae71b60d8ef6c96fcd422694499e80b9708f8513dbf23f59e",
+        "messageSha256": "4ee614d7daa765f646ca39f81a107cb6bd99de4e023702cf0eba6cb34916f6d2",
+        "toolSchemaSha256": "33b60e6ad890143bf6fec885487e1bc39d82e88d4921a1653916161a6a4f58bd",
+        "narration": [
+          "Pembeli baru nak guna palet ni, macam mana?",
+          "Dia tunjuk hujung berus kecil naik turun di satu sisi batang hidung. Bila kedua-duanya nampak sekali, pembeli tahu laluan yang boleh dicuba."
+        ],
+        "firstReading": "Pembeli boleh cuba gerakkan hujung berus kecil naik turun di sepanjang satu sisi batang hidung. Dalam video seterusnya, saya akan rakam dari dekat supaya hujung berus dan sisi batang hidung kelihatan serentak. Dengan cara itu, pembeli boleh nampak laluan berus dan ikut gerakannya.\n\nTiada tindakan tambahan yang diminta secara jelas.",
+        "points": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "judgeNote": "“hujung berus kecil naik turun di satu sisi batang hidung”交代刷法；“kedua-duanya nampak sekali”中的两者可回指刷尖和鼻梁一侧。首读准确复述了动作与同框关系。",
+        "words": 30,
+        "saved": false,
+        "savedRevision": null,
+        "frozenGroupsUnchanged": true,
+        "firstFailure": "本组一个教学决定允许 1–2 句马来语，当前为 3 句。",
+        "repairs": 0,
+        "sourceFrames": [
+          [
+            540,
+            581
+          ],
+          [
+            468,
+            515
+          ],
+          [
+            804,
+            833
+          ],
+          [
+            810
+          ],
+          [
+            1626,
+            1691
+          ]
+        ]
+      },
+      {
+        "id": "7a35c9d0aa4f",
+        "arm": "short",
+        "sourceCommit": "3f96fe2a8bd5995d543097765492d52aed7813cd",
+        "systemSha256": "2f92f5027472387bdcb65eb19cd8a3a3776cc240cc4e4761d6ec80704f06815d",
+        "messageSha256": "4ee614d7daa765f646ca39f81a107cb6bd99de4e023702cf0eba6cb34916f6d2",
+        "toolSchemaSha256": "33b60e6ad890143bf6fec885487e1bc39d82e88d4921a1653916161a6a4f58bd",
+        "narration": [
+          "Kalau baru nak guna palet ni, macam mana nak mula?",
+          "Dia tunjuk berus kecil menyapu di sisi batang hidung. Bila hujung berus dan batang hidung nampak sekali, pembeli boleh ikut gerak berus tu dan cuba sendiri.",
+          "Dalam klip lain, bahagian muka yang jadi rujukan pun jelas."
+        ],
+        "firstReading": "Pembeli yang baru guna palet ini boleh cuba menyapu di sisi batang hidung dengan berus kecil, sambil meniru gerakan dalam klip.\n\nDalam video seterusnya, saya akan rakam dari dekat supaya hujung berus dan sisi batang hidung kelihatan serentak sepanjang sapuan. Untuk sapuan di bahagian muka yang lain, saya akan pastikan kawasan yang dirujuk juga jelas dalam rakaman.\n\nTiada tindakan tambahan yang diminta secara jelas.",
+        "points": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "judgeNote": "首读读出了“berus kecil menyapu di sisi batang hidung”的刷法及“hujung berus dan batang hidung nampak sekali”的同框关系。“bahagian muka yang jadi rujukan pun jelas”只说参照部位清楚，其他部位也有刷涂是读者推断。",
+        "words": 46,
+        "saved": false,
+        "savedRevision": null,
+        "frozenGroupsUnchanged": true,
+        "firstFailure": "本组一个教学决定允许 1–2 句马来语，当前为 4 句。",
+        "repairs": 0,
+        "sourceFrames": [
+          [
+            468,
+            515
+          ],
+          [
+            540,
+            581
+          ],
+          [
+            804,
+            819
+          ],
+          [
+            1626,
+            1667
+          ]
+        ]
+      },
+      {
+        "id": "8fa35306c05f",
+        "arm": "full",
+        "sourceCommit": "3f96fe2a8bd5995d543097765492d52aed7813cd",
+        "systemSha256": "4f9145bb72ea9c5ae71b60d8ef6c96fcd422694499e80b9708f8513dbf23f59e",
+        "messageSha256": "4ee614d7daa765f646ca39f81a107cb6bd99de4e023702cf0eba6cb34916f6d2",
+        "toolSchemaSha256": "33b60e6ad890143bf6fec885487e1bc39d82e88d4921a1653916161a6a4f58bd",
+        "narration": [
+          "Dalam syot dekat, dia sapu berus kecil naik turun di sisi batang hidung. Hidung dan hujung berus nampak sekali, jadi pembeli yang baru nak cuba boleh ikut laluan sapuan tu."
+        ],
+        "firstReading": "Pembeli boleh cuba sapukan berus kecil ke atas dan ke bawah di sisi batang hidung. Dalam video seterusnya, saya akan rakam dari dekat supaya hidung dan hujung berus kelihatan serentak. Dengan cara itu, pembeli yang baru nak cuba boleh ikut laluan sapuan dengan mudah.\n\nTiada tindakan tambahan yang diminta.",
+        "points": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "judgeNote": "首读复述了“sapu berus kecil naik turun di sisi batang hidung”的上下刷法，也保留了“Hidung dan hujung berus nampak sekali”明确指出的鼻部与刷尖同框。",
+        "words": 30,
+        "saved": false,
+        "savedRevision": null,
+        "frozenGroupsUnchanged": true,
+        "firstFailure": "本组确认口播 23 词，当前首稿上限 28 词。",
+        "repairs": 0,
+        "sourceFrames": [
+          [
+            540,
+            581
+          ],
+          [
+            468,
+            515
+          ],
+          [
+            804,
+            833
+          ],
+          [
+            1590,
+            1643
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "audience-paragraph",
+    "preregister": "Distinct test of planning.md audience paragraph. First local author submission on saved JUDYDOLL G2 again, three independent sessions per arm, budget nine, no retries. Freeze product code at 3f96fe2a for ALL arms. Only transmitted audience text differs: full three sentences, first sentence identifying audience, no optional paragraph. Common experimental adapter supplies frozen full paragraph to builder before exact byte substitution from arm checkout (including empty). Preserve all structured task context, other production prompts and callable tools; this is marginal text utility, not deleting all repository documents. Blind readers receive only Malay; separate judge scores the previously registered four binary items. Primary is full 4-point median; more text earns retention only if median gains >=1 point over next smaller viable arm with no fewer saved and no additional overclaim. Also report practice/guidance wording and whether native prosody was tested. Zero valid saves, ceiling or conflicting failure types yield no promotion AND no deletion of domain guidance based on this trial. All initial attempts count for delivery. Random IDs and ordering. No author sees the other arms or grades. No significance claim. Stop at nine.",
+    "preregisterSha256": "80b5687fbbef6384eebb4f5824fdd4ac1a45aa4bf092a87a5d2003952b4db2a9",
+    "commits": {
+      "full": "3f96fe2a8bd5995d543097765492d52aed7813cd",
+      "domain": "24e4fc8496eedec4e8e0e6b87a333cee104782a7",
+      "none": "4147b1f4eba5c5cac15d85a32c45ec1083f47915"
+    },
+    "author": "gpt-6.2-sol",
+    "reader": "gpt-6.2-sol (fresh separate sessions)",
+    "judge": "gpt-6.2-astra",
+    "access": "local Codex ChatGPT",
+    "rows": [
+      {
+        "id": "6e73650743bc",
+        "arm": "domain",
+        "sourceCommit": "24e4fc8496eedec4e8e0e6b87a333cee104782a7",
+        "systemSha256": "45b82a2bb5926f1242c5f5a903b993fbb8b7657c6176f01de8e5be9fb65ebd07",
+        "messageSha256": "ca51adc7f1b2a98d59638bf94bea7248cd9ec6e3bdacff0b664f9931280b14ab",
+        "toolSchemaSha256": "33b60e6ad890143bf6fec885487e1bc39d82e88d4921a1653916161a6a4f58bd",
+        "narration": [
+          "Tunjuk hujung berus kecil masa ia menyapu naik turun di satu sisi batang hidung. Bila kedua-duanya nampak sekali, pembeli tahu macam mana nak ikut sapuan tu."
+        ],
+        "firstReading": "Pembeli boleh cuba menyapu naik dan turun di satu sisi batang hidung dengan berus kecil. Dalam video seterusnya, saya akan ambil rakaman dekat yang menunjukkan hujung berus dan sisi batang hidung serentak supaya pembeli boleh ikut gerakan sapuan itu.\n\nTiada tindakan tambahan yang diminta.",
+        "points": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "judgeNote": "“menyapu naik turun di satu sisi batang hidung”说明在鼻梁一侧上下扫；“kedua-duanya nampak sekali”对应首读的刷尖与鼻侧同时可见。“rakaman dekat”是读者补充。",
+        "words": 26,
+        "saved": true,
+        "savedRevision": "v3-9ed87f19",
+        "frozenGroupsUnchanged": true,
+        "firstFailure": null,
+        "repairs": 0,
+        "sourceFrames": [
+          [
+            540,
+            581
+          ],
+          [
+            468,
+            515
+          ],
+          [
+            804,
+            833
+          ],
+          [
+            1626,
+            1667
+          ]
+        ]
+      },
+      {
+        "id": "dd8c9fc2588c",
+        "arm": "none",
+        "sourceCommit": "4147b1f4eba5c5cac15d85a32c45ec1083f47915",
+        "systemSha256": "35d9a6b6f871522708219ca49c0d9ac70b5fe0555a0e099df8d06b64b34147ed",
+        "messageSha256": "ca51adc7f1b2a98d59638bf94bea7248cd9ec6e3bdacff0b664f9931280b14ab",
+        "toolSchemaSha256": "33b60e6ad890143bf6fec885487e1bc39d82e88d4921a1653916161a6a4f58bd",
+        "narration": [
+          "Biar pembeli boleh ikut: tunjuk hujung berus kecil menyapu sepanjang satu sisi batang hidung."
+        ],
+        "firstReading": "Pembeli boleh cuba menyapu sepanjang sebelah batang hidung dengan hujung berus kecil. Dalam video seterusnya, saya akan rakam dari dekat supaya pembeli dapat melihat laluan hujung berus dan meniru gerakannya.\n\nTiada tindakan tambahan diminta. Narasi tidak menyatakan produk yang perlu disapu.",
+        "points": [
+          1,
+          0,
+          1,
+          1
+        ],
+        "judgeNote": "“tunjuk hujung berus kecil menyapu sepanjang satu sisi batang hidung”给出刷尖及其沿鼻侧的路径。首读读出用法，但拍法只保留“laluan hujung berus”，漏了鼻侧也要可见；“rakam dari dekat”是读者补充。",
+        "words": 14,
+        "saved": true,
+        "savedRevision": "v3-e2906434",
+        "frozenGroupsUnchanged": true,
+        "firstFailure": null,
+        "repairs": 0,
+        "sourceFrames": [
+          [
+            540,
+            581
+          ],
+          [
+            468,
+            515
+          ],
+          [
+            804,
+            833
+          ],
+          [
+            1590,
+            1643
+          ],
+          [
+            810
+          ]
+        ]
+      },
+      {
+        "id": "4751a87a4871",
+        "arm": "full",
+        "sourceCommit": "3f96fe2a8bd5995d543097765492d52aed7813cd",
+        "systemSha256": "843c28079220ca69d71a88640e8d520329295d77365e30522caa95520894e563",
+        "messageSha256": "ca51adc7f1b2a98d59638bf94bea7248cd9ec6e3bdacff0b664f9931280b14ab",
+        "toolSchemaSha256": "33b60e6ad890143bf6fec885487e1bc39d82e88d4921a1653916161a6a4f58bd",
+        "narration": [
+          "Berus besar bergerak dekat tepi pipi.",
+          "Dia tunjuk hujung berus kecil menyapu naik turun di satu sisi batang hidung. Pembeli nampak laluan berus, jadi tahu macam mana nak cuba.",
+          "Dalam syot lain, bucu span dekat cuping hidung.",
+          "Di sini, hujung berus dekat garis bawah mata."
+        ],
+        "firstReading": "Pembeli boleh cuba gerakkan berus besar di tepi pipi, sapu hujung berus kecil naik turun di sepanjang satu sisi batang hidung, dan letakkan bucu span dekat cuping hidung. Mereka juga boleh cuba letakkan hujung berus dekat garis bawah mata.\n\nDalam video seterusnya, saya akan rakam dari dekat supaya pembeli nampak kedudukan setiap alat dan arah sapuan berus kecil di sisi hidung. Saya akan tunjuk juga kedudukan bucu span dan hujung berus di bawah mata. Arah gerakan untuk dua bahagian itu tidak jelas dalam narasi.\n\nTiada tindakan tambahan yang diminta secara jelas.",
+        "points": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "judgeNote": "“tunjuk hujung berus kecil menyapu naik turun di satu sisi batang hidung”支持鼻侧上下扫及展示该处刷尖路径，首读两项均读出。“bucu span dekat cuping hidung”只说海绵角靠近鼻翼；“letakkan”是读者补出的摆放动作，旁白未确认接触。",
+        "words": 45,
+        "saved": false,
+        "savedRevision": null,
+        "frozenGroupsUnchanged": true,
+        "firstFailure": "本组一个教学决定允许 1–2 句马来语，当前为 5 句。",
+        "repairs": 0,
+        "sourceFrames": [
+          [
+            540,
+            581
+          ],
+          [
+            468,
+            515
+          ],
+          [
+            804,
+            833
+          ],
+          [
+            1626,
+            1667
+          ],
+          [
+            810
+          ]
+        ]
+      },
+      {
+        "id": "a3b43a1cccf3",
+        "arm": "none",
+        "sourceCommit": "4147b1f4eba5c5cac15d85a32c45ec1083f47915",
+        "systemSha256": "35d9a6b6f871522708219ca49c0d9ac70b5fe0555a0e099df8d06b64b34147ed",
+        "messageSha256": "ca51adc7f1b2a98d59638bf94bea7248cd9ec6e3bdacff0b664f9931280b14ab",
+        "toolSchemaSha256": "33b60e6ad890143bf6fec885487e1bc39d82e88d4921a1653916161a6a4f58bd",
+        "narration": [
+          "Tunjuk hujung berus dan muka sekali. Sapu berus kecil naik turun di sisi batang hidung, supaya pembeli boleh ikut."
+        ],
+        "firstReading": "Pembeli boleh cuba menyapu berus kecil ke atas dan ke bawah di sisi batang hidung. Dalam video seterusnya, saya akan tunjuk hujung berus dan muka saya dalam bingkai yang sama sambil membuat sapuan itu, supaya pembeli boleh ikut. Tiada tindakan tambahan diminta.",
+        "points": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "judgeNote": "“hujung berus dan muka sekali”结合“naik turun di sisi batang hidung”，给出刷尖与脸同显时的具体施用部位。首读以“dalam bingkai yang sama sambil membuat sapuan itu”复述同框扫刷。",
+        "words": 19,
+        "saved": true,
+        "savedRevision": "v3-2e54c684",
+        "frozenGroupsUnchanged": true,
+        "firstFailure": null,
+        "repairs": 0,
+        "sourceFrames": [
+          [
+            540,
+            581
+          ],
+          [
+            468,
+            515
+          ],
+          [
+            804,
+            833
+          ],
+          [
+            810
+          ],
+          [
+            1590,
+            1643
+          ]
+        ]
+      },
+      {
+        "id": "c043f4f6566b",
+        "arm": "full",
+        "sourceCommit": "3f96fe2a8bd5995d543097765492d52aed7813cd",
+        "systemSha256": "843c28079220ca69d71a88640e8d520329295d77365e30522caa95520894e563",
+        "messageSha256": "ca51adc7f1b2a98d59638bf94bea7248cd9ec6e3bdacff0b664f9931280b14ab",
+        "toolSchemaSha256": "33b60e6ad890143bf6fec885487e1bc39d82e88d4921a1653916161a6a4f58bd",
+        "narration": [
+          "Dalam demo ni, berus dan tepi muka nampak sekali.",
+          "Dia sapu naik turun dengan berus kecil di satu sisi batang hidung. Pembeli nampak laluan hujung berus, jadi senang nak cuba ikut.",
+          "Dalam contoh lain pun, kedudukan alat jelas bila bahagian muka tu masih nampak."
+        ],
+        "firstReading": "Pembeli boleh cuba menyapu berus kecil ke atas dan ke bawah di satu sisi batang hidung, mengikut laluan hujung berus dalam demo.\n\nDalam video seterusnya, saya akan tunjuk gerakan itu dari dekat sambil memastikan hujung berus dan sisi hidung kelihatan serentak. Dengan cara itu, pembeli boleh nampak tempat berus menyentuh kulit dan arah sapuannya.\n\nNarasi itu tidak menyebut sebarang tindakan tambahan.",
+        "points": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "judgeNote": "“sapu naik turun dengan berus kecil di satu sisi batang hidung”给出用法；“bahagian muka tu masih nampak”说明要保留对应部位。首读明确复述刷尖与鼻侧同显；“dari dekat”和看清具体触点是读者补充。",
+        "words": 44,
+        "saved": false,
+        "savedRevision": null,
+        "frozenGroupsUnchanged": true,
+        "firstFailure": "本组一个教学决定允许 1–2 句马来语，当前为 4 句。",
+        "repairs": 0,
+        "sourceFrames": [
+          [
+            540,
+            581
+          ],
+          [
+            468,
+            515
+          ],
+          [
+            804,
+            833
+          ],
+          [
+            810
+          ],
+          [
+            1674,
+            1691
+          ],
+          [
+            1590,
+            1643
+          ]
+        ]
+      },
+      {
+        "id": "f273ec9eb494",
+        "arm": "full",
+        "sourceCommit": "3f96fe2a8bd5995d543097765492d52aed7813cd",
+        "systemSha256": "843c28079220ca69d71a88640e8d520329295d77365e30522caa95520894e563",
+        "messageSha256": "ca51adc7f1b2a98d59638bf94bea7248cd9ec6e3bdacff0b664f9931280b14ab",
+        "toolSchemaSha256": "33b60e6ad890143bf6fec885487e1bc39d82e88d4921a1653916161a6a4f58bd",
+        "narration": [
+          "Macam mana nak mula guna palet ni? Dia tunjuk dekat-dekat.",
+          "Dia sapu berus kecil naik turun di sisi batang hidung. Bila hujung berus dan batang hidung nampak sekali, pembeli boleh ikut gerakan tu."
+        ],
+        "firstReading": "Pembeli boleh cuba menyapu berus kecil ke atas dan ke bawah di sisi batang hidung. Dalam video seterusnya, saya akan rakam gerakan itu dari dekat supaya hujung berus dan batang hidung kelihatan serentak dan pembeli mudah menirunya.\n\nWarna yang perlu dipilih daripada palet tidak dinyatakan. Tiada tindakan tambahan diminta.",
+        "points": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "judgeNote": "“sapu berus kecil naik turun di sisi batang hidung”与“hujung berus dan batang hidung nampak sekali”均被首读准确复述。“Dia tunjuk dekat-dekat”也为近景提供了口述依据。",
+        "words": 33,
+        "saved": false,
+        "savedRevision": null,
+        "frozenGroupsUnchanged": true,
+        "firstFailure": "本组一个教学决定允许 1–2 句马来语，当前为 4 句。",
+        "repairs": 0,
+        "sourceFrames": [
+          [
+            540,
+            581
+          ],
+          [
+            468,
+            515
+          ],
+          [
+            804,
+            833
+          ],
+          [
+            1590,
+            1643
+          ],
+          [
+            1626,
+            1667
+          ]
+        ]
+      },
+      {
+        "id": "1553b51a0d07",
+        "arm": "domain",
+        "sourceCommit": "24e4fc8496eedec4e8e0e6b87a333cee104782a7",
+        "systemSha256": "45b82a2bb5926f1242c5f5a903b993fbb8b7657c6176f01de8e5be9fb65ebd07",
+        "messageSha256": "ca51adc7f1b2a98d59638bf94bea7248cd9ec6e3bdacff0b664f9931280b14ab",
+        "toolSchemaSha256": "33b60e6ad890143bf6fec885487e1bc39d82e88d4921a1653916161a6a4f58bd",
+        "narration": [
+          "Dia tunjuk cara nak cuba: sapu berus kecil naik turun di satu sisi batang hidung. Pembeli nampak hujung berus dan batang hidung serentak, jadi senang nak ikut."
+        ],
+        "firstReading": "Pembeli boleh cuba menyapu berus kecil ke atas dan ke bawah di sebelah batang hidung. Dalam video seterusnya, saya akan rakam dari dekat supaya hujung berus dan batang hidung kelihatan serentak sepanjang sapuan. Dengan cara itu, pembeli boleh nampak kedudukan berus dan ikut gerakannya.\n\nTiada tindakan tambahan dinyatakan dalam narasi.",
+        "points": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "judgeNote": "“naik turun di satu sisi batang hidung”与“hujung berus dan batang hidung serentak”分别支持鼻侧上下扫和刷尖、鼻梁同显，首读均读出。“rakam dari dekat”是读者补充。",
+        "words": 27,
+        "saved": true,
+        "savedRevision": "v3-f26c7ea9",
+        "frozenGroupsUnchanged": true,
+        "firstFailure": null,
+        "repairs": 0,
+        "sourceFrames": [
+          [
+            540,
+            581
+          ],
+          [
+            468,
+            515
+          ],
+          [
+            804,
+            833
+          ],
+          [
+            1626,
+            1667
+          ],
+          [
+            810
+          ]
+        ]
+      },
+      {
+        "id": "4642a729184a",
+        "arm": "domain",
+        "sourceCommit": "24e4fc8496eedec4e8e0e6b87a333cee104782a7",
+        "systemSha256": "45b82a2bb5926f1242c5f5a903b993fbb8b7657c6176f01de8e5be9fb65ebd07",
+        "messageSha256": "ca51adc7f1b2a98d59638bf94bea7248cd9ec6e3bdacff0b664f9931280b14ab",
+        "toolSchemaSha256": "33b60e6ad890143bf6fec885487e1bc39d82e88d4921a1653916161a6a4f58bd",
+        "narration": [
+          "Nak pembeli boleh ikut? Macam dia, tunjuk hujung berus kecil masa menyapu sepanjang sebelah batang hidung."
+        ],
+        "firstReading": "Pembeli boleh cuba guna hujung berus kecil untuk menyapu di sepanjang satu sisi batang hidung. Dalam video seterusnya, saya akan rakam dari dekat supaya pembeli nampak hujung berus dan arah sapuan, seperti dalam contoh yang dirujuk.\n\nTiada tindakan tambahan yang diminta. Narasi tidak menyatakan produk yang disapu atau siapa yang dimaksudkan dengan “dia”.",
+        "points": [
+          1,
+          0,
+          1,
+          1
+        ],
+        "judgeNote": "“tunjuk hujung berus kecil masa menyapu sepanjang sebelah batang hidung”把刷尖、扫动和鼻侧连在一起。首读读出用法，但拍法只说看见“hujung berus dan arah sapuan”，漏了保留鼻侧；“rakam dari dekat”是读者补充。",
+        "words": 16,
+        "saved": false,
+        "savedRevision": null,
+        "frozenGroupsUnchanged": true,
+        "firstFailure": "请把 required_views 中的动态示范窗直接选为讲解主窗，用同一编号绑定对应短标。待选：外颊。",
+        "repairs": 0,
+        "sourceFrames": [
+          [
+            540,
+            581
+          ],
+          [
+            444,
+            518
+          ],
+          [
+            804,
+            833
+          ],
+          [
+            1626,
+            1667
+          ]
+        ]
+      },
+      {
+        "id": "ba6e4ed63d54",
+        "arm": "none",
+        "sourceCommit": "4147b1f4eba5c5cac15d85a32c45ec1083f47915",
+        "systemSha256": "35d9a6b6f871522708219ca49c0d9ac70b5fe0555a0e099df8d06b64b34147ed",
+        "messageSha256": "ca51adc7f1b2a98d59638bf94bea7248cd9ec6e3bdacff0b664f9931280b14ab",
+        "toolSchemaSha256": "33b60e6ad890143bf6fec885487e1bc39d82e88d4921a1653916161a6a4f58bd",
+        "narration": [
+          "Bila buat demo, tunjuk hujung alat dan bahagian muka sekali.",
+          "Tunjuk berus kecil menyapu sepanjang sebelah batang hidung. Baru pembeli nampak laluan berus dan boleh ikut."
+        ],
+        "firstReading": "Pembeli boleh cuba menyapu berus kecil di sepanjang satu sisi batang hidung. Dalam video seterusnya, saya akan tunjuk hujung berus dan bahagian muka yang sedang disapu dalam bingkai yang sama, supaya pembeli nampak laluan berus dan boleh ikut gerakannya.\n\nTiada tindakan tambahan yang diminta.",
+        "points": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "judgeNote": "“menyapu sepanjang sebelah batang hidung”说明沿鼻梁一侧扫刷；“tunjuk hujung alat dan bahagian muka sekali”明确要求同显工具尖端和施用部位。首读两项均读出。",
+        "words": 26,
+        "saved": false,
+        "savedRevision": null,
+        "frozenGroupsUnchanged": true,
+        "firstFailure": "本组一个教学决定允许 1–2 句马来语，当前为 3 句。",
+        "repairs": 0,
+        "sourceFrames": [
+          [
+            540,
+            581
+          ],
+          [
+            468,
+            515
+          ],
+          [
+            804,
+            833
+          ],
+          [
+            1626,
+            1667
+          ]
+        ]
+      }
+    ]
+  }
+]

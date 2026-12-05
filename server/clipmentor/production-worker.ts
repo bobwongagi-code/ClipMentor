@@ -170,7 +170,7 @@ export function firstCopySystemInstruction(task:ProductionTask){
   ?'先用本组买家疑问读原声和备选窗，把口播与画面放在同一组里取舍。现窗不足以分清先后时，回看相邻的已登记窗口；只换镜头仍要教会同一个决定。证据改变了达人要学的决定时，说明原因，交回选题修订。'
   :'';
  const lineChoice=requiresTeachingLine(task.input)?'本组有多行承载主讲点时，选出真正讲教学决定的一行；唯一合格行由宿主绑定。':'';
- return direction+teaching+storyboard+lineChoice+'按 revise_clipmentor_analysis 当前工具说明逐组保存首稿。证据和画面从 firstCopyGroups 选择，片头铺底从第一组标为 opening_underlay 的窗口选择。本组只登记一个可用原声窗时，可只交讲解画面，宿主会在前面接上原声。有多个原声窗时，从 original_playback_choices 按登记顺序安排原声，讲解阶段选 explanation。顺接组在最后一段原声后可选 after_original_choices；交错播放或连续讲解时，查看上一窗可从 next_explanation_choices 选下一段讲解。画面要承担口播的判断时，先用 view_asset_frames 的 group 和 window_choice 看该窗实际入点。细节窗从主窗对应的 detail_choices 里选。口播和画面按实际播放顺序安排，交付段按所附交付要求登记。ID、版本、绑定和配音参数由宿主填写。';
+ return direction+teaching+storyboard+lineChoice+'按 revise_clipmentor_analysis 当前工具说明逐组保存首稿。证据和画面从 firstCopyGroups 选择，片头铺底从第一组标为 opening_underlay 的窗口选择。本组只登记一个可用原声窗时，可只交讲解画面，宿主会在前面接上原声。有多个原声窗时，从 original_playback_choices 按登记顺序安排原声，讲解阶段选 explanation。顺接组在最后一段原声后可选 after_original_choices；交错播放或连续讲解时，查看上一窗可从 next_explanation_choices 选下一段讲解。画面要承担口播的判断时，先用 view_asset_frames 的 group 和 window_choice 看该窗实际入点。细节窗从主窗对应的 detail_choices 里选。口播和画面按实际播放顺序安排，交付段按所附交付要求登记。';
 }
 function usesListenerBrief(task:ProductionTask){
  return task.stage==='blueprint'&&task.input.blueprintGeneration?.visualReview==='candidate-frames-v1'
@@ -179,7 +179,7 @@ function usesListenerBrief(task:ProductionTask){
 function authorStageGoal(task:ProductionTask){
  return task.stage==='blueprint'?goals.blueprint+blueprintWritingGoal(task):goals[task.stage as keyof typeof goals];
 }
-const firstCopyGoal=(task:ProductionTask)=>'回读现行选题与口播，沿用已核验的组和顺序。按当前首稿工具选择组、证据与画面窗，逐组保存口播和逐句画面。候选版本、句子绑定和阶段样式由宿主负责。'+(usesListenerBrief(task)?'':blueprintWritingGoal(task));
+const firstCopyGoal=(task:ProductionTask)=>'回读现行选题与口播，沿用已核验的组和顺序。按当前首稿工具选择组、证据与画面窗，逐组保存口播和逐句画面。'+(usesListenerBrief(task)?'':blueprintWritingGoal(task));
 const goals={
  analysis:'完整观察原片，理解商品购买理由及结构，登记证据、重点与蓝图基线。登记完整分析基线供下阶段连续视听；抽帧只证明可见画面。读取当前项目中的商品图和销量截图。不能听清的留未知。用 source_breakdown 回读登记。人审版由后续蓝图阶段处理。不得配音或剪辑。',
  blueprint:'先回读已保存的 source_breakdown 和 current_copy。逐个保留组用 revise_clipmentor_analysis 的 set_copy_candidate 一次登记马来语口播、同文字幕、中文与画面计划；首稿在 record 内写 source_candidate_id:null，已有稿用现行 ID。两种情况都给新的 script_candidate_ 和 picture_plan_ ID，不用 revise 手写指针。全部保留组登记后再用 observe_clipmentor_source_video 补核关键原声和动作，需要时局部修订。',

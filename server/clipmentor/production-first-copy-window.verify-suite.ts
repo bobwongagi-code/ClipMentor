@@ -154,6 +154,13 @@ for (const {originals,split} of [
   }},'binding', {});
   const single=save([line]);
   assert(!single.failure,JSON.stringify(single.failure));
+  const generated=single.args.record as {candidate_id:string; plan_id:string; lines:{id:string}[];
+    plan:{phases:{line_id?:string}[]; viewer_stage_cues:{layout:{placement:string};revisit:{line_ids:string[]}[]}}};
+  assert.deepEqual(generated.plan.viewer_stage_cues.layout,{placement:'top_strip'});
+  assert.match(generated.candidate_id,/^script_candidate_/);
+  assert.match(generated.plan_id,/^picture_plan_/);
+  assert.deepEqual(generated.plan.viewer_stage_cues.revisit[0].line_ids,[generated.lines[0].id]);
+  assert.equal(generated.plan.phases.at(-1)?.line_id,generated.lines[0].id);
   assert.equal((single.args.record as {plan:{creator_conclusion_line_id?:string}}).plan.creator_conclusion_line_id,'group-L1',
     'the sole eligible saved line binds even when it contains two spoken sentences');
 }

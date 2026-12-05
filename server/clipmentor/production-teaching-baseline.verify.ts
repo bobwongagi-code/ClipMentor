@@ -919,6 +919,12 @@ try{
   assert.equal(checkAction('Pilih klip sedia ada yang tunjuk muka penuh secara berasingan.'),undefined);
   assert.match(writeCopy('Lihat sini. Lihat sini!').failure?.error??'',/重复/);
   assert.match(writeCopy('Lihat sini. Pilih klip ini. Lihat juga di sana.').failure?.error??'',/3 句/);
+  // Two valid tool rows can still contain three spoken sentences in the first submission.
+  const twoRows=['Kalau baru nak guna palet ni, macam mana berus tu bergerak?',
+   'Dia sapu berus kecil sepanjang sebelah batang hidung. Dari dekat, pembeli nampak laluan berus dan boleh cuba gerakan yang sama.'];
+  const tooLong=author.resolve({...input,record:{...input.record,
+   lines:twoRows.map(narration_ms=>({...input.record.lines[0],narration_ms}))}},'two-rows-three-sentences',{},undefined,undefined,brief);
+  assert.match(String(tooLong.failure?.error),/当前为 3 句/);
   const explicitPhases=(resolved.args.record as {plan:{phases:{segment_ids:string[];picture:string}[]}}).plan.phases;
   assert.deepEqual(explicitPhases[0].segment_ids,unit.original_segment_ids);
   const narrationOnly={...input,record:{...input.record,phases:input.record.phases.slice(1)}};
@@ -1831,10 +1837,15 @@ try{
    const captured=captureFirstListening.map(messages=>JSON.parse(messages).find((m:{role:string})=>m.role==='user').content);
    captureFirstListening=undefined;
    assert.equal(captured.length,2);
-   assert(JSON.parse(captured[0]).every((item:{transcript:string})=>typeof item.transcript==='string'));
+   for(const item of JSON.parse(captured[0])){
+    assert.deepEqual(Object.keys(item).sort(),['choices','group','transcript'],
+     'the first reader receives spoken lines and sentence choices before any editorial context');
+    assert.equal(typeof item.transcript,'string');
+   }
    assert(Array.isArray(captured[1])&&captured[1].some((part:{type:string})=>part.type==='image_url'));
    const sentToEditor=JSON.parse(captured[1].at(-1).text);
    assert(sentToEditor.spokenReadback.some((item:{heard:string})=>item.heard.includes('还没听出下一条怎么改')));
+   assert.deepEqual(sentToEditor.purpose,teachingPurpose);
    const firstHearing=sentToEditor.creatorWorksheet.questions.teaching_readback;
    assert.match(firstHearing,/首次复述中用自己的话说出下一条改什么/);
    assert.match(firstHearing,/本组马来语原句/);
