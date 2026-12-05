@@ -159,7 +159,7 @@ export function firstCopySystemInstruction(task:ProductionTask){
  // Only previously admitted contracts use the legacy direction. Future editions start with listener copy.
  const legacy=rule===undefined||rule==='blind-v1'||rule==='three-layers-v1'||rule==='three-layers-v2'
   ||rule==='three-layers-v3'||rule==='three-layers-v4';
- const direction=legacy?'按 narrationBrief 本组的拍摄选择写口播。':'按本组回放写达人实际听到的话，把执行镜头的说明放进画面安排。';
+ const direction=legacy?'按 narrationBrief 本组的拍摄选择写口播。':'按本组回放写达人实际听到的话。你和一位有带货经验的同行看到这里，此刻你会提醒她什么，让她的粉丝看清自己关心的结果？把执行镜头的说明放进画面安排。';
  const spokenFocus=task.input.blueprintGeneration?.authorEvidence==='scoped-source-v1'
   ?'编辑选这段的理由留在画面计划。压短时分别问：拿掉这句，买家还知道怎么用或怎么判断吗？达人还知道怎样把它示范清楚吗？哪一问会丢，就把原片里起作用的参照、区别或先后贴着动作讲。两问用来取舍，不必各写一句。'
   :'口播讲本组选定的教学用途。用法示范讲达人怎样让自己的观众看懂产品怎么用，有一个动作能照着试。';

@@ -169,6 +169,7 @@ const host=createServer(async(req,res)=>{
      assert.equal(data.teachingPhasePalette,undefined);
      assert(!system.includes('## Editable execution'));
      assert.match(system,/Speak to a fellow creator/);
+     assert.match(system,/有带货经验的同行看到这里，此刻你会提醒她什么/);
      assert.match(system,/需要称呼买家时用 pembeli/);
      assert.doesNotMatch(system,/do not turn the body into filming commands/);
      const expectedLesson={unit_id:'fixture-group',omission_loss:'少学怎样给刷头的位置留一个脸部参照',
@@ -1959,6 +1960,9 @@ try{
    }
    assert(Array.isArray(captured[1])&&captured[1].some((part:{type:string})=>part.type==='image_url'));
    assert(captured[1].some((part:{type:string;text?:string})=>part.type==='text'&&part.text?.includes('原片支持的选择可以直接说给同行听')));
+   const peerCondition='两种都符合这句话的拍法';
+   assert(captured[1].some((part:{text?:string})=>part.text?.includes(peerCondition)));
+   assert(!captured[0].includes(peerCondition));
    assert(!captured[0].includes('原片支持的选择可以直接说给同行听'));
    const sentToEditor=JSON.parse(captured[1].at(-1).text);
    assert(sentToEditor.spokenReadback.some((item:{heard:string})=>item.heard.includes('还没听出下一条怎么改')));

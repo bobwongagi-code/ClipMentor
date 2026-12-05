@@ -272,7 +272,7 @@ Help busy Malaysian creators understand how the original creator expresses a pro
 
 ### Before drafting the narration
 
-Codex owns the working draft. For an authorized second-model detail edit, give it the exact current line, the ambiguous span and the visual choice to preserve. Replace that span; keep the rest verbatim and the total word count at or below the original. Return the alternative through the usual editor selection and review.
+Codex owns the working draft. When asking Gemini for an editorial comparison, give it the alternatives, the relevant replay and one disputed point. Ask which wording preserves the filming choice and why; the editor can keep either. For an authorized detail edit, give it the current line and the ambiguous span. Replace that span; keep the rest verbatim and the total word count at or below the original. Return the alternative through the usual editor selection and review.
 
 For a fixed-window local audition, run `npm run clipmentor:fixed-read -- --picture <fixed-replay.mp4> --entry <voice start in seconds> --reference <representative Malay text file>` before dispatch. Pass its word ceiling to either writer. For a detail edit also pass `--original <current text file> --span "<editable phrase>"`. Use the same arguments with `--candidate <returned whole line> --out <new-replay.mp4>` to export the replay only when the actual take fits. Keep the preset picture window and normal voice rate. Production delivery uses the actual selected voice and its measured audio.
 
