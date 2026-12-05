@@ -28,6 +28,20 @@ export const nativeFixture={version:3,activeTimelineId:'tl',mediaFolders:[],asse
  points:[1,2].map(n=>({point_id:'P'+n,segment_ids:['S'+n],buying_concern:'Synthetic concern',teaching_question:'What is visible?',filming_conditions:['Object visible'],role:'primary',importance:'must_explain'})),
  units:[1,2].map(n=>({unit_id:'U'+n,original_segment_ids:['S'+n],original_source_ranges:[n===1?[0,2]:[2,4]],explanation_segment_ids:['S'+n],coverage:[{point_id:'P'+n,treatment:'explain'}],revisits:[{from_segment_id:'S'+n,to_segment_id:'S'+n,reason:'Revisit'}]}))}}} as unknown as ProjectDoc;
 const project=nativeFixture;
+// A short narration may use two representative extracts from one approved source window.
+{
+ const cut=structuredClone(project);
+ const items=cut.timelines[0].items;
+ const voice=items.find(item=>item.id==='line2')!;
+ const picture=items.find(item=>item.id==='revisit2')!;
+ const audio=cut.assets.find(asset=>asset.id==='a2')!;
+ voice.durationInFrames=30;
+ audio.durationInFrames=30;
+ Object.assign(audio.props!.generation!,{durationSeconds:1});
+ picture.durationInFrames=15;
+ items.push({...picture,id:'second-detail',startFrame:picture.startFrame+15,srcInFrame:90});
+ assert.deepEqual(nativeExecutionMapping(cut).issues,[],'the unused middle of a demonstration can be omitted at normal speed');
+}
 const before=JSON.stringify(project),good=nativeExecutionMapping(project);
 assert.deepEqual(good.issues,[]);assert.deepEqual(good.placements.U1,{timeline_id:'tl',original_frames:[0,60],explanation_frames:[120,210]});
 assert.deepEqual(good.placements.U2,{timeline_id:'tl',original_frames:[60,120],explanation_frames:[210,270]});

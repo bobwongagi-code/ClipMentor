@@ -1,7 +1,7 @@
 import {referenceSource} from '../../src/agent/skills/shared-reference';
 import {creatorExemplarCards,creatorExemplars,legacyCreatorExamples} from './creator-exemplar-cards';
 import {sourceFrameSeekMs}from'../../shared/source-frame-seek';
-import {voiceAssetProvenance} from '../../shared/voice-word-timing';
+import {phraseSwitchKey,withWordTiming,voiceAssetProvenance} from '../../shared/voice-word-timing';
 import {assertFrozenParameterChanges} from '../../src/clipmentor/execution-parameters';
 import teachingPurpose from '../../src/agent/skills/clipmentor/references/teaching-purpose.json';
 import {assertLocalFeedbackPreservation} from './production-feedback';
@@ -266,9 +266,10 @@ export async function openHeadlessEditor(options:HeadlessOptions) {
     }
     if(reusable.status!=='missing')return{error:`voice_reuse_${reusable.status}:${reusable.reason}`,voice_reuse:reusable,production_approved:false};
     const obtainVoice=async(operationId:string,readOnly=false)=>{
-    const res=await local('/generate/voice',{method:'POST',headers:{'Content-Type':'application/json','X-ClipMentor-Project':options.projectId,'X-ClipMentor-Operation':operationId,...(readOnly?{'X-ClipMentor-Recover':'1'}:{})},body:JSON.stringify(args)}),data=await res.json();
+    const request:Record<string,unknown>=before.timelines.some(t=>t.items.some(i=>i.props?.[phraseSwitchKey]))?withWordTiming({...args,provider:args.provider}):args;
+    const res=await local('/generate/voice',{method:'POST',headers:{'Content-Type':'application/json','X-ClipMentor-Project':options.projectId,'X-ClipMentor-Operation':operationId,...(readOnly?{'X-ClipMentor-Recover':'1'}:{})},body:JSON.stringify(request)}),data=await res.json();
     if(!res.ok||!data.path||!Number.isFinite(data.durationSeconds))throw new Error('Voice result missing measured duration');
-    const provenance=voiceAssetProvenance(data,typeof args.subtitleType==='string'?args.subtitleType:undefined);
+    const provenance=voiceAssetProvenance(data,typeof request.subtitleType==='string'?request.subtitleType:undefined);
     const asset:MediaAsset={id:randomUUID(),name:String(args.name??'Reviewed voice'),kind:'audio',src:data.path,durationInFrames:Math.ceil(data.durationSeconds*ctx.getState().fps),...provenance,
      props:{...provenance.props,
       generation:{pitch:args.pitch??0,volume:args.volume??1,languageBoost:args.languageBoost??'auto',sampleRate:args.sampleRate??32000,channel:args.channel??1,audioFormat:args.audioFormat??'mp3',provider:args.provider,voiceId:args.voiceId,text:args.text,speed:args.speedRatio??args.speed??1,operationId:callId,durationSeconds:data.durationSeconds}}};

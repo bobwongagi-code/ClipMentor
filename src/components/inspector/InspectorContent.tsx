@@ -1,3 +1,4 @@
+import {PhraseSwitchControl} from './PhraseSwitchControl';
 import { useEffect, useId, type KeyboardEvent } from 'react';
 import type { PropSpec } from '../../types';
 import type { TimelineItem } from '../../editor/types';
@@ -135,6 +136,7 @@ function BasicTab({ panel, item, schema, playheadLocal }: InspectorContentProps)
   }) && !cropActive;
   return (
     <>
+      {panel.selectedItems.length === 1 && panel.phraseTimeline && <PhraseSwitchControl key={item.id} item={item} state={panel.phraseTimeline} project={panel.phraseProject} save={panel.onItemPropChange}/>}
       {panel.selectedItems.length === 1 && panel.slipPlan && panel.onItemSlip && (
         <>
           <SectionLabel>{t('滑移')}</SectionLabel>

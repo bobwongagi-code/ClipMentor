@@ -39,6 +39,8 @@ export interface AutoGradeControlProps {
 }
 
 export interface InspectorPanelProps {
+  phraseTimeline?:import('../../editor/types').TimelineState;
+  phraseProject?:import('../../editor/types').ProjectDoc;
   templates: Tpl[];
   selectedItem: TimelineItem | null;
   selectedCaption?: SelectedCaptionInspector | null;

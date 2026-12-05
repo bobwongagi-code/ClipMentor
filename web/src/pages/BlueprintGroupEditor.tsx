@@ -1,3 +1,4 @@
+import {needsPicturePlan} from '../../../shared/clipmentor-picture-capacity'
 import {useEffect, useId, useRef, useState} from 'react'
 
 export type EditorGroup = {
@@ -40,16 +41,15 @@ function SavedLineAudio({load,canAdjust,onEditLine,onPictureOpinion}:{
       if(!controller.signal.aborted)setBusy(false)
     }
   }
-  const excess=audio?.windowSeconds!==undefined&&measured!==undefined?measured-audio.windowSeconds:undefined
+  const severe=measured!==undefined&&audio?.windowSeconds!==undefined&&needsPicturePlan(measured,audio.windowSeconds)
   return <div className="cm-line-audio">
     {url?<audio aria-label="本句试听" controls autoPlay src={url} onLoadedMetadata={event=>{
       const seconds=event.currentTarget.duration
       if(Number.isFinite(seconds)&&seconds>0)setMeasured(seconds)
     }} onError={()=>{setAudio(undefined);setMeasured(undefined);setFailed(true)}}/>
       :<button type="button" className="cm-button secondary" disabled={busy} onClick={listen}>{busy?'正在准备试听…':'试听已保存原句'}</button>}
-    {measured!==undefined&&audio&&<p role="status">本次试读 {measured.toFixed(2)} 秒{excess!==undefined&&
-      <>，画面 {audio.windowSeconds!.toFixed(2)} 秒{excess>0.005?`，长出 ${excess.toFixed(2)} 秒`:excess>0?'，两者约等长':'，可放进这段画面'}</>}。</p>}
-    {excess!==undefined&&excess>0.005&&canAdjust&&<div>
+    {measured!==undefined&&audio&&<p role="status">本次试读 {measured.toFixed(2)} 秒{severe&&`，已排画面 ${audio.windowSeconds!.toFixed(2)} 秒，需核对画面安排`}。</p>}
+    {severe&&canAdjust&&<div>
       <button type="button" className="cm-button secondary" onClick={onEditLine}>调整这句口播</button>
       <button type="button" className="cm-button secondary" onClick={onPictureOpinion}>提画面调整意见</button></div>}
     {failed&&<span role="status">这句暂时无法试听，请稍后再试。</span>}

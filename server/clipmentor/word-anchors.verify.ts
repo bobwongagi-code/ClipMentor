@@ -302,6 +302,41 @@ try{
   assert.notEqual(reusableVoiceForRequest(f.doc,{...args,speed:1.2}).status,'reusable');
   assert.notEqual(reusableVoiceForRequest(f.doc,{...args,voiceId:'another'}).status,'reusable');
  });
+ await test('editor phrase switches follow the saved read; stale, missing and ambiguous cues stay local',async()=>{
+  const {resolvePhraseSwitches,switchKey}=await import('../../src/editor/phraseSwitch');
+  const {readMinimaxWordTiming}=await import('../plugins/voice-word-timing');
+  const f=await fixture();
+  const data=await readMinimaxWordTiming(f.line.narration_ms,{sha256:f.asset.sourceContentHash!,durationSeconds:f.duration},String(f.asset.props!.minimaxSubtitlePath));
+  assert(data.wordClock);
+  const asset={...f.asset,props:{...f.asset.props,speechWordClock:data.wordClock}};
+  const tl=f.doc.timelines[0],fps=tl.fps,total=Math.ceil(f.duration*fps);
+  const wordIndex=f.tokens.findIndex((w,i)=>i>0&&f.tokens.filter(v=>v.toLowerCase()===w.toLowerCase()).length===1);
+  assert(wordIndex>0);
+  const at=Math.ceil(data.wordClock.starts[wordIndex]*fps-1e-8);
+  const before={id:'wide',name:'整图',kind:'image' as const,track:'V1',startFrame:0,durationInFrames:1};
+  const bind={beforeId:before.id,voiceId:'voice',phrase:f.tokens[wordIndex],lineId:f.line.line_id};
+  const after={...before,id:'detail',startFrame:1,durationInFrames:total-1,props:{[switchKey]:bind}};
+  const voice={...before,id:'voice',kind:'audio' as const,track:'A1',src:asset.src,sourceAssetId:asset.id,durationInFrames:total};
+  const doc={...f.doc,assets:[asset]};
+  const state={...tl,items:[before,after,voice]};
+  const resolve=(s=state)=>resolvePhraseSwitches(s,doc);
+  const valid=resolve();assert.equal(valid.pending.size,0);
+  assert.equal(valid.state.items.find(i=>i.id===after.id)?.startFrame,at);
+  assert.equal(after.startFrame,1,'rendering must leave the saved edit untouched');
+  assert.equal(resolve({...state,items:[before,after,{...voice,id:'regenerated'}]}).pending.size,0);
+  bind.phrase='a missing phrase';
+  const rejected=resolve();assert.deepEqual([...rejected.pending.keys()],[after.id]);
+  assert.equal(rejected.state.items.some(i=>i.id===after.id),false);
+  assert.equal(rejected.state.items.find(i=>i.id===before.id)?.durationInFrames,total);
+  const repeated=f.tokens.find(w=>f.tokens.filter(v=>v.toLowerCase()===w.toLowerCase()).length>1);
+  if(repeated){
+   bind.phrase=repeated;
+   assert.deepEqual([...resolve().pending.keys()],[after.id]);
+  }
+  bind.phrase=f.tokens[wordIndex];
+  asset.props.speechWordClock={...data.wordClock,audioSha256:'wrong'};
+  assert.equal(resolve().pending.size,1);
+ });
  assert.equal(network,0);
 }finally{
  globalThis.fetch=previousFetch;if(previousData===undefined)delete process.env.OPENCHATCUT_DATA_DIR;else process.env.OPENCHATCUT_DATA_DIR=previousData;

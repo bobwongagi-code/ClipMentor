@@ -11,6 +11,7 @@ export function supplementalWholeFilmFinding(value:{status?:unknown;finding_kind
 export const confirmedPicturesIncomplete='档案中的逐句画面依据或事实边界不完整。';
 
 const groupReviewNotices={
+  groupTimingPending:'打开蓝图后可核对讲解和画面的时长。',
   groupCorrection:'请先核清蓝图中待修正的组。',
   groupChoice:'请先对有取舍的组选择保留或改句。',
   groupPicturesUnavailable:'有一组画面暂时无法完整显示。',

@@ -1,3 +1,4 @@
+import {resolvePhraseSwitches} from './phraseSwitch';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AbsoluteFill, Sequence, getRemotionEnvironment, useCurrentFrame } from 'remotion';
 import { CaptionsLayer } from '../captions/CaptionsLayer';
@@ -117,7 +118,9 @@ function SelectedPreviewStatusReporter({ status, listener }: {
   return null;
 }
 
-function TimelineContent({ state, project, transparent, browserRenderer = false, selectedItemId, onSelectedPreviewStatus, sequenceLimits, forceMuted = false }: TimelineCompositionProps) {
+function TimelineContent({ state:source, project, transparent, browserRenderer = false, selectedItemId, onSelectedPreviewStatus, sequenceLimits, forceMuted = false }: TimelineCompositionProps) {
+  const {state,pending}=useMemo(()=>resolvePhraseSwitches(source,project),[source,project]);
+  if(pending.size && (browserRenderer || getRemotionEnvironment().isRendering))throw Error([...pending.values()][0]);
   const [readyGlWindows, setReadyGlWindows] = useState<Set<string>>(() => new Set());
   const setGlWindowReady = useCallback((key: string, ready: boolean) => {
     setReadyGlWindows((current) => updateReadyGlWindows(current, key, ready));

@@ -1,6 +1,6 @@
 import type { MediaAsset, TimelineState } from '../editor/types';
 import type { MinimaxLanguageBoost } from '../../shared/media-provider-params';
-import {voiceAssetProvenance,type MinimaxSubtitleBinding} from '../../shared/voice-word-timing';
+import {phraseSwitchKey,withWordTiming,voiceAssetProvenance,type MinimaxSubtitleBinding} from '../../shared/voice-word-timing';
 
 export type VoiceProvider =
   | 'elevenlabs'
@@ -68,6 +68,7 @@ interface VoiceResponse {
   path?: string;
   subtitlePath?: string;
   subtitleBinding?:MinimaxSubtitleBinding;
+  wordClock?:import('../../shared/voice-word-timing').SpeechWordClock;
   sha256?:string;
   durationSeconds?: number;
   error?: string;
@@ -97,10 +98,11 @@ export async function submitVoice(args: SubmitVoiceArgs, state: TimelineState): 
   const voiceId = args.voiceId.trim();
   if (!text) throw new Error('text is required');
   if (!voiceId && !args.timbreWeights?.length) throw new Error('voiceId is required unless MiniMax timbreWeights are provided');
+  const request=state.items.some(item=>item.props?.[phraseSwitchKey])?withWordTiming(args):args;
   const response = await fetch('/generate/voice', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ...args, text, voiceId }),
+    body: JSON.stringify({ ...request, text, voiceId }),
   });
   const result = await response.json().catch(() => ({})) as VoiceResponse;
   if (!response.ok) throw new Error(result.error ?? `voice generation failed (${response.status})`);
@@ -108,7 +110,7 @@ export async function submitVoice(args: SubmitVoiceArgs, state: TimelineState): 
   const durationInFrames = result.durationSeconds && Number.isFinite(result.durationSeconds)
     ? Math.max(1, Math.round(result.durationSeconds * state.fps))
     : await probeAudio(result.path, state.fps);
-  const provenance=voiceAssetProvenance(result,args.subtitleType);
+  const provenance=voiceAssetProvenance(result,request.subtitleType);
   const props = { ...provenance.props,
     generation: { provider:args.provider,voiceId,text,speed:args.speed??1,
       ...(typeof result.durationSeconds==='number'&&Number.isFinite(result.durationSeconds)&&result.durationSeconds>0?{durationSeconds:result.durationSeconds}:{}) } };

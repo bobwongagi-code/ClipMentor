@@ -1,4 +1,5 @@
 /** Advisory author checks using local, deterministic validators. No IO or approval claim. */
+import {needsPicturePlan} from '../../shared/clipmentor-picture-capacity';
 import {quantityKeys} from './blueprint-quantities';
 import corpus from './fixtures/blueprint-self-check-cases.json';
 import { blueprintPictureNotices, pictureNoticeRows, verifyPictureNoticeSources, currentPicturePhases } from './blueprint-picture-notices';
@@ -57,7 +58,7 @@ export function calibrateSpeech(samples: SpeechSample[]) {
 }
 
 /** Estimate each current line against its own moving pictures, never a group's summed envelopes. */
-export function teachingReplayRisks(value: unknown) {
+export function teachingReplayRisks(value: unknown, scope: 'review_receipt' | 'picture_planning' = 'review_receipt') {
   const blueprint = readBlueprint(value);
   const calibration = calibrateSpeech(corpus.calibration);
   const ledger = obj(obj(value).clipMentorAnalysis).source_breakdown;
@@ -95,7 +96,8 @@ export function teachingReplayRisks(value: unknown) {
       const dynamic = replayWindows.reduce((sum, [from, to]) => sum + to - from, 0);
       const words = wordCount(line.text), estimated = words / calibration.words_per_second;
       const lower = estimated - words * (calibration.empirical_lower_error_seconds_per_word ?? 0);
-      if (lower <= dynamic + 1e-6) continue;
+      // The full estimate is part of saved independent-review receipts.
+      if (lower <= dynamic + 1e-6 || (scope === 'picture_planning' && !needsPicturePlan(lower, dynamic))) continue;
       const entries = arr(plan.timing_dispositions).map(obj).filter(entry => entry.line_id === id);
       const [entry] = entries;
       const reason = str(entry?.reason).trim();

@@ -1,6 +1,10 @@
 # ClipMentor 当前交接
 
-- Cottonday 人审改句已在真实工程隔离副本验收。检查点 74 的第 2 组原有编辑取舍，逐字改句后只该组待复核，第 1 组锁定和第 3 组原判保留。原任务在检查点 79，新句尚未独审。试听时长只能与明确排定且由本句独占的输出窗比较。[真实工作台、四轮复审和存档](</Users/wangbo5/.openchatcut/cottonday-editor-convergence.cd4fk6yt/验收记录.md>)
+- 无安排缺口新增 3.5 秒绝对上限，原有“超过 2 秒且超过半段读音”保留。重读音频，Frosty 原句缺 3.69 秒判红，同事稿缺 1.02 秒、Green Makes 缺 1.69 秒通过时长检查。[复验](</Users/wangbo5/.openchatcut/cottonday-cut-handoff.q1rBL40j/时长复验.json>)。Cottonday 隔离候选 `v3-cc1d30e2` 已将编辑认可的 G2 原句与读图卡写入同一工程并冷读；G1、G3 逐项一致。6.20 秒卡与触发词见[编辑交接](</Users/wangbo5/.openchatcut/cottonday-cut-handoff.q1rBL40j/交接核对.json>)。该修订尚无整版制作确认，原检查点执行窗口已到期。
+
+- 蓝图的普通时间差交剪辑消化。Cottonday G2 的读图意图在去掉精确排时后仍通过；拿走标注落点或重复铺同一秒素材都被拦。此前 Frosty 原稿的 3.69 秒无安排缺口也曾通过，见下方修正。正式音轨和成片另验。[隔离实测](</Users/wangbo5/.openchatcut/blueprint-edit-capacity.PIvMbZLO/实测.json>) · [蓝图与剪辑分工](docs/clipmentor-blueprint-review.md)
+
+- Cottonday 隔离候选 `v3-62b06e08` 的第 2 组教学复核通过，第 1、3 组沿用原判。剪辑仍判红，31 词参考试读 13.71 秒，现有讲解画面 1.03 秒。13 词试听的标注时刻经看片调整。隔离 G2 已按编辑决定定稿：换序版 15 词试读 6.14 秒，6.20 秒读图卡在第 140 帧（从零计）切到痕迹，末段 1.53 秒。[定稿片及切换位置](</Users/wangbo5/.openchatcut/cottonday-g2-timing.wH1DNtnk/看片/G2-编辑锁定记录.json>)。后续标注保存对应口播短语，重配使用当版音轨的词时。相邻静态标注的切换已接入剪辑编辑器、预览与视频导出。隔离 G2 用同一本地马来语声音实测，在短语前加半句，成片由第 137 帧移至第 172 帧（从零计）；删短语只留下这一处待定位。第 1、3 组逐项一致。[成片和逐帧核对](</Users/wangbo5/.openchatcut/cottonday-phrase.0WDU4VW5/隔离验证.md>)。正式任务仍在检查点 79。[三种排法的实测](</Users/wangbo5/.openchatcut/cottonday-g2-timing.wH1DNtnk/实测.json>) · [候选试听](</Users/wangbo5/.openchatcut/cottonday-g2-timing.wH1DNtnk/Cottonday-G2-定格读图候选.mp4>) · [原字改句与冻结组验收](</Users/wangbo5/.openchatcut/cottonday-editor-convergence.cd4fk6yt/验收记录.md>)
 
 - Cottonday 从素材新开的任务停在分析检查点 5。选题登记的角色、依据选项已与保存校验对齐；两笔原提交在隔离副本只补点名项即可保存并冷读，重复无效值仍会停。三组均待预审。[离线复验](/Users/wangbo5/.openchatcut/cottonday-selection-replay.4od4Qqg3/验证记录.md)
 - 正式 Cottonday 留在检查点 79。NIUMO 隔离复核仍有证据待核。继续任务时先读对应的保存稿和审核原判。

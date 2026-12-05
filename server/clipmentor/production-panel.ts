@@ -2,6 +2,7 @@ import {editorGroupFingerprint,blueprintEditorLines,editedGroupAwaitingReview,ed
 import {createTeachingRepairScope,type TeachingRepairScope} from './production-teaching-repair-scope';
 import {candidateTeachingReview,currentGroupReviewDisposition,groupProductionHold,usesGroupReviewDisposition} from './blueprint-review-board-disposition';
 import {publicEndingSpeechFor} from './blueprint-review-board-ending';
+import {blueprintTimingFindings,withPictureTiming,type TimingFinding} from './blueprint-picture-timing';
 import {createLineAudition,exclusiveLineWindow} from './blueprint-line-audio';
 import {creatorOpeningMetricsValid} from './production-creator-quality';
 import {productionWorkDeadline} from './production-shared-clock';
@@ -74,7 +75,7 @@ function needsSourceRequirementsMaintenance(task:ProductionTask){
 type PanelSettings = { unavailable: string } | { provider:'openai'; model:string; apiMode:'chat'|'responses'; backend:'api'|'codex' };
 
 export const panelServiceUnavailable = '制作服务暂时不可用。';
-const boardPresentationVersion='panel-opinions-v26';
+const boardPresentationVersion='panel-opinions-v28';
 function boardPresentation(doc:import('../../src/editor/types').ProjectDoc){
   return doc.clipMentorAnalysis?.source_breakdown?.units?.some(unit=>unit.teaching_selection?.first_glance?.trim())
     ?boardPresentationVersion:undefined;
@@ -180,7 +181,7 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
     }
     return preflight.result;
   };
-  const boards = new Map<string,{ identity:string; artifactIdentity:string; revision:string; criteriaDigest?:string; requirementsDigest?:string; siblingRevision?:string; unreadableGroups:Set<string>; assertUnchanged?:()=>Promise<void>; file:Promise<string> }>();
+  const boards = new Map<string,{ identity:string; artifactIdentity:string; revision:string; criteriaDigest?:string; requirementsDigest?:string; siblingRevision?:string; unreadableGroups:Set<string>; timing:Map<string,TimingFinding>; timingReady:boolean; assertUnchanged?:()=>Promise<void>; file:Promise<string> }>();
   const pendingExcerpts=new Map<string,Promise<Buffer>>();
   let excerptTail=Promise.resolve();
   const cachedExcerpts=new Map<string,Buffer>();
@@ -574,6 +575,7 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
         let board = boards.get(projectId);
         if (board?.identity !== identity) {
           const reusable=board?.artifactIdentity===artifactIdentity?board:undefined;
+          const timing=reusable?.timing??new Map<string,TimingFinding>();
           const unreadableGroups=reusable?.unreadableGroups??new Set<string>();
           const file = reusable?.file??(async () => {
             const input = await loadReviewBoardInput(projectId);
@@ -605,13 +607,17 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
             if ((await snapshot()).revision !== revision) throw new Error('蓝图版本已变化，请刷新');
             input.embedded=true;
             input.teachingGoals=spokenTeachingView(saved.doc,task).reviewGoals;
+            if(usesGroupReviewDisposition(task)){
+              for(const [id,issue] of await blueprintTimingFindings(saved.doc,auditionLine,task.input.voice))timing.set(id,issue);
+            }
             if(usesGroupReviewDisposition(task))input.groupReview=(unitId,lines,picturesVisible)=>{
               if(!picturesVisible){
                 unreadableGroups.add(unitId);
                 return {level:'red',message:'本组的画面暂时无法完整显示。'};
               }
-              return retainedEditorDisposition(task,saved.doc,revision,unitId)
+              const teaching=retainedEditorDisposition(task,saved.doc,revision,unitId)
                 ??currentGroupReviewDisposition(task,revision,unitId,lines,subject.independentReview);
+              return withPictureTiming(teaching,timing.get(unitId));
             };
             input.qualityRules=task.input.panelDelivery?.blueprintQuality;
             if(isPanelBlueprintDraft(task))input.teachingExcerptUnit=representativeTeachingExcerpt(saved.doc)?.unitId;
@@ -620,11 +626,12 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
             return result.artifacts[0].path;
           })();
           board = { identity, artifactIdentity, revision, criteriaDigest:criteria?.digest,requirementsDigest,siblingRevision,
-            unreadableGroups,assertUnchanged:reusable?.assertUnchanged,file };
+            unreadableGroups,timing,timingReady:false,assertUnchanged:reusable?.assertUnchanged,file };
           boards.set(projectId,board);
           void file.catch(() => { if (boards.get(projectId)?.file === file) boards.delete(projectId); });
         }
         const bytes = await readFile(await board.file);
+        board.timingReady=true;
         await board.assertUnchanged?.();
         await assertBoardCurrent();
         res.setHeader('X-ClipMentor-Board-Identity',identity);
@@ -723,8 +730,11 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
       const editorGroups=draft&&task&&task.stage==='copy_review'&&blueprintRevision&&!task.blueprintApproval&&!task.productionChild&&!task.productionChildren?.length&&isPanelBlueprintDraft(task)?groups.map(group=>{
         const lines=blueprintEditorLines(draft.doc,group.id);
         const needsReview=pendingEdit?.unitId===group.id;
-        const level=(retainedEditorDisposition(task,draft.doc,blueprintRevision,group.id)
-          ??currentGroupReviewDisposition(task,blueprintRevision,group.id,lines.map(line=>line.id),subject?.independentReview)).level;
+        const teaching=(retainedEditorDisposition(task,draft.doc,blueprintRevision,group.id)
+          ??currentGroupReviewDisposition(task,blueprintRevision,group.id,lines.map(line=>line.id),subject?.independentReview));
+        const cachedBoard=boards.get(projectId);
+        const timing=cachedBoard?.artifactIdentity===subject?.artifactIdentity?cachedBoard?.timing.get(group.id):undefined;
+        const level=withPictureTiming(teaching,timing).level;
         const locked=!!task.editorDecisions?.locks[group.id];
         return {id:group.id,lines,locked,needsReview,level,...(needsReview?{needsReviewLineId:pendingEdit.lineId}:{}),canReview:needsReview&&!pendingEdit.reviewSubmitted&&!!pendingEdit.scope
           &&Date.now()<productionWorkDeadline(task)&&task.attempts.model<task.input.budget.model,
@@ -749,7 +759,9 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
         &&(!criteria||visualCriteriaPlanApproved(criteria,draft?.doc.clipMentorAnalysis?.production_copy_review));
       const currentBoard=boards.get(projectId);
       const productionHold=task&&dualBlueprint&&usesGroupReviewDisposition(task)&&blueprintRevision
-        ?currentBoard?.artifactIdentity===subject?.artifactIdentity&&currentBoard?.unreadableGroups.size
+        ?currentBoard?.artifactIdentity!==subject?.artifactIdentity||!currentBoard?.timingReady
+          ?blueprintNotices.groupTimingPending
+          :currentBoard?.unreadableGroups.size
           ?blueprintNotices.groupPicturesUnavailable:groupProductionHold(editorGroups??[])
         :undefined;
       const canConfirmBlueprint=!productionHold&&!pendingEdit&&!!blueprintRevision&&endings.length===2&&previewReviewAvailable&&task?.status==='awaiting_blueprint'&&task.stage==='copy_review'
@@ -1012,7 +1024,7 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
           const guards=[{key:policyKey,digest:policyEntry.found?digestValue(policyEntry.value):null}];
           if(body.operation==='lock'||body.operation==='unlock'){
             if(body.operation==='lock'){
-              if(pending?.unitId===unitId||board.unreadableGroups.has(unitId)||(retainedEditorDisposition(existing,saved.doc,saved.revision,unitId)
+              if(pending?.unitId===unitId||board.unreadableGroups.has(unitId)||board.timing.get(unitId)?.level==='red'||(retainedEditorDisposition(existing,saved.doc,saved.revision,unitId)
                 ??currentGroupReviewDisposition(existing,saved.revision,unitId,lines.map(l=>l.id),subject.independentReview)).level==='red')
                 throw new PanelReviewIssue('content',reviewMessages.groupCorrection);
               decisions.locks[unitId]=editorGroupFingerprint(saved.doc,unitId)!;
@@ -1118,7 +1130,7 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
               const lines=blueprintEditorLines(latest.doc,group.id);
               const disposition=retainedEditorDisposition(existing,latest.doc,latest.revision,group.id)
                 ??currentGroupReviewDisposition(existing,latest.revision,group.id,lines.map(line=>line.id),subject.independentReview);
-              return {level:disposition.level,locked:!!existing.editorDecisions?.locks[group.id]};
+              return {level:withPictureTiming(disposition,board.timing.get(group.id)).level,locked:!!existing.editorDecisions?.locks[group.id]};
             }));
             if(hold)throw new PanelReviewIssue('content',hold);
           }

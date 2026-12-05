@@ -1,3 +1,4 @@
+import {resolvePhraseSwitches} from '../../src/editor/phraseSwitch';
 import { revisionOf } from '../../src/agent/external-edit-session.ts';
 import type { ProjectDoc, Timeline, TimelineState } from '../../src/editor/types.ts';
 import { resolveTimelineRenderPlan, sequenceGraphError } from '../../src/editor/sequenceGraph.ts';
@@ -167,6 +168,15 @@ export function planExport(body: ExportRequest | null): ExportPlan {
     throw new ExportRequestError('startSeconds and endSeconds must be finite numbers');
   }
   const format = body?.format ?? 'video';
+  if(format==='video'){
+    const targets=project&&timelineId
+      ?resolveTimelineRenderPlan(project,timelineId).timelineIds.map(id=>project!.timelines.find(t=>t.id===id)!)
+      :[state];
+    for(const target of targets){
+      const [reason]=resolvePhraseSwitches(target,project).pending.values();
+      if(reason)throw new ExportRequestError(reason);
+    }
+  }
   const codec = body?.codec ?? (format === 'audio' ? 'mp3' : 'h264');
   if ((format === 'audio') !== (codec === 'mp3' || codec === 'wav')) {
     throw new ExportRequestError(`${format} export does not support codec=${codec}`);

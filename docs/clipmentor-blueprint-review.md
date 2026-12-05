@@ -12,6 +12,8 @@
 
 编辑在组卡上看对应画面，逐字采用现行马来语的替换句，或另提修改意见。直接改句会生成新修订，可在同一张卡试听并定点复核。其他组内容及依据一致时沿用原判。锁定组需先解锁才能改。试读只与排定时长且由该句独占的输出窗比较。缺复核、证据失效或发布前自检退回，均继续阻止制作。
 
+蓝图确认本组教什么、用哪段原片，以及讲到哪个词时要看见什么。普通讲解窗留给剪辑按正式音轨收放。未安排画面的时间超过 3.5 秒时阻止确认。较短的缺口若同时超过 2 秒和该段读音的一半，也须补画面安排。重复排同一源窗不能增加可用素材。确有读图用途、已指定原片落点和标注对象的停留，可以在剪辑时确定长度。关键动作本身缺画面，仍须补足。长演示可在已审范围内取代表片段，保住教学需要的顺序和连续动作。交片时再核实正式音轨响起时画面和标注是否到位。
+
 同一原片的确认稿对照需要能读回选镜理由、口播句与对应画面、事实边界。独立读者先看现行稿和实际附图，答出拍法、可见画面给了什么判断、达人下条会改什么，再核对确认稿的具体程度。用户可抽查读者复述。
 
 Use the saved blueprint as the source of truth. The human view places source speech, planner Chinese translations, narration, caption cards, labels and bound delivery pictures together. The planner view retains technical diagnostics. Neither is the Storyboard sent to creators.

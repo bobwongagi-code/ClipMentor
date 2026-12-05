@@ -1,5 +1,8 @@
 import {blockedProductionDecision,failedFirstGlanceReceipt,firstGlanceReceiptError,productionRecoveryProgress,repairableBlueprintIssue,type AuthorCheckpointFailure,type RecoveryRoute} from './production-decisions';
 import {authorSelfCheckReceiptText,selectAuthorSelfCheckReceipt} from './production-author-self-check';
+import {blueprintTimingFindings} from './blueprint-picture-timing';
+import {readBlueprint} from '../../src/clipmentor/blueprint-lint';
+import {needsPicturePlan} from '../../shared/clipmentor-picture-capacity';
 import {productionCapacityFacts} from './production-capacity-repair';
 import {currentReviewRepair,needsVisualReviewCompletion} from './execution-view';
 import {digestValue} from '../agent-runs/store-values';
@@ -78,7 +81,11 @@ async function reconcileBlueprintWithCurrentPlan(task:ProductionTask,selected:Se
   if(saved&&saved.revision===task.projectRevision&&saved.doc.timelines.every(t=>t.items.length===0)
    &&(await checkCopyProduction(saved.doc,'clipmentor')).allowed){
    const facts=await productionCapacityFacts(saved.doc,task.input.voice);
-   const affected=facts.filter(f=>f.measured_audio_seconds>f.registered_dynamic_seconds);
+   const measured=new Map(facts.flatMap(f=>f.lines.map(l=>[l.line_id,l.audio.durationSeconds] as const)));
+   const findings=await blueprintTimingFindings(saved.doc,undefined,task.input.voice,measured);
+   const legacy=new Set(readBlueprint(saved.doc).selectedPlans.filter(p=>p.resolved?.legacy).map(p=>p.unit.unit_id));
+   const affected=facts.filter(f=>findings.get(f.unit_id)?.reason==='capacity'||
+    (legacy.has(f.unit_id)&&needsPicturePlan(f.measured_audio_seconds,f.registered_dynamic_seconds)));
    if(affected.length){
     task.repairContext={...task.repairContext,revision:saved.revision,audio_picture_repair:{groups:affected,
      instruction:'实测音频已齐全；组级动态秒数不含参照图阅读容量，不能按单句不足直接判失败。按整组意群和原片证据核画面分工，必要时登记有教学作用的参照图/关系卡，不用空长定格、循环、慢放填时长。只修画面计划，不改口播、字幕、短标文字或交付片头片尾，不重新配音。'}};
