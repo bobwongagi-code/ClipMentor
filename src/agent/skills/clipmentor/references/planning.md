@@ -272,7 +272,9 @@ Help busy Malaysian creators understand how the original creator expresses a pro
 
 ### Before drafting the narration
 
-Codex owns the working narration draft and its revisions. If the editor marks a group because the Chinese gist leaves the filming choice unclear and explicitly asks for another model's wording, compare one alternative for that group using the same facts and picture budget. Check that alternative against the same evidence boundaries. The editor's selection comes back through the usual Codex revision and review path.
+Codex owns the working draft. For an authorized second-model detail edit, give it the exact current line, the ambiguous span and the visual choice to preserve. Replace that span; keep the rest verbatim and the total word count at or below the original. Return the alternative through the usual editor selection and review.
+
+For a fixed-window local audition, run `npm run clipmentor:fixed-read -- --picture <fixed-replay.mp4> --entry <voice start in seconds> --reference <representative Malay text file>` before dispatch. Pass its word ceiling to either writer. For a detail edit also pass `--original <current text file> --span "<editable phrase>"`. Use the same arguments with `--candidate <returned whole line> --out <new-replay.mp4>` to export the replay only when the actual take fits. Keep the preset picture window and normal voice rate. Production delivery uses the actual selected voice and its measured audio.
 
 Start revisions from the saved wording for the affected group. Bring any edit the operator has chosen into the current candidate and read back its Malay, same-word captions, Chinese meaning and picture plan together. A discussion note or an offline draft alone will not carry wording into the next author run. Preserve unrelated approved wording and keep the applicable review tied to the changed candidate.
 
