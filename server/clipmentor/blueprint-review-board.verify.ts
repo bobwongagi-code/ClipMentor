@@ -66,6 +66,8 @@ try{
     '请核对 第 3 组的第 2 段画面。');
   assert.equal(displayCopy('改 current_candidate.lines[0].narration_ms，保留 48.80 秒和 RM5.31k。'),'改 第 1 句口播，保留 48.80 秒和 RM5.31k。');
   assert.equal(displayCopy('请复核 .narration_ms，再保留原画面。'),'请复核 马来语口播，再保留原画面。');
+  assert.equal(displayCopy('调整第 3 组 U03 的画面，复核 L03。',new Map([['U03','第 3 组'],['L03','第 1 句']])),
+    '调整第 3 组 的画面，复核 第 1 句。');
   const missingPurpose=humanReviewBoardPage({...board,rows:[compactUnit]},data,lint,[],[],true,undefined,[],{
    teachingGoals:new Map([['U03',{...humanGoal,takeaway:''}]])});
   assert.doesNotMatch(missingPurpose,/<p class="gain">/u,'missing buyer purpose cannot be inferred from the picture or status');

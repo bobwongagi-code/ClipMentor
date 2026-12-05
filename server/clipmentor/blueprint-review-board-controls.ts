@@ -34,7 +34,11 @@ function displayPosition(path:string) {
 
 export function displayCopy(value:unknown,labels?:ReadonlyMap<string,string>){
   const copy=typeof value==='string'?value.trim():'';
-  const readable=copy.replace(fieldPath,displayPosition).replace(/(?<![\w-])[\w]+(?:-[\w]+)*(?![\w-])/gu,id=>labels?.get(id)??id);
+  const readable=copy.replace(fieldPath,displayPosition).replace(/(?<![\w-])[\w]+(?:-[\w]+)*(?![\w-])/gu,(id,offset:number,text:string)=>{
+    const label=labels?.get(id);
+    if (!label) return id;
+    return text.slice(0,offset).trimEnd().endsWith(label) ? '' : label;
+  }).replace(/(第 \d+ [组句]) {2,}/gu,'$1 ');
   if(/^[{\[]|\{\s*"[^"]+"\s*:|(?:creator-teaching|picture-phases|blind-spoken|three-layers)-v\d+|(?:调用|返修)(?:预算|额度|上限)|规则版本|维护日志|```|(?:^|\W)(?:[a-z]+_[a-z_]+|selection-v\d+|author-evidence-[\w-]+|[a-f0-9]{16,})(?![\w-])|\/(?:Users|home|var)\//iu.test(readable))return '';
   return /\b(?:[UPLSVE](?:-\w+)+|(?:source|asset|point|segment|frame|line|group|evidence)-[\w-]+|v\d+-[a-f\d]{8,}|[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12})\b/iu.test(readable)?'':readable;
 }
