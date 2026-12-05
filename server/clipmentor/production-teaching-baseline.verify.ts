@@ -922,6 +922,22 @@ try{
   // Two valid tool rows can still contain three spoken sentences in the first submission.
   const twoRows=['Kalau baru nak guna palet ni, macam mana berus tu bergerak?',
    'Dia sapu berus kecil sepanjang sebelah batang hidung. Dari dekat, pembeli nampak laluan berus dan boleh cuba gerakan yang sama.'];
+  const {canonicalServerRunToolCatalog,assertCanonicalToolInvocation}=await import('../agent-runs/tool-policy');
+  const {firstCopySchemaForModel}=await import('./production-first-copy');
+  const {validateAgentToolInvocation}=await import('../../src/agent/execution-policy');
+  const reader=canonicalServerRunToolCatalog(false,true).find(s=>s.name==='read_clipmentor_analysis')!;
+  const offered=firstCopySchemaForModel(reader,{},true);
+  const readArgs={view:'draft_length',group:1,narration_ms:twoRows};
+  assert(validateAgentToolInvocation(offered,readArgs,[offered]).ok);
+  assert(!validateAgentToolInvocation(reader,readArgs,[reader]).ok);
+  const preflight=author.prepareLengthRead(readArgs,'length');
+  assert.equal(preflight.failure,undefined);
+  assertCanonicalToolInvocation(reader,preflight.args,[reader]);
+  const measured=author.takeLengthRead('length');
+  assert.equal(measured?.sentenceCount,3);
+  assert.equal(measured?.withinLength,false);
+  assert.equal(author.takeLengthRead('length'),undefined);
+  assert(author.prepareLengthRead({view:'draft_length',group:99,narration_ms:twoRows},'bad').failure);
   const tooLong=author.resolve({...input,record:{...input.record,
    lines:twoRows.map(narration_ms=>({...input.record.lines[0],narration_ms}))}},'two-rows-three-sentences',{},undefined,undefined,brief);
   assert.match(String(tooLong.failure?.error),/当前为 3 句/);

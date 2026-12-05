@@ -60,6 +60,12 @@ try{
   assert.match(humanPage,/第 1 组 的 第 1 句 讲杯缘和唇面/);
   assert.match(humanPage,/观察两处的变化/);
   assert.doesNotMatch(humanPage,/>[^<]*(?:U03|L03)[^<]*</u);
+  const {displayCopy}=await import('./blueprint-review-board-controls');
+  assert.equal(displayCopy('保留原判；调整 .phases[1]，复核杯缘和唇面。'),'保留原判；调整 第 2 段画面，复核杯缘和唇面。');
+  assert.equal(displayCopy('请核对 $.clipMentorAnalysis.blueprint[2].internal_review["plan-3"].phases[1].picture。'),
+    '请核对 第 3 组的第 2 段画面。');
+  assert.equal(displayCopy('改 current_candidate.lines[0].narration_ms，保留 48.80 秒和 RM5.31k。'),'改 第 1 句口播，保留 48.80 秒和 RM5.31k。');
+  assert.equal(displayCopy('请复核 .narration_ms，再保留原画面。'),'请复核 马来语口播，再保留原画面。');
   const missingPurpose=humanReviewBoardPage({...board,rows:[compactUnit]},data,lint,[],[],true,undefined,[],{
    teachingGoals:new Map([['U03',{...humanGoal,takeaway:''}]])});
   assert.doesNotMatch(missingPurpose,/<p class="gain">/u,'missing buyer purpose cannot be inferred from the picture or status');
@@ -931,6 +937,15 @@ try{
    const historic=await realFetch(new URL(reviewBoardArtifactUrl(oldKey,oldName),origin),{headers:{Origin:origin}});
    assert(!historic.ok);
    assert(!(await historic.text()).includes('PRIVATE_LEGACY_REVIEW'));
+   for(const [text,status] of [['保留口播，调整 .phases[1]。',410],['原片 48.80 秒。',200]] as const){
+    const legacy='<!doctype html><html lang="zh-CN" class="teaching-review-board"><body>'+text+'</body></html>';
+    const key='local-board-'+hash(legacy);
+    await mkdir(reviewBoardArtifactRoot(key),{recursive:true});
+    await writeFile(join(reviewBoardArtifactRoot(key),oldName),legacy);
+    const response=await realFetch(new URL(reviewBoardArtifactUrl(key,oldName),origin),{headers:{Origin:origin}});
+    assert.equal(response.status,status);
+    assert(!(await response.text()).includes('.phases[1]'));
+   }
    const draft=makeDraft(doc),ctx={...draft,templates:[],audio:[],getProjectId:()=> 'review-board-test',getCreativeMode:()=> 'clipmentor',
     hostFetch:async(path:string,init:RequestInit)=>realFetch(new URL(path,origin),{...init,headers:{Origin:origin}})};
    const result=await executeTool('render_clipmentor_review_board',{},ctx as never) as any;

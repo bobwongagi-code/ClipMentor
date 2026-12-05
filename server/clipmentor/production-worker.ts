@@ -1759,8 +1759,9 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
      if(storyboardRows&&schema.name==='read_clipmentor_analysis'){
       const fields=selected.input_schema.properties;
       const part=fields?.boardPart as {enum:string[];description:string};
-      return {...selected,input_schema:{...selected.input_schema,properties:{...fields,
+      const withRows={...selected,input_schema:{...selected.input_schema,properties:{...fields,
        boardPart:{...part,enum:[...part.enum,'draft_rows'],description:part.description+' draft_rows lists the editable rows of the separate creator Storyboard.'}}}};
+      return firstCopy ? firstCopySchemaForModel(withRows,inheritedEndings,usesListenerBrief(task),scopedAuthorEvidence,firstCopy.limits) : withRows;
      }
      if(finishPartner&&schema.name==='revise_clipmentor_analysis'){
       const required=inheritedEndings.existing_partner?['action']:['action','narration_ms','meaning_zh'];
@@ -1791,6 +1792,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
       storyboardReads.add(id);
       return {args:{view:'storyboard',boardPart:'summary'}};
      }
+     if(firstCopy&&usesListenerBrief(task)&&name==='read_clipmentor_analysis'&&args.view==='draft_length')return firstCopy.prepareLengthRead(args,id);
      if(firstCopy&&name==='view_asset_frames'&&firstCopy.isWindowRequest(args))return {args};
      if(finishPartner&&panelScope&&name==='revise_clipmentor_analysis')
       return prepareMissingPartnerEnding(editor.getDoc(),args,taskData.actor,panelScope,task.input.voice,generatedPartnerPicture,inheritedEndings);
@@ -1816,6 +1818,10 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
      return stage.effect('model',`author-${task.attempts.model}`,async()=>null).then(()=>undefined);
     },
     execute:async(name,args,id)=>{
+     if(firstCopy&&name==='read_clipmentor_analysis'){
+      const length=firstCopy.takeLengthRead(id);
+      if(length)return length;
+     }
      if(firstCopy&&name==='view_asset_frames'&&firstCopy.isWindowRequest(args))
       return firstCopy.inspectWindow(args,stage.signal);
      if(name==='edit_asset'&&Object.hasOwn(args,'storyboard_row')&&!storyboardRows)

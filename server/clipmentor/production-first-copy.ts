@@ -446,6 +446,18 @@ const firstCopyModelDescription = [
 type ConfirmedCopyLimit = {group:number; referenceWords:number; maxWords:number};
 const wordCount = (text:string) => text.trim().split(/\s+/u).length;
 
+const lengthView = 'draft_length';
+const lengthRequest = shape({view:{const:lengthView}, group:choice, narration_ms:list(nonempty,1)});
+const validLengthRequest = windowValidator.compile(lengthRequest);
+
+function draftLength(lines:string[], limit?:ConfirmedCopyLimit) {
+  const sentences = lines.flatMap(firstCopySpokenSentences);
+  const words = wordCount(lines.join(' '));
+  return {sentences, sentenceCount:sentences.length, maxSentences:sentencesPerDecision, words,
+    ...(limit ? {maxWords:limit.maxWords} : {}),
+    withinLength:sentences.length>0 && sentences.length<=sentencesPerDecision && (!limit || words<=limit.maxWords)};
+}
+
 function confirmedCopyLimits(approved:ReturnType<typeof approvedSourcePictures>, groups:Group[], task:Pick<ProductionTask,'input'>, duration:number): ConfirmedCopyLimit[] {
   return groups.flatMap(({group,unit}) => {
     const decision = unit.teaching_selection?.creator_quality?.confirmed_decision_id;
@@ -465,6 +477,15 @@ function confirmedCopyLimits(approved:ReturnType<typeof approvedSourcePictures>,
 }
 
 export function firstCopySchemaForModel(schema: AgentToolSchema, endings:ConfirmedEndings={}, listenerDraft=false, scopedWindowEvidence=false, limits:ConfirmedCopyLimit[]=[]): AgentToolSchema {
+  if (listenerDraft && schema.name==='read_clipmentor_analysis') {
+    const input=schema.input_schema, fields=input.properties??{};
+    const view=fields.view as {enum:string[]};
+    return {...schema,description:schema.description+' Before your first save, use draft_length with the exact Malay lines to see the sentences and word count the save tool will count.',
+      input_schema:{...input,properties:{...fields,...lengthRequest.properties,view:{...view,enum:[...view.enum,lengthView]}},
+        allOf:[...(Array.isArray(input.allOf)?input.allOf:[]),
+          {if:{required:['view'],properties:{view:{const:lengthView}}},then:lengthRequest,
+            else:{not:{anyOf:[{required:['group']},{required:['narration_ms']}]}}}]}};
+  }
   if (schema.name !== tool) return schema;
   const audiences=Object.keys(endings);
   const item=audiences.length?{...delivery,required:delivery.required.filter(key=>key!=='line'),
@@ -481,7 +502,7 @@ export function firstCopySchemaForModel(schema: AgentToolSchema, endings:Confirm
     +'\n'+audiences.join('、')+' 的 line 由宿主从确认稿填入。其他交付段仍须提交 line。':firstCopyModelDescription;
   return {...schema, description: description+(scopedWindowEvidence?'\n'+scopedPhase.description+
     '\nSurrounding observations describe their registered interval; sampled_in_window marks only the instants seen. Choose a registered still for a single moment, or use view_asset_frames with group, window_choice and sample="boundaries" to check both ends before describing a moving shot.':'')+(listenerDraft
-    ?'\nWrite what the creator hears in lines[].narration_ms. Put directions for the editor in phases[].picture.':''),
+    ?'\nWrite what the creator hears in lines[].narration_ms. Put directions for the editor in phases[].picture. Before submitting, read draft_length with these exact lines. If over length, retain what the buyer learns and how the creator demonstrates it.':''),
     input_schema: {type: 'object', properties: {...firstCopySchema.properties,
       action: {type: 'string', enum: [copy, 'import', 'revise', 'append', 'set_source_breakdown']},
       record: {type: 'object', properties: copyRecord.properties, description: 'Group copy and pictures for set_copy_candidate. Other actions use their existing evidence fields.'}},
@@ -502,12 +523,25 @@ export function firstCopyAuthor(getDoc: () => ProjectDoc, required?:RequiredView
   const topics = lessonTask && frozenTeachingTopics(doc,lessonTask);
   const relationships = creatorNarrationRelationships(topics && 'guidance' in topics ? topics.guidance : undefined);
   const source = structuredClone(doc.clipMentorAnalysis?.source);
+  const pendingLengths = new Map<string,ReturnType<typeof draftLength>>();
   const groupId = (args: Row) => groups[Number(args.group) - 1]?.unit.unit_id
     ?? groups.find(({unit}) => unit.unit_id === args.id)?.unit.unit_id;
   return {
     limits,
     choices: firstCopyChoices(doc, groups,scopedWindowEvidence),
     groupId,
+    prepareLengthRead(args:Row,id:string) {
+      const group=groups.find(item=>item.group===args.group);
+      if (!validLengthRequest(args) || !group)
+        return {args,failure:{error:'请选择现行组号，并按行传入马来语正文。'}};
+      pendingLengths.set(id,draftLength(args.narration_ms as string[],limits?.find(item=>item.group===args.group)));
+      return {args:{view:'current_copy',copyPart:'summary',unitId:group.unit.unit_id}};
+    },
+    takeLengthRead(id:string) {
+      const result=pendingLengths.get(id);
+      pendingLengths.delete(id);
+      return result;
+    },
     isWindowRequest(args:Row){
       return Object.hasOwn(args,'group')||Object.hasOwn(args,'window_choice')||(scopedWindowEvidence&&Object.hasOwn(args,'sample'));
     },
@@ -643,7 +677,8 @@ function resolveFirstCopy(doc: ProjectDoc, groups: ReturnType<typeof groupChoice
   const draft = (references?.args ?? args).record as Draft;
   if (limits) {
     // Each saved group has one selected teaching decision. Windows, evidence points and labels are its examples.
-    const sentences = draft.lines.flatMap(line => firstCopySpokenSentences(line.narration_ms));
+    const limit = limits.find(item=>item.group === group.group);
+    const {sentences,words} = draftLength(draft.lines.map(line=>line.narration_ms),limit);
     if (!sentences.length || sentences.length > sentencesPerDecision)
       return fail('first_copy_input', `本组一个教学决定允许 1–${sentencesPerDecision} 句马来语，当前为 ${sentences.length} 句。`);
     const normalized = sentences.map(sentence=>sentence.toLocaleLowerCase('ms').replace(/[^\p{L}\p{N}]+/gu,' ').trim());
@@ -652,8 +687,7 @@ function resolveFirstCopy(doc: ProjectDoc, groups: ReturnType<typeof groupChoice
     if (isSpokenViewTour(sentences.join(' '),group.views.map(view=>view.labelMs))
       || sentences.some(sentence => listsDemonstrationLabels(sentence, group.views)))
       return fail('first_copy_input', '本组口播逐一列举了画面已给的部位。口播保留本组选镜判断和用途。');
-    const limit = limits.find(item=>item.group === group.group);
-    if (limit && wordCount(draft.lines.map(line=>line.narration_ms).join(' ')) > limit.maxWords)
+    if (limit && words > limit.maxWords)
       return fail('first_copy_input', `本组确认口播 ${limit.referenceWords} 词，当前首稿上限 ${limit.maxWords} 词。`);
   }
   const content = draft.lines.map(({point_choices, cue: _cue, ...words}, index) => ({

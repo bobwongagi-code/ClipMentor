@@ -3,7 +3,7 @@ import {readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {editorCredentialAuthorized} from '../editor-auth';
-import {reviewBoardArtifactRoot,humanBoardDocumentStart,cacheHumanReviewArtifact} from './blueprint-review-board-artifacts';
+import {reviewBoardArtifactRoot,canServeHumanBoard,cacheHumanReviewArtifact} from './blueprint-review-board-artifacts';
 import {loadOfflineStoredProject} from '../external-agent/offline-project-store';
 import {revisionOf} from '../../src/agent/external-edit-session';
 import {isSafeUploadName} from '../media-dir';
@@ -26,7 +26,7 @@ export function createBlueprintReviewBoardHandler(){
    const root=reviewBoardArtifactRoot(projectId);
    const artifact=url.searchParams.get('artifact');
    if(artifact){if(!isSafeUploadName(artifact)||!artifact.startsWith('审片板-')||!artifact.endsWith('.html'))throw Error('INPUT: 非法审片板文件');const bytes=await readFile(join(root,artifact));
-    if(!bytes.subarray(0,Buffer.byteLength(humanBoardDocumentStart)).equals(Buffer.from(humanBoardDocumentStart))){
+    if(!canServeHumanBoard(bytes)){
      pageMessage(410,'请从工作台重新打开蓝图。');return;
     }
     res.setHeader('Content-Type','text/html; charset=utf-8');res.end(bytes);return;}

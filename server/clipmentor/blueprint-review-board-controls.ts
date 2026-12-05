@@ -12,9 +12,29 @@ export function reviewPositionLabels(rows:readonly ReviewBoardRow[],unitIds:read
   return labels;
 }
 
+// Review receipts retain their source paths. Only translate them when projecting copy for people.
+const fieldPath = /(?<![\w-])(?:\$\.\w+|\.\w+|\w+(?=\.|\[))(?:\.\w+|\[(?:\d+|"(?:[^"\\]|\\.)*")\])*/gu;
+const positionNames:Readonly<Record<string,string>> = {
+  blueprint:'组',units:'组',groups:'组',lines:'句口播',phases:'段画面',detail:'处示范',delivery_sections:'个交付片段',
+};
+const fieldNames:Readonly<Record<string,string>> = {
+  narration_ms:'马来语口播',picture:'画面',picture_plan:'画面安排',current_picture_plan:'现行画面安排',
+  source_range_seconds:'原片时间段',window_choice:'画面窗',line_id:'口播位置',current_candidate:'现行口播',
+};
+function displayPosition(path:string) {
+  const leaf=path.split('.').at(-1)??'';
+  if (!path.includes('[') && !path.startsWith('$.')) return Object.hasOwn(fieldNames,leaf) ? fieldNames[leaf] : path;
+  const positions:string[]=[];
+  for (const token of path.matchAll(/(\w+)\[(\d+)\]|\["(?:[^"\\]|\\.)*"\]/gu)) {
+    if (Object.hasOwn(positionNames,token[1]))
+      positions.push(`第 ${Number(token[2])+1} ${positionNames[token[1]]}`);
+  }
+  return positions.join('的') || '这处内容';
+}
+
 export function displayCopy(value:unknown,labels?:ReadonlyMap<string,string>){
   const copy=typeof value==='string'?value.trim():'';
-  const readable=copy.replace(/(?<![\w-])[\w]+(?:-[\w]+)*(?![\w-])/gu,id=>labels?.get(id)??id);
+  const readable=copy.replace(fieldPath,displayPosition).replace(/(?<![\w-])[\w]+(?:-[\w]+)*(?![\w-])/gu,id=>labels?.get(id)??id);
   if(/^[{\[]|\{\s*"[^"]+"\s*:|(?:creator-teaching|picture-phases|blind-spoken|three-layers)-v\d+|(?:调用|返修)(?:预算|额度|上限)|规则版本|维护日志|```|(?:^|\W)(?:[a-z]+_[a-z_]+|selection-v\d+|author-evidence-[\w-]+|[a-f0-9]{16,})(?![\w-])|\/(?:Users|home|var)\//iu.test(readable))return '';
   return /\b(?:[UPLSVE](?:-\w+)+|(?:source|asset|point|segment|frame|line|group|evidence)-[\w-]+|v\d+-[a-f\d]{8,}|[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12})\b/iu.test(readable)?'':readable;
 }
