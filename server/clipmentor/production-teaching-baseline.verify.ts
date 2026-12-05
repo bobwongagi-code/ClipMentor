@@ -1961,7 +1961,8 @@ try{
    assert(Array.isArray(captured[1])&&captured[1].some((part:{type:string})=>part.type==='image_url'));
    assert(captured[1].some((part:{type:string;text?:string})=>part.type==='text'&&part.text?.includes('原片支持的选择可以直接说给同行听')));
    const peerCondition='两种都符合这句话的拍法';
-   assert(captured[1].some((part:{text?:string})=>part.text?.includes(peerCondition)));
+   assert(captured[1].some((part:{text?:string})=>part.text?.includes(peerCondition)
+    &&part.text.includes('画面缺项归画面')&&part.text.includes('creator_checks.suggestions')));
    assert(!captured[0].includes(peerCondition));
    assert(!captured[0].includes('原片支持的选择可以直接说给同行听'));
    const sentToEditor=JSON.parse(captured[1].at(-1).text);
@@ -2013,6 +2014,16 @@ try{
    assert.throws(()=>verdictWith([{...repeat,words:[11,12]}]),/creator_review_criteria_invalid/);
    assert.throws(()=>verdictWith([{...repeat,part:1,words:[8,11]}]),/creator_review_criteria_invalid/);
    const {retainListenerCues,creatorReviewIssues,assertEditorMarkKinds}=await import('./production-creator-quality');
+   // A long, teachable line can receive an editorial suggestion. A short line that
+   // drops the camera position still needs repair, even if it sounds fluent.
+   const peerIssues=(status:'ok'|'fix',answer:string)=>creatorReviewIssues({
+    film:[],suggestions:['可压短用途的说法。'],
+    groups:[{...normalized.groups[0],spoken_edits:[],checks:[{question:'teaching_readback',status,answer}],
+     analogy:{...normalized.groups[0].analogy,status:'ok'}}],
+   });
+   assert.deepEqual(peerIssues('ok','落点保留到拾起，观众能判断散没散。'),[]);
+   assert.deepEqual(peerIssues('fix','同镜头也可能跟手移开，漏掉落点。'),
+    [{key:normalized.groups[0].unit_id+':teaching_readback',reason:'同镜头也可能跟手移开，漏掉落点。'}]);
    const blindCues=[{unit_id:markedGroup.unit_id,protectedSpans:[{line:2,sentence:1,start:0,end:29}]}];
    verdictWith([]);
    const conflicting=readCreatorChecks(publication.creator_checks,editWorksheet,editOptions);
