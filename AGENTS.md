@@ -1,6 +1,6 @@
 # ClipMentor
 
-开工读 [当前交接](HANDOFF.MD)，在 main 检出目录运行 `npm run main:check`。分叉或有本地工作时先核对；发布只快进推送，并回读远端 main。清理前验证独有内容可以恢复，保留在用依赖。
+开工读 [当前交接](HANDOFF.MD)，在 main 检出目录运行 `npm run main:check`。只做快进推送，推后再运行同一检查。清理前验证独有内容可以恢复，保留在用依赖。
 
 ## 用户页面铁律
 
