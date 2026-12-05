@@ -149,11 +149,16 @@ for (const {originals,split} of [
   const window=writer.choices[0].after_original_choices![0];
   const cue={text:'Ulasan',enter:'开始',exit:'结束'};
   const line={narration_ms:'Lihat warnanya. Bandingkan.',zh:'看颜色。作比较。',point_choices:[1],cue};
-  const save=(lines:typeof line[],conclusion_sentence?:number)=>writer.resolve({action:'set_copy_candidate',group:1,record:{
-    original_cue:cue,line_guidance:'对应句子',lines,...(conclusion_sentence===undefined?{}:{conclusion_sentence}),phases:[{window_choice:window,sentence:1,picture:'讲解'}],
-  }},'binding', {});
-  const single=save([line]);
+  const args={action:'set_copy_candidate',group:1,record:{line_guidance:'对应句子',lines:[line],
+    phases:[{window_choice:window,sentence:1,picture:'讲解'}]}};
+  const schema=firstCopySchemaForModel({name:'revise_clipmentor_analysis',input_schema:{type:'object'}});
+  assert(new Ajv({strict:false}).compile(schema.input_schema)(args),'the first-copy tool accepts omission');
+  const single=writer.resolve(args,'binding',{});
   assert(!single.failure,JSON.stringify(single.failure));
+  const readOriginal=(result:typeof single)=>(result.args.record as {plan:{viewer_stage_cues:{original:unknown}}}).plan.viewer_stage_cues.original;
+  assert.deepEqual(readOriginal(single),{text:'Video asal',zh:'原片',enter:'原片开始（0 秒）',exit:'原片结束（0.5 秒）'});
+  const legacy=writer.resolve({...args,record:{...args.record,original_cue:cue}},'legacy',{});
+  assert.deepEqual(readOriginal(legacy),cue);
   const generated=single.args.record as {candidate_id:string; plan_id:string; lines:{id:string}[];
     plan:{phases:{line_id?:string}[]; viewer_stage_cues:{layout:{placement:string};revisit:{line_ids:string[]}[]}}};
   assert.deepEqual(generated.plan.viewer_stage_cues.layout,{placement:'top_strip'});
@@ -199,6 +204,10 @@ for (const {originals,split} of [
   const record={original_cue:{text:'Video asal',enter:'开始',exit:'结束'},line_guidance:'对应句子',lines,
     phases:[...original,...explanation]};
   const save=(data:Record<string,unknown>)=>author.resolve({action:'set_copy_candidate',group:1,record:data},'gallery',{});
+  const {original_cue,...noOriginalCue}=record;
+  assert.match(String(save(noOriginalCue).failure?.error),/original_cue/);
+  assert.equal(save({...record,phases:[...original].reverse().concat(explanation)}).failure?.code,'first_copy_original');
+  assert.equal(save({...record,phases:explanation}).failure?.code,'first_copy_original');
   const readCues=(result:ReturnType<typeof save>)=>{
     assert(!result.failure,JSON.stringify(result.failure));
     return (result.args.record as {plan:{viewer_stage_cues:{revisit:unknown[]}}}).plan.viewer_stage_cues.revisit;

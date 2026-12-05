@@ -1,3 +1,4 @@
+import {originalPhaseLabel} from '../../src/clipmentor/blueprint-picture-notices';
 import {bindTeachingLine} from '../../src/clipmentor/teaching-line-binding';
 import {requiresTeachingLine} from './production-generation';
 import {spokenTeachingView} from './source-viewer-lesson';
@@ -75,10 +76,11 @@ const delivery = shape({
   picture: shape({asset_id: choice, description: nonempty, crop, layout: deliveryLayout}, ['asset_id', 'description']),
 });
 const record = shape({lines: list(line, 1), phases: {...list(phase, 1),
-  description: 'List pictures in playback order. If this group has one registered original playback range, you may submit only the narrated pictures. The host inserts that original before them. For multiple original ranges, place the original pictures explicitly.'}, original_cue: cue,
+  description: 'List pictures in playback order. If this group has one registered original playback range, you may submit only the narrated pictures. The host inserts that original before them. For multiple original ranges, place the original pictures explicitly.'},
+  original_cue: {...cue, description: 'Omit for one registered original playback range: the host supplies Video asal and its start and end. Otherwise provide the original stage cue.'},
   conclusion_sentence: describedChoice("Select the 1-based lines[] entry carrying this group's teaching decision. For creator-quality review the host binds a sole eligible main-point line. When several qualify, choose one explicitly. Count saved lines, not punctuation."),
   line_guidance: nonempty, delivery_sections: list(delivery, 1)},
-  ['lines', 'phases', 'original_cue', 'line_guidance']);
+  ['lines', 'phases', 'line_guidance']);
 const firstCopySchema = shape({action: {const: copy}, group: choice, record,
   referenceRetry: describedChoice('Only when correcting a rejected reference.')},
   ['action', 'group', 'record']);
@@ -90,7 +92,7 @@ type Picture = {window_choice: number; picture: string; sentence?: number;
   detail?: {window_choice: number; purpose: string; label_choice?: number}[]};
 type DraftDelivery = {section_id: string; line: Omit<DraftLine, 'zh'|'point_choices'|'cue'> & {meaning_zh: string};
   evidence_ids: string[]; picture: {asset_id: string; description: string; crop?: Row; layout?: Row}};
-type Draft = {lines: DraftLine[]; phases: Picture[]; original_cue: Cue; conclusion_sentence?: number;
+type Draft = {lines: DraftLine[]; phases: Picture[]; original_cue?: Cue; conclusion_sentence?: number;
   line_guidance: string; delivery_sections?: DraftDelivery[]};
 type References = (name: string, args: Row, id: string) => {args: Row; failure?: Row; operation?: string; stop?: () => void};
 
@@ -783,16 +785,22 @@ function resolveFirstCopy(doc: ProjectDoc, groups: ReturnType<typeof groupChoice
       if (unsupported) return fail('first_copy_input', `第 ${index + 1} 行「${unsupported}」要求新增拍摄，本句原片窗口没有同动作依据。`);
     }
   }
+  const originalRanges = group.unit.original_source_ranges;
+  const singleOriginal = originalRanges?.length === 1 && group.originalChoices.length === 1
+    ? group.windows[group.originalChoices[0] - 1] : undefined;
+  let originalCue = draft.original_cue;
+  if (!originalCue && singleOriginal) {
+    const [start, end] = singleOriginal.seconds;
+    originalCue = {...originalPhaseLabel, enter: `原片开始（${start} 秒）`, exit: `原片结束（${end} 秒）`};
+  }
+  if (!originalCue) return fail('first_copy_input', '仅有一个已登记原声窗时可省略 original_cue。请为明确安排的原声段填写阶段提示。');
   if (draft.phases.every(phase => phase.sentence !== undefined)) {
-    const [choice] = group.originalChoices;
-    if (group.unit.original_source_ranges?.length !== 1 || group.originalChoices.length !== 1) {
+    if (!singleOriginal) {
       return fail('first_copy_original', '请在讲解前安排本组已登记的原声画面。可用原声窗见 original_playback_choices。');
     }
-    const window = group.windows[choice - 1];
-    phases.unshift({mode: 'original', source_range_seconds: window.seconds,
-      segment_ids: window.segments.map(segment => segment.segment_id), picture: draft.original_cue.text});
+    phases.unshift({mode: 'original', source_range_seconds: singleOriginal.seconds,
+      segment_ids: singleOriginal.segments.map(segment => segment.segment_id), picture: originalCue.text});
   }
-  const originalRanges = group.unit.original_source_ranges;
   if (originalRanges?.length && !isDeepStrictEqual(phases.filter(p => p.mode === 'original').map(p => p.source_range_seconds), originalRanges)) {
     return fail('first_copy_original', '请按分析登记的播放顺序保留各段原声，对应窗号为 ' + group.originalChoices.join('、') + '。');
   }
@@ -858,7 +866,7 @@ function resolveFirstCopy(doc: ProjectDoc, groups: ReturnType<typeof groupChoice
         Math.min(...ranges[index].map(window => window[0])), Math.max(...ranges[index].map(window => window[1])),
       ]})),
       plan: {phases, ...(conclusionId ? {creator_conclusion_line_id: conclusionId} : {}),
-        viewer_stage_cues: {original: draft.original_cue, revisit,
+        viewer_stage_cues: {original: originalCue, revisit,
           layout: {placement: 'top_strip'}}, ...(sections ? {delivery_sections: sections} : {})},
     }}};
 }
