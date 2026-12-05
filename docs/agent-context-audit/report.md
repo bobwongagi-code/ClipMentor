@@ -25,7 +25,7 @@
 
 ## 全库盘点与处置
 
-基线含 106 份 Markdown（1,687,861 字节），含 29 个 SKILL.md。另登记 Skill 元数据、结构化资源、许可及表单，共 117 项。扫描的工作区没有另行落地的 Cursor 规则。inventory.csv 给出每个路径、原始字节数、角色、分项计数及是否主动打开。claim-index.csv.gz 中的文件号是 inventory.csv 第一条数据起的 1-based 序号。取基线文件指定行，从 0-based 起始字符到不含末端的结束字符即可读出原文。
+基线含 106 份 Markdown（1,687,861 字节），含 29 个 SKILL.md。另登记 Skill 元数据、结构化资源、许可及表单，共 117 项。扫描的工作区没有另行落地的 Cursor 规则。[基线清单](https://github.com/bobwongagi-code/ClipMentor/blob/22d3fc3287dc669af6a28bbb14a85f4211783efb/docs/agent-context-audit/inventory.csv) 给出每个路径、原始字节数、角色、分项计数及是否主动打开。[基线逐段索引](https://github.com/bobwongagi-code/ClipMentor/blob/22d3fc3287dc669af6a28bbb14a85f4211783efb/docs/agent-context-audit/claim-index.csv.gz) 中的文件号是 inventory.csv 第一条数据起的 1-based 序号。取基线文件指定行，从 0-based 起始字符到不含末端的结束字符即可读出原文。
 
 R 表示实现／类型／工具契约的复述，M 表示可机械检查的要求，J 表示需编辑或维护者取舍，N 表示证据、示例、标题或其他非指令。分句索引来自一次机器归类，格式化代码示例整体作为示例；列为 R 或 M 自身不证明当前代码已兑现。对实际删除的字段表、导出枚举、共享参考、交接和维护步骤另核对代码与使用方。未逐条给所有候选签署“已有执行保证”，也没有为未测的生产技能给出留删结论。
 

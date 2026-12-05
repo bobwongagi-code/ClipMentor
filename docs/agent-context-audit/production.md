@@ -14,7 +14,7 @@
 
 生产写稿的加载分支见 [production-worker.ts](../../server/clipmentor/production-worker.ts)，首次盲读见 [production-spoken-readback.ts](../../server/clipmentor/production-spoken-readback.ts)，配图独审见 [production-teaching-baseline.ts](../../server/clipmentor/production-teaching-baseline.ts)，配音前复核见 [copy-review.ts](../../server/clipmentor/copy-review.ts)。发布前作者自检单独加载 blueprint-self-check.md。
 
-[5,456 项逐条路由](production-routing.csv.gz) 与 [旧清单](claim-index.csv.gz) 共享文件号和行内坐标。injected 指有该文件作为输入来源、且文字在实发片段中。outside 仅描述所测请求。按来源追踪，5,456 项中没有一项作为所测 v5 首稿或独审的文档指令注入。历史三份手册仍注入其中 515 项，依次为 51、393、71 项。直接在请求里搜索可得到 18 个首稿、3 个盲读、4 个教学独审、9 个配音前复核的 M 类字面命中，全部是编号、分隔符或六个字符以内的常用词。这些匹配没有文档加载依据。作者后来按需读到的业务证据、其他阶段以及用户手工附加文件不在该计数内。
+[5,456 项逐条路由](https://github.com/bobwongagi-code/ClipMentor/blob/22d3fc3287dc669af6a28bbb14a85f4211783efb/docs/agent-context-audit/production-routing.csv.gz) 与 [旧清单](https://github.com/bobwongagi-code/ClipMentor/blob/22d3fc3287dc669af6a28bbb14a85f4211783efb/docs/agent-context-audit/claim-index.csv.gz) 共享文件号和行内坐标。injected 指有该文件作为输入来源、且文字在实发片段中。outside 仅描述所测请求。按来源追踪，5,456 项中没有一项作为所测 v5 首稿或独审的文档指令注入。历史三份手册仍注入其中 515 项，依次为 51、393、71 项。直接在请求里搜索可得到 18 个首稿、3 个盲读、4 个教学独审、9 个配音前复核的 M 类字面命中，全部是编号、分隔符或六个字符以内的常用词。这些匹配没有文档加载依据。作者后来按需读到的业务证据、其他阶段以及用户手工附加文件不在该计数内。
 
 ## 哪些说明已经删掉
 
@@ -71,7 +71,7 @@
 
 ## 旧写稿路径的 515 项
 
-以 d0e822f9 清单里的源文件、行号及字符区间逐条对回 51792316 的旧流程。三份实际注入的手册共删减 6,571 字节。515 个候选中有 56 段原文被删去或改写，另 459 段在相应位置逐字保留。这个计数按旧清单切句，一段改写可以同时删去字段表、保留选择工具或编辑取舍；56 不是新增门禁数。保留项按现行可到达的手册章节列示，未取得逐条可独立删去的行为证据。旧任务仍读这三份手册。v5 第 2 组盲测只涉及上表的受众段。[515 项旧坐标、现行行号和处置](legacy-disposition.csv)
+以 d0e822f9 清单里的源文件、行号及字符区间逐条对回 51792316 的旧流程。三份实际注入的手册共删减 6,571 字节。515 个候选中有 56 段原文被删去或改写，另 459 段在相应位置逐字保留。这个计数按旧清单切句，一段改写可以同时删去字段表、保留选择工具或编辑取舍；56 不是新增门禁数。保留项按现行可到达的手册章节列示，未取得逐条可独立删去的行为证据。旧任务仍读这三份手册。v5 第 2 组盲测只涉及上表的受众段。[515 项旧坐标、现行行号和处置](https://github.com/bobwongagi-code/ClipMentor/blob/22d3fc3287dc669af6a28bbb14a85f4211783efb/docs/agent-context-audit/legacy-disposition.csv)
 
 | 删改的文字 | 实际承担的入口和覆盖的错误 |
 |---|---|
