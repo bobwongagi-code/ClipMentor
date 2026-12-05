@@ -168,7 +168,9 @@ const host=createServer(async(req,res)=>{
      assert.equal(data.teachingPresentation.groups[0].picturePlan.choice,'按鼻侧定位刷头');
      assert.equal(data.teachingPhasePalette,undefined);
      assert(!system.includes('## Editable execution'));
-     assert.match(system,/Help busy Malaysian creators/);
+     assert.match(system,/Speak to a fellow creator/);
+     assert.match(system,/需要称呼买家时用 pembeli/);
+     assert.doesNotMatch(system,/do not turn the body into filming commands/);
      const expectedLesson={unit_id:'fixture-group',omission_loss:'少学怎样给刷头的位置留一个脸部参照',
       buyerQuestions:[{point_id:'fixture-point',question:'观察修容位置',teachingQuestion:'为什么这一镜能让买家分辨刷子落在鼻侧哪一处？'}]};
      const receivedLesson=data.narrationBrief.groups[0];
@@ -1671,6 +1673,8 @@ try{
   const sent=JSON.parse(JSON.parse(independentPrompts.at(-1)!).find((message:{role:string})=>message.role==='user').content).creatorWorksheet;
   assert.deepEqual(Object.keys(sent.questions).sort(),
    [...creatorFilmQuestions,...creatorGroupQuestions,'stage_visual','evidence_boundary','copy_form','picture_support'].sort());
+  assert.match(sent.questions.copy_form,/哪几个马来语词/);
+  assert.doesNotMatch(sent.questions.copy_form,/第三人称/);
   assert.equal(sent.picture_evidence[0].stages.original.backgroundColor,'#0D5EA6');
   assert.equal(sent.picture_evidence[0].stages.explanation.color,'#2F261A');
   task.repairs++;
@@ -1954,6 +1958,8 @@ try{
     assert.equal(typeof item.transcript,'string');
    }
    assert(Array.isArray(captured[1])&&captured[1].some((part:{type:string})=>part.type==='image_url'));
+   assert(captured[1].some((part:{type:string;text?:string})=>part.type==='text'&&part.text?.includes('原片支持的选择可以直接说给同行听')));
+   assert(!captured[0].includes('原片支持的选择可以直接说给同行听'));
    const sentToEditor=JSON.parse(captured[1].at(-1).text);
    assert(sentToEditor.spokenReadback.some((item:{heard:string})=>item.heard.includes('还没听出下一条怎么改')));
    assert.deepEqual(sentToEditor.purpose,teachingPurpose);

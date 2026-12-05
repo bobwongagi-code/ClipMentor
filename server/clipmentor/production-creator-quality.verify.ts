@@ -383,6 +383,8 @@ assert(blueprintRepairStopped({status:'blocked',error:'Error: creator_opening_me
  const termLine=current(termDoc,unit.unit_id).candidate.lines.find((item:Row)=>item.id===line.id);
  termLine.narration_ms='Dia tunjuk cara hubungi Customer Care pada label.';
  assert(!creatorRubricFindings(termDoc).some(gap=>gap.code==='creator_copy_buyer_term'));
+ termLine.narration_ms='Masa jatuh, kekalkan kamera di tempat jatuh sampai angkat semula, baru nampak pecah ke tak.';
+ assert(!creatorRubricFindings(termDoc).some(gap=>gap.code==='creator_copy_buyer_term'),'peer advice does not need a buyer noun');
  termLine.narration_ms='Kaedah ini buat pelanggan nampak perbezaannya.';
  assert(creatorRubricFindings(termDoc).some(gap=>gap.code==='creator_copy_buyer_term'));
  assert(!creatorRubricFindings(termDoc,undefined,true).some(gap=>gap.code==='creator_copy_buyer_term'));

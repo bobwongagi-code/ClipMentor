@@ -171,12 +171,13 @@ test('preview cues seek to the saved mark and step without covering the player',
     return route.fulfill({json:{task:{...base,taskId:'cue-test',status:'awaiting_review',stage:'self_check',
       renderId:'cue-render',canAcceptPreview:true,previewDuration:.2,
       previewCues:{fps:25,overlays:[{id:'underline',text:'Type-C underline',seconds:.08}],
-        groups:[{id:'one',label:'第 1 组',lines:[{id:'line',narration:'Tunjuk kepala kabel.',seconds:0,end:.12,cues:[{text:'Type-C',seconds:.08}]}]}]}}}})
+        groups:[{id:'one',label:'第 1 组',lines:[{id:'line',narration:'Tunjuk kepala kabel.',seconds:0,end:.12,picture:{replaySeconds:.08,stillSeconds:.04},cues:[{text:'Type-C',seconds:.08}]}]}]}}}})
   })
   await page.goto('/')
   const video=page.locator('video')
   const time=()=>video.evaluate(media=>(media as HTMLVideoElement).currentTime)
   await page.getByText('逐句核对',{exact:true}).click()
+  await expect(page.getByText('配音 0.12 秒 · 原片回放 0.08 秒 · 原片定格 0.04 秒')).toBeVisible()
   const next=page.getByRole('button',{name:'下一帧'})
   await expect(next).toBeEnabled()
   await page.getByRole('button',{name:'Type-C',exact:true}).click()

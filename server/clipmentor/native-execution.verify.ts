@@ -67,8 +67,16 @@ assert.equal(checkSourceBreakdown(project,true).status,'structurally_ready',JSON
   {lineId:'L1',text:'Crossing cue',voiceWindow:[4,7],textWindows:[[4,130/30]],timing:'overlaps_voice'},
  ]);
  const actual=productionPreviewCues(scheduled,9)!;
- assert.deepEqual(actual.groups[0].lines[0],{id:'L1',narration:'Line 1',seconds:4,end:7,
+ assert.deepEqual(actual.groups[0].lines[0],{id:'L1',narration:'Line 1',seconds:4,end:7,picture:{replaySeconds:2,stillSeconds:1},
   cues:[{text:'Contact position',seconds:125/30},{text:'Detail recap',seconds:220/30},{text:'Crossing cue',seconds:4}]});
+ for(const change of ['overlap','gap','overrun']){
+  const uncertain=structuredClone(scheduled);
+  const clips=uncertain.timelines[0].items;
+  if(change==='gap')clips.find(clip=>clip.id==='ref')!.startFrame++;
+  else if(change==='overrun')clips.find(clip=>clip.id==='revisit1')!.srcInFrame=110;
+  else clips.push({...clips.find(clip=>clip.id==='ref')!,id:'inset'});
+  assert.equal(productionPreviewCues(uncertain,9)!.groups[0].lines[0].picture,undefined);
+ }
  const archived=structuredClone(scheduled);
  const archivePlan=(archived.clipMentorAnalysis!.blueprint[0] as any).internal_review.plan;
  archivePlan.composition.detail=JSON.stringify({measured_audio_bindings:[{

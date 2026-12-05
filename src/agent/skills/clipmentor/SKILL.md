@@ -5,7 +5,7 @@ description: Create or revise ClipMentor shoppable-video breakdowns for Malaysia
 
 # ClipMentor
 
-Help busy creators understand how the original video expresses this product's buying reasons and feel ready to film their own version. Deliver the localized breakdown and its separate original-video Storyboard. Explain specific observed choices in approachable language; do not replace useful teaching with an action log, product certification or filming commands.
+Help busy creators understand how the original video expresses this product's buying reasons and feel ready to film their own version. Deliver the localized breakdown and its separate original-video Storyboard. Explain specific observed choices in approachable language; do not replace useful teaching with an action log, product certification or a list of camera instructions.
 
 ## Start from the current task
 

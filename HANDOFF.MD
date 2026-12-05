@@ -7,3 +7,4 @@
 - Green Makes 第 3 组的请求回归分别核对首稿实收的登记用途、缺登记时的派发结果和首次盲读实收的原句。隔离首稿 `v3-25e2ca13` 保留。合读两问，这位同事已能把粉丝怕口红沾杯的顾虑变成可见的演示。[两问原始记录、编辑判断及下一支验证办法](CLIPMENTOR_HANDOFF_HISTORY.md#green-makes-g3-首次观看2026-12-05)
 - 唯一登记原声窗的首稿可省略原片阶段提示。Frosty Pearl 原提交在正式入口离线保存并读回为 `v3-041e115a`，错窗仍被拒。多窗按登记顺序显式提交。[隔离读回](/Users/wangbo5/.openchatcut/frosty-stage-production.rfjiYr2O/readback.json)
 - [上一份完整交接与本地证据索引](CLIPMENTOR_HANDOFF_HISTORY.md#handoff-20261205) · [蓝图交付验收](docs/clipmentor-blueprint-review.md) · [状态机与接续](CLIPMENTOR_STATE_HANDOFF.md)
+- 2026-12-05，首稿和独审允许用原片支持的选择直接点拨同行。Frosty 原稿、同事短稿及 Green Makes G3 在隔离副本保存读回。Dr.WOW 同画面单次写稿，Gemini 的合成配音比 Codex 短 0.35 秒，两版均超过 8 秒回放窗，母语首次复述待收。请求路由与回执模型名不同。[两组试听、原稿与测量](</Users/wangbo5/.codex/visualizations/2026/11/27/01a21c9d-2005-7e13-a0a2-f1d755678fdf/马来语首稿试听/编辑留存.md>)

@@ -1,4 +1,5 @@
 import type {ProjectDoc} from '../../src/editor/types';
+import {sourceFrameAt} from '../../src/editor/sourceLimit';
 import {deliveryAudio,deliverySectionsFromDoc} from '../../src/clipmentor/delivery-bindings';
 import {nativeExecutionMapping} from '../../src/clipmentor/source-breakdown';
 import {productionTeachingPresentation} from './production-teaching-presentation';
@@ -44,6 +45,34 @@ export function productionPreviewCues(doc:ProjectDoc,duration:number|undefined){
  if(!timeline||!Number.isFinite(timeline.fps)||timeline.fps<=0||!duration||!Number.isFinite(duration))return;
  const {units}=productionTeachingPresentation(doc,{previewReadback:true});
  const teachingUnits=doc.clipMentorAnalysis?.source_breakdown?.units??[];
+ const source=doc.clipMentorAnalysis?.source;
+ const assets=new Map(doc.assets.map(asset=>[asset.id,asset]));
+ const pictureClips=timeline.items.filter(item=>(item.kind==='video'||item.kind==='image')
+  &&!timeline.tracks?.[item.track]?.hidden&&item.transform?.opacity!==0).sort((a,b)=>a.startFrame-b.startFrame);
+ // Report only output time covered by an unambiguous sequence of source clips.
+ // Concurrent pictures may be an inset or an overlay. An absent clip does not prove a freeze.
+ const fps=timeline.fps;
+ function pictureTiming(from:number,to:number){
+  if(!source?.sourceContentHash)return;
+  const start=Math.round(from*fps),end=Math.round(to*fps);
+  const clips=pictureClips.filter(item=>item.startFrame<end&&item.startFrame+item.durationInFrames>start);
+  let cursor=start,replay=0,still=0;
+  for(const item of clips){
+   const left=Math.max(start,item.startFrame),right=Math.min(end,item.startFrame+item.durationInFrames);
+   if(left!==cursor)return;
+   const asset=item.sourceAssetId&&assets.get(item.sourceAssetId);
+   if(!asset||asset.src!==item.src)return;
+   if(item.kind==='video'&&asset.id===source.asset_id&&asset.sourceContentHash===source.sourceContentHash){
+    if(!(asset.durationInFrames&&asset.durationInFrames>=sourceFrameAt(item,right-item.startFrame)))return;
+    replay+=right-left;
+   }
+   else if(item.kind==='image'&&asset.props?.sourceAssetId===source.asset_id&&asset.props?.sourceHash===source.sourceContentHash
+    &&typeof asset.props?.sourceSeconds==='number'&&asset.props.sourceSeconds>=0&&asset.props.sourceSeconds<source.duration_seconds)still+=right-left;
+   else return;
+   cursor=right;
+  }
+  if(cursor===end&&end>start)return {replaySeconds:replay/fps,stillSeconds:still/fps};
+ }
  const groups=units.flatMap(unit=>{
   const index=teachingUnits.findIndex(row=>row.unit_id===unit.unitId);
   const lines=(unit.lineReadback??[]).flatMap(({lineId,narration,window:[seconds,end]})=>{
@@ -52,7 +81,8 @@ export function productionPreviewCues(doc:ProjectDoc,duration:number|undefined){
     ?label.textWindows.filter(([start])=>start>=0&&start<duration).map(([seconds])=>({text:label.text,seconds})):[]
    );
    const cues=[...new Map(locations.map(item=>[JSON.stringify([item.text,item.seconds]),item])).values()];
-   return [{id:lineId,narration,seconds,end:Math.min(end,duration),cues}];
+   const picture=pictureTiming(seconds,end);
+   return [{id:lineId,narration,seconds,end:Math.min(end,duration),cues,...(picture?{picture}:{})}];
   });
   return lines.length?[{id:unit.unitId,label:`第 ${index+1} 组`,lines}]:[];
  });

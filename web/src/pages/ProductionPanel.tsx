@@ -31,7 +31,7 @@ export type Task = {
   reviewGroups?:Array<{id:string;label:string}>
   previewChapters?:Array<{id:string;label:string;seconds:number}>
   previewCues?:{fps:number;groups:Array<{id:string;label:string;lines:Array<{
-    id:string;narration:string;seconds:number;end:number;cues:Array<{text:string;seconds:number}>
+    id:string;narration:string;seconds:number;end:number;picture?:{replaySeconds:number;stillSeconds:number};cues:Array<{text:string;seconds:number}>
   }>}>,overlays:Array<{id:string;text:string;seconds:number}>}
   previewDuration?:number; previewReviewed?:boolean
   canAcceptPreview?:boolean; previewPending?:boolean; previewNeedsChanges?:boolean; previewFeedbackUnavailable?:boolean; deliveryHeld?:boolean; reviewIssue?:ReviewIssue
@@ -985,6 +985,8 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
                 <strong>{group.label}</strong>
                 {group.lines.map(line=><div className="cm-preview-cue" key={line.id}>
                   <p lang="ms">{line.narration}</p>
+                  <small>配音 {(line.end-line.seconds).toFixed(2)} 秒{line.picture&&Number.isFinite(line.picture.replaySeconds)&&Number.isFinite(line.picture.stillSeconds)
+                    &&` · 原片回放 ${line.picture.replaySeconds.toFixed(2)} 秒${line.picture.stillSeconds>0?` · 原片定格 ${line.picture.stillSeconds.toFixed(2)} 秒`:''}`}</small>
                   <div className="cm-preview-chapters">
                     <button type="button" disabled={loadedVideo!==videoKey||videoFailure===videoKey}
                       onClick={()=>playNear(line.seconds,line.end)}>看片段 {playbackTime(line.seconds)}</button>

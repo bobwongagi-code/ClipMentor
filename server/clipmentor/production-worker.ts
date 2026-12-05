@@ -164,7 +164,7 @@ export function firstCopySystemInstruction(task:ProductionTask){
   ?'编辑选这段的理由留在画面计划。压短时分别问：拿掉这句，买家还知道怎么用或怎么判断吗？达人还知道怎样把它示范清楚吗？哪一问会丢，就把原片里起作用的参照、区别或先后贴着动作讲。两问用来取舍，不必各写一句。'
   :'口播讲本组选定的教学用途。用法示范讲达人怎样让自己的观众看懂产品怎么用，有一个动作能照着试。';
  const teaching=usesListenerBrief(task)
-  ?'主讲口播回应本点的 teachingQuestion。登记了逐处示范时，各部位由我们的画面、短标和总览负责辨认。'+spokenFocus+'要求达人另拍、补拍或重录须有本句原片窗内的同动作依据。用 pembeli 指买家。question 是买家疑问，问题中的前提和结论都须有画面或原话支持。'
+  ?'主讲口播回应本点的 teachingQuestion。登记了逐处示范时，各部位由我们的画面、短标和总览负责辨认。'+spokenFocus+'要求达人另拍、补拍或重录须有本句原片窗内的同动作依据。需要称呼买家时用 pembeli。question 是买家疑问，问题中的前提和结论都须有画面或原话支持。'
   :'';
  const storyboard=usesListenerBrief(task)&&task.input.blueprintGeneration?.claimReview
   ?'先用本组买家疑问读原声和备选窗，把口播与画面放在同一组里取舍。现窗不足以分清先后时，回看相邻的已登记窗口；只换镜头仍要教会同一个决定。证据改变了达人要学的决定时，说明原因，交回选题修订。'
@@ -1204,7 +1204,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
        const descriptions:Record<string,string>={
         creator_conclusion_missing:'回读本组现行马来语原句、所讲的主点和当前画面计划，核对主讲行指向。正文确实缺少该决定时才改稿。',
         creator_narration_relationship_missing:'把已确认的关系写进现行马来语正文，并选择本组承载这层关系的主讲句编号。',
-        creator_copy_buyer_term:'在这句中用 pembeli 指买家。',
+        creator_copy_buyer_term:'需要称呼买家时用 pembeli。',
         picture_plan_creator_stage_visual_invalid:'阶段条放在顶部，原片使用默认蓝底白字，讲解使用默认暖金底深棕字。',
         picture_plan_creator_still_annotation_missing:'为这句的定格登记对应短标，使观众知道停下时看哪里。',
        };
