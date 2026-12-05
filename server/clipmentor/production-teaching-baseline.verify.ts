@@ -11,6 +11,7 @@ import narrationCounterexample from './fixtures/judydoll-final-narration-v3-d00d
 import selectionFixture from './fixtures/judydoll-teaching-selection.json';
 import exemplars from './fixtures/exemplar-teaching-comparison-20261121.json';
 import humanTeachingCalibration from './fixtures/human-teaching-calibration.json';
+import greenMakesFirstCopy from './fixtures/green-makes-g3-first-copy.json';
 import greenMakesReviewExcerpts from './fixtures/green-makes-g3-review-excerpts.json';
 import teachingPurpose from '../../src/agent/skills/clipmentor/references/teaching-purpose.json';
 import accepted from '../../src/clipmentor/fixtures/production-saved-projects-20261028.json';
@@ -86,6 +87,7 @@ let panelRequest:RequestListener|undefined;
 const authorPrompts=new Map<string,string>();
 const independentPrompts:string[]=[];
 let captureFirstListening:string[]|undefined;
+let captureFirstCopy:string[]|undefined;
 const draftLine={id:'fixture-line',point_ids:['fixture-point'],narration_ms:'Berus ini menyentuh sisi hidung.',
  caption_lines:['Berus ini menyentuh sisi hidung.'],zh:'刷子碰到鼻侧。',source_seconds:[0,4.5],labels:[]};
 const firstDraft={source_candidate_id:null,candidate_id:'script_candidate_first',plan_id:'picture_plan_first',
@@ -125,7 +127,7 @@ const host=createServer(async(req,res)=>{
    object:'chat.completion.chunk',created:0,model:'baseline-fixture',choices:[{index:0,delta,finish_reason}]})+'\n\n');
  };
  if(captureFirstListening){
-  captureFirstListening.push(JSON.stringify(body.messages));
+  captureFirstListening.push(JSON.stringify(body));
   const send=stream();
   const response=Array.isArray(data)
    ?data.map(item=>({group:item.group,heard:'我只听出了先后，还没听出下一条怎么改。',notice_choices:[]}))
@@ -134,6 +136,7 @@ const host=createServer(async(req,res)=>{
   res.end('data: [DONE]\n\n');return;
  }
  if(!data.units||!data.purpose){
+  if(data.stage==='blueprint')captureFirstCopy?.push(JSON.stringify(body));
   if(['analysis','blueprint'].includes(data.stage)&&!authorPrompts.has(data.stage)){
    authorPrompts.set(data.stage,JSON.stringify(body.messages));
   }
@@ -1229,6 +1232,98 @@ try{
  execFileSync(ffmpegBin(),['-v','error','-y','-f','lavfi','-i','color=size=108x192:rate=30:duration=4.5','-c:v','libx264',sourcePath]);
  const {sha256File}=await import('../../shared/node-content-hash');
  const withCopy=(await loadOfflineStoredProject('teaching-first-copy-unchanged'))!.doc;
+ // Replay the archived G3 teaching fields and first line on the suite's single-group transport fixture.
+ {
+  const {registration,spokenLine,originalFinding}=greenMakesFirstCopy;
+  const doc=structuredClone(firstCopyDoc);
+  const analysis=doc.clipMentorAnalysis!;
+  const baseline=analysis.source_breakdown!;
+  const unit=baseline.units[0],point=baseline.points[0];
+  unit.unit_id=greenMakesFirstCopy.unit;
+  point.point_id=registration.point_id;
+  unit.coverage[0].point_id=point.point_id;
+  Object.assign(analysis.points[0],{unit_id:unit.unit_id,point_id:point.point_id});
+  analysis.blueprint[0].unit_id=unit.unit_id;
+  analysis.blueprint[0].point_ids=[point.point_id];
+  point.buying_concern=registration.buying_concern;
+  point.teaching_question=registration.teaching_question;
+  point.teaching_basis!.connection=registration.first_glance;
+  point.teaching_basis!.claim_limit=registration.claim_limit;
+  unit.teaching_selection={decision:registration.decision,first_glance:registration.first_glance,
+   omission_loss:registration.omission_loss,basis:'observed',buyer_roles:['reassurance']};
+  const task=await taskFor('green-makes-g3-purpose',doc,0);
+  task.input.panelDelivery!.firstGlanceWriting=true;
+  task.input.blueprintGeneration={qualityRules:'v1',revisitPolicy:'picture-phases-v1',authorEvidence:'scoped-source-v1',
+   spokenReview:'three-layers-v5',visualReview:'candidate-frames-v1'};
+  await productionTaskStore.save(task);
+  captureFirstCopy=[];
+  await advanceProductionTask(task,productionStageWorker);
+  assert.equal(captureFirstCopy.length,1,task.error);
+  const authorMessage=JSON.parse(captureFirstCopy[0]).messages.find((m:{role:string})=>m.role==='user').content;
+  const author=JSON.parse(authorMessage);
+  assert(author.firstCopyGroups.length,'capture the first-copy writer, not the selection review');
+  assert.deepEqual(author.narrationBrief.groups[0].buyerQuestions,[{point_id:point.point_id,
+   question:registration.buying_concern,teachingQuestion:registration.teaching_question}]);
+  assert.equal(author.teachingPresentation.groups[0].first_glance,registration.first_glance);
+  assert(!authorMessage.includes(originalFinding));
+  // Keep the two surfaces, selection and evidence intact. They cannot replace a missing buyer question.
+  point.buying_concern='待填写';
+  const missing=await taskFor('green-makes-g3-purpose-missing',doc,0);
+  missing.input.blueprintGeneration=task.input.blueprintGeneration;
+  missing.input.panelDelivery!.firstGlanceWriting=true;
+  await productionTaskStore.save(missing);
+  await advanceProductionTask(missing,productionStageWorker);
+  assert.match(String(missing.repairContext?.teaching_baseline_issue),/买家问题为空/);
+  assert.equal(captureFirstCopy.length,1,'the unregistered purpose must not dispatch another writer');
+  captureFirstCopy=undefined;
+  point.buying_concern=registration.buying_concern;
+
+  // Supply an actual saved line to the independent review; leave the old verdict available only as editorial context.
+  const saved=structuredClone(withCopy.clipMentorAnalysis!.blueprint[0]);
+  saved.unit_id=unit.unit_id;
+  saved.point_ids=[point.point_id];
+  const review=(saved as {internal_review:Record<string,any>}).internal_review;
+  const line=review[review.current_script_candidate].lines[0];
+  const plan=review[review.current_picture_plan];
+  for(const phase of plan.phases)if(phase.line_id===line.id)phase.line_id=spokenLine.id;
+  if(plan.creator_conclusion_line_id===line.id)plan.creator_conclusion_line_id=spokenLine.id;
+  for(const cue of plan.viewer_stage_cues.revisit)cue.line_ids=cue.line_ids.map((id:string)=>id===line.id?spokenLine.id:id);
+  Object.assign(line,{id:spokenLine.id,point_ids:[point.point_id],narration_ms:spokenLine.narration_ms,caption_lines:[spokenLine.narration_ms]});
+  plan.selected_narration=[structuredClone(line)];
+  doc.clipMentorAnalysis!.blueprint=[saved];
+  const reviewer={...task,stage:'copy_review' as const,effects:{},input:{...task.input,
+   panelDelivery:{...task.input.panelDelivery!,editorialPolicy:'exemplar-v1' as const,creatorQuality:'v1' as const},
+   blueprintGeneration:{...task.input.blueprintGeneration,creatorRules:'creator-teaching-v3' as const}}};
+  const source=teachingBaselineSource(doc,reviewer,[],originalFinding);
+  assert(source.blindSpoken);
+  assert.equal(source.creatorWorksheet?.copy?.[0].lines[0]?.narration,spokenLine.narration_ms);
+  assert.equal(source.objective,originalFinding);
+  assert.equal(source.units[0].points[0].buying_concern,registration.buying_concern.normalize('NFKC'));
+  // Hold the Malay fixed and change the editor's answer key. Even the reader's system text must stay identical.
+  point.buying_concern='买家怎么比较两次展示？';
+  const alternate=teachingBaselineSource(doc,reviewer,[],'这是一份不同的编辑意见。');
+  assert.notEqual(alternate.units[0].points[0].buying_concern,source.units[0].points[0].buying_concern);
+  captureFirstListening=[];
+  for(const [index,editorSource] of [source,alternate].entries()){
+   await assert.rejects(checkTeachingBaseline(reviewer,{signal:new AbortController().signal,
+    async effect(_kind,key,work){
+     if(!key.startsWith('blind-spoken:'))throw Error('fixture stopped before editorial review');
+     return work('green-g3-'+index+'-'+key);
+    }},editorSource),/fixture stopped before editorial review/);
+  }
+  assert.equal(captureFirstListening.length,2);
+  const blind=JSON.parse(captureFirstListening[0]);
+  assert.deepEqual(JSON.parse(captureFirstListening[1]).messages,blind.messages);
+  assert.deepEqual(blind.messages.map((m:{role:string})=>m.role),['system','user']);
+  assert(!blind.tools?.length);
+  assert.deepEqual(JSON.parse(blind.messages[1].content),[{group:1,transcript:spokenLine.narration_ms,choices:[[[1,2]]]}]);
+  for(const answer of [registration.buying_concern,registration.teaching_question,registration.first_glance,
+   registration.omission_loss,registration.claim_limit,originalFinding]){
+   assert(!captureFirstListening[0].normalize('NFKC').includes(answer.normalize('NFKC')),'blind request disclosed '+answer);
+  }
+  captureFirstListening=undefined;
+  console.log('PASS Green Makes G3 registered buyer purpose reaches first copy; missing purpose stops dispatch; blind reader gets only the archived Malay line');
+ }
  const sourceHash=await sha256File(sourcePath);
  const bindFixtureMedia=(doc:ProjectDoc)=>JSON.parse(JSON.stringify(doc)
   .replaceAll('a'.repeat(64),sourceHash).replaceAll('judy-fixture.mp4',sourceName)) as ProjectDoc;
@@ -1850,7 +1945,7 @@ try{
     signal:new AbortController().signal,
     effect:async(_kind,key,work)=>work('fixture-first-listening-'+key),
    },nextSource,requirements,undefined,visuals),/teaching_baseline_review_invalid|teaching_baseline_receipt_invalid/);
-   const captured=captureFirstListening.map(messages=>JSON.parse(messages).find((m:{role:string})=>m.role==='user').content);
+   const captured=captureFirstListening.map(request=>JSON.parse(request).messages.find((m:{role:string})=>m.role==='user').content);
    captureFirstListening=undefined;
    assert.equal(captured.length,2);
    for(const item of JSON.parse(captured[0])){
