@@ -5,7 +5,8 @@ export function groupOpinionField(unitId:string,index:number,embedded:boolean){
  const label=`第 ${index+1} 组意见`;
  const escapedId=unitId.replace(/[&"<>]/gu,c=>({'&':'&amp;','"':'&quot;','<':'&lt;','>':'&gt;'}[c]!));
  const key=embedded?`data-blueprint-opinion="${escapedId}"`:`data-review-note="group-${index+1}"`;
- return `<details class="group-opinion"><summary>${label}</summary><textarea rows="3" maxlength="${BLUEPRINT_OPINION_MAX_LENGTH}" ${key} aria-label="${label}" placeholder="没意见可不填"></textarea></details>`;
+ const editor=embedded?`<button type="button" hidden data-edit-blueprint-group="${escapedId}">编辑本组</button>`:'';
+ return `${editor}<details class="group-opinion"><summary>${label}</summary><textarea rows="3" maxlength="${BLUEPRINT_OPINION_MAX_LENGTH}" ${key} aria-label="${label}" placeholder="没意见可不填"></textarea></details>`;
 }
 
 export function standaloneOpinionsFooter(){

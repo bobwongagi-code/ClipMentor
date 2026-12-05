@@ -612,6 +612,31 @@ try{
   // Map the saved receipt excerpts onto a portable project's existing group and picture phase.
   // This exercises repair routing. The archived judgments about the pixels stay verbatim.
   const unitId=local.clipMentorAnalysis!.blueprint[0].unit_id;
+  {
+   const {blueprintEditorLines,editorGroupFingerprint,retainedEditorDisposition,assertEditorLocks,editorWriteUnpublished,editedGroupAwaitingReview}=await import('./production-editor-groups');
+   assert(blueprintEditorLines(local,unitId).some(line=>line.id===firstLine));
+   const fingerprint=editorGroupFingerprint(local,unitId);
+   assert(fingerprint);
+   const existing={editorDecisions:{locks:{[unitId]:fingerprint},staged:{
+    beforeRevision:'prior',revision:'changed',retained:[{id:unitId,fingerprint,disposition:{level:'green',message:'已核准'}}]}}} as unknown as ProductionTask;
+   assert.equal(editorWriteUnpublished(existing,'prior'),true);
+   assert.equal(editedGroupAwaitingReview(existing,'prior'),undefined);
+   assert.equal(editorWriteUnpublished(existing,'changed'),false);
+   assert(editedGroupAwaitingReview(existing,'changed'));
+   assert.equal(retainedEditorDisposition(existing,local,'changed',unitId)?.level,'green');
+   assert.equal(retainedEditorDisposition(existing,local,'another',unitId),undefined);
+   assert.doesNotThrow(()=>assertEditorLocks(local,existing));
+   const altered=structuredClone(local);
+   const records=(altered.clipMentorAnalysis!.blueprint[0] as unknown as typeof current).internal_review;
+   records[records.current_script_candidate].lines[0].narration_ms+=' Sudah berubah.';
+   assert.equal(retainedEditorDisposition(existing,altered,'changed',unitId),undefined);
+   assert.throws(()=>assertEditorLocks(altered,existing),/已锁定组/u);
+   const submitted=structuredClone(existing);
+   submitted.editorDecisions!.locks={};
+   Object.assign(submitted.editorDecisions!.staged!,{unitId,lineId:firstLine,text:currentLines[0].narration_ms,reviewSubmitted:true});
+   assert.doesNotThrow(()=>assertEditorLocks(local,submitted));
+   assert.throws(()=>assertEditorLocks(altered,submitted),/编辑采用的原句/u);
+  }
   const phaseIndex=currentPlan.phases.findIndex((phase:{line_id?:string})=>phase.line_id===firstLine);
   assert(phaseIndex>=0);
   const replayWindow=currentPlan.phases[phaseIndex].source_range_seconds as [number,number];

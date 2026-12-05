@@ -272,7 +272,7 @@ export function clipMentorProductionPlugin(worker:StageWorker=productionStageWor
     const origin=`http://127.0.0.1:${port}`;
     const params=new URLSearchParams(query);
     await startup;
-    if(/^panel(?:_board|_video|_poster|_download|_draft_download|_reference|_attachment|_material)?$/.test(params.get('view')??'')){
+    if(/^panel(?:_board|_line_audio|_video|_poster|_download|_draft_download|_reference|_attachment|_material)?$/.test(params.get('view')??'')){
      panelRequest=true;
      await panel(params.get('projectId')??'',origin,params,req,res,()=>json(req));return;
     }

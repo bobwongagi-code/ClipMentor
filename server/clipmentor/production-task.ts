@@ -122,6 +122,7 @@ export interface ProductionTask {
  version:1;taskId:string;projectId:string;input:ProductionInput;stage:ProductionStage;
  status:'queued'|'running'|'blocked'|'awaiting_blueprint'|'awaiting_review'|'completed'|'cancelled';
  blueprintFeedback?:string;
+ editorDecisions?:import('./production-editor-groups').EditorDecisions;
  blueprintOpinions?:BlueprintOpinionRecord;
  blueprintOpinionNotes?:BlueprintOpinionRecord;
  blueprintFeedbackEpoch?:number;
@@ -821,6 +822,7 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
      pause='execution_mapping_repair_no_progress 待维护侧核对 '+executionError;
     task.repairContext=productionRepairContext(task.repairContext,result.artifact);
     if(pause)throw new Error(pause);
+    if(task.editorDecisions?.staged?.reviewSubmitted)throw Error('本次编辑原句复审仍需修改。');
     if(task.input.budget.routine){
      if(remaining('model')<=0)throw new Error('model budget exhausted');
      if(task.stage==='copy_review'&&result.artifact.repair&&remaining('review')<=0)throw new Error('review budget exhausted');
@@ -879,6 +881,9 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
      }
     }
     blueprint.artifact={...blueprint.artifact,...result.artifact};
+    if(task.editorDecisions?.staged?.reviewSubmitted&&result.artifact.authorSelfCheck==='passed'){
+     delete task.editorDecisions.staged;delete task.editorDecisions.change;
+    }
     clearNarrationRepair(task.repairContext);
     task.status='awaiting_blueprint';await publishStage(teachingGuards);break;
    }
@@ -966,7 +971,7 @@ export async function runProductionWithRecovery(task:ProductionTask,worker:Stage
    }
   }
   await advance();
-  while(task.status==='blocked'&&!task.input.budget.firstPassOnly&&!blueprintRepairStopped(task)){
+  while(!task.editorDecisions?.staged?.reviewSubmitted&&task.status==='blocked'&&!task.input.budget.firstPassOnly&&!blueprintRepairStopped(task)){
    const from={stage:task.stage,repairs:task.repairs};
    const stop=(reason:'cancelled_or_expired'|'checkpoint_unpersisted'|'no_verified_progress')=>recordProductionDecision(task,{scope:'recovery',action:'stop',reason,fromStage:from.stage,fromEpoch:from.repairs});
    if(controller.signal.aborted||Date.now()>=productionDeadline(task)){await stop('cancelled_or_expired');return advance();}

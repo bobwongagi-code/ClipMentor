@@ -10,6 +10,8 @@
 
 工作台显示这版的独审结论、用户能理解的理由和后续操作。原判留在维护归档并随验收记录核对。用户页面的折叠区和页面响应同样适用[用户页面铁律](../AGENTS.md#用户页面铁律)。
 
+编辑在组卡上看对应画面，逐字采用现行马来语的替换句，或另提修改意见。直接改句会生成新修订，可在同一张卡试听并定点复核。其他组内容及依据一致时沿用原判。锁定组需先解锁才能改。试读只与排定时长且由该句独占的输出窗比较。缺复核、证据失效或发布前自检退回，均继续阻止制作。
+
 同一原片的确认稿对照需要能读回选镜理由、口播句与对应画面、事实边界。独立读者先看现行稿和实际附图，答出拍法、可见画面给了什么判断、达人下条会改什么，再核对确认稿的具体程度。用户可抽查读者复述。
 
 Use the saved blueprint as the source of truth. The human view places source speech, planner Chinese translations, narration, caption cards, labels and bound delivery pictures together. The planner view retains technical diagnostics. Neither is the Storyboard sent to creators.

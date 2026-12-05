@@ -93,24 +93,45 @@ export const embeddedOpinionsScript=`<script>{
   dialog.scrollIntoView({block:'center'});
  });
  const fields=[...document.querySelectorAll('[data-blueprint-opinion]')];
+ const groupEditors=[...document.querySelectorAll('[data-edit-blueprint-group]')];
+ let groupStates=new Map();
+ for(const button of groupEditors)button.addEventListener('click',()=>{
+  if(!button.hidden&&!button.disabled)parent.postMessage({type:'clipmentor:edit-blueprint-group',unitId:button.dataset.editBlueprintGroup},origin);
+ });
  for(const field of fields)field.addEventListener('input',()=>{
   parent.postMessage({type:'clipmentor:blueprint-opinion',unitId:field.dataset.blueprintOpinion,text:field.value},origin);
  });
  addEventListener('message',event=>{
   if(event.source!==parent||event.origin!==origin)return;
+  if(event.data?.type==='clipmentor:show-editor-group'){
+   const field=fields.find(field=>field.dataset.blueprintOpinion===event.data.unitId);
+   const card=field?.closest('section.group');
+   if(card)parent.postMessage({type:'clipmentor:editor-group-position',unitId:event.data.unitId,top:card.offsetTop},origin);
+   return;
+  }
   if(event.data?.type==='clipmentor:open-blueprint-opinion'){
    const field=fields.find(field=>field.dataset.blueprintOpinion===event.data.unitId);
    if(field){field.closest('details').open=true;field.focus({preventScroll:true});field.scrollIntoView({block:'center'});}
    return;
   }
   if(event.data?.type!=='clipmentor:blueprint-opinion-draft')return;
+  if(Array.isArray(event.data.editorGroups))groupStates=new Map(event.data.editorGroups.map(group=>[group.id,group.locked]));
+  for(const button of groupEditors){
+   const unitId=button.dataset.editBlueprintGroup;
+   button.hidden=!groupStates.has(unitId);
+   button.disabled=event.data.pending===true;
+   const locked=groupStates.get(unitId)===true;
+   button.textContent=locked?'已锁定 · 查看本组':'编辑本组';
+   const disposition=button.closest('section.group')?.querySelector('.review-disposition.green,.review-disposition.yellow');
+   if(disposition)disposition.hidden=locked;
+  }
   const drafts=Array.isArray(event.data.entries)?new Map(event.data.entries.map(entry=>[entry.unitId,entry.text])):null;
   for(const field of fields){
    if(drafts){
     const value=drafts.get(field.dataset.blueprintOpinion)??'';
     if(field.value!==value){field.value=value;if(value)field.closest('details').open=true;}
    }
-   field.disabled=event.data.pending===true;
+   field.disabled=event.data.pending===true||groupStates.get(field.dataset.blueprintOpinion)===true;
   }
  });
  }</script>`;

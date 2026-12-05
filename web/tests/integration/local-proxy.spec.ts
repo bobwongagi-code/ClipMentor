@@ -9,6 +9,12 @@ test('the local dev proxy preserves the board identity in both directions', asyn
   const upstream = createServer((req,res) => {
     const url = new URL(req.url!, 'http://localhost')
     switch (url.searchParams.get('view')) {
+      case 'panel_line_audio':
+        if(url.searchParams.get('revision')!=='r1'||url.searchParams.get('boardIdentity')!==identity
+          ||url.searchParams.get('unitId')!=='unit'||url.searchParams.get('lineId')!=='line'
+          ||url.searchParams.has('text')){res.writeHead(409).end();return}
+        res.writeHead(200,{'content-type':'audio/wav','X-ClipMentor-Board-Identity':identity,'X-ClipMentor-Window-Seconds':'5.20'}).end('test response')
+        return
       case 'panel_board':
         if (url.searchParams.get('boardIdentity') !== identity || url.searchParams.get('boardPresentation') !== presentation) {
           res.writeHead(409).end('wrong board identity')
@@ -35,6 +41,12 @@ test('the local dev proxy preserves the board identity in both directions', asyn
     await expect(page.getByRole('button',{name:'确认蓝图，开始制作'})).toBeEnabled()
     const stale=await page.evaluate(async ()=>(await fetch('/api/clipmentor/production?view=panel_board&revision=r1&boardIdentity=stale')).status)
     expect(stale).toBe(409)
+    const audio=await page.evaluate(async digest=>{
+      const query=new URLSearchParams({view:'panel_line_audio',revision:'r1',boardIdentity:digest,unitId:'unit',lineId:'line',text:'unauthorised override'})
+      const response=await fetch('/api/clipmentor/production?'+query)
+      return [response.status,response.headers.get('Content-Type'),response.headers.get('X-ClipMentor-Board-Identity'),response.headers.get('X-ClipMentor-Window-Seconds')]
+    },identity)
+    expect(audio).toEqual([200,'audio/wav',identity,'5.20'])
   } finally {
     upstream.closeAllConnections()
     await new Promise<void>((resolve,reject)=>upstream.close(error=>error?reject(error):resolve()))

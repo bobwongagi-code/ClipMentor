@@ -422,3 +422,20 @@
 @media (max-width: 350px) {
   .cm-workspace-v2 .cm-task-main, .cm-workspace-v2 .cm-task-detail, .cm-workspace-v2 .cm-task-sidebar { padding-inline: 16px; }
 }
+
+.cm-group-editor{box-sizing:border-box;width:min(36rem,92vw);max-height:82vh;border:1px solid #c6cac1;border-radius:12px;padding:1.25rem;background:#fff;color:#233628}
+/* Keep the source visible while the editor auditions one line. */
+.cm-board-editor-layout.editing{display:grid;grid-template-columns:minmax(0,2fr) minmax(15rem,1fr);align-items:start;gap:.75rem}
+.cm-board-editor-layout .cm-group-editor{position:sticky;top:1rem;width:100%;overflow:auto;max-height:calc(100dvh - 8rem)}
+@media(max-width:760px){
+ .cm-board-editor-layout.editing{display:flex;flex-direction:column}
+ .cm-board-editor-layout .cm-group-editor{bottom:4rem;top:auto;max-height:44dvh}
+}
+.cm-group-editor header{display:flex;align-items:center;justify-content:space-between;gap:.75rem}
+.cm-group-editor h2,.cm-group-editor h3{margin:0}
+.cm-group-editor section{padding:1rem 0;border-top:1px solid #d6dbd3;margin-top:.75rem}
+.cm-group-editor section p{white-space:pre-wrap;overflow-wrap:anywhere}
+.cm-group-editor .cm-line-replacement{display:block;box-sizing:border-box;width:100%;min-height:5rem;margin:.7rem 0;padding:.6rem;font:inherit}
+.cm-group-editor button+button{margin-inline-start:.45rem}
+.cm-line-audio,.cm-group-editor footer{margin-top:.7rem}
+.cm-line-audio audio{max-width:100%}

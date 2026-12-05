@@ -18,6 +18,54 @@ const input=(value:unknown,bindings?:ProjectDoc[]):BoardInput=>({value,sha256:ha
 try{
  const {loadReviewBoardInput,planReviewBoards,renderReviewBoards,requiredReviewViewIssues,REVIEW_BOARD_FRAME_LIMIT}=await import('./blueprint-review-board');
  assert.equal((await import('../runtime-profile')).runtimeProfile().rootDir,root,'all server imports must bind to temporary storage');
+ await test('Group readiness follows the heard decision and current pictures; a repeated hard failure never becomes an editor choice',async()=>{
+  const {humanGroupReviewDisposition,groupProductionHold}=await import('./blueprint-review-board-disposition');
+  const {humanReviewBoardPage}=await import('./blueprint-review-board-human');
+  const {plans,data,lint}=planReviewBoards(input(clone(c.newBinding)));
+  const plan=plans[0];
+  const row=plan.rows.find(row=>row.stage==='explanation')!;
+  const id=row.unit_id, line=row.lines[0], ids=[line.id];
+  const checks=['picture_support','teaching_readback','evidence_boundary'].map(question=>({
+   question,status:'ok',line_id:line.id,frame_index:1,answer:'观众自己看两处变化。'}));
+  const group={unit_id:id,checks};
+  const verdict={units:[{unit_id:id,status:'ok',takeaway:'让粉丝自己看杯缘是否留下印子。'}],creator_checks:{groups:[group]}};
+  const current={unitId:id,lineIds:ids,review:verdict,frameEvidence:[{unit:id,lineIds:ids,seconds:50.133}]};
+  const rows=[{...row,line_ids:ids,lines:[line]}];
+  const render=(d:ReturnType<typeof humanGroupReviewDisposition>)=>humanReviewBoardPage({...plan,rows},data,lint,[],[],true,undefined,[],{
+   teachingGoals:new Map([[id,{decision:'登记里预期的做法',takeaway:''}]]),groupReview:()=>d});
+  const ready=humanGroupReviewDisposition(current);
+  assert.equal(ready.level,'green');
+  assert.match(render(ready),/data-review-level="green"/);
+  assert.match(render(ready),/教什么<\/span>让粉丝自己看杯缘是否留下印子。<\/h2>/);
+  assert.doesNotMatch(render(ready),/教什么<\/span>登记里预期的做法/);
+  const disputed={...verdict,creator_checks:{groups:[{...group,spoken_edits:[{
+   kind:'listen',quote:line.ms,line_id:line.id,reason:'PRIVATE_REVIEW_REASON'}]}]}};
+  const choice=humanGroupReviewDisposition({...current,review:disputed});
+  assert.equal(choice.level,'yellow');
+  assert.equal(groupProductionHold([{level:'red',locked:true}]),blueprintNotices.groupCorrection);
+  assert.equal(groupProductionHold([{level:'green',locked:false},{level:'yellow',locked:false}]),blueprintNotices.groupChoice);
+  assert.equal(groupProductionHold([{level:'green',locked:false},{level:'yellow',locked:true}]),undefined);
+  assert.equal(groupProductionHold([]),blueprintNotices.groupCorrection);
+  const changed={...line,zh:'本句中文大意待核对。',ms:'Pastikan tepi gelas boleh nampak.'};
+  const awaiting=humanReviewBoardPage({...plan,rows:[{...row,lines:[changed]}]},data,lint,[],[],true);
+  assert.match(awaiting,/教什么<\/span>口播已改，请对照画面确认本组教法。<\/h2>/);
+  assert.match(awaiting,/Pastikan tepi gelas boleh nampak\./);
+  assert.doesNotMatch(awaiting,/教什么<\/span>本句中文大意待核对/);
+  assert.ok(choice.message.includes(line.ms));
+  assert.doesNotMatch(render(choice),/PRIVATE_REVIEW_REASON/);
+  for(const material of [
+   {...current,frameEvidence:[{unit:'other',lineIds:ids,seconds:50.133}]}, {...current,lineIds:['different']},
+   {...current,review:undefined}, {...current,lineIds:[]}, {...current,frameEvidence:[]}, {...current,pendingPicture:true,review:disputed},
+   {...current,selfCheckIssues:[{status:'fix'}],review:disputed},
+   {...current,review:{...verdict,creator_checks:{groups:[{...group,checks:checks.filter(x=>x.question!=='teaching_readback')}]}}},
+   {...current,review:{...verdict,creator_checks:{groups:[{...group,checks:checks.map(x=>x.question==='evidence_boundary'?{...x,status:'fix'}:x)}]}}},
+   {...current,review:{...verdict,creator_checks:{groups:[{...group,checks:checks.map(x=>x.question==='evidence_boundary'?
+    {...x,claim_checks:[{status:'ok',verdictValidity:'stale'}]}:x)}]}}}
+  ]){
+   for(let retry=0;retry<3;retry++)assert.equal(humanGroupReviewDisposition(material).level,'red');
+  }
+  assert.equal(humanGroupReviewDisposition({...current,selfCheckIssues:[{status:'fix',text_locations:[{owner:'other'}]}]}).level,'green');
+ });
  await test('Human replay gallery uses named source selections, preserves the draft and falls back on conflicts',async()=>{
   const {humanReviewBoardPage}=await import('./blueprint-review-board-human');
   const {maintenanceReviewBoardPage}=await import('./blueprint-review-board-maintenance');
@@ -1152,6 +1200,23 @@ try{
    assert.equal(checked.blueprintRevision,snapshot.revision);
    assert.equal(checked.canConfirmBlueprint,true);
    assert.equal(checked.canApproveBlueprint,false,'an author check cannot count as independent approval');
+   const originalGeneration=task.input.blueprintGeneration;
+   task.input.blueprintGeneration={...originalGeneration,qualityRules:'v1',spokenReview:'three-layers-v5',visualReview:'candidate-frames-v1'};
+   await productionTaskStore.save(task);
+   const missingReview=await status();
+   assert.notEqual(missingReview.boardIdentity,checked.boardIdentity,'frozen review rules bind the board identity');
+   assert.equal(missingReview.canConfirmBlueprint,false,'a current contract needs current group evidence before production');
+   const currentBoard=await board(missingReview.boardIdentity);
+   assert.equal(currentBoard.status,200);
+   assert.match(await currentBoard.text(),/data-review-level="red"/);
+   const rejected=await action('produce_versions',missingReview.boardIdentity,undefined,{scope:'whole_blueprint'},missingReview.boardPresentation);
+   assert.equal(rejected.status,409);
+   const refusal=await rejected.text();
+   assert([blueprintNotices.groupCorrection,blueprintNotices.groupPicturesUnavailable].some(message=>refusal.includes(message)),refusal);
+   assert.equal(launched,0);
+   task.input.blueprintGeneration=originalGeneration;
+   await productionTaskStore.save(task);
+   assert.equal((await status()).boardIdentity,checked.boardIdentity,'the legacy task retains its frozen release contract');
    const publishedAt=task.completed.blueprint.at;
    task.createdAt=Date.now()-task.input.budget.maxElapsedMs-60_000;
    task.completed.blueprint.at=task.createdAt+1_000;

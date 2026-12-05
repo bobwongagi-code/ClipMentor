@@ -10,7 +10,17 @@ export function supplementalWholeFilmFinding(value:{status?:unknown;finding_kind
 
 export const confirmedPicturesIncomplete='档案中的逐句画面依据或事实边界不完整。';
 
+const groupReviewNotices={
+  groupCorrection:'请先核清蓝图中待修正的组。',
+  groupChoice:'请先对有取舍的组选择保留或改句。',
+  groupPicturesUnavailable:'有一组画面暂时无法完整显示。',
+} as const;
+
 export const reviewMessages={
+  ...groupReviewNotices,
+  unlockGroup:'请先解除本组锁定，再修改口播。',
+  groupEditPending:'请先核对上次改过的句子。',
+  groupReviewUnavailable:'这次复核暂不可用，已保存的原句仍可查看和试听。',
   analysisPaused:'原片分析已暂停，已上传素材仍在。',
   analysisReferencePaused:'同一处引用补调后仍未通过。已保留回执，待维护侧核对。',
   paused:'制作已暂停，进度已保存。',
@@ -62,6 +72,7 @@ export function readReviewIssue(value:unknown):ReviewIssue|undefined {
 }
 
 export const blueprintNotices={
+  ...groupReviewNotices,
   saved:'意见已保存，正在修改蓝图。',
   paused:'意见已保存，本次修改已暂停。',
   service:'制作服务暂时不可用，蓝图仍可查看。',

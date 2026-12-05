@@ -18,12 +18,12 @@ export function assertTeachingDependencies(ids:readonly string[],reviewUnits:rea
  }))throw Error(unlocatedTeachingRepair);
 }
 
-function currentGroupMaterial(doc:ProjectDoc,reviewed?:BaselineReview){
+export function currentGroupMaterial(doc:ProjectDoc,reviewed?:BaselineReview,unitId?:string){
  const analysis=doc.clipMentorAnalysis!;
  const baseline=analysis.source_breakdown!;
  const evidenceById=new Map(analysis.evidence.map(entry=>[entry.evidence_id,entry]));
  const assetsById=new Map(doc.assets.map(asset=>[asset.id,asset]));
- return baseline.units.map(unit=>{
+ return (unitId?baseline.units.filter(unit=>unit.unit_id===unitId):baseline.units).map(unit=>{
   const {revisits,original_source_ranges,placement,...selection}=unit;
   const points=baseline.points.filter(point=>unit.coverage.some(entry=>entry.point_id===point.point_id));
   const segments=baseline.segments.filter(segment=>unit.original_segment_ids.includes(segment.segment_id)

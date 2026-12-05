@@ -1,3 +1,4 @@
+import {assertEditorLocks} from './production-editor-groups';
 import {pendingTeachingLine} from '../../src/clipmentor/teaching-line-binding';
 import {spokenTeachingView} from './source-viewer-lesson';
 import {hasCurrentTeachingSource,teachingSourceEvidence,teachingVisualWindows} from '../../src/clipmentor/teaching-source-evidence';
@@ -801,6 +802,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
    styleTeaching()?productionTeachingPresentation(doc,{apply:true}).doc:doc}:{}),
   ...(task.input.panelDelivery||opinions?{assertCanvas:(next:ProjectDoc)=>{
    if(task.input.panelDelivery)assertProductionCanvas(next);
+   if(task.stage==='analysis'||task.stage==='blueprint'||task.stage==='copy_review')assertEditorLocks(next,task);
    if(reflowBaseline)assertCanvasReflowPreservation(reflowBaseline,next);
    assertConfirmedTeaching(next);
    assertReferenceRepairTeaching(retainedReferenceTeaching,next);

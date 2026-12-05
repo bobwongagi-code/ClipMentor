@@ -8,6 +8,7 @@ import { hasPlayablePreview, previewActions, previewStatus, previewSummary, prod
 
 import { projectResource, type TaskNavigation, type TaskView } from './taskNavigation'
 import { useReviewDraft } from './useReviewDraft'
+import {BlueprintGroupEditor,type EditorGroup,type GroupEdit} from './BlueprintGroupEditor'
 
 export const productionEndpoint = `${__CLIPMENTOR_API_BASE_PATH__}/production`
 
@@ -28,6 +29,7 @@ export type Task = {
   canSubmitBlueprintOpinions?: boolean
   blueprintOpinionDifferences?:{overall?:BlueprintOpinionDifference;groups:BlueprintOpinionDifference[]}
   productionDifferences?:Task['blueprintOpinionDifferences']
+  editorGroups?:EditorGroup[]
   reviewGroups?:Array<{id:string;label:string}>
   previewChapters?:Array<{id:string;label:string;seconds:number}>
   previewCues?:{fps:number;groups:Array<{id:string;label:string;lines:Array<{
@@ -169,6 +171,9 @@ export async function readPanelState(response: Response): Promise<State | undefi
     const {reviewGroups,attachments,blueprintOpinionDifferences,productionDifferences}=data.task
     if(reviewGroups!==undefined&&(!Array.isArray(reviewGroups)||!reviewGroups.every(group=>
       group&&typeof group.id==='string'&&typeof group.label==='string')))return
+    if(data.task.editorGroups!==undefined&&(!Array.isArray(data.task.editorGroups)||!data.task.editorGroups.every(group=>
+      group&&typeof group.id==='string'&&typeof group.locked==='boolean'&&typeof group.needsReview==='boolean'
+      &&typeof group.canLock==='boolean'&&typeof group.canReview==='boolean'&&Array.isArray(group.lines)&&group.lines.every(line=>line&&typeof line.id==='string'&&typeof line.text==='string'))))return
     if(attachments!==undefined&&(!Array.isArray(attachments)||!attachments.every(file=>
       file&&typeof file.assetId==='string'&&typeof file.fileName==='string')))return
     if([blueprintOpinionDifferences,productionDifferences].some(value=>value!==undefined&&(!value
@@ -228,6 +233,8 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
   const [boardError, setBoardError] = useState('')
   const [boardReload, setBoardReload] = useState(0)
   const [opinionReview,setOpinionReview]=useState<{key:string;draft?:OpinionDraft;entries:BlueprintOpinion[];confirmation?:BlueprintOpinionConfirmation;placement?:BlueprintOpinionPlacement}>()
+  const [editorDirty,setEditorDirty]=useState(false)
+  const [selectedEditor,setSelectedEditor]=useState<{taskId:string;unitId:string}>()
   const [opinionNotice,setOpinionNotice]=useState<{key:string;message:string}>()
   const [confirmation, setConfirmation] = useState<{key:string;watched?:boolean;language?:boolean;acknowledged?:boolean}>()
   const previewBar=useRef<HTMLDivElement>(null)
@@ -317,6 +324,9 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
   const feedback=draft.text
   const groups=task?.reviewGroups??noGroups
   const opinionEntries=Array.isArray(opinionDraft?.entries)?opinionDraft.entries:undefined
+  const editorGroup=selectedEditor&&selectedEditor.taskId===task?.taskId
+    ?task?.editorGroups?.find(group=>group.id===selectedEditor.unitId):undefined
+  const editorGroups=task?.editorGroups
   const pendingOpinion=opinionReview?.key===actionKey&&sameDraft(opinionReview.draft,opinionDraft)?opinionReview:undefined
   useEffect(()=>{
     if(pendingOpinion)opinionPrompt.current?.focus()
@@ -388,14 +398,18 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
     setError('')
   },[boardKey,setOpinionDraft])
 
+  useLayoutEffect(()=>{
+    if(currentBoard&&editorGroup)boardFrame.current?.contentWindow?.postMessage({type:'clipmentor:show-editor-group',unitId:editorGroup.id},'*')
+  },[currentBoard,editorGroup?.id])
   function syncGroupOpinions() {
+    if(editorGroup)boardFrame.current?.contentWindow?.postMessage({type:'clipmentor:show-editor-group',unitId:editorGroup.id},'*')
     boardFrame.current?.contentWindow?.postMessage({type:'clipmentor:blueprint-viewport',height:window.innerHeight},'*')
-    boardFrame.current?.contentWindow?.postMessage({type:'clipmentor:blueprint-opinion-draft',entries:opinionEntries??[],pending},'*')
+    boardFrame.current?.contentWindow?.postMessage({type:'clipmentor:blueprint-opinion-draft',entries:opinionEntries??[],editorGroups:editorGroups?.map(({id,locked})=>({id,locked}))??[],pending:pending||editorDirty},'*')
   }
 
   useEffect(()=>{
-    boardFrame.current?.contentWindow?.postMessage({type:'clipmentor:blueprint-opinion-draft',pending},'*')
-  },[currentBoard,pending])
+    boardFrame.current?.contentWindow?.postMessage({type:'clipmentor:blueprint-opinion-draft',editorGroups:editorGroups?.map(({id,locked})=>({id,locked}))??[],pending:pending||editorDirty},'*')
+  },[currentBoard,pending,editorGroups,editorDirty])
 
   useEffect(()=>{
     if(externalOpinions)boardFrame.current?.contentWindow?.postMessage({
@@ -498,9 +512,24 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
         if(Number.isSafeInteger(height)&&height>0&&height<=100_000&&frame.style.height!==`${height}px`)frame.style.height=`${height}px`
         return
       }
+      if(event.data?.type==='clipmentor:editor-group-position'){
+        const top=event.data.top
+        if(editorGroup?.id===event.data.unitId&&Number.isFinite(top)&&top>=0&&top<frame.offsetHeight){
+          const nav=frame.parentElement?.closest('section')?.querySelector('.cm-blueprint-opinion-nav')
+          const inset=nav&&getComputedStyle(nav).position==='sticky'?nav.getBoundingClientRect().height:0
+          window.scrollBy({top:frame.getBoundingClientRect().top+top-inset-12})
+        }
+        return
+      }
+      if(event.data?.type==='clipmentor:edit-blueprint-group'){
+        const unitId=event.data.unitId
+        if(!actionController.current&&!editorDirty&&task?.taskId&&editorGroups?.some(group=>group.id===unitId))
+          setSelectedEditor({taskId:task.taskId,unitId})
+        return
+      }
       if(event.data?.type==='clipmentor:blueprint-opinion'){
         const {unitId,text}=event.data
-        if(!actionController.current&&typeof text==='string'&&text.length<=BLUEPRINT_OPINION_MAX_LENGTH&&groups.some(group=>group.id===unitId))writeOpinion(unitId,text)
+        if(!actionController.current&&typeof text==='string'&&text.length<=BLUEPRINT_OPINION_MAX_LENGTH&&groups.some(group=>group.id===unitId)&&!editorGroups?.some(group=>group.id===unitId&&group.locked))writeOpinion(unitId,text)
         return
       }
       if (event.data?.type !== 'clipmentor:request-teaching-excerpt' || pending || !identity) return
@@ -532,11 +561,13 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
       window.removeEventListener('message', receive)
       window.removeEventListener('resize', resize)
     }
-  }, [currentBoard, boardUrl, requestApi, groups, writeOpinion])
+  }, [currentBoard, boardUrl, requestApi, groups, writeOpinion, editorGroups,task?.taskId,editorDirty,editorGroup?.id])
 
-  async function action(name: string, opinions?:BlueprintOpinion[], opinionConfirmation?:string, keepPreviewDraft=false) {
+  async function action(name: string, opinions?:BlueprintOpinion[], opinionConfirmation?:string, keepPreviewDraft=false,groupEdit?:GroupEdit) {
     if (actionController.current || awaitingAcceptance) return
+    if(editorDirty&&!groupEdit)return
     if(name==='accept'&&!canAccept)return
+    if(name==='edit_blueprint_group'&&(!currentBoard||!groupEdit||!task?.taskId||!editorGroup||editorGroup.id!==groupEdit.unitId))return
     const latestFeedback=readFeedbackDraft()
     const approveBlueprint=name==='produce_versions'||name==='approve_blueprint'
     if((approveBlueprint||name==='revise_blueprint')&&!currentBoard)return
@@ -545,6 +576,7 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
       const blocked=(name==='accept'&&!keepPreviewDraft&&!!latestFeedback?.text.trim())
         ||((name==='revise_preview'||name==='accept'&&keepPreviewDraft)&&!sameDraft(latestFeedback,feedbackDraft))
         ||(name==='revise_blueprint'&&!sameDraft(latestOpinions,opinionDraft))
+        ||(groupEdit&&groupEdit.operation!=='unlock'&&latestOpinions?.entries.some(entry=>entry.text.trim()))
         ||(approveBlueprint&&latestOpinions?.entries.some(entry=>entry.text.trim()))
       if(blocked){
         setOpinionReview(undefined)
@@ -567,6 +599,7 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
       const submit = () => requestApi(endpoint, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, signal:AbortSignal.any([signal,AbortSignal.timeout(30_000)]),
         body: JSON.stringify({action:name,revision,boardIdentity:identity,boardPresentation:currentBoard?.presentation,renderId:task?.renderId,
+          ...(name==='edit_blueprint_group'?{taskId:task?.taskId,sequence:task?.sequence,...groupEdit}:{}),
           ...(name==='start'&&metricsIdentity?{confirmOpeningMetrics:metricsIdentity}:{}),
           ...(name==='start'?{expectedCreatorReference}:{}),
           ...(['continue_blueprint_review','continue_analysis'].includes(name)?{taskId:task?.taskId,sequence:task?.sequence}:{}),
@@ -889,11 +922,35 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
         </div>}
         {opinionNotice?.key===boardKey&&opinionNotice.message!==task.blueprintMessage&&<p role="status">{displayReviewCopy(opinionNotice.message)}</p>}
         {error&&<p className="cm-upload-error" role="alert">{error}</p>}
+        <div className={editorGroup&&currentBoard?'cm-board-editor-layout editing':'cm-board-editor-layout'}>
         {boardRevision && (currentBoard?.revision === boardRevision
           ? <iframe key={`${boardKey}:${currentBoard.presentation??''}`} ref={boardFrame} title="人审版蓝图" className="cm-review-board" sandbox="allow-scripts" srcDoc={currentBoard.html} onLoad={syncGroupOpinions} />
           : boardError ? <div className="cm-footer"><p role="status">{boardError}</p>
             <button className="cm-button secondary" onClick={() => setBoardReload(attempt => attempt + 1)}>重新打开蓝图</button>
           </div> : <p role="status">正在打开蓝图…</p>)}
+        {currentBoard&&editorGroup&&<BlueprintGroupEditor key={boardKey+editorGroup.id}
+          group={editorGroup} label={groups.find(group=>group.id===editorGroup.id)?.label??'本组'}
+          pending={pending} canLock={editorGroup.canLock} otherGroupPending={!!editorGroups?.some(group=>group.id!==editorGroup.id&&group.needsReview)} hasFeedback={hasOpinionDraft}
+          error={error||(actionIssue?.key===actionKey?displayReviewCopy(actionIssue.issue.message):'')}
+          onClose={()=>setSelectedEditor(undefined)} onDirtyChange={setEditorDirty}
+          onEdit={change=>void action('edit_blueprint_group',undefined,undefined,false,change)}
+          onPictureOpinion={()=>{
+            setSelectedEditor(undefined)
+            boardFrame.current?.contentWindow?.postMessage({type:'clipmentor:open-blueprint-opinion',unitId:editorGroup.id},'*')
+          }}
+          loadAudio={async(lineId,signal)=>{
+            const query=new URLSearchParams({boardIdentity:currentBoard.identity??'',unitId:editorGroup.id,lineId})
+            if(currentBoard.presentation)query.set('boardPresentation',currentBoard.presentation)
+            const response=await requestApi(assetUrl('panel_line_audio','revision',currentBoard.revision)+'&'+query,
+              {signal:AbortSignal.any([signal,AbortSignal.timeout(30_000)])})
+            if(!response.ok||!/^audio\//i.test(response.headers.get('content-type')??'')||
+              response.headers.get('X-ClipMentor-Board-Identity')!==currentBoard.identity)throw Error('Audio unavailable')
+            const blob=await response.blob()
+            if(!blob.size)throw Error('Audio unavailable')
+            const seconds=Number(response.headers.get('X-ClipMentor-Window-Seconds'))
+            return {blob,windowSeconds:Number.isFinite(seconds)&&seconds>0?seconds:undefined}
+          }}/>}
+        </div>
         {task.productionDifferences&&<ProductionChanges differences={task.productionDifferences} />}
         {boardRevision&&<form id={blueprintFormId} className="cm-feedback" onSubmit={submitBlueprintOpinions}>
           {task.hasBlueprintFeedback&&!task.blueprintOpinionDifferences&&!task.blueprintMessage&&<p role="status">上次修改意见已保存。</p>}
@@ -913,10 +970,10 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
             :hasOpinionDraft?`已填 ${filledGroups.length+Number(overallFilled)} 处意见`:'意见可不填'}</p>
           <div className="cm-task-actions">
           <button type="submit" form={blueprintFormId} className="cm-button secondary"
-            disabled={pending||!!pendingOpinion||!hasOpinionDraft||!currentBoard||task.canSubmitBlueprintOpinions===false}>提交意见</button>
+            disabled={pending||editorDirty||!!pendingOpinion||!hasOpinionDraft||!currentBoard||task.canSubmitBlueprintOpinions===false}>提交意见</button>
             {!canConfirm&&task.canContinueBlueprintReview
               ?<button className="cm-button" disabled={pending||slotsFull} onClick={()=>void action('continue_blueprint_review')}>继续核对蓝图</button>
-              :<button className="cm-button" disabled={pending || !!pendingOpinion || hasOpinionDraft || currentBoard?.revision !== boardRevision || !canConfirm || slotsFull} onClick={() => void action(task.canConfirmBlueprint?'produce_versions':'approve_blueprint')}>确认蓝图，开始制作</button>}
+              :<button className="cm-button" disabled={pending || editorDirty || !!pendingOpinion || hasOpinionDraft || currentBoard?.revision !== boardRevision || !canConfirm || slotsFull} onClick={() => void action(task.canConfirmBlueprint?'produce_versions':'approve_blueprint')}>确认蓝图，开始制作</button>}
           </div>
         </div>
       </section>}

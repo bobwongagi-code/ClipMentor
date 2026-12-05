@@ -110,7 +110,7 @@ export function teachingReplayRisks(value: unknown) {
 }
 
 interface Line { id: string; text: string; zh: string; raw: Row; path: string }
-interface Group { id: string; line_ids: string[]; capacity: number | null; path: string }
+interface Group { id: string; line_ids: string[]; capacity: number | null; path: string; allDurationsAssigned?: boolean }
 interface Use { asset: string; range: Range; location: string; mode: string }
 export function readBlueprint(value: unknown) {
   const root = obj(value), analysis = obj(root.clipMentorAnalysis), source = obj(analysis.source);
@@ -201,10 +201,10 @@ export function readBlueprint(value: unknown) {
       if (resolved?.legacy) { addTimelineRow({ ...phase, kind: mode }, path); return; }
       if (mode === 'original') {
         if (!current || current.line_ids.length) {
-          current = { id: `${str(u.unit_id) || i}/group-${groups.length + 1}`, line_ids: [], capacity: 0, path }; groups.push(current);
+          current = { id: `${str(u.unit_id) || i}/group-${groups.length + 1}`, line_ids: [], capacity: 0, path, allDurationsAssigned: true }; groups.push(current);
         }
       } else {
-        if (!current) { current = { id: str(u.unit_id) || path, line_ids: [], capacity: 0, path }; groups.push(current); }
+        if (!current) { current = { id: str(u.unit_id) || path, line_ids: [], capacity: 0, path, allDurationsAssigned: true }; groups.push(current); }
         const ids = [...new Set([str(phase.line_id), ...arr(phase.line_ids).map(str)].filter(Boolean))];
         current.line_ids.push(...ids.filter(id => !current!.line_ids.includes(id)));
         for (const id of ids) phasePictures.set(id, [...phasePictures.get(id) ?? [], phase]);
@@ -212,6 +212,7 @@ export function readBlueprint(value: unknown) {
         const declared = num(phase.output_duration_seconds) ?? num(phase.duration_seconds)
           ?? (num(phase.duration_frames) !== null && fps && fps > 0 ? num(phase.duration_frames)! / fps : null);
         const duration = declared !== null ? (declared >= 0 ? declared : null) : (r ? r[1] - r[0] : null);
+        if (!ids.length || declared === null || declared <= 0) current.allDurationsAssigned = false;
         if (current.capacity !== null) current.capacity = duration === null ? null : current.capacity + duration;
       }
       addUse(phase.source_range_seconds ?? phase.source_seconds, path, mode, phase.source_asset_id);

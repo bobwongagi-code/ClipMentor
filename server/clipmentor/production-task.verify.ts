@@ -16,6 +16,23 @@ let saved:ProductionTask;
 const store:TaskStore={async save(t){saved=structuredClone(t);},async load(){return structuredClone(saved);}};
 const negativePreviewReceipt={result:{finish_reasons:['STOP'],issues:['group:teaching:not_supported']},
  effective_review:{manifest_binding:'frozen_at_request',blockers:['group:teaching:not_supported','saved_review_not_passed']}};
+{
+ const task=fresh();
+ task.stage='copy_review';
+ task.editorDecisions={locks:{},staged:{baseRevision:'before',beforeRevision:'before',revision:'after',unitId:'U1',lineId:'L1',
+  text:'原字',retained:[],reviewSubmitted:true}};
+ saved=structuredClone(task);
+ const visited:string[]=[];
+ let recoveries=0;
+ await runProductionWithRecovery(task,async current=>{
+  visited.push(current.stage);
+  return {artifact:{revision:'after',teaching_baseline_issue:'编辑原句仍需核对。'},repair:'blueprint'};
+ },async()=>{recoveries++;},store);
+ assert.deepEqual(visited,['copy_review']);
+ assert.equal(saved.status,'blocked');
+ assert.equal(saved.repairContext?.teaching_baseline_issue,'编辑原句仍需核对。');
+ assert.equal(recoveries,0);
+}
 for(const failure of ['repairable_picture','recoverable_transport'] as const){
  const task=fresh();
  task.input.budget={...task.input.budget,maxRepairs:0,firstPassOnly:true,routine:{...task.attempts,model:2}};

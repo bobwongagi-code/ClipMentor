@@ -191,3 +191,86 @@ test('preview cues seek to the saved mark and step without covering the player',
   expect(button!.y).toBeGreaterThan(clip!.y+clip!.height)
   expect(button!.x+button!.width).toBeLessThanOrEqual(360)
 })
+
+test('原字采用只提交本句，重开试听读现行稿，认可后冻结本组',async({page})=>{
+  await stubIntake(page)
+  const before='Biar dia tunjuk dulu.'
+  const exact='Biarkan dia sebut, “inilah yang saya pakai.”'
+  let text=before, locked=false, needsReview=false, sequence=1
+  let revision='r1'
+  let audioQuery:URLSearchParams|undefined
+  // 1 s of silent PCM. Browser metadata, rather than a token estimate, drives the comparison.
+  const wav=Buffer.alloc(44+16000)
+  wav.write('RIFF');wav.writeUInt32LE(wav.length-8,4);wav.write('WAVEfmt ',8)
+  wav.writeUInt32LE(16,16);wav.writeUInt16LE(1,20);wav.writeUInt16LE(1,22)
+  wav.writeUInt32LE(8000,24);wav.writeUInt32LE(16000,28);wav.writeUInt16LE(2,32);wav.writeUInt16LE(16,34)
+  wav.write('data',36);wav.writeUInt32LE(16000,40)
+  const posts:Array<Record<string,unknown>>=[]
+  await page.route(production,async route=>{
+    const request=route.request(), query=new URL(request.url()).searchParams
+    const headers={'X-ClipMentor-Board-Identity':revision}
+    if(query.get('view')==='panel_board')return route.fulfill({contentType:'text/html',headers,body:`
+      <meta charset="UTF-8"><main>${groupOpinionField('two',1,true)}</main><dialog id="zoom"></dialog>${embeddedOpinionsScript}`})
+    if(query.get('view')==='panel_line_audio'){
+      audioQuery=query
+      return route.fulfill({contentType:'audio/wav',headers:{...headers,'X-ClipMentor-Window-Seconds':'0.60'},body:wav})
+    }
+    if(request.method()==='POST'){
+      const data=request.postDataJSON()
+      posts.push(data)
+      expect(data.action).toBe('edit_blueprint_group')
+      expect(data.unitId).toBe('two')
+      expect(data.sequence).toBe(sequence)
+      expect(data.boardIdentity).toBe(revision)
+      switch(data.operation){
+        case 'replace':
+          expect(data.lineId).toBe('line-2')
+          expect(data.text).toBe(exact)
+          text=data.text
+          needsReview=true
+          revision='r2'
+          break
+        case 'review': needsReview=false;break
+        case 'lock':locked=true;break
+        case 'unlock':locked=false;break
+        default:throw Error('unexpected operation')
+      }
+      sequence++
+      return route.fulfill({json:{accepted:true}})
+    }
+    return route.fulfill({json:{task:{...base,taskId:'actual-board',status:'awaiting_blueprint',stage:'copy_review',sequence,
+      blueprintRevision:revision,boardIdentity:revision,reviewGroups:groups,editorGroups:[{id:'two',locked,canLock:!needsReview,canReview:needsReview,needsReview,needsReviewLineId:needsReview?'line-2':undefined,
+        lines:[{id:'line-1',text:'Tengok dulu.'},{id:'line-2',text}]}],canConfirmBlueprint:!needsReview}}})
+  })
+  await page.goto('/')
+  const frame=page.frameLocator('iframe[title="人审版蓝图"]')
+  await frame.getByRole('button',{name:'编辑本组'}).click()
+  let dialog=page.getByRole('dialog')
+  await dialog.getByRole('button',{name:'直接改第 2 句'}).click()
+  await dialog.getByRole('textbox').fill(exact)
+  await expect(dialog.getByRole('button',{name:'认可并锁定本组'})).toBeDisabled()
+  await dialog.getByRole('button',{name:'原字采用'}).click()
+  await expect(dialog.getByText(exact,{exact:true})).toBeVisible()
+  await page.reload()
+  await frame.getByRole('button',{name:'编辑本组'}).click()
+  dialog=page.getByRole('dialog')
+  await expect(dialog.getByText('Tengok dulu.',{exact:true})).toBeVisible()
+  await expect(dialog.getByText(exact,{exact:true})).toBeVisible()
+  await expect(dialog.getByRole('button',{name:'直接改第 1 句'})).toBeDisabled()
+  await dialog.getByRole('button',{name:'试听已保存原句'}).nth(1).click()
+  await expect.poll(()=>[audioQuery?.get('boardIdentity'),audioQuery?.get('revision'),audioQuery?.get('lineId')]).toEqual(['r2','r2','line-2'])
+  expect(audioQuery?.toString()).not.toContain('Biarkan')
+  await expect(dialog.getByRole('status').filter({hasText:'长出 0.40 秒'})).toHaveText('本次试读 1.00 秒，画面 0.60 秒，长出 0.40 秒。')
+  await dialog.getByRole('button',{name:'提画面调整意见'}).click()
+  await expect(frame.getByRole('textbox',{name:'第 2 组意见'})).toBeFocused()
+  await frame.getByRole('button',{name:'编辑本组'}).click()
+  await dialog.getByRole('button',{name:'只复核本组'}).click()
+  await dialog.getByRole('button',{name:'认可并锁定本组'}).click()
+  await expect(dialog.getByRole('button',{name:'直接改第 2 句'})).toHaveCount(0)
+  await dialog.getByRole('button',{name:'关闭'}).click()
+  await expect(frame.getByRole('textbox',{name:'第 2 组意见'})).toBeDisabled()
+  await frame.getByRole('button',{name:'已锁定 · 查看本组'}).click()
+  await dialog.getByRole('button',{name:'解除本组锁定'}).click()
+  await expect(dialog.getByRole('button',{name:'直接改第 2 句'})).toBeEnabled()
+  expect(posts.map(post=>post.operation)).toEqual(['replace','review','lock','unlock'])
+})

@@ -3,6 +3,7 @@ import saved from '../../src/clipmentor/fixtures/production-saved-projects-20261
 import type {ProjectDoc} from '../../src/editor/types';
 import {pictureRepairWriteError,productionCapacityFacts} from './production-capacity-repair';
 import {productionRepairContext} from './production-task';
+import {exclusiveLineWindow} from './blueprint-line-audio';
 const doc=structuredClone(saved.cases[0].doc) as unknown as ProjectDoc;
 const unit=doc.clipMentorAnalysis!.blueprint[0];
 const internal=(unit as unknown as {internal_review:Record<string,any>}).internal_review;
@@ -23,4 +24,22 @@ const next=productionRepairContext(context,{revision:'next'});
 assert.deepEqual(next.audio_picture_repair,context.audio_picture_repair);
 assert.deepEqual(next.pending_review_repair,context.pending_review_repair);
 assert.deepEqual(next.final_feedback,context.final_feedback);
+{
+ const sample=structuredClone(doc);
+ const review=sample.clipMentorAnalysis!.blueprint[0].internal_review as Record<string,any>;
+ const picture=review[review.current_picture_plan];
+ const line=review[review.current_script_candidate].lines[0].id;
+ const range=[0,1.03];
+ const explanation={mode:'explanation',line_id:line,source_range_seconds:range,picture:'保留画面'};
+ picture.phases=[{mode:'original',source_range_seconds:range,picture:'原片'},explanation];
+ const window=()=>exclusiveLineWindow(sample,unit.unit_id,line);
+ assert.equal(window(),undefined,'source footage alone does not establish a fixed output window');
+ Object.assign(explanation,{output_duration_seconds:5.20});
+ assert.equal(window(),5.20,'the saved exclusive output window can be compared with audition audio');
+ picture.phases.push({mode:'explanation',picture:'停留',source_range_seconds:range});
+ assert.equal(window(),undefined,'a held phase without an assigned sentence and output duration cannot enlarge its neighbour');
+ picture.phases.pop();
+ Object.assign(explanation,{line_ids:[line,'second-line']});
+ assert.equal(window(),undefined,'two lines cannot each claim the whole shared playback window');
+}
 console.log('capacity repair: current saved facts, readonly, unrelated writes/CTA mutation rejected, recovery context retained');

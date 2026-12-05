@@ -101,6 +101,7 @@ header,main{max-width:1120px;margin:auto;padding:18px clamp(14px,4vw,40px)}heade
 h1,h2,h3,p,figure{margin:0}h1{font-size:clamp(23px,3vw,34px)}h2{font-size:22px;line-height:1.4}h2 span,.overview,figcaption{color:#686155}
 h2 span{display:block;font-size:14px;margin-bottom:6px}h3{font-size:18px}.gain,.overview{margin-top:6px}
 section{padding:clamp(14px,3vw,28px);background:white;border:1px solid #ded8cb;border-radius:16px;margin-bottom:18px}
+.review-disposition{margin-block:5px;font-weight:600}.review-disposition.red{color:#962c21}.review-disposition.yellow{color:#805400}.review-disposition.green{color:#245a3a}
 .phase-block,.group-opinion{margin-top:18px;padding-top:12px;border-top:1px solid #ece6da}.stage-cue{display:inline-block;font-size:13px;font-weight:650;padding:2px 9px;border-radius:5px;margin:5px 0}
 .thumb-strip,.replay-navigation{display:flex;gap:8px;overflow-x:auto;padding:4px 0}.thumb-strip figure{flex:0 0 clamp(104px,16vw,170px)}
 figcaption{font-size:13px}.image-button{border:0;background:transparent;padding:0;cursor:zoom-in;display:block;max-width:100%}img{display:block;max-width:100%;height:auto;border-radius:8px}
@@ -151,7 +152,20 @@ export const humanReviewBoardPage:typeof maintenanceReviewBoardPage=(board,data,
   const labels=reviewPositionLabels(body,groups,id);
   const lesson=displayCopy(goal?.takeaway??selection?.first_glance,labels);
   const decision=displayCopy(goal?.decision??selection?.decision,labels)||displayCopy(data.selectedPlans.find(item=>item.unit.unit_id===id)?.unit.intent_zh,labels);
-  return `<section class="group" data-card="group-${index+1}"><h2><span>第${index+1}组 · 教什么</span>${esc(decision||lesson)}</h2>${lesson&&decision&&lesson!==decision?`<p class="gain">${esc(lesson)}</p>`:''}${id===excerpt?excerptHtml:''}${playback(body.filter(row=>row.unit_id===id))}${groupOpinionField(id,index,embedded)}</section>`;
+  const rows=body.filter(row=>row.unit_id===id);
+  const lines=new Map(rows.filter(row=>row.stage==='explanation').flatMap(row=>row.lines.map(line=>[line.id,line] as const)));
+  const picturesVisible=rows.every(row=>!row.replayIncomplete&&row.frames.length&&row.frames.every(frame=>frame.jpeg))
+    &&!inspectReviewReplay(rows.filter(row=>row.stage==='explanation'),false).conflicts.length;
+  const disposition=generation?.groupReview?.(id,[...lines.keys()],picturesVisible);
+  const changedMeaning=[...lines.values()].some(line=>line.zh==='本句中文大意待核对。');
+  const summary=displayCopy(disposition?.takeaway,labels)||(changedMeaning?'口播已改，请对照画面确认本组教法。':
+    [...lines.values()].map(line=>displayCopy(line.zh||line.ms,labels)).filter(Boolean).join(' '));
+  const level=disposition?.level;
+  const status=disposition?`<p class="review-disposition ${level}">${esc(displayCopy(disposition.message,labels)||
+    (level==='green'?'可确认本组':level==='yellow'?'请听本句，选择保留或修改。':'本组待核对。'))}</p>`:'';
+  const registered=[decision,lesson!==decision?lesson:''].filter(Boolean).join(' ');
+  const target=registered&&registered!==summary?`<details class="subtitles"><summary>原定教学目标</summary><p>${esc(registered)}</p></details>`:'';
+  return `<section class="group" data-card="group-${index+1}"${level?` data-review-level="${level}"`:''}><h2><span>第${index+1}组 · 教什么</span>${esc(summary||'请结合本组画面看片')}</h2>${target}${status}${id===excerpt?excerptHtml:''}${playback(rows)}${groupOpinionField(id,index,embedded)}</section>`;
  }).join('');
  const frames=(row:ReviewBoardRow,label:string)=>`<div class="provided">${row.frames.map((frame,index)=>{
   const name=row.stage==='opening'&&row.deliveryLayout?displayCopy(frame.label)||label:label;

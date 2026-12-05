@@ -55,7 +55,7 @@ type WriteFailure = {error:string;code:string;location:string;scope_location?:st
 type FailureReceipt = {key:string;stage:string;revision:string;request:RecordFields;failure:WriteFailure};
 export type TeachingWriteFailures = {epoch:number;feedbackUsed:boolean;first:FailureReceipt[];second?:FailureReceipt};
 
-function group(doc:ProjectDoc,id:string){
+export function currentTeachingGroup(doc:ProjectDoc,id:string){
  const analysis=doc.clipMentorAnalysis;
  const unit=analysis?.blueprint.find(entry=>entry.unit_id===id);
  const registered=analysis?.source_breakdown?.units.find(entry=>entry.unit_id===id);
@@ -199,7 +199,7 @@ export function teachingEditTargets(scope:TeachingRepairScope,doc:ProjectDoc):Ta
  if(!local)return;
  const targets:Target[]=[];
  for(const id of scope.editable){
-  const current=group(doc,id);
+  const current=currentTeachingGroup(doc,id);
   if(!current)return [];
   const location='第 '+(scope.groups.findIndex(entry=>entry.id===id)+1)+' 组 '+id;
   const verdict=scope.review.creator_checks?.groups.find(entry=>entry.unit_id===id);
@@ -253,7 +253,7 @@ export function teachingEditTargets(scope:TeachingRepairScope,doc:ProjectDoc):Ta
 
 export function teachingEditMaterial(doc:ProjectDoc,targets:Target[],decisionFor?:(id:string)=>string|undefined){
  return [...new Set(targets.map(target=>target.unitId))].map(id=>{
-  const current=group(doc,id)!;
+  const current=currentTeachingGroup(doc,id)!;
   const points=current.analysis.source_breakdown!.points.filter(point=>current.registered.coverage.some(entry=>entry.point_id===point.point_id));
   const segments=current.analysis.source_breakdown!.segments.filter(segment=>
    current.registered.original_segment_ids.includes(segment.segment_id)||current.registered.explanation_segment_ids.includes(segment.segment_id)
@@ -345,7 +345,7 @@ export function prepareTeachingEdit(before:ProjectDoc,args:RecordFields,targets:
  const record=args.record as RecordFields;
  const target=targets.find(entry=>entry.unitId===args.id&&entry.action===args.action
   && (entry.action===copy?entry.lineId===record.line_id:entry.phaseIndex===record.phase_index))!;
- const current=group(before,target.unitId)!;
+ const current=currentTeachingGroup(before,target.unitId)!;
  const choices=target.action===picture?pictureChoices?.(target.unitId,target.phaseIndex):undefined;
  const fail=(code:string,error:string)=>({failure:{
   code,error,location:target.location,allowed_fields:teachingEditAllowedFields(target.action,choices),
@@ -416,7 +416,7 @@ export function prepareTeachingEdit(before:ProjectDoc,args:RecordFields,targets:
   ?{source_candidate_id:current.candidateId,candidate_id:'script_candidate_'+randomUUID(),lines,plan_id,plan:savedPlan,line_guidance}
   :{script_candidate_id:current.candidateId,plan_id,plan:savedPlan,line_guidance}};
  const assertWrite=(after:ProjectDoc)=>{
-  const saved=group(after,target.unitId);
+  const saved=currentTeachingGroup(after,target.unitId);
   if(!saved||!same(saved.lines,lines)||!same(pictureContent(saved.plan),pictureContent(expectedPlan))
    ||!same(saved.registered,expectedPlayback)||saved.unit.line_guidance!==line_guidance)
    throw Error(target.location+' 的组内改动超出点名位置。');

@@ -39,7 +39,7 @@ export default defineConfig(({ mode, command, isPreview }) => {
           }
           const intake = url.pathname === '/intake'
           const view = url.searchParams.get('view') ?? 'panel'
-          if (!intake && !workspace && !['panel', 'panel_board', 'panel_video', 'panel_poster', 'panel_download', 'panel_draft_download', 'panel_reference', 'panel_attachment', 'panel_material'].includes(view)) {
+          if (!intake && !workspace && !['panel', 'panel_board', 'panel_line_audio', 'panel_video', 'panel_poster', 'panel_download', 'panel_draft_download', 'panel_reference', 'panel_attachment', 'panel_material'].includes(view)) {
             res.writeHead(404).end()
             return
           }
@@ -51,7 +51,7 @@ export default defineConfig(({ mode, command, isPreview }) => {
           const params = new URLSearchParams(workspace ? {} : { projectId: id })
           if (!intake && !workspace) {
             params.set('view', view)
-            for (const key of ['revision', 'boardIdentity', 'boardPresentation', 'renderId', 'criterion', 'audience', 'assetId', 'excerpt']) {
+            for (const key of ['revision', 'boardIdentity', 'boardPresentation', 'renderId', 'criterion', 'audience', 'assetId', 'excerpt', 'unitId', 'lineId']) {
               const value = url.searchParams.get(key)
               if (value) params.set(key, value)
             }
@@ -75,7 +75,7 @@ export default defineConfig(({ mode, command, isPreview }) => {
               ...(req.headers.range ? { range: req.headers.range } : {}),
             },
           }, response => {
-            const headers = Object.fromEntries(['content-type','content-length','content-disposition','content-security-policy','content-range','accept-ranges','x-clipmentor-board-identity']
+            const headers = Object.fromEntries(['content-type','content-length','content-disposition','content-security-policy','content-range','accept-ranges','x-clipmentor-board-identity','x-clipmentor-window-seconds']
               .flatMap(key => response.headers[key] ? [[key, response.headers[key]!]] : []))
             res.writeHead(response.statusCode ?? 502, { ...headers, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' })
             pipeline(response,res,()=>{})
