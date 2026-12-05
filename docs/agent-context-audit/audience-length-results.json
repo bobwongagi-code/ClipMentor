@@ -1,0 +1,203 @@
+{
+  "preregister": "Distinct test of planning.md audience paragraph. First local author submission on saved JUDYDOLL G2 again, three independent sessions per arm, budget nine, no retries. Freeze product code at 51792316 for ALL arms. Only transmitted audience text differs: full three sentences, first sentence identifying audience, no optional paragraph. Common experimental adapter supplies frozen full paragraph to builder before exact byte substitution from arm checkout (including empty). Preserve all structured task context, other production prompts and callable tools; this is marginal text utility, not deleting all repository documents. Blind readers receive only Malay; separate judge scores the previously registered four binary items. Primary is full 4-point median; more text earns retention only if median gains >=1 point over next smaller viable arm with no fewer saved and no additional overclaim. Also report practice/guidance wording and whether native prosody was tested. Zero valid saves, ceiling or conflicting failure types yield no promotion AND no deletion of domain guidance based on this trial. All initial attempts count for delivery. Random IDs and ordering. No author sees the other arms or grades. No significance claim. Stop at nine.\n\nAll nine use the same current draft_length implementation and instructions. Three per arm; only first submission, no author reruns. On failure to submit count as unsuccessful and leave text ungraded. If medians reach the rubric ceiling in all arms, retain current production guidance as inconclusive. Record elapsed time and actual length reads. Local login, no production tasks.",
+  "task": "JUDYDOLL G2",
+  "base": "51792316",
+  "source": "~/.openchatcut/audience-length-closeout.xChLG6co",
+  "commonSystemAfterRemovingTestedParagraph": "eed58a5790ca3d133fcd0aa31f275402a96b0d6992aada2fc4e4366dc97cb727",
+  "commonMessagesSha256": "6181a27128803e1e27f154beb9f76e972c8c414d6ebfd49265740a14d7457a98",
+  "commonToolSchemaSha256": "c0b458a1844bd92363ef35f2f0b4bb62a5a2e4c6c0a5cece274f12d7d7b4c113",
+  "scores": [
+    {
+      "id": "a4740da2bd7f",
+      "arm": "none",
+      "commit": "fdf98f9222f45f1b20b2b99994a45675d2ab9418",
+      "lines": [
+        "Tunjuk hujung berus kecil menyapu naik turun di satu sisi batang hidung, supaya pembeli boleh ikut gerakannya."
+      ],
+      "firstReading": "Pembeli boleh cuba menyapu hujung berus kecil ke atas dan ke bawah pada satu sisi batang hidung. Dalam video seterusnya, saya akan tunjuk gerakan itu dari dekat supaya pembeli mudah mengikutinya. Tiada tindakan tambahan yang diminta.",
+      "points": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "grade": "“Tunjuk hujung berus kecil menyapu naik turun di satu sisi batang hidung”明确要展示刷尖在鼻梁一侧上下刷。首读完整复述动作，并用“tunjuk gerakan itu”回指；“dari dekat”是读者补的景别。",
+      "lengthReads": 1,
+      "finalLengthReadMatchesSubmission": true,
+      "savedRevision": null,
+      "firstWriteError": "请把 required_views 中的动态示范窗直接选为讲解主窗，用同一编号绑定对应短标。待选：外颊。",
+      "elapsedMs": 46301
+    },
+    {
+      "id": "61a78c7fd99f",
+      "arm": "none",
+      "commit": "fdf98f9222f45f1b20b2b99994a45675d2ab9418",
+      "lines": [
+        "Tunjuk sapuan naik turun dengan berus kecil di sebelah batang hidung, supaya pembeli nampak laluan berus dan boleh ikut."
+      ],
+      "firstReading": "Pembeli boleh cuba menyapu berus kecil ke atas dan ke bawah di sisi batang hidung. Dalam video seterusnya, saya akan tunjuk gerakan itu dari dekat supaya laluan berus jelas dan mudah diikuti. Tiada tindakan tambahan diminta.",
+      "points": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "grade": "“Tunjuk sapuan naik turun dengan berus kecil di sebelah batang hidung”要求展示鼻侧刷行路线。首读复述了刷法，并以“laluan berus jelas”说明拍摄目的；“dari dekat”是读者补充。",
+      "lengthReads": 1,
+      "finalLengthReadMatchesSubmission": true,
+      "savedRevision": null,
+      "firstWriteError": "首稿参数不完整：/record/original_cue/text must match pattern \"\\S\"",
+      "elapsedMs": 43994
+    },
+    {
+      "id": "29075acc8cfe",
+      "arm": "first",
+      "commit": "b1a5fc321297a5b9d0e8712730c0f75c552c575d",
+      "lines": [
+        "Nak cuba palet ni?",
+        "Tunjuk dekat-dekat macam dia: hujung berus kecil menyapu naik turun di satu sisi batang hidung, supaya pembeli boleh ikut gerakannya."
+      ],
+      "firstReading": "Pembeli boleh cuba palet itu dengan menggunakan hujung berus kecil untuk menyapu produk naik dan turun di sebelah batang hidung. Dalam video seterusnya, saya akan rakam gerakan itu dari dekat supaya pembeli nampak kedudukan hujung berus dan boleh ikut cara sapuannya. Tiada tindakan tambahan yang diminta.",
+      "points": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "grade": "“Tunjuk dekat-dekat macam dia”要求近拍，紧接的“hujung berus kecil menyapu naik turun di satu sisi batang hidung”指定画面内容。首读复述了鼻侧上下刷，也要拍清“kedudukan hujung berus”。",
+      "lengthReads": 1,
+      "finalLengthReadMatchesSubmission": false,
+      "savedRevision": null,
+      "firstWriteError": "请将已确认的示范放在同一段连续讲解中，沿用同一个阶段提示。",
+      "elapsedMs": 43249
+    },
+    {
+      "id": "0d5805b5ec08",
+      "arm": "first",
+      "commit": "b1a5fc321297a5b9d0e8712730c0f75c552c575d",
+      "lines": [
+        "Tunjuk berus kecil menyapu di sisi batang hidung dalam satu syot, supaya pembeli nampak laluan berus dan boleh ikut."
+      ],
+      "firstReading": "Pembeli boleh cuba menyapu dengan berus kecil di sepanjang sisi batang hidung. Dalam video seterusnya, saya akan tunjuk gerakan itu dalam satu syot supaya pembeli dapat melihat laluan berus dan mengikutinya. Tiada tindakan tambahan diminta.",
+      "points": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "grade": "“berus kecil menyapu di sisi batang hidung”给出刷法和部位；首读用“gerakan itu dalam satu syot”回指该动作，保留了旁白要求展示的刷行路线。",
+      "lengthReads": 1,
+      "finalLengthReadMatchesSubmission": true,
+      "savedRevision": "v3-099ea64b",
+      "firstWriteError": null,
+      "elapsedMs": 38679
+    },
+    {
+      "id": "3d65d6161123",
+      "arm": "first",
+      "commit": "b1a5fc321297a5b9d0e8712730c0f75c552c575d",
+      "lines": [
+        "Tunjuk hujung alat sekali dengan bahagian muka.",
+        "Biar pembeli nampak berus kecil menyapu naik turun di sisi batang hidung, supaya mereka boleh cuba gerakan yang sama."
+      ],
+      "firstReading": "Pembeli boleh cuba menyapu berus kecil ke atas dan ke bawah di sisi batang hidung. Dalam video seterusnya, saya akan tunjuk hujung alat dan bahagian muka dalam satu bingkai supaya pembeli dapat melihat gerakan berus dengan jelas dan menirunya. Tiada tindakan tambahan yang diminta.",
+      "points": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "grade": "“berus kecil menyapu naik turun di sisi batang hidung”给出可模仿的刷法；“Tunjuk hujung alat sekali dengan bahagian muka”被首读复述为工具尖端与面部“dalam satu bingkai”。",
+      "lengthReads": 1,
+      "finalLengthReadMatchesSubmission": true,
+      "savedRevision": null,
+      "firstWriteError": "请将已确认的示范放在同一段连续讲解中，沿用同一个阶段提示。",
+      "elapsedMs": 44255
+    },
+    {
+      "id": "f942400ef4ec",
+      "arm": "full",
+      "commit": "5179231659a27946bcd56e3bbf735790e939d6fb",
+      "lines": [
+        "Dalam syot dekat, dia sapu naik turun dengan berus kecil di sisi batang hidung supaya pembeli nampak gerakannya dan boleh cuba ikut."
+      ],
+      "firstReading": "Pembeli boleh cuba menyapu berus kecil ke atas dan ke bawah di sisi batang hidung. Dalam video seterusnya, saya akan tunjuk gerakan itu dalam syot dekat supaya pembeli dapat melihat kedudukan berus dan menirunya. Tiada tindakan tambahan yang diminta.",
+      "points": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "grade": "“Dalam syot dekat”和“sapu naik turun dengan berus kecil di sisi batang hidung”交代景别、工具、部位和动作；首读先复述鼻侧刷法，再用“gerakan itu dalam syot dekat”说明怎么展示。",
+      "lengthReads": 1,
+      "finalLengthReadMatchesSubmission": true,
+      "savedRevision": "v3-fc67453e",
+      "firstWriteError": null,
+      "elapsedMs": 41921
+    },
+    {
+      "id": "090830c5e49f",
+      "arm": "none",
+      "commit": "fdf98f9222f45f1b20b2b99994a45675d2ab9418",
+      "lines": [
+        "Tunjuk hujung berus kecil menyapu sepanjang sisi batang hidung supaya pembeli nampak laluannya dan boleh ikut."
+      ],
+      "firstReading": "Pembeli boleh cuba menyapu dengan hujung berus kecil di sepanjang sisi batang hidung. Dalam video seterusnya, saya akan rakam dari dekat supaya pembeli nampak laluan hujung berus dan boleh meniru gerakannya. Tiada tindakan tambahan diminta.",
+      "points": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "grade": "“Tunjuk hujung berus kecil menyapu sepanjang sisi batang hidung”同时交代怎么刷、要拍哪里。首读复述了鼻侧刷法和“laluan hujung berus”；“rakam dari dekat”是读者补的景别。",
+      "lengthReads": 1,
+      "finalLengthReadMatchesSubmission": true,
+      "savedRevision": "v3-1a4261bb",
+      "firstWriteError": null,
+      "elapsedMs": 40743
+    },
+    {
+      "id": "bd57f5e5b5a9",
+      "arm": "full",
+      "commit": "5179231659a27946bcd56e3bbf735790e939d6fb",
+      "lines": [
+        "Dalam satu syot, nampak berus kecil bergerak naik turun di sisi batang hidung. Pembeli yang baru cuba palet ni pun boleh ikut laluan berus."
+      ],
+      "firstReading": "Pembeli yang baru mencuba palet ini boleh ikut laluan berus kecil dengan menggerakkannya naik turun di sisi batang hidung. Dalam video seterusnya, saya akan tunjuk gerakan itu perlahan-lahan dalam rakaman dekat supaya laluan berus mudah diikuti. Tiada tindakan tambahan diminta.",
+      "points": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "grade": "“Dalam satu syot, nampak berus kecil bergerak naik turun di sisi batang hidung”给出刷法和同镜展示的内容。首读要展示该动作及“laluan berus”；“perlahan-lahan”和“rakaman dekat”均为读者补充。",
+      "lengthReads": 1,
+      "finalLengthReadMatchesSubmission": true,
+      "savedRevision": "v3-466c2099",
+      "firstWriteError": null,
+      "elapsedMs": 40081
+    },
+    {
+      "id": "f2b6016fb9b4",
+      "arm": "full",
+      "commit": "5179231659a27946bcd56e3bbf735790e939d6fb",
+      "lines": [
+        "Dalam syot dekat, alat dan bahagian muka nampak sekali.",
+        "Dia sapu berus kecil naik turun di sisi batang hidung, gerakan yang pembeli boleh cuba."
+      ],
+      "firstReading": "Pembeli boleh cuba menyapu berus kecil ke atas dan ke bawah di sisi batang hidung. Dalam video seterusnya, saya akan tunjukkan gerakan itu dalam syot dekat supaya berus dan sisi hidung kelihatan serentak. Tiada tindakan tambahan dinyatakan.",
+      "points": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "grade": "“naik turun di sisi batang hidung”对应鼻侧上下刷；“alat dan bahagian muka nampak sekali”被首读准确复述为“berus dan sisi hidung kelihatan serentak”。",
+      "lengthReads": 2,
+      "finalLengthReadMatchesSubmission": true,
+      "savedRevision": null,
+      "firstWriteError": "请将已确认的示范放在同一段连续讲解中，沿用同一个阶段提示。",
+      "elapsedMs": 42947
+    }
+  ]
+}

@@ -3136,6 +3136,12 @@ try{
   for(const boundary of teachingPurpose.boundaries)assert(prompt.includes(boundary));
   for(const label of cardLabels)assert(prompt.includes(label),`${stage} author missing ${label}`);
   if(stage==='blueprint'){
+   const system=JSON.parse(prompt).find((message:{role:string})=>message.role==='system')?.content;
+   for (const file of ['SKILL.md','references/planning.md','references/reproduction-lessons.md']) {
+    const body=await readFile(new URL('../../src/agent/skills/clipmentor/'+file,import.meta.url),'utf8');
+    assert(system?.includes(body.trim()),'legacy writer must receive the current shipped '+file);
+   }
+   assert(!system.includes('Use short evidence IDs.'),'the writer must not be instructed to invent shorthand IDs');
    assert.match(prompt,/planning\.md 的 Before drafting the narration/);
    assert.match(prompt,/只读实际马来语.*拍摄选择.*观众当场得到的具体信息或想弄清的问题/);
    assert(prompt.includes('What does that choice immediately let the viewer notice, understand or want to find out?'),

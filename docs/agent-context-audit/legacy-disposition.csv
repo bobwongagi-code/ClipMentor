@@ -1,0 +1,516 @@
+inventory_row_1based,baseline_line,start_0based,end_exclusive,current_line,decision,section_or_proof_family
+48,3,0,229,3,保留旧路径原文,skill catalog
+48,8,135,210,8,保留旧路径原文,ClipMentor
+48,12,0,90,12,保留旧路径原文,Start from the current task
+48,12,91,190,12,保留旧路径原文,Start from the current task
+48,14,0,121,14,保留旧路径原文,Start from the current task
+48,14,122,239,14,保留旧路径原文,Start from the current task
+48,14,240,364,14,保留旧路径原文,Start from the current task
+48,14,365,604,14,保留旧路径原文,Start from the current task
+48,16,0,89,16,保留旧路径原文,Start from the current task
+48,16,90,231,16,保留旧路径原文,Start from the current task
+48,16,232,289,16,保留旧路径原文,Start from the current task
+48,16,290,354,16,保留旧路径原文,Start from the current task
+48,20,0,73,20,保留旧路径原文,Work map — load the relevant reference
+48,26,422,525,26,保留旧路径原文,Work map — load the relevant reference
+48,27,0,338,27,保留旧路径原文,Work map — load the relevant reference
+48,28,0,264,28,保留旧路径原文,Work map — load the relevant reference
+48,28,265,476,28,保留旧路径原文,Work map — load the relevant reference
+48,29,0,342,29,保留旧路径原文,Work map — load the relevant reference
+48,30,0,393,30,保留旧路径原文,Work map — load the relevant reference
+48,32,0,125,32,保留旧路径原文,Work map — load the relevant reference
+48,32,126,264,32,保留旧路径原文,Work map — load the relevant reference
+48,32,265,492,32,保留旧路径原文,Work map — load the relevant reference
+48,32,801,861,32,保留旧路径原文,Work map — load the relevant reference
+48,36,0,110,36,保留旧路径原文,Review responsibilities and priority
+48,36,111,320,36,保留旧路径原文,Review responsibilities and priority
+48,38,0,81,38,保留旧路径原文,Review responsibilities and priority
+48,38,165,371,38,保留旧路径原文,Review responsibilities and priority
+48,39,0,72,39,保留旧路径原文,Review responsibilities and priority
+48,39,73,275,39,保留旧路径原文,Review responsibilities and priority
+48,39,276,365,39,保留旧路径原文,Review responsibilities and priority
+48,40,0,140,40,保留旧路径原文,Review responsibilities and priority
+48,41,0,130,41,所在段删改,预算授权及失败接续
+48,41,131,298,41,所在段删改,预算授权及失败接续
+48,41,299,387,41,所在段删改,预算授权及失败接续
+48,41,388,570,41,所在段删改,预算授权及失败接续
+48,41,571,758,41,所在段删改,预算授权及失败接续
+48,42,0,224,42,保留旧路径原文,Review responsibilities and priority
+48,42,225,293,42,保留旧路径原文,Review responsibilities and priority
+48,42,294,355,42,保留旧路径原文,Review responsibilities and priority
+48,42,356,414,42,保留旧路径原文,Review responsibilities and priority
+48,46,0,87,46,保留旧路径原文,Editing and local correction
+48,46,88,231,46,保留旧路径原文,Editing and local correction
+48,46,540,683,46,保留旧路径原文,Editing and local correction
+48,48,0,146,48,保留旧路径原文,Editing and local correction
+48,48,218,281,48,保留旧路径原文,Editing and local correction
+48,48,390,427,48,保留旧路径原文,Editing and local correction
+48,50,0,102,50,保留旧路径原文,Editing and local correction
+48,50,103,246,50,保留旧路径原文,Editing and local correction
+48,50,247,303,50,保留旧路径原文,Editing and local correction
+48,50,304,404,50,保留旧路径原文,Editing and local correction
+48,50,405,591,50,保留旧路径原文,Editing and local correction
+53,3,133,192,3,保留旧路径原文,Brief and blueprint
+53,7,0,57,7,保留旧路径原文,Hard rules (read first)
+53,9,0,247,9,保留旧路径原文,Hard rules (read first)
+53,9,248,277,9,保留旧路径原文,Hard rules (read first)
+53,10,0,153,10,保留旧路径原文,Hard rules (read first)
+53,11,140,235,11,保留旧路径原文,Hard rules (read first)
+53,13,0,160,13,保留旧路径原文,Hard rules (read first)
+53,13,161,192,13,保留旧路径原文,Hard rules (read first)
+53,13,193,266,13,保留旧路径原文,Hard rules (read first)
+53,17,0,89,17,保留旧路径原文,Production stages and ownership
+53,17,90,131,17,保留旧路径原文,Production stages and ownership
+53,21,0,135,21,保留旧路径原文,Workflow mode and execution brief
+53,21,136,291,21,保留旧路径原文,Workflow mode and execution brief
+53,28,0,196,28,保留旧路径原文,Workflow mode and execution brief
+53,28,197,271,28,保留旧路径原文,Workflow mode and execution brief
+53,30,0,110,30,保留旧路径原文,Workflow mode and execution brief
+53,30,111,245,30,保留旧路径原文,Workflow mode and execution brief
+53,30,246,384,30,保留旧路径原文,Workflow mode and execution brief
+53,30,385,563,30,保留旧路径原文,Workflow mode and execution brief
+53,32,0,130,32,所在段删改,人审板
+53,32,160,230,32,所在段删改,人审板
+53,32,275,285,32,所在段删改,人审板
+53,32,285,333,32,所在段删改,人审板
+53,34,58,103,34,保留旧路径原文,Workflow mode and execution brief
+53,36,0,40,36,保留旧路径原文,Workflow mode and execution brief
+53,36,40,70,36,保留旧路径原文,Workflow mode and execution brief
+53,38,0,33,38,保留旧路径原文,Workflow mode and execution brief
+53,38,33,74,38,保留旧路径原文,Workflow mode and execution brief
+53,38,74,118,38,保留旧路径原文,Workflow mode and execution brief
+53,38,118,130,38,保留旧路径原文,Workflow mode and execution brief
+53,38,152,318,38,保留旧路径原文,Workflow mode and execution brief
+53,38,318,337,38,保留旧路径原文,Workflow mode and execution brief
+53,40,0,47,40,保留旧路径原文,Workflow mode and execution brief
+53,40,75,104,40,保留旧路径原文,Workflow mode and execution brief
+53,40,104,126,40,保留旧路径原文,Workflow mode and execution brief
+53,54,7,88,52,保留旧路径原文,Production review checkpoints
+53,54,491,549,52,保留旧路径原文,Production review checkpoints
+53,54,550,665,52,保留旧路径原文,Production review checkpoints
+53,54,666,749,52,保留旧路径原文,Production review checkpoints
+53,54,750,800,52,保留旧路径原文,Production review checkpoints
+53,55,7,94,53,保留旧路径原文,Production review checkpoints
+53,55,95,333,53,保留旧路径原文,Production review checkpoints
+53,55,334,471,53,保留旧路径原文,Production review checkpoints
+53,55,472,546,53,保留旧路径原文,Production review checkpoints
+53,55,547,656,53,保留旧路径原文,Production review checkpoints
+53,56,7,75,54,保留旧路径原文,Production review checkpoints
+53,56,295,402,54,保留旧路径原文,Production review checkpoints
+53,56,403,488,54,保留旧路径原文,Production review checkpoints
+53,58,297,350,56,保留旧路径原文,Production review checkpoints
+53,64,0,111,62,保留旧路径原文,Production review checkpoints
+53,64,112,244,62,保留旧路径原文,Production review checkpoints
+53,64,245,327,62,保留旧路径原文,Production review checkpoints
+53,64,328,364,62,保留旧路径原文,Production review checkpoints
+53,66,0,193,64,保留旧路径原文,Production review checkpoints
+53,66,194,250,64,保留旧路径原文,Production review checkpoints
+53,67,0,80,65,保留旧路径原文,Production review checkpoints
+53,67,81,184,65,保留旧路径原文,Production review checkpoints
+53,67,185,322,65,保留旧路径原文,Production review checkpoints
+53,69,0,106,67,保留旧路径原文,Production review checkpoints
+53,69,107,205,67,保留旧路径原文,Production review checkpoints
+53,71,0,87,69,保留旧路径原文,Production review checkpoints
+53,71,88,245,69,保留旧路径原文,Production review checkpoints
+53,71,246,363,69,保留旧路径原文,Production review checkpoints
+53,71,364,555,69,保留旧路径原文,Production review checkpoints
+53,71,698,757,69,保留旧路径原文,Production review checkpoints
+53,71,758,850,69,保留旧路径原文,Production review checkpoints
+53,73,0,50,71,保留旧路径原文,Production review checkpoints
+53,73,51,112,71,保留旧路径原文,Production review checkpoints
+53,73,240,340,71,保留旧路径原文,Production review checkpoints
+53,77,288,397,75,所在段删改,词级起声
+53,77,520,601,75,所在段删改,词级起声
+53,79,121,236,77,所在段删改,词级起声
+53,79,237,338,77,所在段删改,词级起声
+53,79,339,484,77,所在段删改,词级起声
+53,79,485,603,77,所在段删改,词级起声
+53,79,604,731,77,所在段删改,词级起声
+53,83,0,74,81,保留旧路径原文,Map available material after the blueprint
+53,83,167,394,81,保留旧路径原文,Map available material after the blueprint
+53,85,0,221,83,保留旧路径原文,Map available material after the blueprint
+53,85,286,385,83,保留旧路径原文,Map available material after the blueprint
+53,85,386,508,83,保留旧路径原文,Map available material after the blueprint
+53,85,747,866,83,保留旧路径原文,Map available material after the blueprint
+53,87,0,248,85,保留旧路径原文,Map available material after the blueprint
+53,87,249,390,85,保留旧路径原文,Map available material after the blueprint
+53,87,559,709,85,保留旧路径原文,Map available material after the blueprint
+53,87,710,871,85,保留旧路径原文,Map available material after the blueprint
+53,91,0,131,89,保留旧路径原文,Resolve timing at the unit level
+53,91,285,425,89,保留旧路径原文,Resolve timing at the unit level
+53,91,426,572,89,保留旧路径原文,Resolve timing at the unit level
+53,93,350,468,91,保留旧路径原文,Resolve timing at the unit level
+53,93,469,629,91,保留旧路径原文,Resolve timing at the unit level
+53,93,630,777,91,保留旧路径原文,Resolve timing at the unit level
+53,95,0,114,93,保留旧路径原文,Resolve timing at the unit level
+53,95,464,498,93,保留旧路径原文,Resolve timing at the unit level
+53,95,625,689,93,保留旧路径原文,Resolve timing at the unit level
+53,97,0,48,95,保留旧路径原文,Resolve timing at the unit level
+53,97,49,203,95,保留旧路径原文,Resolve timing at the unit level
+53,97,204,306,95,保留旧路径原文,Resolve timing at the unit level
+53,97,307,403,95,保留旧路径原文,Resolve timing at the unit level
+53,97,404,593,95,保留旧路径原文,Resolve timing at the unit level
+53,101,0,81,99,保留旧路径原文,Executable handoff
+53,101,82,274,99,保留旧路径原文,Executable handoff
+53,101,275,439,99,保留旧路径原文,Executable handoff
+53,101,771,859,99,保留旧路径原文,Executable handoff
+53,101,860,923,99,保留旧路径原文,Executable handoff
+53,101,924,1024,99,保留旧路径原文,Executable handoff
+53,101,1170,1214,99,保留旧路径原文,Executable handoff
+53,101,1215,1231,99,保留旧路径原文,Executable handoff
+53,103,0,140,101,保留旧路径原文,Executable handoff
+53,103,141,281,101,保留旧路径原文,Executable handoff
+53,104,0,260,102,保留旧路径原文,Executable handoff
+53,104,261,307,102,保留旧路径原文,Executable handoff
+53,105,0,166,103,保留旧路径原文,Executable handoff
+53,105,167,264,103,保留旧路径原文,Executable handoff
+53,106,0,161,104,保留旧路径原文,Executable handoff
+53,106,162,347,104,保留旧路径原文,Executable handoff
+53,108,0,204,106,所在段删改,执行视图
+53,108,367,504,106,所在段删改,执行视图
+53,108,505,556,106,所在段删改,执行视图
+53,110,0,59,108,所在段删改,执行视图
+53,110,338,398,108,所在段删改,执行视图
+53,110,746,867,108,所在段删改,执行视图
+53,110,868,985,108,所在段删改,执行视图
+53,112,0,105,110,保留旧路径原文,Executable handoff
+53,112,106,268,110,保留旧路径原文,Executable handoff
+53,112,269,347,110,保留旧路径原文,Executable handoff
+53,114,0,191,112,所在段删改,终审反馈
+53,114,192,327,112,所在段删改,终审反馈
+53,114,381,544,112,所在段删改,终审反馈
+53,114,545,606,112,所在段删改,终审反馈
+53,116,0,73,114,所在段删改,交付范围
+53,116,378,546,114,所在段删改,交付范围
+53,116,547,607,114,所在段删改,交付范围
+53,116,608,716,114,所在段删改,交付范围
+53,116,717,775,114,保留旧路径原文,Executable handoff
+53,116,776,931,114,所在段删改,交付范围
+53,116,932,986,114,所在段删改,交付范围
+53,116,986,997,114,所在段删改,交付范围
+53,116,997,1024,114,所在段删改,交付范围
+53,120,0,326,118,保留旧路径原文,Input brief
+53,122,79,155,120,保留旧路径原文,Input brief
+53,122,156,249,120,保留旧路径原文,Input brief
+53,122,250,352,120,保留旧路径原文,Input brief
+53,122,353,539,120,保留旧路径原文,Input brief
+53,122,540,702,120,保留旧路径原文,Input brief
+53,122,703,768,120,保留旧路径原文,Input brief
+53,124,74,248,122,保留旧路径原文,Input brief
+53,124,249,328,122,保留旧路径原文,Input brief
+53,124,329,482,122,保留旧路径原文,Input brief
+53,126,99,234,124,保留旧路径原文,Input brief
+53,130,0,23,128,所在段删改,证据选择
+53,130,24,193,128,所在段删改,证据选择
+53,130,194,304,128,所在段删改,证据选择
+53,130,305,379,128,保留旧路径原文,Evidence and product understanding
+53,132,0,48,130,保留旧路径原文,Evidence and product understanding
+53,132,365,455,130,保留旧路径原文,Evidence and product understanding
+53,134,0,23,132,保留旧路径原文,Evidence and product understanding
+53,139,156,214,137,保留旧路径原文,Evidence and product understanding
+53,139,215,272,137,保留旧路径原文,Evidence and product understanding
+53,143,0,313,141,保留旧路径原文,Selected-point baseline and explanation units
+53,143,314,383,141,保留旧路径原文,Selected-point baseline and explanation units
+53,145,0,93,143,保留旧路径原文,Selected-point baseline and explanation units
+53,145,410,493,143,保留旧路径原文,Selected-point baseline and explanation units
+53,145,494,602,143,保留旧路径原文,Selected-point baseline and explanation units
+53,147,212,282,145,保留旧路径原文,Selected-point baseline and explanation units
+53,149,0,38,147,保留旧路径原文,Selected-point baseline and explanation units
+53,149,72,104,147,保留旧路径原文,Selected-point baseline and explanation units
+53,151,0,25,149,保留旧路径原文,Selected-point baseline and explanation units
+53,151,58,89,149,保留旧路径原文,Selected-point baseline and explanation units
+53,151,89,116,149,保留旧路径原文,Selected-point baseline and explanation units
+53,151,116,157,149,保留旧路径原文,Selected-point baseline and explanation units
+53,151,157,185,149,保留旧路径原文,Selected-point baseline and explanation units
+53,153,104,122,151,保留旧路径原文,Selected-point baseline and explanation units
+53,153,122,148,151,保留旧路径原文,Selected-point baseline and explanation units
+53,153,174,213,151,保留旧路径原文,Selected-point baseline and explanation units
+53,155,0,19,153,保留旧路径原文,Selected-point baseline and explanation units
+53,155,79,128,153,保留旧路径原文,Selected-point baseline and explanation units
+53,155,166,183,153,保留旧路径原文,Selected-point baseline and explanation units
+53,157,21,45,155,保留旧路径原文,Selected-point baseline and explanation units
+53,157,45,73,155,保留旧路径原文,Selected-point baseline and explanation units
+53,157,73,112,155,保留旧路径原文,Selected-point baseline and explanation units
+53,157,142,167,155,保留旧路径原文,Selected-point baseline and explanation units
+53,159,69,95,157,保留旧路径原文,Selected-point baseline and explanation units
+53,161,0,26,159,保留旧路径原文,Selected-point baseline and explanation units
+53,161,26,60,159,保留旧路径原文,Selected-point baseline and explanation units
+53,161,72,97,159,保留旧路径原文,Selected-point baseline and explanation units
+53,161,97,107,159,保留旧路径原文,Selected-point baseline and explanation units
+53,161,107,137,159,保留旧路径原文,Selected-point baseline and explanation units
+53,161,137,153,159,保留旧路径原文,Selected-point baseline and explanation units
+53,161,186,222,159,保留旧路径原文,Selected-point baseline and explanation units
+53,163,0,40,161,保留旧路径原文,Selected-point baseline and explanation units
+53,165,0,72,163,保留旧路径原文,Selected-point baseline and explanation units
+53,167,0,96,165,所在段删改,选题和时间处置
+53,167,96,112,165,所在段删改,选题和时间处置
+53,168,0,152,166,所在段删改,选题和时间处置
+53,168,207,251,166,所在段删改,选题和时间处置
+53,168,251,288,166,所在段删改,选题和时间处置
+53,169,77,152,167,所在段删改,选题和时间处置
+53,171,0,34,169,保留旧路径原文,Selected-point baseline and explanation units
+53,171,34,98,169,保留旧路径原文,Selected-point baseline and explanation units
+53,171,98,123,169,保留旧路径原文,Selected-point baseline and explanation units
+53,173,0,62,171,保留旧路径原文,Selected-point baseline and explanation units
+53,173,378,402,171,保留旧路径原文,Selected-point baseline and explanation units
+53,173,402,416,171,保留旧路径原文,Selected-point baseline and explanation units
+53,173,454,496,171,保留旧路径原文,Selected-point baseline and explanation units
+53,173,496,531,171,保留旧路径原文,Selected-point baseline and explanation units
+53,173,531,575,171,保留旧路径原文,Selected-point baseline and explanation units
+53,173,575,592,171,保留旧路径原文,Selected-point baseline and explanation units
+53,184,0,132,182,保留旧路径原文,Selected-point baseline and explanation units
+53,184,133,266,182,保留旧路径原文,Selected-point baseline and explanation units
+53,190,0,132,188,保留旧路径原文,Selected-point baseline and explanation units
+53,190,133,184,188,保留旧路径原文,Selected-point baseline and explanation units
+53,190,185,287,188,保留旧路径原文,Selected-point baseline and explanation units
+53,193,0,147,191,保留旧路径原文,Selected-point baseline and explanation units
+53,193,427,473,191,保留旧路径原文,Selected-point baseline and explanation units
+53,196,0,177,194,保留旧路径原文,Selected-point baseline and explanation units
+53,198,0,296,196,保留旧路径原文,Selected-point baseline and explanation units
+53,198,297,351,196,保留旧路径原文,Selected-point baseline and explanation units
+53,198,432,508,196,保留旧路径原文,Selected-point baseline and explanation units
+53,198,509,565,196,保留旧路径原文,Selected-point baseline and explanation units
+53,200,0,78,198,保留旧路径原文,Selected-point baseline and explanation units
+53,200,79,249,198,保留旧路径原文,Selected-point baseline and explanation units
+53,200,250,306,198,保留旧路径原文,Selected-point baseline and explanation units
+53,200,307,371,198,保留旧路径原文,Selected-point baseline and explanation units
+53,200,372,552,198,保留旧路径原文,Selected-point baseline and explanation units
+53,200,553,641,198,保留旧路径原文,Selected-point baseline and explanation units
+53,206,0,80,204,保留旧路径原文,Internal editing blueprint
+53,207,0,47,205,保留旧路径原文,Internal editing blueprint
+53,207,48,207,205,保留旧路径原文,Internal editing blueprint
+53,208,0,170,206,保留旧路径原文,Internal editing blueprint
+53,209,0,121,207,保留旧路径原文,Internal editing blueprint
+53,209,122,168,207,保留旧路径原文,Internal editing blueprint
+53,210,478,584,208,保留旧路径原文,Internal editing blueprint
+53,211,0,112,209,保留旧路径原文,Internal editing blueprint
+53,213,227,359,211,保留旧路径原文,Internal editing blueprint
+53,217,468,545,215,保留旧路径原文,Internal editing blueprint
+53,217,546,639,215,保留旧路径原文,Internal editing blueprint
+53,225,0,24,223,保留旧路径原文,从画面任务选剪法
+53,225,24,41,223,保留旧路径原文,从画面任务选剪法
+53,227,160,197,225,保留旧路径原文,从画面任务选剪法
+53,229,0,17,227,保留旧路径原文,从画面任务选剪法
+53,229,55,68,227,保留旧路径原文,从画面任务选剪法
+53,229,105,126,227,保留旧路径原文,从画面任务选剪法
+53,231,0,58,229,保留旧路径原文,从画面任务选剪法
+53,231,58,75,229,保留旧路径原文,从画面任务选剪法
+53,231,75,100,229,保留旧路径原文,从画面任务选剪法
+53,233,499,571,231,保留旧路径原文,从画面任务选剪法
+53,235,0,122,233,保留旧路径原文,从画面任务选剪法
+53,235,123,175,233,保留旧路径原文,从画面任务选剪法
+53,235,176,320,233,保留旧路径原文,从画面任务选剪法
+53,237,260,295,235,保留旧路径原文,从画面任务选剪法
+53,241,0,89,239,保留旧路径原文,Editable execution
+53,241,90,225,239,保留旧路径原文,Editable execution
+53,241,362,512,239,保留旧路径原文,Editable execution
+53,243,121,178,241,保留旧路径原文,Editable execution
+53,243,179,233,241,保留旧路径原文,Editable execution
+53,243,354,455,241,保留旧路径原文,Editable execution
+53,243,456,620,241,保留旧路径原文,Editable execution
+53,245,188,271,243,保留旧路径原文,Editable execution
+53,245,335,465,243,保留旧路径原文,Editable execution
+53,247,0,98,245,保留旧路径原文,Editable execution
+53,247,99,243,245,保留旧路径原文,Editable execution
+53,247,774,892,245,保留旧路径原文,Editable execution
+53,249,0,112,247,保留旧路径原文,Editable execution
+53,249,113,180,247,保留旧路径原文,Editable execution
+53,249,412,487,247,保留旧路径原文,Editable execution
+53,249,667,775,247,保留旧路径原文,Editable execution
+53,249,776,881,247,保留旧路径原文,Editable execution
+53,253,131,296,251,保留旧路径原文,Original-video Storyboard
+53,253,463,561,251,保留旧路径原文,Original-video Storyboard
+53,253,562,739,251,保留旧路径原文,Original-video Storyboard
+53,255,93,333,253,所在段删改,Storyboard
+53,255,334,429,253,所在段删改,Storyboard
+53,255,485,585,253,所在段删改,Storyboard
+53,255,586,750,253,所在段删改,Storyboard
+53,255,751,811,253,所在段删改,Storyboard
+53,262,354,519,260,保留旧路径原文,Malay narration and on-screen microcopy
+53,263,631,775,261,保留旧路径原文,Malay narration and on-screen microcopy
+53,264,278,476,262,保留旧路径原文,Malay narration and on-screen microcopy
+53,265,193,262,263,保留旧路径原文,Malay narration and on-screen microcopy
+53,266,0,167,264,保留旧路径原文,Malay narration and on-screen microcopy
+53,266,168,236,264,保留旧路径原文,Malay narration and on-screen microcopy
+53,266,237,312,264,保留旧路径原文,Malay narration and on-screen microcopy
+53,266,313,442,264,保留旧路径原文,Malay narration and on-screen microcopy
+53,267,0,136,265,保留旧路径原文,Malay narration and on-screen microcopy
+53,267,250,346,265,保留旧路径原文,Malay narration and on-screen microcopy
+53,268,0,151,266,保留旧路径原文,Malay narration and on-screen microcopy
+53,268,152,308,266,保留旧路径原文,Malay narration and on-screen microcopy
+53,268,596,695,266,保留旧路径原文,Malay narration and on-screen microcopy
+53,268,696,834,266,保留旧路径原文,Malay narration and on-screen microcopy
+53,269,0,79,267,保留旧路径原文,Malay narration and on-screen microcopy
+53,269,80,250,267,保留旧路径原文,Malay narration and on-screen microcopy
+53,269,251,349,267,保留旧路径原文,Malay narration and on-screen microcopy
+53,269,350,501,267,保留旧路径原文,Malay narration and on-screen microcopy
+53,270,377,456,268,保留旧路径原文,Malay narration and on-screen microcopy
+53,271,157,325,269,保留旧路径原文,Malay narration and on-screen microcopy
+53,271,395,478,269,保留旧路径原文,Malay narration and on-screen microcopy
+53,271,479,642,269,保留旧路径原文,Malay narration and on-screen microcopy
+53,271,643,734,269,保留旧路径原文,Malay narration and on-screen microcopy
+53,271,814,933,269,保留旧路径原文,Malay narration and on-screen microcopy
+53,272,0,163,270,保留旧路径原文,Malay narration and on-screen microcopy
+53,272,164,263,270,保留旧路径原文,Malay narration and on-screen microcopy
+53,272,264,308,270,保留旧路径原文,Malay narration and on-screen microcopy
+53,272,514,598,270,保留旧路径原文,Malay narration and on-screen microcopy
+53,273,140,237,271,保留旧路径原文,Malay narration and on-screen microcopy
+53,273,238,356,271,保留旧路径原文,Malay narration and on-screen microcopy
+53,273,357,492,271,保留旧路径原文,Malay narration and on-screen microcopy
+53,273,493,697,271,保留旧路径原文,Malay narration and on-screen microcopy
+53,277,58,273,275,保留旧路径原文,Before drafting the narration
+53,277,274,334,275,保留旧路径原文,Before drafting the narration
+53,279,0,62,277,保留旧路径原文,Before drafting the narration
+53,279,63,216,277,保留旧路径原文,Before drafting the narration
+53,279,310,407,277,保留旧路径原文,Before drafting the narration
+53,281,0,163,279,保留旧路径原文,Before drafting the narration
+53,281,164,235,279,保留旧路径原文,Before drafting the narration
+53,281,236,312,279,保留旧路径原文,Before drafting the narration
+53,281,475,519,279,保留旧路径原文,Before drafting the narration
+53,281,520,565,279,保留旧路径原文,Before drafting the narration
+53,281,566,669,279,保留旧路径原文,Before drafting the narration
+53,283,0,71,281,保留旧路径原文,Before drafting the narration
+53,283,218,274,281,保留旧路径原文,Before drafting the narration
+53,283,275,393,281,保留旧路径原文,Before drafting the narration
+53,283,394,530,281,保留旧路径原文,Before drafting the narration
+53,283,602,714,281,保留旧路径原文,Before drafting the narration
+53,283,876,963,281,保留旧路径原文,Before drafting the narration
+53,283,964,1025,281,保留旧路径原文,Before drafting the narration
+53,283,1129,1209,281,保留旧路径原文,Before drafting the narration
+53,283,1210,1290,281,保留旧路径原文,Before drafting the narration
+53,285,95,155,283,保留旧路径原文,Before drafting the narration
+53,285,156,215,283,保留旧路径原文,Before drafting the narration
+53,285,703,754,283,保留旧路径原文,Before drafting the narration
+53,287,453,504,285,保留旧路径原文,Before drafting the narration
+53,289,71,130,287,保留旧路径原文,Before drafting the narration
+53,289,244,296,287,保留旧路径原文,Before drafting the narration
+53,291,690,756,289,保留旧路径原文,Before drafting the narration
+53,293,249,303,291,保留旧路径原文,Before drafting the narration
+53,295,0,74,293,保留旧路径原文,Before drafting the narration
+53,297,0,51,295,保留旧路径原文,Before drafting the narration
+53,297,52,128,295,保留旧路径原文,Before drafting the narration
+53,297,410,493,295,保留旧路径原文,Before drafting the narration
+53,299,0,113,297,保留旧路径原文,Before drafting the narration
+53,299,169,249,297,保留旧路径原文,Before drafting the narration
+53,299,250,384,297,保留旧路径原文,Before drafting the narration
+53,299,385,422,297,保留旧路径原文,Before drafting the narration
+53,301,0,47,299,保留旧路径原文,Before drafting the narration
+53,301,433,534,299,保留旧路径原文,Before drafting the narration
+53,301,621,679,299,保留旧路径原文,Before drafting the narration
+53,301,934,982,299,保留旧路径原文,Before drafting the narration
+53,301,983,1067,299,保留旧路径原文,Before drafting the narration
+53,305,0,68,303,保留旧路径原文,Narration necessity and transition checks
+53,305,69,264,303,保留旧路径原文,Narration necessity and transition checks
+53,314,0,26,312,保留旧路径原文,Narration necessity and transition checks
+53,314,456,715,312,保留旧路径原文,Narration necessity and transition checks
+53,316,0,156,314,保留旧路径原文,Narration necessity and transition checks
+53,316,268,353,314,保留旧路径原文,Narration necessity and transition checks
+53,318,373,452,316,保留旧路径原文,Narration necessity and transition checks
+53,318,620,702,316,保留旧路径原文,Narration necessity and transition checks
+53,320,0,182,318,保留旧路径原文,Narration necessity and transition checks
+53,320,260,461,318,保留旧路径原文,Narration necessity and transition checks
+53,322,259,361,320,保留旧路径原文,Narration necessity and transition checks
+53,324,94,236,322,保留旧路径原文,Narration necessity and transition checks
+53,324,437,533,322,保留旧路径原文,Narration necessity and transition checks
+53,326,0,171,324,保留旧路径原文,Narration necessity and transition checks
+53,328,163,287,326,保留旧路径原文,Narration necessity and transition checks
+53,328,288,367,326,保留旧路径原文,Narration necessity and transition checks
+53,330,0,110,328,保留旧路径原文,Narration necessity and transition checks
+53,330,111,213,328,保留旧路径原文,Narration necessity and transition checks
+53,330,214,323,328,保留旧路径原文,Narration necessity and transition checks
+53,332,0,138,330,保留旧路径原文,Narration necessity and transition checks
+53,332,395,468,330,保留旧路径原文,Narration necessity and transition checks
+53,336,0,88,334,保留旧路径原文,Handoff and revision
+53,336,201,374,334,保留旧路径原文,Handoff and revision
+53,338,0,146,336,保留旧路径原文,Handoff and revision
+53,338,559,631,336,保留旧路径原文,Handoff and revision
+53,338,632,746,336,保留旧路径原文,Handoff and revision
+53,340,0,149,338,保留旧路径原文,Handoff and revision
+53,340,150,236,338,保留旧路径原文,Handoff and revision
+53,340,237,297,338,保留旧路径原文,Handoff and revision
+53,340,298,380,338,保留旧路径原文,Handoff and revision
+53,340,443,524,338,保留旧路径原文,Handoff and revision
+53,342,0,211,340,保留旧路径原文,Handoff and revision
+53,342,212,244,340,保留旧路径原文,Handoff and revision
+53,342,245,321,340,保留旧路径原文,Handoff and revision
+53,342,322,437,340,保留旧路径原文,Handoff and revision
+53,344,0,147,342,保留旧路径原文,Handoff and revision
+53,344,408,469,342,保留旧路径原文,Handoff and revision
+53,346,0,75,344,保留旧路径原文,Handoff and revision
+53,346,76,220,344,保留旧路径原文,Handoff and revision
+53,346,305,456,344,保留旧路径原文,Handoff and revision
+53,346,457,498,344,保留旧路径原文,Handoff and revision
+53,346,499,619,344,保留旧路径原文,Handoff and revision
+53,348,0,146,346,保留旧路径原文,Handoff and revision
+53,350,0,247,348,保留旧路径原文,Handoff and revision
+55,3,45,54,3,保留旧路径原文,认可作品与协作制作：经验、正反案例与防复发
+55,3,54,81,3,保留旧路径原文,认可作品与协作制作：经验、正反案例与防复发
+55,7,17,40,7,保留旧路径原文,讲解文稿反例与送审前的三个问题
+55,11,61,79,11,保留旧路径原文,讲解文稿反例与送审前的三个问题
+55,12,59,80,12,保留旧路径原文,讲解文稿反例与送审前的三个问题
+55,13,0,13,13,保留旧路径原文,讲解文稿反例与送审前的三个问题
+55,13,45,64,13,保留旧路径原文,讲解文稿反例与送审前的三个问题
+55,13,64,85,13,保留旧路径原文,讲解文稿反例与送审前的三个问题
+55,13,85,87,13,保留旧路径原文,讲解文稿反例与送审前的三个问题
+55,15,0,10,15,保留旧路径原文,讲解文稿反例与送审前的三个问题
+55,15,49,62,15,保留旧路径原文,讲解文稿反例与送审前的三个问题
+55,15,62,87,15,保留旧路径原文,讲解文稿反例与送审前的三个问题
+55,23,105,127,23,保留旧路径原文,选择范例时核对的四种表达关系
+55,24,101,122,24,保留旧路径原文,选择范例时核对的四种表达关系
+55,34,66,82,34,保留旧路径原文,选择范例时核对的四种表达关系
+55,39,70,108,39,保留旧路径原文,人工拆解单元：同一主题怎样讲得具体
+55,43,118,142,43,保留旧路径原文,人工拆解单元：同一主题怎样讲得具体
+55,44,134,165,44,保留旧路径原文,人工拆解单元：同一主题怎样讲得具体
+55,45,114,143,45,保留旧路径原文,人工拆解单元：同一主题怎样讲得具体
+55,46,129,148,46,保留旧路径原文,人工拆解单元：同一主题怎样讲得具体
+55,48,135,152,48,保留旧路径原文,人工拆解单元：同一主题怎样讲得具体
+55,48,152,170,48,保留旧路径原文,人工拆解单元：同一主题怎样讲得具体
+55,56,59,112,56,保留旧路径原文,2026-10-13：NIUMO 双版本退步的原因
+55,62,59,74,62,保留旧路径原文,必须保留的教训
+55,62,74,84,62,保留旧路径原文,必须保留的教训
+55,62,84,95,62,保留旧路径原文,必须保留的教训
+55,63,56,78,63,保留旧路径原文,必须保留的教训
+55,64,0,71,64,保留旧路径原文,必须保留的教训
+55,65,0,57,65,保留旧路径原文,必须保留的教训
+55,65,57,76,65,保留旧路径原文,必须保留的教训
+55,66,0,63,66,保留旧路径原文,必须保留的教训
+55,67,28,53,67,保留旧路径原文,必须保留的教训
+55,67,53,80,67,保留旧路径原文,必须保留的教训
+55,71,0,72,71,保留旧路径原文,如何执行
+55,71,72,82,71,保留旧路径原文,如何执行
+55,71,82,105,71,保留旧路径原文,如何执行
+55,71,105,121,71,保留旧路径原文,如何执行
+55,73,83,103,73,保留旧路径原文,如何执行
+55,75,24,54,75,保留旧路径原文,如何执行
+55,79,76,115,79,保留旧路径原文,保存范围与更新
+55,85,113,161,85,保留旧路径原文,Barely There：教学表达正反对照与适用边界
+55,85,168,192,85,保留旧路径原文,Barely There：教学表达正反对照与适用边界
+55,137,40,60,137,保留旧路径原文,BT-KEEP · 薄度参照已有教学关系，不为改而改
+55,149,0,14,149,保留旧路径原文,BT-CTA · 消费者促单不能由达人邀请替代
+55,149,14,63,149,保留旧路径原文,BT-CTA · 消费者促单不能由达人邀请替代
+55,163,100,129,163,所在段删改,MG 工具
+55,163,129,158,163,所在段删改,MG 工具
+55,164,100,125,164,所在段删改,QA 判词
+55,164,125,158,164,所在段删改,QA 判词
+55,165,0,40,165,所在段删改,预算及接续
+55,165,40,48,165,所在段删改,预算及接续
+55,165,48,78,165,所在段删改,预算及接续
+55,167,0,109,167,保留旧路径原文,确定事实交给原工具合同，不让作者猜修复方式
+55,180,144,165,180,保留旧路径原文,Green Makes：从单点借鉴到方法迁移（作者学习，非通过样本）
+55,188,101,122,188,保留旧路径原文,Green Makes：从单点借鉴到方法迁移（作者学习，非通过样本）
+55,204,37,105,204,保留旧路径原文,蓝图自检：读全、指对与验收范围
+55,205,18,77,205,保留旧路径原文,蓝图自检：读全、指对与验收范围
+55,205,77,94,205,保留旧路径原文,蓝图自检：读全、指对与验收范围
+55,206,44,68,206,保留旧路径原文,蓝图自检：读全、指对与验收范围
+55,206,68,97,206,保留旧路径原文,蓝图自检：读全、指对与验收范围
+55,207,35,95,207,保留旧路径原文,蓝图自检：读全、指对与验收范围
+55,209,120,134,209,保留旧路径原文,蓝图自检：读全、指对与验收范围
+55,209,134,153,209,保留旧路径原文,蓝图自检：读全、指对与验收范围
+55,209,153,174,209,保留旧路径原文,蓝图自检：读全、指对与验收范围
+55,209,174,207,209,保留旧路径原文,蓝图自检：读全、指对与验收范围
+55,219,123,138,219,保留旧路径原文,同一句话与实际入点的对照
+55,219,167,187,219,保留旧路径原文,同一句话与实际入点的对照
+55,220,57,72,220,保留旧路径原文,同一句话与实际入点的对照
+55,220,72,108,220,保留旧路径原文,同一句话与实际入点的对照
+55,220,108,132,220,保留旧路径原文,同一句话与实际入点的对照
+55,220,132,143,220,保留旧路径原文,同一句话与实际入点的对照

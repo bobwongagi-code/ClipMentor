@@ -29,7 +29,7 @@ In the existing brief record **goal/validation scope, mode, named planner/execut
 
 Before dispatch, check the actual outgoing text/attachments against that brief and the current readable plans. Missing roles or collaborative blueprint permit only authorized safe preparation, not production or an instruction to invent the plan. Before advancing or interpreting results, reread the same brief and receipt: failed registration does not establish poor planning/editing. A changed goal, role or frozen subject stops the affected run; preserve its inputs/results and record the authorized successor without retrospective relabeling or renewed budget. Registered projects use the [runtime binding](review-boundaries.md#blueprint-handoff-admission); it guards delivery, not semantic quality.
 
-蓝图交人审时随附现行候选的人审版（`render_clipmentor_review_board({view:"human"})` 或 `board:clipmentor-blueprint -- <输入> --view human --out <目录>`）。人审页展示片头、逐组教学、对应口播和画面、片尾以及意见入口。策划自查通过本地 CLI 的 `--view planner`，需要核对原判、观察摘录或绑定时用 `--view maintenance`。工程入口只含该工程登记的结尾，完整双结尾候选用CLI显式绑定素材，不从其他工程或历史猜补。候选变化后重新生成。它是内部材料，不发给达人，不是达人原片 Storyboard，不新增审批，也不自动判定蓝图内容。
+蓝图交人审时打开现行候选的人审版；维护材料按需从 CLI 单独打开。按本工程实际提供的片尾验收。达人的原片 Storyboard 另有用途。
 
 网页人审板出现「看回看示意」时，可点开一组已经登记的原片对照片段和回看选段。用它看对象有没有入画、阶段切换是否清楚。回看未配音，未给出精确出入点的短标在旁边核稿，配音后的声画对位和连续成片仍按实际导出验收。
 
@@ -72,9 +72,9 @@ Do not withhold necessary inputs to test autonomy. Isolated tests require explic
 
 ### Reuse actual speech anchors
 
-The existing execution view may attach `audio[].speech_anchors` to an audio binding. `ready` means the MiniMax word sidecar matches the current text and the actual audio/subtitle file hashes; it is provider-reported timing, not independent listening, picture evidence or review approval. Use its indexed word boundaries and unique `caption_anchors` for the blueprint's already-decided phrase/beat. Local frames are relative to that audio; only a `ready` placement supplies absolute frames for its specific current item. Repeated phrases stay ambiguous; do not select the first occurrence by guesswork.
+Use measured speech anchors for the already-decided phrase. Repeated phrases need an unambiguous match. Check meaning against the picture and listen to the actual delivery.
 
-Absent anchors, `unavailable`, `conflict`, sentence-only subtitles and invalid placements provide no measured cut point. Do not interpolate missing words, infer speech from duration, extend source windows or change teaching to fit them. A new view rechecks file identities; don't reuse an old view after changing text, audio or placement. For an already-authorized new MiniMax synthesis needing anchors, use the voice skill's non-streaming word-subtitle options in the same synthesis. Existing same-word audio remains reusable without word subtitles: missing timing does not authorize another synthesis. Keep timing outside the independent-review input; original production gates and final continuous listening/viewing still apply.
+If timing is missing, leave the cut unresolved. Keep existing authorized audio. When a new synthesis is already authorized, request the word subtitles in that call.
 
 ### Map available material after the blueprint
 
@@ -103,15 +103,15 @@ Use the existing execution brief and current project artifacts, not a new schema
 - Exact reviewed narration/captions/labels; real audio asset IDs and measured durations where available; reconciled output placement, breath and transition intervals. Rough discovery ranges and hypothetical speech rates are not verified cut points or final timing.
 - Concrete tool edits or an unambiguous placement/geometry specification that existing tools can implement, plus readback/preview checks for the changed section. The executor may calculate frame rounding and other implementation details within these decisions; it may not silently delete a point, change the copy or choose a new teaching approach.
 
-Use the shared current execution view returned by the runtime: current subject, selected lines and plans, teaching intent/coverage, evidence/segments, asset identities, measured audio and native item IDs. Collaborative dispatch and product audio/edit stages derive it from the same saved pointers. It is an executor view, not the sanitized independent-review packet. Do not resend full analysis history or reselect an old script; use the existing paginated analysis/timeline reads for a located conflict. Preserve the actual sent digest and saved revision.
+Use the current execution view. Open paginated history for a located conflict; keep the sent digest and saved revision with the handoff.
 
-Use `fixed_native_edits` as existing `edit_item` arguments. The runtime resolves declared plain-caption font/color, approved native-image crop and full normal-speed measured narration parameters for existing identified objects; it does not infer MG code/layout, placement, source cuts or precise timing from prose or reference estimates. Unsupported or ambiguous decisions remain planner conflicts. Native editing still uses the original gate, private atomic draft and committed readback. Frozen parameters are checked against resolved native objects before publication, including inferred update types, selected-item batches and direct property/timing tools; changing tool aliases or UI mode cannot change a saved ClipMentor task’s constraints. Audio entries carry exact saved text, asset identity, measured duration and available configuration; reuse them directly. Missing voice/config provenance remains unverified, not permission to synthesize a duplicate or select another voice. The production voice host distinguishes reusable, missing, unverified and conflicting selections; only missing permits a new synthesis effect within budget.
+Use the supplied `fixed_native_edits`. Return ambiguous layout or cuts to the planner. Reuse verified voice; missing provenance does not authorize switching voices or synthesizing again.
 
 For a rejected current review, use the original receipt and located findings with the whole related unit. Keep its original verdict, quotes, point-level teaching/visual judgments and reasons, L1/L2 and unresolved evidence; do not turn a suggested repair into approval. Repair context and author examples are never sent to the independent reviewer. The conservative gate still covers all selected units.
 
-Consolidated final feedback uses the existing production task action with its returned `feedbackAnchor.preview`, explicit `kind` (`execution` or `content`), `text`, `unit_ids` and `item_ids`. Execution feedback needs actual targets and retains copy/audio/review; content feedback returns to the original blueprint/review chain. Old preview or missing target bindings are rejected. Each local save protects untargeted native items/shared assets; new layout work or a change to the teaching plan returns to the planner instead of expanding scope. Existing cumulative budgets and failed attempts remain spent.
+Bind final feedback to the preview actually seen. For an execution issue select the affected native items; return a changed teaching decision to the planner.
 
-Keep this handoff linked to the selected-task baseline and current plans. In the existing `doneCriteria`, the host retains the user's original visual commitments and accessible reference, including teaching screens: `layout:"native_composition"`, `sectionId` = the actual teaching unit ID (or the bound timeline ID for all teaching units), `pictureStage` = the requested phase. These entries are checked against that unit's exported video window; they are not approved from source samples during copy review and must survive both ending variants. Do not invent a reference or infer a universal color/layout. The executor reads `native_text.supported_props`; a saved unsupported property is not an implemented effect. Record structural bytes separately from repetition/rework. No ready view, parameter update or render success certifies the promised result; use the evidence contract in the [delivery record](delivery-checklist.md). 同一教学画面要求适用于该时间线的全部教学单元时，`sectionId` 绑定当前 `timelineId`；局部仍绑实际单元ID。最终复核逐段作答，共用原话和参照，不用一个单元代整片。
+Carry the operator’s visual commitments and accessible reference through both endings. Judge them in the actual exported teaching windows; a whole-timeline requirement still needs a judgment for every affected unit. Record structural bytes separately from repetition/rework. Use the [delivery record](delivery-checklist.md) for the promised result.
 
 ## Input brief
 
@@ -125,7 +125,7 @@ In the browser editor, a desktop-only local-path import tool does not make local
 
 ## Evidence and product understanding
 
-Use short evidence IDs. Each entry records source asset, source time range/time base, evidence kind (`original_claim`, `visible_action`, `analyst_interpretation`), content and inspection basis. Interpretations link to their supporting evidence IDs; they do not replace the source claim or visible action. A historical approved description is a reference, not a fresh observation.
+Distinguish a source claim, a visible action and your interpretation. Ground the interpretation in observed evidence. A historical approved description is a reference, not a fresh observation.
 
 Keep inspection limits in internal review notes. Creator-facing narration explains what the creator does and how that makes a buying reason easier to understand; do not automatically turn notes such as "not a temperature test" into narration or labels. If a sentence overclaims, narrow it to the observed expression rather than append a product-testing disclaimer. This does not authorize hiding a material uncertainty or repeating an unsupported promise.
 
@@ -162,9 +162,9 @@ Borrow a method by identifying the buying-understanding problem, the observable 
 
 当任务数据带 `teachingSelectionContract: "v1"`，在现有 `source_breakdown` 记录选题和取舍。盘点和声长估算供审阅参考，放行看当前证据和现有审核结论。
 
-- `segments[].inventory` 填 `{function, tracks:{picture,speech,captions,sound}, emphasis:[...]}`。沿用该段的原片范围和证据 ID。
-- `units[].teaching_selection` 可填 `{decision, omission_loss, buyer_roles, basis}`，层用 `interest`（想试）、`reassurance`（放心），`basis` 用 `observed` 或 `inferred`。有值得比较的备选时加 `alternative:{decision,reason,segment_ids}`。若决定依赖几个窗的原片先后，可以用 `sequence_segment_ids` 登记。`unselected_buyer_roles` 可说明为何整片未选一层。
-- 写稿后，实际动态回看明显不足时，在本句当前画面计划填 `timing_dispositions:[{line_id,action,reason}]`。动作是 `reference_reading`（交代明确的参照和读图任务）或 `hold_for_measurement`（注明尚无足够承载的原因）。回读实际句子和画面后再写处置。
+- Use the registered segment and evidence when choosing a teaching point.
+- 比较备选时，写清放弃哪一个达人会少学什么。决定依赖先后时，交代是哪几个片段；若只选想试或放心其中一层，说明原因。
+- 动态回看不足时重读本句，说明还能怎样借参照看懂，或为什么要等实测。
 
 任务给出三问时，按顺序打开本组不同点、一个可学的拍摄决定和事实边界。用 `teaching_basis.category_comparison` 记录同品类的比较依据与可见差别，缺少参照就写待核。范例的 `difference` 只记录迁移条件。先从本片挑值得达人改变的一个选择，再用句子响起时的实际画面验证它，最后逐句收住证据边界。
 
@@ -250,7 +250,7 @@ Reuse exact approved audio/configuration; a stored preference does not authorize
 
 This is a creator-facing account of the original, distinct from the internal human review board and from director-motive analysis. Deliver the current product's three-column PDF: time; source screenshots plus concrete action description; organized information conveyed by source speech/subtitles. Group complete information, preserve personal opinions/qualifiers and truncated speech, and label paraphrase as organized meaning rather than verbatim transcription. Do not insert critique, filming commands, absent-shot commentary or the breakdown's own narration. Native selectable text, visible row boundaries, complete action/information cells and Rootify attribution are checked on the actual PDF, not inferred from successful generation.
 
-The production task supplies the existing source-bound authoring contract and document gaps. Use its `edit_asset` contract on the exact original asset's `props.clipmentorCreatorStoryboard` to save factual rows, declared original frames/ranges and cited visible/speech evidence; preserve all unrelated props through the existing tool. Do not create a new timeline or replace missing original speech with a translation/model guess. Silent rows need visible support, not invented claims. The local generator formats the PDF and returns its cover; old covers cannot stand for changed copy. Cover-on-screen and full downloadable PDF are different outputs—check the promised page/attachment and accessible same-product link in the existing delivery record. This does not grant a new model call or production approval.
+Use the task’s Storyboard authoring tool on the original asset. Preserve qualifiers. Leave missing original speech unresolved and support silent rows with visible evidence. Check the promised on-screen cover and downloadable same-product PDF separately.
 
 ## Malay narration and on-screen microcopy
 
