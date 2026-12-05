@@ -2,6 +2,7 @@ import {creatorQuestions, isCreatorGroupWorksheet, type CreatorGroupWorksheet} f
 import type { SourceBreakdown } from './source-breakdown';
 
 export const buyerRoles = ['reassurance', 'interest'] as const;
+export const selectionBases = ['observed', 'inferred'] as const;
 export type BuyerRole = typeof buyerRoles[number];
 
 export const comparisonSelectionReview = '当主线是比较，先顺原片核对整条关系：比较对象如何建立、各对象有哪些可比参照、首次应用和后续结果分别让买家判断什么，以及原作者个人判断的适用范围。跨组有递进时，把前段参照、后段观察及各自证据一起看。实际条件或证据不同，就写清比较能支持的范围。';
@@ -25,7 +26,7 @@ export interface TeachingSelection {
   /** The specific question raised by an original hook taught by this unit. */
   hook_curiosity?: { point_id: string; question: string };
   buyer_roles: BuyerRole[];
-  basis: 'observed' | 'inferred';
+  basis: typeof selectionBases[number];
   alternative?: { decision: string; reason: string; segment_ids: string[] };
   /** Existing direct source segments, in original order, when the teaching depends on a sequence. */
   sequence_segment_ids?: string[];
@@ -72,26 +73,28 @@ export function isSourceInventory(value: unknown): value is SourceInventory {
     && notes(value.emphasis);
 }
 
-export function invalidTeachingSelectionField(value: unknown) {
-  if (!row(value)) return 'teaching_selection';
-  if (!note(value.decision)) return 'teaching_selection.decision';
-  if (!note(value.omission_loss)) return 'teaching_selection.omission_loss';
-  if (value.creator_quality !== undefined && !isCreatorGroupWorksheet(value.creator_quality)) return 'teaching_selection.creator_quality';
-  if (value.first_glance !== undefined && !note(value.first_glance)) return 'teaching_selection.first_glance';
+export function invalidTeachingSelectionFields(value: unknown) {
+  if (!row(value)) return ['teaching_selection'];
+  const fields: string[] = [];
+  if (!note(value.decision)) fields.push('teaching_selection.decision');
+  if (!note(value.omission_loss)) fields.push('teaching_selection.omission_loss');
+  if (value.creator_quality !== undefined && !isCreatorGroupWorksheet(value.creator_quality)) fields.push('teaching_selection.creator_quality');
+  if (value.first_glance !== undefined && !note(value.first_glance)) fields.push('teaching_selection.first_glance');
   if (value.hook_curiosity !== undefined && (!note(value.first_glance) || !row(value.hook_curiosity)
-      || !note(value.hook_curiosity.point_id) || !note(value.hook_curiosity.question))) return 'teaching_selection.hook_curiosity';
+      || !note(value.hook_curiosity.point_id) || !note(value.hook_curiosity.question))) fields.push('teaching_selection.hook_curiosity');
   if (!notes(value.buyer_roles) || !value.buyer_roles.length || !value.buyer_roles.every(role => buyerRoles.some(item => item === role)))
-    return 'teaching_selection.buyer_roles';
-  if (value.basis !== 'observed' && value.basis !== 'inferred') return 'teaching_selection.basis';
+    fields.push('teaching_selection.buyer_roles');
+  if (!selectionBases.some(basis => value.basis === basis)) fields.push('teaching_selection.basis');
   if (value.alternative !== undefined && (!row(value.alternative) || !note(value.alternative.decision)
       || !note(value.alternative.reason) || !notes(value.alternative.segment_ids) || !value.alternative.segment_ids.length))
-    return 'teaching_selection.alternative';
+    fields.push('teaching_selection.alternative');
   if (value.sequence_segment_ids !== undefined && (!notes(value.sequence_segment_ids) || value.sequence_segment_ids.length < 2))
-    return 'teaching_selection.sequence_segment_ids';
+    fields.push('teaching_selection.sequence_segment_ids');
+  return fields;
 }
 
 export function isTeachingSelection(value: unknown): value is TeachingSelection {
-  return invalidTeachingSelectionField(value) === undefined;
+  return invalidTeachingSelectionFields(value).length === 0;
 }
 
 export function isUnselectedBuyerRoles(value: unknown): value is Partial<Record<BuyerRole, string>> {

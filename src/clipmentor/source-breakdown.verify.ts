@@ -714,6 +714,18 @@ for (const executor of [executeTool]) {
   assert.deepEqual(rejectedRegistration.issues.map(i=>[i.point_id,i.field]),[['P1','buying_concern'],['U1','teaching_selection.omission_loss']]);
   assert.match(rejectedRegistration.next_step,/买家看这里想判断什么/);
   assert.equal(concernDraft.draft.getDoc().clipMentorAnalysis!.revision,1);
+  const mixed = structuredClone(concernRecord);
+  Object.assign(mixed, {source_closing:{segment_id:'S1',note:'Check closing'}});
+  Object.assign(mixed.units[0], {teaching_selection:{decision:'Keep the visible comparison',omission_loss:'Lose the comparison'}});
+  const mixedResult = await executor('revise_clipmentor_analysis', {...concernArgs,record:mixed},concernDraft.ctx) as typeof rejectedRegistration;
+  assert.deepEqual(mixedResult.issues.map(i=>[i.point_id,i.field]),[
+    ['source_closing','source_closing.status'],['U1','teaching_selection.buyer_roles'],['U1','teaching_selection.basis'],
+  ]);
+  assert.match(mixedResult.next_step,/source_closing.status[^\n]*weak_candidate/);
+  assert.match(mixedResult.next_step,/U1 \/ teaching_selection.buyer_roles[^\n]*reassurance[^\n]*interest/);
+  assert.match(mixedResult.next_step,/U1 \/ teaching_selection.basis[^\n]*observed[^\n]*inferred/);
+  assert.doesNotMatch(mixedResult.next_step,/hook_curiosity|sequence_segment_ids/);
+  assert.equal(concernDraft.draft.getDoc().clipMentorAnalysis!.revision,1);
   Object.assign(concernRecord.points[0].teaching_basis, {buying_concern: 'Different concern'});
   const deniedConcern = await executor('revise_clipmentor_analysis', concernArgs, concernDraft.ctx) as { issues?: unknown };
   assert.deepEqual(deniedConcern.issues,[{point_id:'P1',field:'teaching_basis.buying_concern',code:'conflicts_with_point_buying_concern'}]);

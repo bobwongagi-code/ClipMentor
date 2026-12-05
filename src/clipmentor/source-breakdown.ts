@@ -5,7 +5,7 @@ import {isSourceClosingStatus, type SourceClosingStatus} from '../../shared/clip
 import type { ProjectDoc } from '../editor/types';
 import { sourceWindowForTimelineRange } from '../editor/sourceLimit';
 import {trackKind} from '../editor/timelineTypes';
-import {invalidTeachingSelectionField, isSourceInventory, isTeachingSelection, isUnselectedBuyerRoles, type BuyerRole, type SourceInventory, type TeachingSelection} from './teaching-selection';
+import {invalidTeachingSelectionFields, isSourceInventory, isTeachingSelection, isUnselectedBuyerRoles, type BuyerRole, type SourceInventory, type TeachingSelection} from './teaching-selection';
 
 export const teachingPrinciples=['buyer-first','complete-demo','same-frame','purchase-invitation'] as const;
 export const sourceBreakdownUnitFields = ['unit_id', 'original_segment_ids', 'original_source_ranges',
@@ -118,11 +118,13 @@ function teachingBasis(value: unknown): value is NonNullable<SourceBreakdown['po
   return valid;
 }
 
-function invalidSourceClosingField(value: unknown) {
-  if (!row(value)) return 'source_closing';
-  if (!isSourceClosingStatus(value.status)) return 'source_closing.status';
-  if (!text(value.segment_id)) return 'source_closing.segment_id';
-  if (!text(value.note) || value.note.length > 300) return 'source_closing.note';
+function invalidSourceClosingFields(value: unknown) {
+  if (!row(value)) return ['source_closing'];
+  const fields: string[] = [];
+  if (!isSourceClosingStatus(value.status)) fields.push('source_closing.status');
+  if (!text(value.segment_id)) fields.push('source_closing.segment_id');
+  if (!text(value.note) || value.note.length > 300) fields.push('source_closing.note');
+  return fields;
 }
 
 /** The point owns buying_concern. Only discard a verbatim copy at the write boundary. */
@@ -130,8 +132,7 @@ export function prepareSourceBreakdownWrite(value: unknown, requireRevisitPurpos
   if (!row(value) || !Array.isArray(value.points)) return { record: value, issues: [] };
   const issues: Array<{ point_id: string; field: string; code: string }> = [];
   if (value.source_closing !== undefined) {
-    const field = invalidSourceClosingField(value.source_closing);
-    if (field) issues.push({ point_id: 'source_closing', field, code: 'invalid_source_closing' });
+    for (const field of invalidSourceClosingFields(value.source_closing)) issues.push({ point_id: 'source_closing', field, code: 'invalid_source_closing' });
   }
   const points = value.points.map((point: unknown, index: number) => {
     if (!row(point)) return point;
@@ -161,8 +162,7 @@ export function prepareSourceBreakdownWrite(value: unknown, requireRevisitPurpos
       issues.push({ point_id: unit.unit_id, field: 'teaching_selection.hook_curiosity', code: 'hook_curiosity_wrong_location' });
     }
     if (unit.teaching_selection !== undefined) {
-      const field = invalidTeachingSelectionField(unit.teaching_selection);
-      if (field) issues.push({ point_id: unit.unit_id, field, code: field.endsWith('sequence_segment_ids')
+      for (const field of invalidTeachingSelectionFields(unit.teaching_selection)) issues.push({ point_id: unit.unit_id, field, code: field.endsWith('sequence_segment_ids')
         ? 'expected_at_least_two_distinct_segment_ids_or_omit' : 'invalid_teaching_selection_field' });
     }
     if (requireRevisitPurpose || unit.revisit_purpose !== undefined) {
@@ -187,7 +187,7 @@ export function isSourceBreakdown(v: unknown): v is SourceBreakdown {
   if (!row(v)) return false;
   if (v.version !== 1 || (v.creator_quality !== undefined && !isCreatorFilmWorksheet(v.creator_quality)) || (v.review_scope !== undefined && !isSourceReviewScope(v.review_scope))
     || v.unselected_buyer_roles !== undefined && !isUnselectedBuyerRoles(v.unselected_buyer_roles)
-    || v.source_closing!==undefined&&!!invalidSourceClosingField(v.source_closing)
+    || v.source_closing!==undefined&&invalidSourceClosingFields(v.source_closing).length > 0
     || !rows(v.segments, (s) => text(s.segment_id) && range(s.source_range_seconds)
       && strings(s.visible_evidence_ids) && strings(s.claim_evidence_ids) && strings(s.interpretation_evidence_ids) && strings(s.unknowns)
       && (s.inventory === undefined || isSourceInventory(s.inventory)))

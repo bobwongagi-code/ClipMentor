@@ -194,14 +194,23 @@ try{
  const legacyAppend=(typed.modelSchema(analysisSchema).input_schema.properties.records as {properties:Record<string,unknown>}).properties;
  assert(legacyAppend.points&&legacyAppend.blueprint,'legacy runs retain the original tools');
  const modelSchema=initialSelection.modelSchema(analysisSchema);
+ const {codexModelInputSchema}=await import('../codex/turn-manager');
+ const codexSchema={...modelSchema,input_schema:codexModelInputSchema(modelSchema.input_schema) as typeof modelSchema.input_schema};
  const closingWrite={action:'set_source_breakdown',expectedRevision:9,reason:'replay',
   actor:{operator:'fixture',executor:'fixture',instruction:'fixture',identity:'local_declared_not_authenticated'}};
- const acceptsSequence=(selection:Record<string,unknown>)=>validateAgentToolInvocation(modelSchema,
-  {...closingWrite,record:{units:[{teaching_selection:selection}]}},[modelSchema]).ok;
- assert(acceptsSequence({}));
- assert(acceptsSequence({sequence_segment_ids:['first','second']}));
- assert(!acceptsSequence({sequence_segment_ids:['first']}));
- assert(!acceptsSequence({sequence_segment_ids:['first','first']}));
+ const acceptsSelection=(selection:Record<string,unknown>)=>validateAgentToolInvocation(codexSchema,
+  {...closingWrite,record:{units:[{teaching_selection:selection}]}},[codexSchema]).ok;
+ const choice={decision:'Show the difference',omission_loss:'The comparison would be lost',buyer_roles:['interest'],basis:'observed'};
+ const {buyer_roles,basis,...decisionText}=choice;
+ assert(!acceptsSelection({...decisionText,basis}));
+ assert(!acceptsSelection({...decisionText,buyer_roles}));
+ assert(acceptsSelection(choice));
+ assert(acceptsSelection({...choice,buyer_roles:['interest','reassurance'],basis:'inferred'}));
+ for(const buyer_roles of [[],['want_to_try'],['interest','interest']])assert(!acceptsSelection({...choice,buyer_roles}));
+ assert(!acceptsSelection({...choice,basis:'guessed'}));
+ assert(acceptsSelection({...choice,sequence_segment_ids:['first','second']}));
+ assert(!acceptsSelection({...choice,sequence_segment_ids:['first']}));
+ assert(!acceptsSelection({...choice,sequence_segment_ids:['first','first']}));
  const closing={segment_id:'closing',note:'Keep the result unconfirmed.'};
  const teachingBasis={selling_point:'Visible choice',method:'Keep the product in frame',connection:'Recognize the product',
   must_capture:'Product and number',claim_limit:'Visible only',difference:'Two products are compared',

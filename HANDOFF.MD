@@ -1,5 +1,6 @@
 # ClipMentor 当前交接
 
+- Cottonday 从素材新开的任务停在分析检查点 5。选题登记的角色、依据选项已与保存校验对齐；两笔原提交在隔离副本只补点名项即可保存并冷读，重复无效值仍会停。三组均待预审。[离线复验](/Users/wangbo5/.openchatcut/cottonday-selection-replay.4od4Qqg3/验证记录.md)
 - 正式 Cottonday 留在检查点 79。NIUMO 隔离复核仍有证据待核。继续任务时先读对应的保存稿和审核原判。
 - 2026-12-05，维护用的逐例判词已归档；新任务从自己的素材与登记开始。[仓库指令清单、盲测与适用范围](docs/agent-context-audit/report.md)
 - [生产文字审计、九份同长度反馈首投与旧手册 515 项处置](docs/agent-context-audit/production.md)。

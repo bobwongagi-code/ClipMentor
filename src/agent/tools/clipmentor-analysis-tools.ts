@@ -1,4 +1,6 @@
 import {bindTeachingLine,pendingTeachingLine,selectTeachingLine,teachingLineMirrorMatches} from '../../clipmentor/teaching-line-binding';
+import {buyerRoles,selectionBases} from '../../clipmentor/teaching-selection';
+import {sourceClosingStatuses} from '../../../shared/clipmentor-handoff';
 import {labelTranslationsShape} from '../../clipmentor/author-translations';
 export { CLIPMENTOR_ANALYSIS_TOOL_SCHEMAS, CLIPMENTOR_ANALYSIS_TOOL_NAMES } from './schemas/clipmentor-analysis-tools';
 import type { AgentContext } from '../context';
@@ -28,6 +30,28 @@ type Args = Record<string, unknown>;
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 const text = (value: unknown): value is string => typeof value === 'string' && !!value.trim();
 const pointReviewIssues = new Set(['point_pending', 'point_needs_revision', 'point_stale']);
+
+function breakdownCorrection({field,code}: {field:string;code:string}): string {
+  switch (field) {
+    case 'teaching_selection.buyer_roles': return '选择一项或多项，不能重复：' + buyerRoles.join('、') + '。';
+    case 'teaching_selection.basis': return '选择一项：' + selectionBases.join('、') + '。';
+    case 'source_closing.status': return '选择一项：' + sourceClosingStatuses.join('、') + '。';
+    case 'source_closing.segment_id': return '填写实际片尾的片段编号。';
+    case 'source_closing.note': return '填写不超过 300 字的片尾依据。';
+    case 'source_closing': return '填写 status、segment_id 和 note。';
+    case 'revisit_purpose': return '写明回去看什么、为什么，明确无需回看时用 null。';
+    case 'buying_concern': return '写明买家看这里想判断什么。';
+    case 'teaching_selection.decision': return '填写本组的具体拍摄取舍。';
+    case 'teaching_selection.omission_loss': return '写明删掉本组会少学的具体拍法。';
+    case 'teaching_selection.sequence_segment_ids': return '至少选两个不同片段，单个片段省略该字段。';
+    case 'teaching_selection.hook_curiosity':
+    case 'hook_curiosity': return '在 teaching_selection 内给出 first_glance、hook_curiosity.point_id 和 question。';
+    case 'teaching_basis.buying_concern': return 'buying_concern 放在 point 上。';
+    case 'teaching_basis.exemplar': return '填单个已登记的 principle ID。';
+  }
+  if (field.startsWith('revisits.')) return '填写 from_segment_id、to_segment_id 和 reason，选择本组实际登记的两段。';
+  return code;
+}
 
 function captureAnalysisSnapshot(ctx: AgentContext, liveDoc: ProjectDoc, signal: AbortSignal | undefined) {
   const projectId = ctx.getProjectId?.();
@@ -374,17 +398,8 @@ export async function execClipMentorAnalysisTool(name: string, args: Args, ctx: 
         const { record, issues } = prepareSourceBreakdownWrite(args.record, ctx.requireClipMentorRevisitPurpose);
         if (issues.length || !isSourceBreakdown(record)) return {
           error: 'Invalid source breakdown; nothing changed',
-          ...(issues.length ? { issues, next_step: issues.some(issue=>issue.code==='revisit_purpose_missing')
-            ? '每组 revisit_purpose 写一句回去看什么、为什么，明确无需回看时用 null。'
-            : issues.some(issue=>issue.code==='invalid_source_closing')
-            ? '只修列出的收尾字段。source_closing 填 status、实际片尾 segment_id 和不超过 300 字的 note。'
-            : issues.some(issue=>issue.field.startsWith('revisits.'))
-            ? '每条 revisits 写 {from_segment_id,to_segment_id,reason}，使用本组实际已登记的原声与讲解段 ID。单独的 segment_id 不表示回看关系。只修列出的组和字段。'
-            : issues.some(issue=>issue.field==='buying_concern'||issue.field==='teaching_selection.omission_loss')
-            ? '按列出的重点或组补分析登记：买家看这里想判断什么，或删掉该组会少学哪个拍摄决定。'
-            : issues.some(issue=>issue.field.startsWith('teaching_selection'))
-            ? '只修列出的组和字段。hook_curiosity 放在 teaching_selection 里。sequence_segment_ids 至少列两个不同片段，单个片段省略该字段。'
-            : '只修列出的 point_id 和字段。buying_concern 只写在 point；exemplar 填单个 principle ID。' } : {}),
+          ...(issues.length ? {issues, next_step: issues.map(issue =>
+            issue.point_id + ' / ' + issue.field + '：' + breakdownCorrection(issue)).join('\n')} : {}),
         };
         const confirmed = new Set<string>();
         for (const review of a.reviews) {

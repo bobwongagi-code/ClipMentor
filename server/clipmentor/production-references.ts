@@ -1,6 +1,7 @@
 import type {ProjectDoc} from '../../src/editor/types';
 import type {AgentToolSchema} from '../../src/agent/tool-schema';
 import {basisTextFields,segmentEvidenceKinds,sourceBreakdownUnitFields,teachingBasisMaxTextLength,teachingPrinciples} from '../../src/clipmentor/source-breakdown';
+import {buyerRoles,selectionBases} from '../../src/clipmentor/teaching-selection';
 import {analysisWriteDescription} from '../../src/agent/tools/schemas/clipmentor-analysis-tools';
 import {newEvidenceStatuses} from '../../src/clipmentor/append-findings';
 import {sourceClosingStatuses} from '../../shared/clipmentor-handoff';
@@ -208,7 +209,11 @@ export function productionReferenceSelection(getDoc:()=>ProjectDoc,sourceId:stri
     required:Object.keys(basisProperties),additionalProperties:false}}};
    const unitFields=sourceBreakdownUnitFields.filter(field=>!requireRevisitPurpose||field!=='revisits');
    const unit={type:'object',description:'Fields for a registered unit: '+unitFields.join(', ')
-    +(requireRevisitPurpose?'. The host derives playback cuts from the saved picture plan.':''),properties:{...(requireRevisitPurpose?{revisit_purpose:{type:['string','null']}}:{}),teaching_selection:{type:'object',properties:{
+    +(requireRevisitPurpose?'. The host derives playback cuts from the saved picture plan.':''),properties:{...(requireRevisitPurpose?{revisit_purpose:{type:['string','null']}}:{}),teaching_selection:{type:'object',required:['decision','omission_loss','buyer_roles','basis'],properties:{
+    decision:{type:'string',description:'本组要教的拍摄取舍。'},
+    omission_loss:{type:'string',description:'删掉本组会少学什么。'},
+    buyer_roles:{type:'array',minItems:1,uniqueItems:true,items:{type:'string',enum:buyerRoles},description:'选择本组怎样影响买家：reassurance 打消顾虑，interest 引起兴趣。可多选。'},
+    basis:{type:'string',enum:selectionBases,description:'选择这项判断的依据：observed 原片直接可见或可听，inferred 根据原片推断。'},
     sequence_segment_ids:{type:'array',items:{type:'string',pattern:'\\S'},minItems:2,uniqueItems:true,
      description:'Optional. Select two or more distinct segments from this unit, in original playback order, only when the teaching decision depends on their sequence. Omit for a single segment.'},
     creator_quality:{type:'object',properties:{analogy:{type:'object',properties:{evidence_ids:{...references.evidence_ids,description:'Select visible or spoken evidence from a segment used by this unit and a point covered by this unit.'}}}}},
