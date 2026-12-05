@@ -1816,3 +1816,16 @@ Replay the two JUDYDOLL notes against checkpoint 13 and stop before the first in
 - 2026-11-30 用正式 JUDYDOLL 检查点 14 的分析 `v3-2d0e7101` 建隔离副本，在 `114603b1` 上用本机 Codex 只写第 1 组。一轮、一次写入，23 秒停机，自动返修、独审与整片观察均为 0。真实工具收到 3 条完整口播和 6 段画面，宿主填好句子和证据绑定。第 2、3 句的主画面窗 4–7 秒、7–11 秒各带一个同片段细节窗 4.7–5.4 秒、7.6–8.6 秒。入口允许该写法，现有保存校验却以细节窗替换同片段的证据范围，主窗边界失去覆盖，触发 `copy_picture_outside_explanation`。纯函数核对复现：主窗单独用或与细节窗对齐时绑定通过。本轮无候选入库，正式工程文件、检查点与调用计数一致。[实测终态](/Users/wangbo5/.openchatcut/clipmentor-jd-group1-live.amiHO7/run-summary.json) · [作者提交](/Users/wangbo5/.openchatcut/clipmentor-jd-group1-live.amiHO7/author-submission.json) · [窗口绑定核对](/Users/wangbo5/.openchatcut/clipmentor-jd-group1-live.amiHO7/window-binding-diagnostic.json)
 
 - 2026-11-30 `e154aea6` 快进推送 GitHub `main`，本地、远端和正式工作台服务实际加载版本一致，规则为 `creator-teaching-v3`、`picture-phases-v1`。重启前在状态副本核对启动派发候选为 0，重启后 299 份工作台数据 JSON 内容一致，正式任务仍暂停。检查点 14 的已保存分析 `v3-2d0e7101` 与工程修订、四份素材匹配，可作写稿输入；正式任务保留第二次重复写入停机，当前没有适用的首稿接续入口，核对时执行窗口尚未到期。当前登记能按原片及成绩图读回 `v3-57b78e4e`，但旧任务没有冻结确认稿。隔离核对表明，直接补进登记仍有三个确认决定未绑定，旧分析里仍有独立手背试色组。无需重读原片即可保留现有证据，有待单独处理接续和三组决定绑定。[工作台加载记录](/Users/wangbo5/.openchatcut/clipmentor-e154aea6-sync.SC4PqU/generation-after.json) · [检查点只读核对](/Users/wangbo5/.openchatcut/clipmentor-e154aea6-sync.SC4PqU/read-only-preflight.json) · [作者输入对照](/Users/wangbo5/.openchatcut/clipmentor-e154aea6-sync.SC4PqU/author-input-comparison.json)
+
+## Green Makes G3 首次观看（2026-12-05）
+
+保留隔离首稿 `v3-25e2ca13`。同事观看的是 15.57 秒马来语合成声试看片，含 1.70 秒末帧停留。试看片 SHA-256 为 `e76ecfcd6d498d5ad9d246c83828e9b4e73e9d3240a0493a29115104954540a4`。
+
+1. 下一条你会怎么拍？以下为用户对同事回答的**中文转述**，照录转述文字，未取得第一问的马来语原话。
+   > 我会拿着杯子，嘴在杯口上喝水，让后看粉丝看，没有留下口红，不要挡住杯口
+2. 你希望观众自己判断什么？以下为用户提供的同事**马来语原话**。
+   > Saya nak para peminat dan sahabat semua tengok shot ni sebab ia dapat selesaikan masalah harian bila pakai gincu, iaitu mudah melekat.
+
+用户与编辑合读两问后的判断：这位同事抓到了核心教学意思。她下一条会拿杯演示、保持杯口可见，让粉丝看口红沾杯这个日常顾虑。第一问里的“没有留下口红”出现在她设想的下一条视频中，原片实际有无沾色仍未确认。她是否也学到移杯后同时露出唇面和杯缘，回答中未明确。AI 参与的先后未核实。本例限于这位同事对这一组试看片的反馈。
+
+下一支素材拟挑一个从未用于校准、且有可见结果的不同品类演示。隔离首稿只写一组。编辑事先记下粉丝的顾虑、原片能让人看见什么、什么结论超出了证据。首次观看者只收影片与原两问，先留原话再讨论。合读两答，看她提出的拍法是否真的能让粉丝自行判断该顾虑；有证据的替代拍法同样算。可在封存回答后请她用手边物件试拍一镜，以成片单列验证能否做出来。
