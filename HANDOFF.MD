@@ -1,5 +1,7 @@
 # ClipMentor 当前交接
 
+- 清理 ClipMentor 时一并盘点 Git 分支、worktree、仓库内实验产物和 `~/.openchatcut` 中已结束的隔离实验。先查运行进程、共享依赖及跨目录引用，保留正式数据、原片、审核原判、当前候选和回归所需材料。删除重复副本前核对哈希，对需保留恢复能力的内容实际试恢复。清完核对当前候选，报告目录净减少量、剩余分支和 worktree，并附[本次恢复清单](</Users/wangbo5/.openchatcut/clipmentor-cold-cleanup.LSsfyu0V/manifest.json>)。
+
 - 无安排缺口新增 3.5 秒绝对上限，原有“超过 2 秒且超过半段读音”保留。重读音频，Frosty 原句缺 3.69 秒判红，同事稿缺 1.02 秒、Green Makes 缺 1.69 秒通过时长检查。[复验](</Users/wangbo5/.openchatcut/cottonday-cut-handoff.q1rBL40j/时长复验.json>)。Cottonday 隔离候选 `v3-cc1d30e2` 已将编辑认可的 G2 原句与读图卡写入同一工程并冷读；G1、G3 逐项一致。6.20 秒卡与触发词见[编辑交接](</Users/wangbo5/.openchatcut/cottonday-cut-handoff.q1rBL40j/交接核对.json>)。该修订尚无整版制作确认，原检查点执行窗口已到期。
 
 - 蓝图的普通时间差交剪辑消化。Cottonday G2 的读图意图在去掉精确排时后仍通过；拿走标注落点或重复铺同一秒素材都被拦。此前 Frosty 原稿的 3.69 秒无安排缺口也曾通过，见下方修正。正式音轨和成片另验。[隔离实测](</Users/wangbo5/.openchatcut/blueprint-edit-capacity.PIvMbZLO/实测.json>) · [蓝图与剪辑分工](docs/clipmentor-blueprint-review.md)
