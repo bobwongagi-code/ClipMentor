@@ -1392,7 +1392,7 @@ function retainedWholeFilm(source:BaselineSource,scope:TeachingRepairScope,proje
   const before=scope.groups.find(group=>group.id===main.unit_id);
   const current=project&&currentGroupMaterial(project,undefined,main.unit_id)[0];
   if(!before||!current||before.selection!==current.selection||before.playbackSelection!==current.playbackSelection
-   ||before.content!==current.content||before.evidenceContent!==current.evidenceContent)return;
+   ||scope.stage==='copy_review'&&(before.content!==current.content||before.evidenceContent!==current.evidenceContent))return;
  }
  try{
   if(readWholeFilmDecision(previous,source).status==='ok')return previous;

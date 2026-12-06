@@ -588,6 +588,11 @@ try{
    const refreshed=reviewSource(changed),target=reviewTargetSource(refreshed,mainRepair);
    assert.throws(()=>mergeTargetReview({units:[]},refreshed,target,mainRepair,0,false,changed),/无法定位返修范围/u,
     'the old film approval cannot certify a changed main picture even at the same point id');
+   const scopedSelection=createTeachingRepairScope(doc,'original','policy','blueprint',review,'selection-old',[],[
+    {unitId:second.unitId,reason:'重核辅助组选题'},
+   ],undefined,false,false);
+   assert.deepEqual(mergeTargetReview({units:[]},refreshed,reviewTargetSource(refreshed,scopedSelection),
+    scopedSelection,0,false,changed).whole_film,original,'selection approval does not certify or track the draft picture itself');
    const alternativeOnly=mergeTargetReview({units:[],whole_film:proposal},refreshed,target,mainRepair,0,false,changed);
    assert.equal(alternativeOnly.whole_film,undefined,'an alternate is not an effective film approval');
    assert.deepEqual(alternativeOnly.whole_film_alternative,proposal);
