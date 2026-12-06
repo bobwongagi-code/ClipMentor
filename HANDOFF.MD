@@ -1,5 +1,9 @@
 # ClipMentor 当前交接
 
+- 现行蓝图验收以实际版本为准。独审通过、用户端能打开同一完整蓝图且制作条件齐备，才记为交付。达人的两问复述是独立质量证据，保留原话和来源。
+- 素材到蓝图定版至多请编辑主动介入两次。确需拍板时，一次呈现已经核对原片与整片承接的候选。停止时保留已保存稿与原判。编辑改句按原字保存，复核点名的证据和承接，硬前提未解时制作仍暂停。
+- 首稿围绕一个整片主讲和具体的买家顾虑。局部返修保留已成立的原片证据与未受影响组。重裁以实际落盘结果划复审范围。当前版本的事实、声画和跨组回指各按现有回归核对。
+
 - 2026-12-07，`blind-v1` 与 `three-layers-v1` 已封存退役。36 笔空队列没有对应工程，两笔保存原判的旧实验不在工作台工程索引。从封存副本用 `30a7c4ca` 冷读全部 38 笔，并读回两笔工程、原片及盲读回执。仍在索引的 SugarBomb `three-layers-v2` 继续按原契约。 [封存清单](</Users/wangbo5/.openchatcut/cottonday-governance-evidence.3rey6jym/旧审稿实验封存.ktRyag/manifest.json>) · [冷读结果](</Users/wangbo5/.openchatcut/cottonday-governance-evidence.3rey6jym/旧审稿实验封存.ktRyag/frozen-reader-restore.json>)
 
 - 2026-12-07，旧审稿契约按已保存任务核对。生产读取器从 42 份存储副本读回 293 笔任务的最新检查点，另快筛 285 个存储目录。未见 `three-layers-v3` 检查点，已删除其写稿和审稿分支及旧指纹回退。仍有 `blind-v1`、`three-layers-v1`、`three-layers-v2` 和未登记版本的保存任务。30 份保存稿的教学输入、写稿要求和首次复述请求差分一致，零调用。 [生产读回](</Users/wangbo5/.openchatcut/cottonday-governance-evidence.3rey6jym/结构治理-旧契约-真实检查点与工作台.json>) · [休眠目录](</Users/wangbo5/.openchatcut/cottonday-governance-evidence.3rey6jym/结构治理-旧契约-休眠目录快筛.json>) · [差分](</Users/wangbo5/.openchatcut/cottonday-governance-evidence.3rey6jym/结构治理-旧契约下线-真实稿差分.json>)
@@ -82,9 +86,9 @@
 
 - 2026-12-06，Cottonday 从四份同哈希源素材新建任务，实际从干净的 `d4683a2e` 启动。首稿误用本地抽帧编号读取连续视听回执，三组已保存。隔离代码验证从原稿接续。Gemini 一次连续观察引用别组窗口，被校验拒绝，未重发。按本地原片进入教学预审及盲读，整片主讲仍为第 2 组。第 2 组入窗与第 3 组口播的局部改动已保存，后停在检查点 34 `v3-0123d11b`：新口播教从盒切到单片，当前命中的单片窗只能改起止，无法补出可辨商品盒。离线复验能微缩窗而不能补盒。必须先确认这组是否值得单独讲话，再决定按组重排或仅播画面。实页只显示已暂停，未进入人审、配音、剪辑或导出。技术恢复代码留在隔离检出，未合入。旧 Cottonday 任务未动。[检查点](/Users/wangbo5/.openchatcut/cottonday-live-main.CXy9iKaZ/checkpoint34.json) · [窗口对照](/Users/wangbo5/.openchatcut/cottonday-live-main.CXy9iKaZ/zero-call-picture.jsonl) · [原片逐帧](/Users/wangbo5/.openchatcut/cottonday-live-main.CXy9iKaZ/source-check/g3-sequence.jpg)
 
-- 2026-12-06，[整片主讲与局部返修冻结方案](CLIPMENTOR_MAIN_TEACHING_FREEZE.md)实施并完成三轮对抗审查。重裁只动实际受影响组，编辑已采用方向及重裁回执在续跑中保留。纯画面组从首稿、独审到制作许可都按原片证据核对，剪辑若混入旧口播或未登记原声会被拦。Cottonday 保存原判零调用回放，第 3 组 38.5–41 秒纯画面在隔离副本 `v3-f9932504` 保存冷读，送审包与制作准备通过。新首稿、Gemini 对照及实际独审待验。[回放记录](/Users/wangbo5/.openchatcut/cottonday-main-reviewed.dPhIWF/replay.json)。以后冻结方案同时写明业务取舍、具体代码修改与状态边界，以及使用者实际可见结果的验收。
+- 2026-12-06，整片主讲与局部返修完成三轮对抗审查。重裁只动实际受影响组，编辑已采用方向及重裁回执在续跑中保留。纯画面组从首稿、独审到制作许可都按原片证据核对，剪辑若混入旧口播或未登记原声会被拦。Cottonday 保存原判零调用回放，第 3 组 38.5–41 秒纯画面在隔离副本 `v3-f9932504` 保存冷读，送审包与制作准备通过。新首稿、Gemini 对照及实际独审待验。[回放记录](/Users/wangbo5/.openchatcut/cottonday-main-reviewed.dPhIWF/replay.json)。以后冻结方案同时写明业务取舍、具体代码修改与状态边界，以及使用者实际可见结果的验收。
 
-- 2026-12-06，[蓝图人工介入方案](CLIPMENTOR_BLUEPRINT_REVIEW_FREEZE.md)已接入工作台。自动处理时可先看通过的选题，可停在已保存内容并核对后续跑。经过整版核验的保存候选可一次集中选择，确认制作前仍需通过原有技术和内容检查。Cottonday 检查点 34 隔离页面可复制第 2、3 组选题，缺第 1 组关键前提时制作和候选发布均被拒。候选采用、断点恢复和制作来源的正向验证使用测试版本。新素材上两位编辑对完整蓝图的独立确认待做。
+- 2026-12-06，蓝图人工介入已接入工作台。自动处理时可先看通过的选题，可停在已保存内容并核对后续跑。经过整版核验的保存候选可一次集中选择，确认制作前仍需通过原有技术和内容检查。Cottonday 检查点 34 隔离页面可复制第 2、3 组选题，缺第 1 组关键前提时制作和候选发布均被拒。候选采用、断点恢复和制作来源的正向验证使用测试版本。新素材上两位编辑对完整蓝图的独立确认待做。
 
 - 2026-12-06，选题结果接进蓝图页。同版有效原判通过的组可先看，待处理组显示问题和原片依据。隔离复制 Cottonday 检查点 34 实测，第 2、3 组可展开、第 1 组待处理；桌面和手机实页均无制作入口，配置隔离测试凭据后直接提交制作仍被阶段校验拒绝。下一份完整蓝图由两位编辑独立逐组记取舍原话。[验收口径](docs/clipmentor-blueprint-review.md#选题暂停时的交付) · [隔离复验](</Users/wangbo5/.openchatcut/cottonday-selection-view.K53OuI1Y/制作权限复验.json>)。
 
@@ -102,12 +106,11 @@
 
 - Cottonday 从素材新开的任务停在分析检查点 5。选题登记的角色、依据选项已与保存校验对齐；两笔原提交在隔离副本只补点名项即可保存并冷读，重复无效值仍会停。三组均待预审。[离线复验](/Users/wangbo5/.openchatcut/cottonday-selection-replay.4od4Qqg3/验证记录.md)
 - 正式 Cottonday 留在检查点 79。NIUMO 隔离复核仍有证据待核。继续任务时先读对应的保存稿和审核原判。
-- 2026-12-05，维护用的逐例判词已归档；新任务从自己的素材与登记开始。[仓库指令清单、盲测与适用范围](docs/agent-context-audit/report.md)
-- [生产文字审计、九份同长度反馈首投与旧手册 515 项处置](docs/agent-context-audit/production.md)。
+- 新任务从自己的素材与登记开始。
 - 确认示范的连续讲解共用一个阶段提示。三份 JUDYDOLL G2 原始退稿在隔离副本保存并读回，四处示范逐一通过画面绑定检查。本机存证在 `~/.openchatcut/continuous-stage.g4MPSTtH/final/readbacks.json`。
-- Green Makes 第 3 组的请求回归分别核对首稿实收的登记用途、缺登记时的派发结果和首次盲读实收的原句。隔离首稿 `v3-25e2ca13` 保留。合读两问，这位同事已能把粉丝怕口红沾杯的顾虑变成可见的演示。[两问原始记录、编辑判断及下一支验证办法](CLIPMENTOR_HANDOFF_HISTORY.md#green-makes-g3-首次观看2026-12-05)
+- Green Makes 第 3 组的请求回归分别核对首稿实收的登记用途、缺登记时的派发结果和首次盲读实收的原句。隔离首稿 `v3-25e2ca13` 保留。合读两问，这位同事已能把粉丝怕口红沾杯的顾虑变成可见的演示。两问原始记录见 Git 历史（`git show 812783f3:CLIPMENTOR_HANDOFF_HISTORY.md`）。
 - 唯一登记原声窗的首稿可省略原片阶段提示。Frosty Pearl 原提交在正式入口离线保存并读回为 `v3-041e115a`，错窗仍被拒。多窗按登记顺序显式提交。[隔离读回](/Users/wangbo5/.openchatcut/frosty-stage-production.rfjiYr2O/readback.json)
-- [上一份完整交接与本地证据索引](CLIPMENTOR_HANDOFF_HISTORY.md#handoff-20261205) · [蓝图交付验收](docs/clipmentor-blueprint-review.md) · [状态机与接续](CLIPMENTOR_STATE_HANDOFF.md)
+- [蓝图交付验收](docs/clipmentor-blueprint-review.md) · [状态机与接续](docs/clipmentor-state-machines.md)。
 - 2026-12-05，首稿和独审允许用原片支持的选择直接点拨同行。Frosty 原稿、同事短稿及 Green Makes G3 在隔离副本保存读回。Dr.WOW 同画面单次写稿，Gemini 的合成配音比 Codex 短 0.35 秒，两版均超过 8 秒回放窗，母语首次复述待收。请求路由与回执模型名不同。[两组试听、原稿与测量](</Users/wangbo5/.codex/visualizations/2026/11/27/01a21c9d-2005-7e13-a0a2-f1d755678fdf/马来语首稿试听/编辑留存.md>)
 - 2026-12-05，六工程十份存档稿的 Gemini 编辑实验：单稿保留七份、改三份，两份改后更长。Frosty 单审留下同事嫌啰嗦的长稿，匿名换序两次都选同事短句。两对已有原判的教学关系题换序均判对。适用于定点比较，改稿的真人首次复述仍待验证。[逐份新旧原句、录音和原判](</Users/wangbo5/.codex/visualizations/2026/11/27/01a21c9d-2005-7e13-a0a2-f1d755678fdf/六工程马来语编辑回放/逐稿结果.md>)
 - 2026-12-05，Gemini 作马来语写作老师的隔离对照（3 个工程、4 份旧稿）。海绵稿删掉铺垫后保住同框比较；猫砂稿把“镜头留在落点”削成“一镜到底”，充电器两种改稿都把原作者的体感写成旁白亲历。按具体教学决定取舍老师的意见。真人听感待核。[逐稿试听与换序原判](</Users/wangbo5/.codex/visualizations/2026/11/27/01a21c9d-2005-7e13-a0a2-f1d755678fdf/Gemini马来语写作课/逐稿试听与判词.md>)
@@ -116,4 +119,4 @@
 - 2026-12-05，墙脚填缝新素材 C1（原片 12.00–31.80 秒）完成两臂各一次看图、一次首写；594 帧逐版使用同一视频流，配音同声同速于 2.40 秒开始。两份匿名包各只含视频和原两问。等达人首次复述后再解盲。[A 包](</Users/wangbo5/.codex/visualizations/2026/11/27/01a21c9d-2005-7e13-a0a2-f1d755678fdf/墙脚填缝匿名首看/A-发给达人.zip>) · [B 包](</Users/wangbo5/.codex/visualizations/2026/11/27/01a21c9d-2005-7e13-a0a2-f1d755678fdf/墙脚填缝匿名首看/B-发给达人.zip>) · [开跑前登记](/Users/wangbo5/.openchatcut/holdout-duo.4IGT4aYi/protocol.json)。
 - 墙脚填缝讲解已按编辑确认定稿，采用 B 的镜头说法和 A 的具体位置。[马来语定稿](/Users/wangbo5/.openchatcut/holdout-duo.4IGT4aYi/墙脚填缝-马来语讲解定稿.md)。产品上线前按现行编辑标准继续制作。A、B 首答用于比较分工，收齐先判再解盲；上线后用持续反馈调整后续稿。
 - 固定回放的本机马来语试读使用 `clipmentor:fixed-read`。先以同声参考读数反推可用词数；补细节只替换指定措辞且不涨词数。导出使用实际合成的合格音频。墙脚 B 与合稿分别是 29 词 11.38 秒、32 词 12.30 秒；11.45 秒压力窗内同为 29 词的 12.44 秒稿被拦。[实声复验](/Users/wangbo5/.openchatcut/fixed-voice-window.sxqZCQm5/verify.py)。已发匿名材料仍等达人首次复述。
-- 同行首稿与独审判据见[实施台账](docs/clipmentor-peer-narration-delivery.md)。Frosty 隔离首投 24 词，模型首读保住守落点直到捡起；Amira 9.67 秒，讲解窗已改为 14.30 秒，尚无真人对新稿的听评。[试听与封存复述](/Users/wangbo5/.openchatcut/peer-decision-closeout.dV2HhQyY/编辑复核.md)
+- Frosty 隔离首投 24 词，模型首读保住守落点直到捡起；Amira 9.67 秒，讲解窗已改为 14.30 秒，尚无真人对新稿的听评。[试听与封存复述](/Users/wangbo5/.openchatcut/peer-decision-closeout.dV2HhQyY/编辑复核.md)
