@@ -353,14 +353,17 @@ assert.deepEqual(pending.repairContext?.pending_review_repair,{status:'bound'});
  task.input.panelDelivery={productAssetId:'product',salesAssetId:'sales',ctaAssetId:'cta'};
  const revision='saved-with-author-diagnostics',requirementsDigest='b'.repeat(64);
  const diagnostics=[{field:'S7.reference[0]',material:'current_author_check_source'}];
- await advanceProductionTask(task,async current=>current.stage==='copy_review'
+ const worker:production.StageWorker=async current=>current.stage==='copy_review'
   ?{artifact:{revision,requirementsDigest,authorSelfCheck:'passed',authorSelfCheckReferenceIssues:diagnostics,
    author_self_check_source_digest:'a'.repeat(64),teaching_baseline_digest:'d'.repeat(64)},awaitBlueprintFeedback:true}
-  :{artifact:{revision}},store);
+  :{artifact:{revision,blueprint_picture_review_pending:['U-3']}};
+ await advanceProductionTask(task,worker,store);
  assert.equal(task.status,'awaiting_blueprint');
  assert.equal(production.panelAuthorCheckMatches(task,revision,requirementsDigest),true);
  assert.equal(production.panelAuthorCheckMatches(task,'another-candidate',requirementsDigest),false);
  assert.deepEqual(task.completed.blueprint?.artifact.authorSelfCheckReferenceIssues,diagnostics);
+ assert.equal(task.completed.blueprint?.artifact.blueprint_picture_review_pending,undefined,
+  'publishing an all-clear review of the same saved revision replaces its previous picture findings');
  assert.equal(task.completed.copy_review,undefined,'author diagnostics cannot stand in for independent approval');
  assert.equal(task.attempts.render,0);
 }

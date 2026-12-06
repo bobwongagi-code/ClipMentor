@@ -975,7 +975,8 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
       teachingGuards.push({key:policyKey,digest:policyEntry.found?digestValue(policyEntry.value):null});
      }
     }
-    blueprint.artifact={...blueprint.artifact,...result.artifact};
+    const {blueprint_picture_review_pending:_previousPictureReview,...savedDraft}=blueprint.artifact;
+    blueprint.artifact={...savedDraft,...result.artifact};
     if(task.editorDecisions?.staged?.reviewSubmitted&&result.artifact.authorSelfCheck==='passed'){
      delete task.editorDecisions.staged;delete task.editorDecisions.change;
     }
