@@ -79,6 +79,7 @@ export async function executeBrowserTool(
     await previous;
   }
   let hostRequested=false,hostOutcomeRecorded=false,operation:string|undefined;
+  let referenceResolved=false;
   try {
     activation.host?.signal?.throwIfAborted();
     activation.current = activation.current.admit(schema.name);
@@ -105,6 +106,10 @@ export async function executeBrowserTool(
     }
     activation.repeatGuardNote = undefined;
     activation.lastSuccessfulPureTool = undefined;
+    if(operation&&!references?.failure){
+      activation.toolFailures.record(schema.name,{success:true,result:undefined},operation);
+      referenceResolved=true;
+    }
     pushRunEvent(run, activation.host ? 'server-tool-request' : 'tool-request', { toolCallId, name: schema.name, args, argsDigest,
       ...(operation?{referenceOperation:operation}:{}) });
     hostRequested=!!activation.host;
@@ -117,6 +122,7 @@ export async function executeBrowserTool(
       artifactRef=await archiveAgentToolResult(run.projectId,run.id,{toolCallId,toolName:schema.name,result:receipt});
       pushRunEvent(run,'server-tool-result',{toolCallId,name:schema.name,argsDigest,success:!isFailedToolResult(delivered),
         ...(operation?{referenceOperation:operation}:{}),
+        ...(referenceResolved?{referenceResolved:true}:{}),
         result:artifactRef?artifactPlaceholder(artifactRef,receipt):compactToolResultForModel(projectToolResultForPersistence(receipt))});
       hostOutcomeRecorded=true;
     }
@@ -130,14 +136,14 @@ export async function executeBrowserTool(
     activation.current = shaped.activation;
     if (isFailedToolResult(shaped.result)) {
       if(!activation.host)throw new Error(toolFailureReason(shaped.result));
-      activation.toolFailures.record(schema.name,{success:false,result:shaped.result},operation);
+      activation.toolFailures.record(schema.name,{success:false,result:shaped.result},referenceResolved?undefined:operation);
       const r=shaped.result as Record<string,unknown>;
       pushRunEvent(run,'server-tool-diagnostic',{toolCallId,name:schema.name,...(structuredToolFailure(r)??{error:toolFailureReason(r),production_gate:r.production_gate,issues:r.issues,breakdown_check:r.breakdown_check})});
       await activation.host.afterFailure?.(schema.name, args, delivered, submittedArgs);
       references?.stop?.();
       return shaped.result;
     }
-    activation.toolFailures.record(schema.name, { success: true, result: shaped.result },operation);
+    activation.toolFailures.record(schema.name, { success: true, result: shaped.result },referenceResolved?undefined:operation);
     if (!followup) recordTool(activation, schema, args);
     if (cacheablePureTool(schema.name)) {
       activation.lastSuccessfulPureTool = { name: schema.name, argsDigest, result: shaped.result };
@@ -147,10 +153,11 @@ export async function executeBrowserTool(
     if(hostRequested&&!hostOutcomeRecorded)pushRunEvent(run,'server-tool-result',{
       toolCallId,name:schema.name,argsDigest:digestToolArgs(args),success:false,
       ...(operation?{referenceOperation:operation}:{}),
+      ...(referenceResolved?{referenceResolved:true}:{}),
       outcome:{kind:'outcome_unknown',operationId:toolCallId},
       error:projectToolResultForPersistence(error instanceof Error?error.message:String(error)),
     });
-    activation.toolFailures.record(schema.name, { success: false, result: error },operation);
+    activation.toolFailures.record(schema.name, { success: false, result: error },referenceResolved?undefined:operation);
     throw error;
   } finally {
     release?.();

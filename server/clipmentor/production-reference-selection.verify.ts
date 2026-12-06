@@ -455,9 +455,9 @@ try{
     '-frames:v','1','-vf','scale=150:-2','-f','image2','-vcodec','mjpeg','pipe:1']).toString('base64'):'AA=='}))});
  }});
  try{
-  const slots=canonicalServerRunToolCatalog(false,true).filter(s=>['view_asset_frames','read_clipmentor_analysis',
+  const slots=canonicalServerRunToolCatalog(false,true).filter(s=>['view_asset_frames','edit_item','read_clipmentor_analysis',
    'read_clipmentor_references','revise_clipmentor_analysis'].includes(s.name));
-  function bridge(){
+  function bridge(execute=hostEditor.execute){
    const controller=new AbortController();
    const refs=productionReferenceSelection(hostEditor.getDoc,full,controller);
    const run=createRun({projectId,backend:'codex',provider:'openai',model:'fixture'});
@@ -466,7 +466,7 @@ try{
     host:{...refs,signal:controller.signal,maxTurns:1,deadlineAt:Infinity,async beforeRequest(){throw Error('No model allowed');},
      execute:async(name:string,args:Record<string,unknown>,id:string)=>name==='read_clipmentor_references'
       ?refs.list(args.kind as 'evidence',Number(args.offset??0),undefined,args.referenceRetry as number|undefined,
-       args.evidenceKind as Parameters<typeof refs.list>[4]):hostEditor.execute(name,args,id)}};
+       args.evidenceKind as Parameters<typeof refs.list>[4]):execute(name,args,id)}};
    const invoke=async(name:string,args:Record<string,unknown>,id:string)=>
     await executeBrowserTool(run,slots.find(s=>s.name===name)!,args,id,activation) as Record<string,any>;
    return {refs,controller,activation,invoke,run};
@@ -488,6 +488,32 @@ try{
    referenceRetry:rawAuthor.referenceRetry},'selected-actual');
   assert.equal(correctedDirect.assetId,full);
   assert(!main.activation.toolFailures.hasUnresolved);
+
+  const captionRejected='Unapproved title';
+  const batch={adds:[{type:'video',track:'V1',assetId:full,fromFrame:0,sourceDurationInFrames:30},
+   {type:'text',track:'V2',text:captionRejected,fromFrame:0,durationInFrames:30}]};
+  const editing=bridge(async(name,args)=>{
+   assert.equal(name,'edit_item');
+   const [video,title]=args.adds as [{assetId:string},{text:string}];
+   assert.equal(video.assetId,full);
+   return title.text===captionRejected?{error:'handoff_caption_text_not_frozen'}:{ok:true};
+  });
+  const refused=await editing.invoke('edit_item',batch,'raw-edit-reference');
+  assert.equal(refused.error,'reference_selection_required');
+  const correctAsset=editing.refs.assetChoices().find(c=>c.id===full)!.selection;
+  const numberedBatch={adds:[{...batch.adds[0],assetId:correctAsset},batch.adds[1]]};
+  const rejectedEdit=await editing.invoke('edit_item',{...numberedBatch,referenceRetry:refused.referenceRetry},'bound-edit-rejected');
+  assert.equal(rejectedEdit.error,'handoff_caption_text_not_frozen');
+  assert.deepEqual(editing.activation.toolFailures.snapshot(),[{name:'edit_item',reason:'handoff_caption_text_not_frozen'}]);
+  const correctedEdit=await editing.invoke('edit_item',{adds:[numberedBatch.adds[0],{...batch.adds[1],text:'Frozen title'}]},'corrected-edit');
+  assert.equal(correctedEdit.ok,true);
+  assert(!editing.activation.toolFailures.hasUnresolved);
+  await flushRunPersistence(editing.run);
+  const editReceipts=editing.run.events.filter(event=>event.type==='server-tool-result');
+  assert.deepEqual(editReceipts.map(({data})=>{
+   const {success,referenceOperation,referenceResolved}=data as Record<string,unknown>;
+   return [success,referenceOperation,referenceResolved];
+  }),[[false,'raw-edit-reference',undefined],[false,'raw-edit-reference',true],[true,undefined,undefined]]);
   hostEditor.context.commands.applyDoc(withCollision);
 
   const frameCountBeforeRefusals=frameReads;

@@ -32,7 +32,9 @@ export function recoveredAnalysisWrite(doc: ProjectDoc, events: readonly Event[]
     const data = record(event.data);
     if (typeof data.toolCallId !== 'string' || typeof data.name !== 'string') return;
     if (event.type === 'server-tool-result') {
-      const key=typeof data.referenceOperation==='string'?data.name+'\0'+data.referenceOperation:data.name;
+      const reference=typeof data.referenceOperation==='string'?data.name+'\0'+data.referenceOperation:undefined;
+      if(reference&&data.referenceResolved===true)unresolved.delete(reference);
+      const key=data.referenceResolved===true?data.name:reference??data.name;
       if (data.success === true) unresolved.delete(key);
       else unresolved.add(key);
     }
