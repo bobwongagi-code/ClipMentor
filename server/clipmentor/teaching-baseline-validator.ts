@@ -1,4 +1,4 @@
-import type {BaselineSource} from './production-teaching-baseline';
+import type {BaselineSource} from './teaching-baseline-source';
 import type {SourceBreakdown} from '../../src/clipmentor/source-breakdown';
 import {
  readCreatorChecks, hasBoundCreatorRejection, creatorReviewIssues, creatorSpokenSentences,

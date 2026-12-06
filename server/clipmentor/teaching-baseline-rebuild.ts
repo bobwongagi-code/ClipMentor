@@ -1,4 +1,4 @@
-import type {BaselineSource} from './production-teaching-baseline';
+import type {BaselineSource} from './teaching-baseline-source';
 import type {ProjectDoc} from '../../src/editor/types';
 import type {Row,Decision,BaselineReview} from './teaching-baseline-validator';
 import {row,normalized,confirmedTeachingIssue,wholeFilmIssue} from './teaching-baseline-validator';

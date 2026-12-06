@@ -162,7 +162,7 @@ await verifyProductionRepairCycle();
  assert.throws(()=>assertTeachingRepairProgress(thirdScope,oldMainShortened,'copy_review',thirdPoint),/仍沿用改选前的口播/u);
  assert.throws(()=>rebindMainTeachingScope({...mainScope,editable:[first.unit_id,second.unit_id]},doc,boundThird));
 
- const {teachingBaselineSource}=await import('./production-teaching-baseline');
+ const {teachingBaselineSource}=await import('./teaching-baseline-source');
  const routerSource={...teachingBaselineSource(doc,playbackTask,[]),creatorWorksheet:{layerVersion:'three-layers-v2'}} as ReturnType<typeof teachingBaselineSource>;
  const routed=(review:Parameters<typeof teachingSelectionWork>[0],active:ProductionTask,visualReview=true)=>
   teachingReviewRouting({task:active,doc,revision:'candidate',baselinePolicyDigest:'requirements',selected,

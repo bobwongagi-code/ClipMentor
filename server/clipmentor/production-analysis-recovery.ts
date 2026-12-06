@@ -6,7 +6,7 @@ import { productionReferenceStop } from './production-references';
 import type { ProjectDoc } from '../../src/editor/types';
 import { isClipMentorAnalysis } from '../../src/clipmentor/analysis';
 import { copyPreparationReady, prepareSourceBreakdownWrite } from '../../src/clipmentor/source-breakdown';
-import { teachingPointGaps, type teachingBaselineSource } from './production-teaching-baseline';
+import {teachingPointGaps,type teachingBaselineSource} from './teaching-baseline-source';
 import { digestValue } from '../agent-runs/store-values';
 import { redactTextForAgentRuntime } from '../../src/agent/runtime-artifact';
 

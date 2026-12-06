@@ -1,3 +1,4 @@
+import {authorInvitationPicture} from './production-invitation-picture';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -7,7 +8,7 @@ import sharp from 'sharp';
 import type { ProjectDoc } from '../../src/editor/types';
 import { createAgentRun, type AgentRunContext, type AgentRunRecord } from '../../src/persist/agentRuntimeStore';
 import { runtimeEvent } from '../agent-runs/store-values';
-import { authorInvitationPicture, authorSelfCheckMessage, blockingAuthorBlueprintChecks, checkProductionAuthorBlueprint, productionAuthorCheckMessage,
+import { authorSelfCheckMessage, blockingAuthorBlueprintChecks, checkProductionAuthorBlueprint, productionAuthorCheckMessage,
   readAuthorCheckAttachment, usesProductionAuthorCheck } from './production-author-self-check';
 import { uploadDir } from '../media-dir';
 import type { createProductionPreparation } from './production-readiness';

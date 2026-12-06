@@ -6,7 +6,7 @@ import type {ProjectDoc} from '../../src/editor/types';
 import type {ClipMentorAnalysis} from '../../src/clipmentor/analysis';
 import {openHeadlessEditor} from './headless-editor';
 import {productionAuthorToolExecutor} from './stage-author-tools';
-import {analogyEvidenceWriteFailure} from './production-teaching-baseline';
+import {analogyEvidenceWriteFailure} from './teaching-baseline-source';
 import type {ProductionTask} from './production-task';
 import baseline from './fixtures/judydoll-teaching-baseline-r9.json';
 

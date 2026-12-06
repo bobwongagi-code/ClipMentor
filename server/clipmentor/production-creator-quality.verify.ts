@@ -39,7 +39,8 @@ const placementLabels=['Luar pipi','Sisi batang hidung','Tepi cuping hidung','Ba
 assert(isSpokenViewTour('Mula di luar pipi sebelum beralih ke sisi batang hidung. Seterusnya tengok tepi cuping hidung kemudian bawah mata.',placementLabels));
 assert(!isSpokenViewTour('Mula pilih klip luar pipi atau bawah mata mengikut bahagian. Kemudian pastikan sisi batang hidung atau tepi cuping hidung jelas bersama alat supaya kedudukan tak tertukar.',placementLabels));
 assert(!isSpokenViewTour('Mula di luar pipi kemudian bawah mata.',placementLabels));
-import {analogyEvidenceWriteFailure,teachingSourceEvidence} from './production-teaching-baseline';
+import {teachingSourceEvidence} from './production-teaching-baseline';
+import {analogyEvidenceWriteFailure} from './teaching-baseline-source';
 import {frozenTeachingTopics,sourceTeachingAdvice} from './production-source-policy';
 
 let providerCalls=0;

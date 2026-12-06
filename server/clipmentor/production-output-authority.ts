@@ -7,7 +7,7 @@ import {productionOutputsMatch} from './production-decisions';
 import {runProjectMigrations} from '../../src/persist/migrations';
 import {revisionOf} from '../../src/agent/external-edit-session';
 import {copyReviewSubject} from '../../src/clipmentor/production-gate';
-import {confirmedTeachingDigest} from './production-teaching-baseline';
+import {confirmedTeachingDigest} from './teaching-baseline-source';
 import {confirmedOutputCopyLocks} from './production-blueprint-opinions';
 import {digestValue} from '../agent-runs/store-values';
 import {agentSessionGenerationKey} from '../../shared/agent-session-generation';

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import type {ProjectDoc} from '../../src/editor/types';
-import {checkTeachingBaseline,frozenTeachingTopics,interruptedClosingPlanUnit,teachingBaselineDigest,teachingBaselineSource,teachingRebuild,
- teachingPointGaps,unchangedWholeFilmTeaching,validateTeachingBaselineReview,wholeFilmIssue} from './production-teaching-baseline';
+import {checkTeachingBaseline,frozenTeachingTopics,teachingBaselineDigest,teachingRebuild,unchangedWholeFilmTeaching,validateTeachingBaselineReview,wholeFilmIssue} from './production-teaching-baseline';
+import {interruptedClosingPlanUnit,teachingBaselineSource,teachingPointGaps} from './teaching-baseline-source';
 import {productionAuthorTaskData} from './stage-author-brief';
 import {productionOpeningComparison,productionTeachingBrief,type ProductionTask} from './production-task';
 import {panelSalesEvidence} from './production-panel-delivery';

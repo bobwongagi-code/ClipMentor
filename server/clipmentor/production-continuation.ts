@@ -15,7 +15,7 @@ import {deliverySectionsFromDoc,deliveryAudio,type DeliverySection} from '../../
 import {productionFeedbackAnchor,matchesExportedPreviewProject} from './production-feedback';
 import {pendingProductionPreview,openPendingProductionPreview} from './production-playable-preview';
 import {canLaunchSharedFollower,unstartedSharedFollower} from './production-shared-clock';
-import {confirmedTeachingDigest} from './production-teaching-baseline';
+import {confirmedTeachingDigest} from './teaching-baseline-source';
 import {boundVisualCriteria,plannedVisualCriteria,visualCriteriaPlanApproved} from './visual-done-criteria';
 import type {ProjectDoc} from '../../src/editor/types';
 import {collectExportMediaPlan} from '../../src/export/exportMediaPlan';

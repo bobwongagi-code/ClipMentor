@@ -7,7 +7,7 @@ import {publishedProductionParent} from './production-output-authority';
 import {savedSourceReceiptUnavailable} from './production-decisions';
 import type {ProductionTask} from './production-task';
 import {prepareProductionBlueprint} from './production-readiness';
-import {confirmedTeachingDigest} from './production-teaching-baseline';
+import {confirmedTeachingDigest} from './teaching-baseline-source';
 import {readSourceVideoReceipt,sourceVideoDependencies} from './source-video';
 
 type SavedAuthorEvent={type:string;data?:{name?:string;toolCallId?:string;status?:string;success?:boolean;

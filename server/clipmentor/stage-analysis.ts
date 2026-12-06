@@ -10,7 +10,7 @@ import {intactAsset} from './material-intake';
 import {restoreTeachingAnalysis,teachingAnalysisAuthority,type recoveredAnalysisWrite} from './production-analysis-recovery';
 import {assertReferenceRepairTeaching,type retainedReferenceRepairTeaching} from './production-source-policy';
 import {panelBlueprintRequirementsDigest,productionReviewRequirements} from './production-task';
-import {retireTeachingDrafts,teachingDraftPointersDigest,teachingPointGaps,type BaselineSource} from './production-teaching-baseline';
+import {retireTeachingDrafts,teachingDraftPointersDigest,teachingPointGaps,type BaselineSource} from './teaching-baseline-source';
 import {pendingSelectionRepair,type TeachingRepairScope} from './production-teaching-repair-scope';
 import type {ProductionTask,StageContext,StageResult,TeachingAnalysisPublication} from './production-types';
 

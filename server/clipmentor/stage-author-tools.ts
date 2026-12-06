@@ -1,7 +1,7 @@
 import type {ProductionTask} from './production-types';
 import {isExternalReadTool} from '../../src/agent/external-tool-policy';
 import type {openHeadlessEditor} from './headless-editor';
-import type {analogyEvidenceWriteFailure} from './production-teaching-baseline';
+import type {analogyEvidenceWriteFailure} from './teaching-baseline-source';
 import {prepareSourceBreakdownWrite,isSourceBreakdown} from '../../src/clipmentor/source-breakdown';
 import {currentPicturePhases,picturePhaseIssueCode} from '../../src/clipmentor/blueprint-picture-notices';
 import {pictureRepairWriteError} from './production-capacity-repair';

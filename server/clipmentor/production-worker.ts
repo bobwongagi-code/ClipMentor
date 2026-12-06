@@ -48,7 +48,8 @@ import {assertTeachingRepairProgress,assertTeachingRepairScope,copyTeachingRepai
 import {currentExecutionPreparation} from './execution-view';
 import {createHash} from 'node:crypto';
 import {digestValue} from '../agent-runs/store-values';
-import {analogyEvidenceWriteFailure,approvedTeachingSelection,blueprintTeachingSelection,boundNarrationCriterion,checkTeachingBaseline,confirmedTeachingDigest,creatorPictureReview,interruptedClosingPlanUnit,newlyChangedTeaching,qualifiedTeachingDigest,staleRebuiltTeaching,teachingBaselineSource,teachingDraftPointersDigest,teachingPointGaps,unchangedRejectedTeaching,unchangedWholeFilmTeaching,type BaselineReview} from './production-teaching-baseline';
+import {approvedTeachingSelection,blueprintTeachingSelection,boundNarrationCriterion,checkTeachingBaseline,creatorPictureReview,newlyChangedTeaching,staleRebuiltTeaching,unchangedRejectedTeaching,unchangedWholeFilmTeaching,type BaselineReview} from './production-teaching-baseline';
+import {analogyEvidenceWriteFailure,confirmedTeachingDigest,interruptedClosingPlanUnit,qualifiedTeachingDigest,teachingBaselineSource,teachingDraftPointersDigest,teachingPointGaps} from './teaching-baseline-source';
 
 import {revisionOf} from '../../src/agent/external-edit-session';
 import {createRun,flushRunPersistence} from '../agent-runs/store';

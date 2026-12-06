@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs';
 import type { ProjectDoc, TimelineItem } from '../editor/types';
 import { checkSourceBreakdown, copyPreparationReady, prepareSourceBreakdownWrite } from './source-breakdown';
 import { buildCopyTeachingReviewRequest, checkCopyProduction } from './production-gate';
-import { teachingBaselineSource, baselineReviewInput } from '../../server/clipmentor/production-teaching-baseline';
+import {baselineReviewInput} from '../../server/clipmentor/production-teaching-baseline';
+import {teachingBaselineSource} from '../../server/clipmentor/teaching-baseline-source';
 
 export async function verifyRegisteredGroupPlayback(base: ProjectDoc, legacyLineId: string) {
   // Actual saved four-group registration must cross both the project ledger and

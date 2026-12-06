@@ -1,3 +1,4 @@
+import {authorInvitationPicture} from './production-invitation-picture';
 import {newContactNarrationPurpose} from '../../src/clipmentor/delivery-sections';
 import {resolveUploadFile} from '../media-dir';
 import {sha256File} from '../../shared/node-content-hash';
@@ -345,15 +346,6 @@ export function unchangedReviewedDelivery(task:Pick<ProductionTask,'repairContex
   return before&&verdict?.verdict==='pass'&&digestValue(before)===digestValue(section)
    ?[{section_id:section.section_id,prior_check:verdict,scope:'same_saved_delivery_plan_only_not_current_film_approval'}]:[];
  });
-}
-
-export function authorInvitationPicture(packet:Pick<TeachingPacket,'delivery_sections'>,scope:ProductionTask['input']['panelDelivery']){
- const picture=packet.delivery_sections?.find(section=>section.section_id==='new_contact')?.picture;
- if(!scope||scope.audience==='existing_partner'||!picture
-  ||!['product_commission','recruitment_card'].includes(picture.layout?.kind??''))return;
- if(picture.asset_id!==scope.ctaAssetId||picture.sha256!==scope.ctaAssetHash)
-  throw Error('delivery_invitation_registration_mismatch');
- return picture;
 }
 
 export async function authorSelfCheckMessage(payload:string,

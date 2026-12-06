@@ -16,7 +16,8 @@ import {openHeadlessEditor} from './headless-editor';
 import {advanceProductionTask,createProductionTask,panelBlueprintRequirementsDigest,
  type ProductionInput,type ProductionTask,type StageResult} from './production-task';
 import {productionTaskStore} from './production-task-store';
-import {blueprintTeachingSelection,teachingBaselineSource,type BaselineReview} from './production-teaching-baseline';
+import {blueprintTeachingSelection,type BaselineReview} from './production-teaching-baseline';
+import {teachingBaselineSource} from './teaching-baseline-source';
 import {assertTeachingRepairScope,mergeTeachingRepairBreakdown,type TeachingRepairScope} from './production-teaching-repair-scope';
 import {productionStageWorker} from './production-worker';
 

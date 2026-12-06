@@ -422,10 +422,8 @@ try{
  const {productionTaskStore}=await import('./production-task-store');
  const {revisionOf}=await import('../../src/agent/external-edit-session');
  const {digestValue}=await import('../agent-runs/store-values');
- const {checkTeachingBaseline,creatorPictureReview,panelNarrationPublication,teachingBaselineSource,validateTeachingBaselineReview,teachingRebuild,staleRebuiltTeaching,
-  locatedBalanceFinding,mergeTargetReview,reviewTargetSource,
-  unchangedRejectedTeaching,unchangedWholeFilmTeaching,teachingDraftPointersDigest,teachingBaselineDigest,retireTeachingDrafts,newlyChangedTeaching,teachingPointGaps,
-  baselineReviewInput,confirmedTeachingDigest,teachingDefinitionDigest,qualifiedTeachingDigest,rejectsTeachingDirection}=await import('./production-teaching-baseline');
+ const {checkTeachingBaseline,creatorPictureReview,panelNarrationPublication,validateTeachingBaselineReview,teachingRebuild,staleRebuiltTeaching,locatedBalanceFinding,mergeTargetReview,reviewTargetSource,unchangedRejectedTeaching,unchangedWholeFilmTeaching,teachingBaselineDigest,newlyChangedTeaching,baselineReviewInput,rejectsTeachingDirection}=await import('./production-teaching-baseline');
+ const {teachingBaselineSource,teachingDraftPointersDigest,retireTeachingDrafts,teachingPointGaps,confirmedTeachingDigest,teachingDefinitionDigest,qualifiedTeachingDigest}=await import('./teaching-baseline-source');
  const {copyPreparationReady,checkSourceBreakdown,breakdownPointEvidence}=await import('../../src/clipmentor/source-breakdown');
  const old=projectDoc(1080,1920);
  old.assets=[{id:'source',kind:'video',src:'/media/uploads/judy-fixture.mp4',name:'fixture',durationInFrames:2020,width:1080,height:1920,sourceContentHash:'a'.repeat(64)}];

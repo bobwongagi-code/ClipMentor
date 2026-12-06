@@ -1195,7 +1195,7 @@ try{
 
  // A shared-body preparation uses the same approved opening reflow as copy review.
  {
-  const {confirmedTeachingDigest}=await import('../clipmentor/production-teaching-baseline');
+  const {confirmedTeachingDigest}=await import('../clipmentor/teaching-baseline-source');
   const {digestValue}=await import('../agent-runs/store-values');
   const parentDoc=structuredClone(full);
   const rawOpening=(doc:typeof parentDoc)=>doc.clipMentorAnalysis!.blueprint.flatMap(unit=>{

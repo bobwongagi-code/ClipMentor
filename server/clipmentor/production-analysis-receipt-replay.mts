@@ -6,7 +6,7 @@ import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {appendAnalysisFindings} from '../../src/clipmentor/append-findings';
 import {recoveredAnalysisWrite} from './production-analysis-recovery';
-import {teachingBaselineSource} from './production-teaching-baseline';
+import {teachingBaselineSource} from './teaching-baseline-source';
 
 const [store,projectId,taskFile]=process.argv.slice(2);
 const load=async(key:string)=>JSON.parse(await readFile(path.join(store,encodeURIComponent(key)+'.json'),'utf8'));
