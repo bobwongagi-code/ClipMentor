@@ -1,3 +1,4 @@
+import {readProductionRepairContext} from './production-repair-state';
 import assert from 'node:assert/strict';
 import saved from '../../src/clipmentor/fixtures/production-saved-projects-20261028.json';
 import type {ProjectDoc} from '../../src/editor/types';
@@ -9,7 +10,7 @@ const base=structuredClone(saved.cases[0].doc) as unknown as ProjectDoc;
 const a=base.clipMentorAnalysis!;
 a.source.sourceContentHash='a'.repeat(64);
 base.assets.find(asset=>asset.id===a.source.asset_id)!.sourceContentHash='a'.repeat(64);
-const task={stage:'blueprint',input:{sourceAssetId:a.source.asset_id,brief:'Inspect saved original'},repairContext:{author_self_check:[]}} as unknown as ProductionTask;
+const task={stage:'blueprint',input:{sourceAssetId:a.source.asset_id,brief:'Inspect saved original'},repairContext:readProductionRepairContext({author_self_check:[]})} as unknown as ProductionTask;
 {
  const speech={status:'machine_transcript_candidate',source_hash:a.source.sourceContentHash!,
   segments:[{start_seconds:0.1,end_seconds:0.6,text:'contoh'}],note:'Fixture machine transcript'} as const;
@@ -162,8 +163,8 @@ console.log('PASS actual local extraction registration, candidate append, cold r
 const routedDoc=structuredClone(base);
 const ra=routedDoc.clipMentorAnalysis!;
 ra.production_copy_review={content_digest:'bound'} as never;
-const routedTask={...task,repairContext:{repair:{status:'bound',subject:{revision:ra.revision,digest:'bound'},
- units:[{unit_id:ra.source_breakdown!.units[0].unit_id,verdict:'insufficient_evidence'}]}}} as unknown as ProductionTask;
+const routedTask={...task,repairContext:readProductionRepairContext({repair:{status:'bound',subject:{revision:ra.revision,digest:'bound'},
+ units:[{unit_id:ra.source_breakdown!.units[0].unit_id,verdict:'insufficient_evidence'}]}})} as unknown as ProductionTask;
 const observationRoute=productionReviewObservation(routedDoc,routedTask)!;
 assert(observationRoute.contexts.length>0);
 assert(observationRoute.contexts.every(c=>c.unit_id===ra.source_breakdown!.units[0].unit_id));
@@ -171,10 +172,10 @@ assert(!JSON.stringify(observationRoute).includes('insufficient_evidence'),'obse
 const {validateSourceVideoTask}=await import('../../shared/clipmentor-source-video');
 validateSourceVideoTask(observationRoute,ra.source.duration_seconds,ra.source_breakdown!.units.map(u=>u.unit_id));
 for(const verdict of ['pass','needs_revision']){
- const t=structuredClone(routedTask);(t.repairContext!.repair as any).units[0].verdict=verdict;
+ const t=structuredClone(routedTask);(t.repairContext!.activeRepair?.repair as any).units[0].verdict=verdict;
  assert.equal(productionReviewObservation(routedDoc,t),null);
 }
-const stale=structuredClone(routedTask);(stale.repairContext!.repair as any).subject.revision++;
+const stale=structuredClone(routedTask);(stale.repairContext!.activeRepair?.repair as any).subject.revision++;
 assert.throws(()=>productionReviewObservation(routedDoc,stale),/targets_unavailable/);
 const missing=structuredClone(routedDoc);missing.clipMentorAnalysis!.source_breakdown!.segments=[];
 assert.throws(()=>productionReviewObservation(missing,routedTask),/targets_unavailable/);
@@ -184,7 +185,7 @@ console.log('PASS evidence-first routing, content repair, stale/missing targets,
 const {default:receiptVerdicts}=await import('../../src/clipmentor/fixtures/production-evidence-repair-verdicts.json');
 for(const recorded of receiptVerdicts.units){
  const t=structuredClone(routedTask);
- (t.repairContext!.repair as any).units[0].verdict=recorded.verdict;
+ (t.repairContext!.activeRepair?.repair as any).units[0].verdict=recorded.verdict;
  assert.equal(!!productionReviewObservation(routedDoc,t),recorded.verdict==='insufficient_evidence',recorded.unit_id);
 }
 console.log('PASS saved JUDYDOLL review-6 verdicts routed against registered-range fixture; source IDs not invented');

@@ -1,3 +1,4 @@
+import {productionRepairRecord} from '../production-repair-state';
 // Frozen execution-view reference from the pre-optimization 2026-10-31 worktree.
 // Test-only oracle; do not use as a production implementation.
 import {frozenParameterEdits} from '../../../src/clipmentor/execution-parameters';
@@ -52,7 +53,8 @@ const goals={
 };
 export async function productionAuthorTaskData(task:ProductionTask,doc:ProjectDoc){
  const goal=goals[task.stage as keyof typeof goals];if(!goal)throw new Error('production_stage_not_authoring');
- return {task:task.input.brief,stage:task.stage,goal,feedback:task.feedback??null,repairContext:task.repairContext?.repair?{repair:task.repairContext.repair,revision:task.repairContext.revision,final_feedback:task.repairContext.final_feedback??null}:task.repairContext??null,
+ const repairContext=task.repairContext?productionRepairRecord(task.repairContext):undefined;
+ return {task:task.input.brief,stage:task.stage,goal,feedback:task.feedback??null,repairContext:repairContext?.repair?{repair:repairContext.repair,revision:repairContext.revision,final_feedback:repairContext.final_feedback??null}:repairContext??null,
   voice:task.input.voice??null,sourceAssetId:task.input.sourceAssetId,revision:doc.clipMentorAnalysis?.revision,
   frozenBlueprint:['audio','edit'].includes(task.stage)?await currentExecutionView(doc,task.input.voice):null,blueprintReadiness:await productionBlueprintReadiness(doc,task.input.voice),
   actor:{operator:'task_operator',executor:'builtin_api_agent',instruction:task.input.brief,identity:'local_declared_not_authenticated'}};

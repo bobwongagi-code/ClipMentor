@@ -8,7 +8,7 @@ import {digestValue} from '../agent-runs/store-values';
 import {loadOfflineProjectVersion,loadOfflineStoredProject} from '../external-agent/offline-project-store';
 import {getStoredEntry} from '../plugins/project-store';
 import {blueprintEditorLines,assertEditorLocks} from './production-editor-groups';
-import {assertTeachingRepairScope,currentGroupMaterial,type TeachingRepairScope} from './production-teaching-repair-scope';
+import {assertTeachingRepairScope,currentGroupMaterial} from './production-teaching-repair-scope';
 import {candidateTeachingReview,currentGroupReviewDisposition,groupProductionHold} from './blueprint-review-board-disposition';
 import {blueprintReviewEndings,panelSelectionReviewScope,panelSelectionReviewSummary} from './production-panel-review';
 import {loadReviewBoardInput,renderReviewBoards} from './blueprint-review-board';
@@ -51,7 +51,7 @@ async function readOption(task:ProductionTask,index:AgentArtifactIndexEntry,base
  const revision=checkpoint.projectRevision;
  if(!revision||checkpoint.stage!=='copy_review'||checkpoint.status!=='awaiting_blueprint'||checkpoint.blueprintApproval
   ||checkpoint.productionChildren?.length||scopeIdentity(checkpoint)!==scopeIdentity(task)
-  ||!panelAuthorCheckMatches(checkpoint,revision,requirements)||checkpoint.repairContext?.pending_blueprint_feedback
+  ||!panelAuthorCheckMatches(checkpoint,revision,requirements)||checkpoint.repairContext?.activeRepair?.pending_blueprint_feedback
   ||(checkpoint.completed.blueprint?.at??Infinity)>=productionWorkDeadline(task))
   throw Error('方案尚未通过整版审核。');
  const doc=base.revision===revision?base.doc:await loadOfflineProjectVersion(task.projectId,revision);
@@ -73,7 +73,7 @@ async function readOption(task:ProductionTask,index:AgentArtifactIndexEntry,base
 
 function assertProtected(task:ProductionTask,base:Saved,option:Awaited<ReturnType<typeof readOption>>,requirements:string) {
  assertEditorLocks(option.doc,task);
- const scope=task.repairContext?.teaching_repair_scope as TeachingRepairScope|undefined;
+ const scope=task.repairContext?.activeRepair?.teaching_repair_scope;
  const restructure=scope?.mainArbitration||scope?.groupPlayback?scope:undefined;
  if(restructure)assertTeachingRepairScope(restructure,option.doc,true);
  const selection=panelSelectionReviewScope(task,requirements);

@@ -159,7 +159,7 @@ export async function verifyProductionRepairCycle(){
    }
    if(active.stage==='analysis'){
     enteredAnalysis=true;
-    const scope=active.repairContext?.teaching_repair_scope as TeachingRepairScope;
+    const scope=active.repairContext?.activeRepair?.teaching_repair_scope as TeachingRepairScope;
     const changed={...target,coverage:target.coverage.map(item=>({...item,treatment:'visual_only' as const,reason:'实物外形由原片交代。'}))};
     const editor=await openHeadlessEditor({projectId,runId:active.taskId,origin:credential.origin,stageEditWrites:true,
      assertCanvas:doc=>assertTeachingRepairScope(scope,doc),effect:(kind,key,work,recover)=>stage.effect(kind,key,work,recover)});

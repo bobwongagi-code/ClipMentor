@@ -160,7 +160,7 @@ const bound=await bindProductionFeedback(finished,project,feedback);assert.deepE
 for(const patch of [{preview:{...anchor.preview,revision:'stale'}},{preview:{...anchor.preview,renderId:'other'}},{item_ids:['missing']},{unit_ids:['missing']},{item_ids:[]}])await assert.rejects(bindProductionFeedback(finished,project,{...feedback,...patch}));
 let persisted:ProductionTask|undefined;
 await productionFeedback(finished,feedback,{save:async t=>{persisted=structuredClone(t);},load:async()=>persisted!},project);
-assert.equal(persisted!.stage,'edit');assert(persisted!.completed.export===undefined);assert.equal(finished.repairContext!.final_feedback!==undefined,true);
+assert.equal(persisted!.stage,'edit');assert(persisted!.completed.export===undefined);assert.equal(finished.repairContext!.activeRepair?.final_feedback!==undefined,true);
 const local=structuredClone(project);local.timelines[0].items[0].transform={x:2};assert.doesNotThrow(()=>assertLocalFeedbackPreservation(project,local,bound));
 local.timelines[0].items[1].transform={x:3};assert.throws(()=>assertLocalFeedbackPreservation(project,local,bound),/unaffected/);
 const finishForRange=structuredClone(finished);

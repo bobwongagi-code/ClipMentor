@@ -1,3 +1,4 @@
+import {readProductionRepairContext} from './production-repair-state';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {mkdtemp,rm} from 'node:fs/promises';
@@ -6,7 +7,7 @@ import {join} from 'node:path';
 import {configureSharedKvBackend} from '../../src/persist/sharedKv';
 import {agentArtifactKey,agentRuntimeKey,createAgentRun,loadAgentRuntimeSidecar,storeAgentArtifact,type AgentArtifactRecord} from '../../src/persist/agentRuntimeStore';
 import type {ProductionTask} from './production-task';
-import {compactProductionTaskHistory} from './production-task-history';
+import {compactProductionTaskHistory,productionTaskRecord} from './production-task-history';
 
 // The index is the publication authority. A missing current body is not evidence
 // that the preceding checkpoint (with fewer spent attempts) is current again.
@@ -51,7 +52,7 @@ try{
  await check('ordinary cold load preserves the spent count and unknown reservation',async()=>{
   const {task}=await seed();assert.deepEqual(await productionTaskStore.load(task.projectId,task.taskId),task);
  });
- await check('flat saved repair history survives a cold load and the next checkpoint',async()=>{
+ await check('flat repair obligations, diagnostics and history survive a cold load and the next checkpoint',async()=>{
   const {task}=await seed();
   const history={
    creator_quality_seen:{direction:['opening']},
@@ -61,12 +62,15 @@ try{
    teaching_main_arbitration:{oldPointId:'hook',proposedPointId:'concern'},
    teaching_playback_replan:['opening'],
   };
-  const repairContext={revision:'saved-revision',repair:{verdict:'fix'},...history};
+  const repairContext={revision:'saved-revision',repair:{status:'bound'},instruction:'source diagnostic detail',...history};
   const flat={...task,sequence:task.sequence+1,repairContext};
   await publish(task,JSON.stringify({type:'clipmentor-production-task/v1',task:flat}),task.updatedAt+1);
   const restored=await productionTaskStore.load(task.projectId,task.taskId);
   assert.deepEqual(restored.repairContext?.history,history);
-  assert.deepEqual(restored.repairContext?.repair,repairContext.repair);
+  assert.deepEqual(restored.repairContext?.activeRepair,{repair:repairContext.repair});
+  assert.deepEqual(restored.repairContext?.diagnostics,{
+   revision:repairContext.revision,stageArtifact:{instruction:repairContext.instruction},
+  });
   assert(Object.hasOwn(restored.repairContext!.history!,'last_picture_repair_issue'));
   await productionTaskStore.save(restored);
   const sidecar=await loadAgentRuntimeSidecar(task.projectId);
@@ -161,17 +165,17 @@ try{
   const loaded=await productionTaskStore.load(task.projectId,task.taskId);
   assert.equal(loaded.status,'cancelled');assert.equal(loaded.sequence,13);assert.equal(loaded.attempts.observation,1);
  });
- const legacySubject=(task:ProductionTask)=>{task.stage='copy_review';task.status='blocked';task.repairs=1;task.error='Error: 已用完自动返修额度';task.repairContext={author_self_check:[]};};
+ const legacySubject=(task:ProductionTask)=>{task.stage='copy_review';task.status='blocked';task.repairs=1;task.error='Error: 已用完自动返修额度';task.repairContext=readProductionRepairContext({author_self_check:[]});};
  const legacyPair=(task:ProductionTask,sequence:number)=>{
   const before={...structuredClone(task),sequence,stage:'blueprint' as const,status:'blocked' as const,repairs:0,error:'Error: copy_scope_incomplete',projectRevision:'historical-revision'};
-  const after={...structuredClone(before),sequence:sequence+1,status:'running' as const,repairs:1,repairContext:{blueprint_structure_issue:'copy_scope_incomplete'}};
+  const after={...structuredClone(before),sequence:sequence+1,status:'running' as const,repairs:1,repairContext:readProductionRepairContext({blueprint_structure_issue:'copy_scope_incomplete'})};
   return [before,after];
  };
  await check('legacy accounting cannot consume a self-consistent replacement history body',async()=>{
   const {task,sidecar}=await seed();legacySubject(task);await productionTaskStore.save(task);
   for(const [i,row] of legacyPair(task,1).entries()){
    const key=agentArtifactKey(task.projectId,sidecar.artifacts[i].artifactId,sidecar.sessionGeneration??'legacy'),stored=entries.get(key) as AgentArtifactRecord;
-   const body=JSON.stringify({type:'clipmentor-production-task/v1',task:row});
+   const body=JSON.stringify({type:'clipmentor-production-task/v1',task:productionTaskRecord(row)});
    entries.set(key,{...stored,body,bodySha256:createHash('sha256').update(body).digest('hex'),originalBytes:Buffer.byteLength(body),originalChars:body.length});
   }
   const unchanged=structuredClone(task);
@@ -180,7 +184,7 @@ try{
  });
  await check('valid published legacy transitions retain their existing accounting',async()=>{
   const {task}=await seed();legacySubject(task);task.sequence=12;
-  for(const row of legacyPair(task,10))await publish(task,JSON.stringify({type:'clipmentor-production-task/v1',task:row}),row.sequence);
+  for(const row of legacyPair(task,10))await publish(task,JSON.stringify({type:'clipmentor-production-task/v1',task:productionTaskRecord(row)}),row.sequence);
   const attempts=structuredClone(task.attempts);await reconcileLegacyTechnicalRecoveries(task);
   assert.deepEqual(task.technicalRecoveryEpochs,[1]);assert.deepEqual(task.attempts,attempts);assert.equal(task.repairs,1);
  });
@@ -207,7 +211,7 @@ try{
    const settled={...structuredClone(stale),projectRevision:snapshot.revision,error:'Error: 已用完自动返修额度',effects:{'copy_review:initial:0:operation':{
     kind:'review' as const,status:'completed' as const,operationId:'operation',result:{status:200,body:{operationId:'operation',receipt:{content_digest:digest,verdict:'insufficient_evidence'}}}}}};
    const timestamp=task.updatedAt+100;
-   for(const row of [settled,stale])await publish(task,JSON.stringify({type:'clipmentor-production-task/v1',task:row}),timestamp);
+   for(const row of [settled,stale])await publish(task,JSON.stringify({type:'clipmentor-production-task/v1',task:productionTaskRecord(row)}),timestamp);
    assert.deepEqual(await productionTaskStore.load(task.projectId,task.taskId),settled);
    for(let i=0;i<188;i++)await publish(task,'unrelated local evidence',1,'other-evidence');
    assert(await compactProductionTaskHistory(task.projectId,task.taskId));

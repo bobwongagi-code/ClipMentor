@@ -1,3 +1,4 @@
+import {readProductionRepairContext} from './production-repair-state';
 import {creatorFilmQuestions,creatorGroupQuestions} from '../../src/clipmentor/creator-teaching-quality';
 import assert from 'node:assert/strict';
 import { mkdir,mkdtemp,readFile,rm,writeFile } from 'node:fs/promises';
@@ -514,7 +515,7 @@ try{
    const review={...report,units:[...report.units.slice(0,2),finding]};
    const scope={...selectionScope,review};
    const task={status:'blocked',stage:'blueprint',projectRevision:'early',input:{humanBlueprintReview:true,panelDelivery:{}},
-    repairContext:{teaching_repair_scope:scope},effects:{'blueprint:initial:2:teaching-baseline:receipt':{
+    repairContext:readProductionRepairContext({teaching_repair_scope:scope}),effects:{'blueprint:initial:2:teaching-baseline:receipt':{
      kind:'model',status:'completed',operationId:scope.operationId,result:{runId:scope.operationId,review},
     }}} as unknown as ProductionTask;
    assert.equal(panelSelectionReviewScope(task,'policy'),scope);
@@ -804,7 +805,7 @@ try{
     completed:{blueprint:{at:1,artifact:{revision:'changed'}}}});
    assert.equal(editedGroupAwaitingReview(submitted,local,'changed'),undefined,'a group pass releases the edit even when the film is held');
    assert(editedGroupAwaitingReview(submitted,altered,'changed'),'the receipt cannot release a different edit');
-   const interrupted={...submitted,repairs:2,repairContext:{revision:'changed',teaching_baseline_digest:digest}};
+   const interrupted={...submitted,repairs:2,repairContext:readProductionRepairContext({revision:'changed',teaching_baseline_digest:digest})};
    assert(editedGroupAwaitingReview(interrupted,local,'changed'),'the previous edit epoch cannot release an interrupted review');
    review.creator_checks.groups[0].checks[0].status='fix';
    assert(editedGroupAwaitingReview(submitted,local,'changed'),'a group rejection keeps the edit pending');
@@ -1009,9 +1010,9 @@ try{
  const {productionRepairTargets,productionAuthorSelfCheckSource,validateAuthorSelfCheck}=await import('./production-author-self-check');
  const rawPacket=await copyTeachingPacketFromDoc(old);
  const subject=await copyReviewSubject(old);
- const repairReview=productionRepairTargets({repairContext:{repair:{status:'bound',units:[{unit_id:'U-02',findings:[
+ const repairReview=productionRepairTargets({repairContext:readProductionRepairContext({repair:{status:'bound',units:[{unit_id:'U-02',findings:[
   {finding_id:'original-U02',quote:'Old disputed copy',reason:'Explain what the picture supports'},
- ]}]}}},rawPacket);
+ ]}]}})},rawPacket);
  const repairSource={...productionAuthorSelfCheckSource(old,{rawPacket,reviewed:{subject}},[],true),repairReview};
  const [group1,group2]=rawPacket.units;
  assert.deepEqual(group1.source_context!.evidence_ids,group2.source_context!.evidence_ids,'real full-source packets share context');
@@ -1255,7 +1256,7 @@ try{
    assert.equal(reuse.operationId,sameApproval.operationId);
    await assert.rejects(()=>checkTeachingBaseline({...next,effects:{}},noReview,teachingBaselineSource(after.doc,next,[]),
     panelBlueprintRequirementsDigest(null),qualifiedTeachingDigest(after.doc),undefined,scope),/teaching_selection_review_contract_changed/u);
-   const authorData=await productionAuthorTaskData({...next,repairContext:{teaching_repair_scope:scope,teaching_baseline_issue:'口播未讲清作用。'}},
+   const authorData=await productionAuthorTaskData({...next,repairContext:readProductionRepairContext({teaching_repair_scope:scope,teaching_baseline_issue:'口播未讲清作用。'})},
     after.doc,{policy:null,references:[]});
    assert.equal(Object.hasOwn(authorData.repairContext!,'teaching_repair_scope'),false);
    assert.equal(authorData.repairContext?.teaching_baseline_issue,'口播未讲清作用。');
@@ -1286,7 +1287,7 @@ try{
    calls=[];await productionTaskStore.save(before);
    await advanceProductionTask(before,productionStageWorker);
    const stopped=await productionTaskStore.load(before.projectId,before.taskId);
-   const finding=String(stopped.repairContext?.teaching_baseline_issue);
+   const finding=String(stopped.repairContext?.diagnostics?.teaching_baseline_issue);
    assert.match(finding,/fixture-group \/ fixture-point 的买家问题/);
    assert.match(finding,/fixture-group 的“删掉少学什么”/);
    assert.equal(stopped.stage,'blueprint');
@@ -1345,7 +1346,7 @@ try{
   if(projected==='save'){
    task.input.panelDelivery!.firstGlanceWriting=true;
    task.repairs=1;
-   task.repairContext={teaching_baseline_issue:'本组的买家问题待补。'};
+   task.repairContext=readProductionRepairContext({teaching_baseline_issue:'本组的买家问题待补。'});
   }
   await productionTaskStore.save(task);
   draftAttempt={projected,receipts:[],...(projected==='superseded'?{async concurrentSave(){
@@ -1479,7 +1480,7 @@ try{
   missing.input.panelDelivery!.firstGlanceWriting=true;
   await productionTaskStore.save(missing);
   await advanceProductionTask(missing,productionStageWorker);
-  assert.match(String(missing.repairContext?.teaching_baseline_issue),/买家问题为空/);
+  assert.match(String(missing.repairContext?.diagnostics?.teaching_baseline_issue),/买家问题为空/);
   assert.equal(captureFirstCopy.length,1,'the unregistered purpose must not dispatch another writer');
   captureFirstCopy=undefined;
   point.buying_concern=registration.buying_concern;
@@ -1636,7 +1637,7 @@ try{
  legacyRepair.stage='blueprint';
  const priorFinding=structuredClone(narrationReject.artifact.narration_repair_findings as Array<Record<string,unknown>>);
  delete priorFinding[0].baseline_criterion;
- legacyRepair.repairContext={...narrationReject.artifact,narration_repair_findings:priorFinding};
+ legacyRepair.repairContext=readProductionRepairContext({...narrationReject.artifact,narration_repair_findings:priorFinding});
  await productionTaskStore.save(legacyRepair);
  const resumedLegacyRepair=await productionTaskStore.load(legacyRepair.projectId,legacyRepair.taskId);
  calls=[];
@@ -1648,7 +1649,7 @@ try{
  staleRepair.stage='blueprint';
  const staleFinding=structuredClone(narrationReject.artifact.narration_repair_findings as Array<{baseline_criterion:{quote:string}}>);
  staleFinding[0].baseline_criterion.quote='旧选题里已经被替换的判断要求。';
- staleRepair.repairContext={...narrationReject.artifact,narration_repair_findings:staleFinding};
+ staleRepair.repairContext=readProductionRepairContext({...narrationReject.artifact,narration_repair_findings:staleFinding});
  await assert.rejects(productionStageWorker(staleRepair,runNarration('fixture-narration-stale-dispatch')),
   /teaching_final_narration_baseline_criterion_stale_in_saved_review/);
  assert.deepEqual(calls,[],'a changed criterion cannot dispatch with an obsolete repair');
@@ -1657,7 +1658,7 @@ try{
  await advanceProductionTask(staleRepair,async current=>{
   if(current.stage==='analysis')return {artifact:{revision:current.projectRevision}};
   assert.equal(current.stage,'blueprint');
-  assert.equal(current.repairContext?.narration_repair_findings,undefined,'a completed reselection retires obsolete narration authority');
+  assert.equal(current.repairContext?.activeRepair?.narration_repair_findings,undefined,'a completed reselection retires obsolete narration authority');
   throw Error('fixture stops before new author dispatch');
  },productionTaskStore);
  assert.match(staleRepair.error??'',/fixture stops before new author dispatch/);
@@ -1668,10 +1669,10 @@ try{
  assert.equal(paletteRejection.repair,'blueprint');
  assert.match(String(paletteRejection.artifact.teaching_baseline_issue),/缺少分开拍/);
  assert(independentPrompts.at(-1)!.includes(paletteCopy));
- badNarrationTask.repairContext=narrationReject.artifact;
- const narrationRepair=await productionAuthorTaskData({...badNarrationTask,stage:'blueprint',repairContext:{
+ badNarrationTask.repairContext=readProductionRepairContext(narrationReject.artifact);
+ const narrationRepair=await productionAuthorTaskData({...badNarrationTask,stage:'blueprint',repairContext:readProductionRepairContext({
   ...narrationReject.artifact,repair:{prior:[]},
- }},description,{policy:null,references:[]});
+ })},description,{policy:null,references:[]});
  assert.deepEqual(narrationRepair.narrationRepair?.findings,narrationReject.artifact.narration_repair_findings,
   'author sees group-specific narration findings even with an older copy-review repair attached');
  assert.match(narrationRepair.narrationRepair!.instruction,/保留已核选题/);
@@ -1705,13 +1706,13 @@ try{
  const siblingTask=await taskFor('teaching-final-narration-sibling-only-edit',siblingEdit,3,'exemplar-v1');
  siblingTask.stage='copy_review';
  siblingTask.input.doneCriteria=citedTask.input.doneCriteria;
- siblingTask.repairContext=citedRepair.artifact;
+ siblingTask.repairContext=readProductionRepairContext(citedRepair.artifact);
  calls=[];
  await assert.rejects(productionStageWorker(siblingTask,runNarration('fixture-narration-sibling-only-edit')),/teaching_final_narration_repair_no_progress/);
  assert.deepEqual(calls,[],'editing an uncited sibling cannot re-review the same rejected line');
  narrationAction='cited-teaching';
  const missingLesson=await productionStageWorker(citedTask,runNarration('fixture-narration-cited-teaching'));
- siblingTask.repairContext=missingLesson.artifact;
+ siblingTask.repairContext=readProductionRepairContext(missingLesson.artifact);
  await assert.rejects(productionStageWorker(siblingTask,{
   signal:new AbortController().signal,
   async effect(){throw Error('the amended teaching point reached review');},
@@ -1719,7 +1720,7 @@ try{
  const superficialRewrite=narrationDoc(descriptive+' Ini yang penonton nampak.');
  const repeatedTask=await taskFor('teaching-final-narration-repeat-finding',superficialRewrite,3,'exemplar-v1');
  repeatedTask.stage='copy_review';
- repeatedTask.repairContext=narrationReject.artifact;
+ repeatedTask.repairContext=readProductionRepairContext(narrationReject.artifact);
  narrationAction='same-finding';
  calls=[];
  await advanceProductionTask(repeatedTask,productionStageWorker,productionTaskStore);
@@ -1728,7 +1729,7 @@ try{
  assert.equal(repeatedTask.repairs,0,'the second identical finding must not dispatch another repair');
  assert.deepEqual(calls,['baseline']);
  const stopped=await productionTaskStore.load(repeatedTask.projectId,repeatedTask.taskId);
- assert.equal(stopped.repairContext?.revision,repeatedTask.projectRevision);
+ assert.equal(stopped.repairContext?.diagnostics?.revision,repeatedTask.projectRevision);
  assert(Object.values(stopped.effects).some(effect=>effect.status==='completed'),'preserve the second independent receipt');
  await advanceProductionTask(stopped,async()=>{throw Error('a paused repair must not restart');},productionTaskStore);
  assert.equal(stopped.sequence,repeatedTask.sequence);
@@ -2514,7 +2515,7 @@ try{
   const olderReview='00a8bc9c-bb54-4474-a803-4539d203f60f';
   const savedForBoard=structuredClone(task);
   savedForBoard.input.blueprintGeneration={qualityRules:'v1',visualReview:'candidate-frames-v1'};
-  savedForBoard.repairContext={revision,teaching_baseline_digest:previousDigest};
+  savedForBoard.repairContext=readProductionRepairContext({revision,teaching_baseline_digest:previousDigest});
   savedForBoard.effects['copy_review:initial:0:teaching-baseline:'+previousDigest]={
    kind:'model',status:'completed',operationId:olderReview,result:{digest:previousDigest,runId:olderReview,visualBinding:{revision}},
   };
@@ -2672,7 +2673,7 @@ try{
   visits.push(task.stage);
   if(task.stage==='analysis'){
    assert.equal(task.blueprintFeedback,feedback);
-   assert.ok(task.repairContext?.teaching_rebuild);
+   assert.ok(task.repairContext?.activeRepair?.teaching_rebuild);
    return {artifact:{revision:task.projectRevision}};
   }
   return productionStageWorker(task,ctx);
@@ -2962,7 +2963,7 @@ try{
  const noEffect={signal:new AbortController().signal,async effect(){throw Error('Pre-copy point gaps must never invoke a model');}};
  const firstGap=await productionStageWorker(repeated,noEffect);
  assert.equal(firstGap.repair,'analysis');
- repeated.repairContext=firstGap.artifact;
+ repeated.repairContext=readProductionRepairContext(firstGap.artifact);
  await assert.rejects(()=>productionStageWorker(repeated,noEffect),/teaching_baseline_repair_no_progress.*P-01/);
 
  const samples=[...exemplars.green_makes.map(sample=>({...sample,selling_point:sample.buying_concern})),...exemplars.reference_controls];
@@ -3259,7 +3260,7 @@ try{
   assert.deepEqual(stages,mode==='missing'?['blueprint']:['blueprint','analysis']);
   assert.deepEqual(calls,['baseline']);
   if(mode==='missing')assert.match(task.error??'',/teaching_whole_film_review_invalid/);
-  if(mode==='omission')assert.match(task.repairContext?.teaching_baseline_issue as string,/整片选题.*原片另有/);
+  if(mode==='omission')assert.match(task.repairContext?.diagnostics?.teaching_baseline_issue as string,/整片选题.*原片另有/);
   const saved=(await loadOfflineStoredProject(task.projectId))!;
   assert.equal(teachingDraftPointersDigest(saved.doc),teachingDraftPointersDigest(doc));
  }

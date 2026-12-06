@@ -1,3 +1,4 @@
+import {updateProductionRepair} from './production-repair-state';
 import {blockedProductionDecision,failedFirstGlanceReceipt,firstGlanceReceiptError,productionRecoveryProgress,repairableBlueprintIssue,type AuthorCheckpointFailure,type RecoveryRoute} from './production-decisions';
 import {authorSelfCheckReceiptText,selectAuthorSelfCheckReceipt} from './production-author-self-check';
 import {blueprintTimingFindings} from './blueprint-picture-timing';
@@ -87,8 +88,8 @@ async function reconcileBlueprintWithCurrentPlan(task:ProductionTask,selected:Se
    const affected=facts.filter(f=>findings.get(f.unit_id)?.reason==='capacity'||
     (legacy.has(f.unit_id)&&needsPicturePlan(f.measured_audio_seconds,f.registered_dynamic_seconds)));
    if(affected.length){
-    task.repairContext={...task.repairContext,revision:saved.revision,audio_picture_repair:{groups:affected,
-     instruction:'实测音频已齐全；组级动态秒数不含参照图阅读容量，不能按单句不足直接判失败。按整组意群和原片证据核画面分工，必要时登记有教学作用的参照图/关系卡，不用空长定格、循环、慢放填时长。只修画面计划，不改口播、字幕、短标文字或交付片头片尾，不重新配音。'}};
+    task.repairContext=updateProductionRepair(task.repairContext,{diagnostics:{revision:saved.revision},activeRepair:{audio_picture_repair:{groups:affected,
+     instruction:'实测音频已齐全；组级动态秒数不含参照图阅读容量，不能按单句不足直接判失败。按整组意群和原片证据核画面分工，必要时登记有教学作用的参照图/关系卡，不用空长定格、循环、慢放填时长。只修画面计划，不改口播、字幕、短标文字或交付片头片尾，不重新配音。'}}});
     task.stage='blueprint';task.repairs++;return true;
    }
   }
@@ -99,7 +100,7 @@ async function reconcileBlueprintWithCurrentPlan(task:ProductionTask,selected:Se
   const saved=await loadOfflineStoredProject(task.projectId);
   const repair=saved&&await currentReviewRepair(saved.doc);
   if(saved&&saved.revision===task.projectRevision&&repair?.status==='bound'){
-   const repairContext={...task.repairContext,revision:saved.revision,blueprint_digest:repair.subject.digest,repair};
+   const repairContext=updateProductionRepair(task.repairContext,{diagnostics:{revision:saved.revision,blueprint_digest:repair.subject.digest},activeRepair:{repair}});
    const route=productionReviewObservation(saved.doc,{...task,stage:'blueprint',repairContext});
    if(route){
     task.repairContext=repairContext;task.stage='blueprint';task.repairs++;
@@ -112,8 +113,8 @@ async function reconcileBlueprintWithCurrentPlan(task:ProductionTask,selected:Se
   const saved=await loadOfflineStoredProject(task.projectId);
   const repair=saved&&await currentReviewRepair(saved.doc);
   if(saved?.revision===task.projectRevision&&repair?.status==='bound'
-   &&repair.subject?.digest===task.repairContext?.blueprint_digest&&needsVisualReviewCompletion(repair)){
-   task.repairContext={...task.repairContext,review_contract_recheck:true};
+   &&repair.subject?.digest===task.repairContext?.diagnostics?.blueprint_digest&&needsVisualReviewCompletion(repair)){
+   task.repairContext=updateProductionRepair(task.repairContext,{activeRepair:{review_contract_recheck:true}});
    task.repairs++;return true;
   }
  }
@@ -121,7 +122,7 @@ async function reconcileBlueprintWithCurrentPlan(task:ProductionTask,selected:Se
   const updated=structuredClone(task),saved=await loadOfflineStoredProject(task.projectId);
   if(saved&&saved.revision===task.projectRevision&&await upgradeContinuationBrief(updated)){
    const repair=await currentReviewRepair(saved.doc);
-   if(repair.status==='bound'&&repair.subject?.digest===task.repairContext?.blueprint_digest){
+   if(repair.status==='bound'&&repair.subject?.digest===task.repairContext?.diagnostics?.blueprint_digest){
     recordTechnicalRecovery(updated);updated.stage='blueprint';
     Object.assign(task,updated);return true;
    }
@@ -132,7 +133,7 @@ async function reconcileBlueprintWithCurrentPlan(task:ProductionTask,selected:Se
 
 async function reconcileFocusedBlueprintRepair(task:ProductionTask,selected:SelectRecoveryRoute){
  if(selected('source_evidence_import')){
-  const checks=task.repairContext?.author_self_check;
+  const checks=task.repairContext?.diagnostics?.author_self_check;
   if(Array.isArray(checks)&&checks.some(check=>check?.id==='S2'&&check.status==='fix')){
    const saved=await loadOfflineStoredProject(task.projectId);
    const analysis=saved?.doc.clipMentorAnalysis;
@@ -143,7 +144,7 @@ async function reconcileFocusedBlueprintRepair(task:ProductionTask,selected:Sele
      const receipt=await readSourceVideoReceipt(effect.operationId,task.projectId,deps).catch(()=>null);
      if(!receipt||!importProductionSourceEvidence(analysis,receipt,task.projectId))continue;
      task.sourceEvidenceRecoveryOperation=effect.operationId;
-     task.repairContext={...task.repairContext,source_evidence_import:effect.operationId};
+     task.repairContext=updateProductionRepair(task.repairContext,{activeRepair:{source_evidence_import:effect.operationId}});
      task.repairs++;
      task.stage='blueprint';
      return true;
@@ -154,9 +155,9 @@ async function reconcileFocusedBlueprintRepair(task:ProductionTask,selected:Sele
  if(selected('focused_author')){
   const snapshot=await loadOfflineStoredProject(task.projectId);
   if(snapshot&&snapshot.revision===task.projectRevision&&snapshot.doc.clipMentorAnalysis?.source.asset_id===task.input.sourceAssetId
-   &&(await createProductionPreparation(snapshot.doc)).reviewed.subject.digest===task.repairContext?.blueprint_digest
+   &&(await createProductionPreparation(snapshot.doc)).reviewed.subject.digest===task.repairContext?.diagnostics?.blueprint_digest
    ){
-   const issues=task.repairContext?.author_self_check;
+   const issues=task.repairContext?.diagnostics?.author_self_check;
    const contractUpgrade=task.authorCheckContractRevision===undefined&&Array.isArray(issues)
     &&issues.some(issue=>issue?.id==='S5')&&issues.some(issue=>issue?.id==='S6'||issue?.id==='S7');
    const previous=task.focusedAuthorChecks;
@@ -175,13 +176,13 @@ async function reconcileFocusedBlueprintRepair(task:ProductionTask,selected:Sele
   const snapshot=await loadOfflineStoredProject(task.projectId);
   const checked=snapshot&&await currentReviewRepair(snapshot.doc);
   if(snapshot&&snapshot.revision===task.projectRevision&&snapshot.doc.clipMentorAnalysis?.source.asset_id===task.input.sourceAssetId
-   &&checked?.status==='bound'&&checked.subject?.digest===task.repairContext?.blueprint_digest&&grantFocusedIndependentRepair(task,checked)){
+   &&checked?.status==='bound'&&checked.subject?.digest===task.repairContext?.diagnostics?.blueprint_digest&&grantFocusedIndependentRepair(task,checked)){
    task.stage='blueprint';task.repairs++;
    return true;
   }
  }
  if(selected('focused_structure')){
-  const issue=task.repairContext?.blueprint_structure_issue;
+  const issue=task.repairContext?.diagnostics?.blueprint_structure_issue;
   if(typeof issue!=='string')return true;
   const saved=await loadOfflineStoredProject(task.projectId);
   if(saved&&saved.revision===task.projectRevision&&saved.doc.clipMentorAnalysis?.source.asset_id===task.input.sourceAssetId
@@ -323,14 +324,14 @@ async function reconcileBlueprintAuthorCheckpoint(task:ProductionTask,failure:Au
  }
  if(failedStoryboardDraftRead){
   task.projectRevision=saved.revision;
-  task.repairContext={...task.repairContext,revision:saved.revision,blueprint_structure_issue:'blueprint_stage_incomplete:[{"code":"creator_storyboard_delivery_binding_missing","id":"delivery"}]'};
+  task.repairContext=updateProductionRepair(task.repairContext,{diagnostics:{revision:saved.revision,blueprint_structure_issue:'blueprint_stage_incomplete:[{"code":"creator_storyboard_delivery_binding_missing","id":"delivery"}]'}});
   recordTechnicalRecovery(task);
   return;
  }
  if(gatewayObservationUnavailable&&previousObservation){
   task.projectRevision=saved.revision;
   task.sourceObservationUnavailableOperation=previousObservation.operationId;
-  task.repairContext={...task.repairContext,revision:saved.revision,blueprint_structure_issue:'picture_plan_phase_board_unreadable'};
+  task.repairContext=updateProductionRepair(task.repairContext,{diagnostics:{revision:saved.revision,blueprint_structure_issue:'picture_plan_phase_board_unreadable'}});
   recordTechnicalRecovery(task);
   return;
  }
@@ -347,8 +348,10 @@ async function reconcileBlueprintAuthorCheckpoint(task:ProductionTask,failure:Au
   return;
  }
  task.projectRevision=saved.revision;
- task.repairContext={...task.repairContext,revision:saved.revision,
-  ...(recoveredObservation?{source_observation_recovery:recoveredObservation}:{blueprint_structure_issue:savedShapeIssue??'copy_scope_incomplete'})};
+ task.repairContext=updateProductionRepair(task.repairContext,{
+  diagnostics:{revision:saved.revision,...(!recoveredObservation?{blueprint_structure_issue:savedShapeIssue??'copy_scope_incomplete'}:{})},
+  ...(recoveredObservation?{activeRepair:{source_observation_recovery:recoveredObservation}}:{}),
+ });
  if(failedDeliveryWrite)task.deliveryDraftRecoveryUsed=true;
  if(savedShapeIssue)task.repairs++;else recordTechnicalRecovery(task);
 }

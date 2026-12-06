@@ -1,3 +1,4 @@
+import {readProductionRepairContext} from './production-repair-state';
 // Real coordinator/worker entries; isolated store and a refusing local author host only.
 import assert from 'node:assert/strict';
 import {mkdtemp,rm,realpath,mkdir,writeFile} from 'node:fs/promises';
@@ -151,7 +152,7 @@ try{
   if(mode==='matching'){
    await reconcileBlockedBlueprint(task);
    assert.equal(task.repairs,1);assert.deepEqual(task.technicalRecoveryEpochs,[1]);
-   assert.equal(task.repairContext?.blueprint_structure_issue,'copy_scope_incomplete');
+   assert.equal(task.repairContext?.diagnostics?.blueprint_structure_issue,'copy_scope_incomplete');
    assert.equal(task.projectRevision,snapshot.revision);
    const afterFirst=structuredClone(task);
    await assert.rejects(reconcileBlockedBlueprint(task),/blueprint_recovery_budget_or_effect_unverified/);
@@ -253,7 +254,7 @@ try{
    assert.equal(task.stage,'blueprint');
    assert.equal(task.repairs,1);assert.deepEqual(task.technicalRecoveryEpochs,[1]);
    assert.equal(task.sourceObservationUnavailableOperation,undefined);
-   assert.deepEqual(task.repairContext?.source_observation_recovery,{version:'source-boundaries-v1',
+   assert.deepEqual(task.repairContext?.activeRepair?.source_observation_recovery,{version:'source-boundaries-v1',
     contexts:[{...context,source_range_seconds:[end-1,end+2]}]});
   }else{
    await assert.rejects(reconcileBlockedBlueprint(task),/blueprint_recovery_observation_receipt_unverified/);
@@ -280,7 +281,7 @@ try{
   task.stage='copy_review';task.error='Error: 蓝图返修未改变送审内容';
   task.input.budget.routine={model:1,review:1,observation:1,tts:0,render:0};task.input.budget.observation=1;
   task.completed.blueprint={at:task.createdAt+1,artifact:{revision:snapshot.revision}};
-  task.repairContext={revision:snapshot.revision,blueprint_digest:subject.digest};
+  task.repairContext=readProductionRepairContext({revision:snapshot.revision,blueprint_digest:subject.digest});
   if(mode==='review-budget-exhausted')task.attempts.review=task.input.budget.review;
   const before=structuredClone(task);
   await reconcileBlockedBlueprint(task);
@@ -291,13 +292,13 @@ try{
    if(mode==='source-evidence'){
     assert.equal(task.stage,'blueprint');
     assert.equal(task.completed.blueprint,undefined);
-    assert.equal((task.repairContext?.repair as {status:string}).status,'bound');
-    assert.equal(task.repairContext?.review_contract_recheck,undefined);
+    assert.equal((task.repairContext?.activeRepair?.repair as {status:string}).status,'bound');
+    assert.equal(task.repairContext?.activeRepair?.review_contract_recheck,undefined);
    }else{
     assert.equal(task.stage,'copy_review');
     assert.deepEqual(task.completed,before.completed);
-    assert.equal(task.repairContext?.review_contract_recheck,true);
-    assert.equal(task.repairContext?.repair,undefined);
+    assert.equal(task.repairContext?.activeRepair?.review_contract_recheck,true);
+    assert.equal(task.repairContext?.activeRepair?.repair,undefined);
    }
   }
   assert.deepEqual(task.input.budget,before.input.budget);
@@ -321,8 +322,8 @@ try{
   task.error='Error: 已用完自动返修额度';
   task.repairs=task.input.budget.maxRepairs;
   task.completed.blueprint={at:task.createdAt+1,artifact:{revision:task.projectRevision}};
-  task.repairContext={revision:task.projectRevision,blueprint_digest:receipt.content_digest,repair:{status:'bound'},
-   author_self_check:[{id:mode==='independent-fallback'?'S2':'S1',status:'fix'}]};
+  task.repairContext=readProductionRepairContext({revision:task.projectRevision,blueprint_digest:receipt.content_digest,repair:{status:'bound'},
+   author_self_check:[{id:mode==='independent-fallback'?'S2':'S1',status:'fix'}]});
   if(mode!=='independent-fallback'){
    task.sourceEvidenceRecoveryOperation='saved-source-evidence';
    task.focusedAuthorChecks=mode==='author-refuses'?['S1']:['S1','S5'];

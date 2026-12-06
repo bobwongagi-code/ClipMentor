@@ -238,7 +238,7 @@ export function teachingBaselineSource(doc: ProjectDoc, task: ProductionTask, re
   ...(task.blueprintApproval?.teachingBrief?.confirmedGroups?.length
    ?{confirmedGroups:task.blueprintApproval.teachingBrief.confirmedGroups}:{}),
   ...(referenceBinding?{referenceBinding}:{}),
-  rebuilding:!!task.repairContext?.teaching_rebuild,
+  rebuilding:!!task.repairContext?.activeRepair?.teaching_rebuild,
   ...(task.input.panelDelivery?.editorialPolicy==='exemplar-v1'?{pointReview:true as const,evidenceBinding:confirmedTeachingDigest(storedDoc)}:{}),
   ...(requireFirstGlance?{firstGlanceWriting:firstGlanceWritingUnits(baseline,strictQuality)}:{}),
   ...(strictQuality?{strictQuality:true as const}:{}),
@@ -1531,7 +1531,7 @@ export async function checkTeachingBaseline(task:ProductionTask,stage:StageConte
  const retryEffect=task.stage==='copy_review'&&task.technicalRecoveryEpochs?.includes(task.repairs)
   ?failedFirstGlanceReceipt(task,task.repairs-1):undefined;
  const receiptRetry=retryEffect?.[0];
- const creatorRetry=task.repairContext?.creator_receipt_retry as {effect?:string;revision?:string;epoch?:number}|undefined;
+ const creatorRetry=task.repairContext?.activeRepair?.creator_receipt_retry;
  const skipCreator=creatorRetry&&creatorRetry.revision===task.projectRevision&&creatorRetry.epoch===task.repairs-1
   &&creatorRetry.effect?.startsWith(`${task.stage}:`)?creatorRetry.effect:undefined;
  const eligibleReviews=priorReviews.filter(([id,effect])=>id!==receiptRetry
@@ -1582,7 +1582,7 @@ export async function checkTeachingBaseline(task:ProductionTask,stage:StageConte
  const {copyEvidence,...legacyEvidenceSource}=source;
  // A new source option does not reopen an independent verdict by itself. A maintenance
  // continuation names the signed parent and the exact unresolved line, as in the saved submission.
- const requested=task.stage==='copy_review'?task.repairContext?.evidence_recheck:undefined;
+ const requested=task.stage==='copy_review'?task.repairContext?.activeRepair?.evidence_recheck:undefined;
  const selected=requested===undefined?undefined:row(requested)&&typeof requested.previousReview==='string'
   &&Array.isArray(requested.recheckItems)&&requested.recheckItems.length===1&&row(requested.recheckItems[0])
   &&requested.recheckItems[0].question==='evidence_boundary'&&typeof requested.recheckItems[0].unit_id==='string'

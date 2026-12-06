@@ -325,8 +325,7 @@ export function productionAuthorSelfCheckSource(doc:ProjectDoc,prepared:{rawPack
 type RepairTarget={finding_id:string;unit_id:string;original_quote:string;original_reason:string;current:TeachingPacket['units'][number]};
 /** Author-only feedback: it cannot replace or enter the independent review packet. */
 export function productionRepairTargets(task:Pick<ProductionTask,'repairContext'>,packet:Pick<TeachingPacket,'units'>):RepairTarget[]{
- const repair=(task.repairContext?.pending_review_repair??task.repairContext?.repair) as
-  {status?:string;units?:Array<{unit_id:string;findings?:Array<{finding_id?:string;quote:string;reason:string}>}>}|undefined;
+ const repair=task.repairContext?.activeRepair?.pending_review_repair??task.repairContext?.activeRepair?.repair;
  if(!repair)return [];
  if(repair.status!=='bound')throw new Error('author_repair_original_receipt_unbound');
  return (repair.units??[]).flatMap(unit=>(unit.findings??[]).map(f=>{
@@ -337,11 +336,12 @@ export function productionRepairTargets(task:Pick<ProductionTask,'repairContext'
 }
 
 export function unchangedReviewedDelivery(task:Pick<ProductionTask,'repairContext'>,packet:{delivery_sections?:Array<{section_id:string}>}){
- const r=(task.repairContext?.pending_review_repair??task.repairContext?.repair) as any;
+ const r=task.repairContext?.activeRepair?.pending_review_repair??task.repairContext?.activeRepair?.repair;
  if(r?.status!=='bound')return [];
+ const checks=r.delivery_checks as Array<{section_id:string;verdict:string}>|undefined;
  return (packet.delivery_sections??[]).flatMap(section=>{
-  const before=r.delivery_sections?.find((s:any)=>s.section_id===section.section_id);
-  const verdict=r.delivery_checks?.find((s:any)=>s.section_id===section.section_id);
+  const before=r.delivery_sections?.find(s=>s.section_id===section.section_id);
+  const verdict=checks?.find(s=>s.section_id===section.section_id);
   return before&&verdict?.verdict==='pass'&&digestValue(before)===digestValue(section)
    ?[{section_id:section.section_id,prior_check:verdict,scope:'same_saved_delivery_plan_only_not_current_film_approval'}]:[];
  });
@@ -418,8 +418,8 @@ export async function checkProductionAuthorBlueprint(
   ?Object.entries(task.effects).findLast(([key,effect])=>
    key.startsWith('copy_review:')&&key.endsWith(':'+name)&&effect.kind==='model'&&effect.status==='completed')?.[1]
   :undefined;
- if(!advisory&&!task.repairContext?.review_contract_recheck&&task.repairContext?.blueprint_digest===reviewed.subject.digest
-  &&task.repairContext.author_self_check_source_digest===sourceDigest&&!first&&!exactEarlier)
+ if(!advisory&&!task.repairContext?.activeRepair?.review_contract_recheck&&task.repairContext?.diagnostics?.blueprint_digest===reviewed.subject.digest
+  &&task.repairContext.diagnostics?.author_self_check_source_digest===sourceDigest&&!first&&!exactEarlier)
   throw Error('蓝图返修未改变送审内容');
 
  const resultFrom=(text:string,runId:string)=>({

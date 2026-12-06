@@ -152,7 +152,7 @@ function launch(task:any){activeIds.add(task.taskId);void(async()=>{
  }else{
   assert(['只调整片尾留白','调整本组短标'].includes(task.feedback));
   if(task.feedback==='调整本组短标'){
-   const feedback=task.repairContext?.final_feedback;
+   const feedback=task.repairContext?.activeRepair?.final_feedback;
    assert.equal(feedback?.kind,'execution');
    assert.deepEqual(feedback?.unit_ids,[doc.clipMentorAnalysis.source_breakdown.units[0].unit_id]);
    assert(feedback?.output_frames.length&&feedback?.item_ids.length);

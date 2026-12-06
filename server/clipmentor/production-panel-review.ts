@@ -74,7 +74,7 @@ export function blueprintReviewGroups(doc:ProjectDoc):BlueprintReviewGroup[]{
 export function panelSelectionReviewScope(task:ProductionTask,requirements:string){
  if(!isPanelBlueprintDraft(task)||task.blueprintApproval||task.productionChildren?.length
   ||!['analysis','blueprint'].includes(task.stage)||!['blocked','running','queued'].includes(task.status))return;
- const scope=task.repairContext?.teaching_repair_scope as TeachingRepairScope|undefined;
+ const scope=task.repairContext?.activeRepair?.teaching_repair_scope;
  if(!scope||scope.stage!=='blueprint'||scope.priorCopy||scope.priorSelection||scope.requirements!==requirements
   ||scope.revision!==task.projectRevision)return;
  const effect=Object.entries(task.effects).find(([key,value])=>key.startsWith('blueprint:')

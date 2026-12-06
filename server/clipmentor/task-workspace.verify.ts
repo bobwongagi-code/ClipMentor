@@ -1,3 +1,4 @@
+import {readProductionRepairContext} from './production-repair-state';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {createHash,randomUUID} from 'node:crypto';
@@ -175,8 +176,8 @@ try{
   assert.equal(staleMaterial.renderId,'workspace-render','supplemental image availability does not remove a playable preview');
   assert.equal((await download('panel_draft_download')).status,200,'the supplemental image does not gate a saved early download');
   const issue='point:teaching:not_supported';
-  task.repairContext={receipt:{projectId,videoSha256:hash(videoBytes),scope:'rendered_preview_continuous_review',full_film_accepted:false,
-    result:{issues:[issue],finish_reasons:['STOP']},effective_review:{manifest_binding:'frozen_at_request',blockers:[issue]}}};
+  task.repairContext=readProductionRepairContext({receipt:{projectId,videoSha256:hash(videoBytes),scope:'rendered_preview_continuous_review',full_film_accepted:false,
+    result:{issues:[issue],finish_reasons:['STOP']},effective_review:{manifest_binding:'frozen_at_request',blockers:[issue]}}});
   await productionTaskStore.save(task);
   assert.equal((await download('panel_draft_download')).status,409,'bound negative review prevents early download');
   assert.equal((await download('panel_video')).status,200,'the same preview is still playable');

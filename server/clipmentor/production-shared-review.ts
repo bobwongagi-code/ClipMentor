@@ -14,7 +14,7 @@ function boundNegativeIssues(task:ProductionTask,value:unknown){
 }
 
 export function previewHasBoundContentIssue(task:ProductionTask){
- return !!boundNegativeIssues(task,task.repairContext?.receipt);
+ return !!boundNegativeIssues(task,task.repairContext?.diagnostics?.receipt);
 }
 
 export function sharedPreviewReviewPause(task:ProductionTask,value:unknown){
@@ -29,7 +29,7 @@ export function sharedPreviewReviewPause(task:ProductionTask,value:unknown){
 export async function localSharedEndingRepair(task:ProductionTask,doc:ProjectDoc,value:unknown){
  if(sharedPreviewReviewPause(task,value)!=='preview_shared_ending_requires_local_repair')return;
  const issues=boundNegativeIssues(task,value)!;
- const previous=task.repairContext?.final_feedback as {preview_ending_findings?:string[]}|undefined;
+ const previous=task.repairContext?.activeRepair?.final_feedback;
  if(issues.some(issue=>previous?.preview_ending_findings?.includes(issue)))return;
  const t=doc.timelines.find(t=>t.id===doc.activeTimelineId);
  const start=task.sharedProduction?.endFrame;
@@ -60,5 +60,5 @@ export function matchingSharedPreviewProblem(task:ProductionTask,sibling:Product
  const ours=task.sharedProduction,theirs=sibling.sharedProduction;
  return !!(ours?.prepared&&theirs?.prepared&&ours.digest&&ours.digest===theirs.digest&&ours.endFrame===theirs.endFrame
   &&ours.projectId===sibling.projectId&&ours.taskId===sibling.taskId&&theirs.projectId===task.projectId&&theirs.taskId===task.taskId
-  &&sharedPreviewReviewPause(sibling,sibling.repairContext?.receipt)==='preview_shared_body_requires_reconciliation');
+  &&sharedPreviewReviewPause(sibling,sibling.repairContext?.diagnostics?.receipt)==='preview_shared_body_requires_reconciliation');
 }

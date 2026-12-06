@@ -11,7 +11,7 @@ import {isEndingRequests} from './production-ending-copy';
 import {isCreatorConfirmedReference} from './production-creator-quality';
 import type {BlueprintReviewRecord} from './production-panel-review';
 import {compactProductionTaskHistory,productionTaskRecord,newestProductionCheckpoints,orderedProductionCheckpointRecords,decodePublishedProductionCheckpoint,loadPublishedProductionCheckpoint} from './production-task-history';
-import {blueprintFindingKeys,blueprintFindings,pictureRepairCoverage,pictureRepairFindings,blueprintRepairStopped,repeatedPictureRepair,productionDecisionEvent,productionEffectDecision,productionRecoveryProgress,type ProductionDecisionDetails} from './production-decisions';
+import {blueprintFindingKeys,blueprintFindings,pictureRepairFindings,blueprintRepairStopped,repeatedPictureRepair,productionDecisionEvent,productionEffectDecision,productionRecoveryProgress,type ProductionDecisionDetails} from './production-decisions';
 import {loadedProductionGeneration,usesThreeTeachingLayers} from './production-generation';
 import type {ProjectDoc} from '../../src/editor/types';
 import {getStoredEntry,isStoredProjectDeleted,withSerializedProjectStore} from '../plugins/project-store';
@@ -28,7 +28,7 @@ import {loadOfflineStoredProject} from '../external-agent/offline-project-store'
 import {openingComparisonCriterion,openingComparisonShape,parseProductionSourceCriteria,sourcePerformanceCriterion,visualDoneCriteria,type HandoffPolicy} from '../../shared/clipmentor-handoff';
 import {frozenTeachingTopics} from './production-source-policy';
 import {assertFinalPreviewEvidence} from './production-preview-facts';
-import {previewAlignmentFindingKeys,previewAlignmentRepairPause,previewReviewRepairBlock} from './preview-review';
+import {previewAlignmentRepairPause,previewReviewRepairBlock} from './preview-review';
 import {productionDeadline} from './production-preview-retry';
 import {sharedPreviewReviewPause,matchingSharedPreviewProblem} from './production-shared-review';
 import {productionDeliverables} from './production-deliverables';
@@ -40,49 +40,10 @@ import {boundPanelSalesEvidence,declaredPanelOpening,panelSalesEvidence} from '.
 import {firstSuspectedGateDefect} from './production-gate-probes';
 import type {BlueprintOpinionRecord} from './production-blueprint-opinions';
 import {stopTeachingWrite} from './production-teaching-edits';
-import {productionRepairRecord,readProductionRepairContext,type ProductionRepairContext} from './production-repair-state';
-
-function lastAttemptedPictureIssue(context:ProductionTask['repairContext']){
- return context?.history&&Object.hasOwn(context.history,'last_picture_repair_issue')
-  ?context.history.last_picture_repair_issue:context?.blueprint_structure_issue;
-}
-
-/** Keep independent findings through intermediate author/structure repairs, never overwrite them with a self-check. */
-export function productionRepairContext(previous:ProductionRepairContext|undefined,artifact:Record<string,unknown>){
- const pending=artifact.repair??previous?.pending_review_repair??previous?.repair;
- const history=previous?.history;
- const attemptedCoverage=history?.picture_repair_coverage??[];
- const last=lastAttemptedPictureIssue(previous);
- const coverage=[...new Set([...attemptedCoverage,...pictureRepairCoverage(last),...pictureRepairCoverage(artifact.blueprint_structure_issue)])];
- const pictureIssue=pictureRepairFindings(artifact.blueprint_structure_issue).length?artifact.blueprint_structure_issue:last;
- const previewFindings=previewAlignmentFindingKeys(artifact.receipt);
- const priorPreviewFindings=previewFindings.length?previewFindings:history?.preview_alignment_findings;
- return readProductionRepairContext({...artifact,...(artifact.creator_quality_seen??history?.creator_quality_seen?{
-  creator_quality_seen:artifact.creator_quality_seen??history?.creator_quality_seen,
-  creator_quality_findings:artifact.creator_quality_findings??previous?.creator_quality_findings,
- }:{}),...(priorPreviewFindings?{preview_alignment_findings:priorPreviewFindings}:{}),...(coverage.length?{picture_repair_coverage:coverage}:{}),...(pictureIssue?{last_picture_repair_issue:pictureIssue}:{}),...(previous?.audio_picture_repair?{audio_picture_repair:previous.audio_picture_repair}:{}),...(pending?{pending_review_repair:pending}:{}),
-  ...(artifact.teaching_main_arbitration??history?.teaching_main_arbitration?{
-   teaching_main_arbitration:artifact.teaching_main_arbitration??history?.teaching_main_arbitration,
-  }:{}),
-  ...(artifact.teaching_playback_replan??history?.teaching_playback_replan?{
-   teaching_playback_replan:artifact.teaching_playback_replan??history?.teaching_playback_replan,
-  }:{}),
-  ...(artifact.teaching_rebuild??previous?.teaching_rebuild?{teaching_rebuild:artifact.teaching_rebuild??previous?.teaching_rebuild}:{}),
-  ...(artifact.teaching_repair_scope??previous?.teaching_repair_scope?{teaching_repair_scope:artifact.teaching_repair_scope??previous?.teaching_repair_scope}:{}),
-  ...(artifact.narration_repair_digest??previous?.narration_repair_digest?{
-   narration_repair_digest:artifact.narration_repair_digest??previous?.narration_repair_digest,
-   narration_repair_findings:artifact.narration_repair_findings??previous?.narration_repair_findings,
-   narration_repair_scope:artifact.narration_repair_scope??previous?.narration_repair_scope,
-  }:{}),
-  ...(artifact.final_feedback??previous?.final_feedback?{final_feedback:artifact.final_feedback??previous?.final_feedback}:{})});
-}
-
-function clearNarrationRepair(context:ProductionTask['repairContext']){
- if(!context)return;
- delete context.narration_repair_digest;
- delete context.narration_repair_findings;
- delete context.narration_repair_scope;
-}
+import {updateProductionRepair,withoutNarrationRepair,withoutReviewRepair,
+ withoutPendingBlueprintFeedback,resetBlueprintRepair} from './production-repair-state';
+import {productionRepairContext,lastAttemptedPictureIssue,rejectedRepairContext} from './production-task-transition';
+export {productionRepairContext} from './production-task-transition';
 
 export async function structuralRepairPause(task:ProductionTask,issue:unknown,sourceHash?:string|null){
  if(!pictureRepairFindings(issue).length)return;
@@ -171,7 +132,7 @@ export async function requeuePanelAuthorCheck(task:ProductionTask){
  if((policyEntry.found&&digestValue(policyEntry.value)!==digestValue(policy))
   ||(await productionReviewRequirements(task.projectId))?.digest!==policy?.digest)return false;
  const guards=[{key,digest:digestValue(project.value)},{key:policyKey,digest:policyEntry.found?digestValue(policyEntry.value):null}];
- const pending=task.repairContext?.pending_blueprint_feedback as {text?:string;revision?:string;unitIds?:string[]}|undefined;
+ const pending=task.repairContext?.activeRepair?.pending_blueprint_feedback;
  if(pending)return pending.revision===revision&&(await queueDraftBlueprintFeedback(task,revision,pending.text,productionTaskStore,guards,pending.unitIds,task.blueprintOpinions))==='queued';
  const next={...structuredClone(task),status:'queued' as const};
  delete next.error;
@@ -204,7 +165,7 @@ export async function saveProductionCheckpoint(store:TaskStore,task:ProductionTa
   // Match the full new checkpoint, including the sequence assigned by the writer.
   if(task.sequence===previousSequence+1){
    const saved=await store.load(task.projectId,task.taskId).catch(()=>undefined);
-   if(saved?.sequence===task.sequence&&digestValue(saved)===digestValue(JSON.parse(JSON.stringify(task))))return;
+   if(saved?.sequence===task.sequence&&digestValue(productionTaskRecord(saved))===digestValue(JSON.parse(JSON.stringify(productionTaskRecord(task)))))return;
   }
   throw error;
  }
@@ -456,9 +417,9 @@ export function legacyTechnicalRecoveryEpochs(history:ProductionTask[],task:Prod
     &&before.error?.includes('view_asset_frames: Exact video asset or item ID required')
     &&before.error.includes('read_clipmentor_analysis: storyboard_current_plan_unavailable'))
    ||(before.stage==='blueprint'&&before.error==='Error: copy_scope_incomplete'
-    &&after.repairContext?.blueprint_structure_issue==='copy_scope_incomplete')
+    &&after.repairContext?.diagnostics?.blueprint_structure_issue==='copy_scope_incomplete')
    ||(before.stage==='blueprint'&&before.error?.includes('observe_clipmentor_source_video: Source observation failed; read the saved receipt, do not retry')
-    &&before.attempts.observation===1&&after.repairContext?.source_observation_recovery)){
+    &&before.attempts.observation===1&&after.repairContext?.activeRepair?.source_observation_recovery)){
    epochs.add(after.repairs);
   }
  }
@@ -467,7 +428,7 @@ export function legacyTechnicalRecoveryEpochs(history:ProductionTask[],task:Prod
 
 export async function reconcileLegacyTechnicalRecoveries(task:ProductionTask){
  if(!task.input.humanBlueprintReview||task.status!=='blocked'
-  ||!Array.isArray(task.repairContext?.author_self_check))return;
+  ||!Array.isArray(task.repairContext?.diagnostics?.author_self_check))return;
  const stoppedForRepair=task.stage==='copy_review'&&task.error?.startsWith('Error: 已用完自动返修额度');
  const stoppedOnShape=task.stage==='blueprint'&&task.error?.startsWith('Error: picture_plan_');
  if(!stoppedForRepair&&!stoppedOnShape)return;
@@ -582,7 +543,7 @@ async function checkedHumanBlueprint(task:ProductionTask){
  const doc=stored.found?runProjectMigrations(stored.value)?.doc:null;
  if(!doc||revisionOf(doc)!==task.projectRevision||doc.clipMentorAnalysis?.source.asset_id!==task.input.sourceAssetId)
   throw Error('human_blueprint_narration_revision_changed');
- if(task.blueprintOpinions&&!task.repairContext?.pending_blueprint_feedback){
+ if(task.blueprintOpinions&&!task.repairContext?.activeRepair?.pending_blueprint_feedback){
   const {blueprintOpinionDifferences}=await import('./production-blueprint-opinions');
   task.blueprintOpinions.differences=blueprintOpinionDifferences(task.blueprintOpinions,doc);
  }
@@ -692,13 +653,13 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
    throw Error('production_teaching_analysis_publication_binding_mismatch');
   task.teachingAnalysisPublication=structuredClone(publication);await publishStage();
  },
- async checkpointBlueprintRepair(publication,scope=task.repairContext?.teaching_repair_scope){
+ async checkpointBlueprintRepair(publication,scope=task.repairContext?.activeRepair?.teaching_repair_scope){
   if(task.stage!=='blueprint'||!isPanelBlueprintDraft(task)||publication.repairEpoch!==task.repairs
-   ||publication.baseRevision!==task.projectRevision||!task.repairContext?.teaching_repair_scope
+   ||publication.baseRevision!==task.projectRevision||!task.repairContext?.activeRepair?.teaching_repair_scope
    ||publication.scopeDigest!==digestValue(scope))
    throw Error('production_blueprint_repair_publication_binding_mismatch');
   // A validated candidate belongs to this epoch even if a pause arrived during its write.
-  await publishStage(undefined,{...task,repairContext:{...task.repairContext,teaching_repair_scope:scope},
+  await publishStage(undefined,{...task,repairContext:updateProductionRepair(task.repairContext,{activeRepair:{teaching_repair_scope:scope}}),
    blueprintRepairPublication:structuredClone(publication)});
  },
  hasEffect:(kind,name)=>task.effects[effectKey(name)]?.kind===budgetKind(kind),async effect<T>(kind:EffectKind,name:string,work:(operationId:string)=>Promise<T>,recover?:(operationId:string)=>Promise<T>,submission?:unknown){
@@ -799,15 +760,7 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
    const issue=result.artifact.blueprint_structure_issue;
    const rejectRepair=(message:string):never=>{
     task.projectRevision=revision;
-    const previous=task.repairContext;
-    const {teaching_repair_scope:_scope,teaching_main_arbitration:_main,teaching_playback_replan:_playback,
-     creator_quality_seen:_seen,narration_repair_digest:_digest,narration_repair_scope:_narrationScope,...diagnostics}=result.artifact;
-    const last=lastAttemptedPictureIssue(previous);
-    task.repairContext=readProductionRepairContext({
-     ...(previous&&productionRepairRecord(previous)),
-     ...diagnostics,
-     ...(pictureRepairFindings(issue).length?{last_picture_repair_issue:last??null}:{}),
-    });
+    task.repairContext=rejectedRepairContext(task.repairContext,result.artifact);
     throw Error(message);
    };
    if(result.pause)rejectRepair(result.pause);
@@ -827,7 +780,7 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
       ??previewReviewRepairBlock(result.artifact.receipt);
     }
     const executionError=result.artifact.execution_validation_error;
-    if(task.stage==='edit'&&typeof executionError==='string'&&executionError===task.repairContext?.execution_validation_error)
+    if(task.stage==='edit'&&typeof executionError==='string'&&executionError===task.repairContext?.diagnostics?.execution_validation_error)
      pause='execution_mapping_repair_no_progress 待维护侧核对 '+executionError;
     if(pause)rejectRepair(pause);
     if(task.editorDecisions?.staged?.reviewSubmitted)rejectRepair('本次编辑原句复审仍需修改。');
@@ -850,7 +803,7 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
     }
     next.repairContext=productionRepairContext(task.repairContext,result.artifact);
     if(result.repair==='analysis'&&(result.artifact.teaching_main_arbitration||result.artifact.teaching_playback_replan))
-     clearNarrationRepair(next.repairContext);
+     next.repairContext=withoutNarrationRepair(next.repairContext);
     next.repairs++;next.stage=result.repair;
     clearProductionStagesFrom(next,result.repair);
     try{await publishStage(pauseGuard,next);}
@@ -901,7 +854,7 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
     if(task.editorDecisions?.staged?.reviewSubmitted&&result.artifact.authorSelfCheck==='passed'){
      delete task.editorDecisions.staged;delete task.editorDecisions.change;
     }
-    clearNarrationRepair(task.repairContext);
+    task.repairContext=withoutNarrationRepair(task.repairContext);
     task.status='awaiting_blueprint';await publishStage(teachingGuards);break;
    }
    if(task.stage==='copy_review'&&isPanelBlueprintDraft(task)&&task.input.panelDelivery?.editorialPolicy==='exemplar-v1')
@@ -922,7 +875,7 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
      const approvalGuard=await confirmedProductionRefinement(task,doc);
      if(approvalGuard){humanApprovalRequired=false;reviewGuards=[guard,approvalGuard];}
     }
-    if(humanApprovalRequired&&task.blueprintOpinions&&!task.repairContext?.pending_blueprint_feedback){
+    if(humanApprovalRequired&&task.blueprintOpinions&&!task.repairContext?.activeRepair?.pending_blueprint_feedback){
      const {guard}=await checkedHumanBlueprint(task);
      reviewGuards=[guard];
     }
@@ -935,10 +888,10 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
    }
    if(task.stage==='analysis'){
     delete task.teachingAnalysisPublication;
-    clearNarrationRepair(task.repairContext);
+    task.repairContext=withoutNarrationRepair(task.repairContext);
    }
    if(task.stage==='copy_review'&&(result.artifact.gate as {allowed?:boolean}|undefined)?.allowed===true&&task.repairContext){
-    delete task.repairContext.pending_review_repair;delete task.repairContext.repair;
+    task.repairContext=withoutReviewRepair(task.repairContext);
    }
    if(humanApprovalRequired){
     task.status='awaiting_blueprint';await publishStage(reviewGuards);break;
@@ -1042,17 +995,7 @@ async function saveBlueprintFeedback(task:ProductionTask,revision:string,text:st
  // Clear optional fields explicitly so the live task matches the saved checkpoint on launch.
  next.blueprintFeedbackSummary=undefined;
  if(next.repairContext&&(dispatch||task.blueprintFeedback!==text||task.blueprintFeedbackRevision!==revision)){
-  delete next.repairContext.teaching_rebuild;
-  delete next.repairContext.teaching_repair_scope;
-  delete next.repairContext.teaching_baseline_issue;
-  delete next.repairContext.blueprint_structure_issue;
-  const history=next.repairContext.history;
-  if(history){
-   const {last_picture_repair_issue:_issue,picture_repair_coverage:_coverage,...retained}=history;
-   if(Object.keys(retained).length)next.repairContext.history=retained;
-   else delete next.repairContext.history;
-  }
-  clearNarrationRepair(next.repairContext);
+  next.repairContext=resetBlueprintRepair(next.repairContext);
  }
  if(dispatch){
   const previous=task.completed.blueprint?.artifact;
@@ -1064,7 +1007,7 @@ async function saveBlueprintFeedback(task:ProductionTask,revision:string,text:st
   next.error=undefined;
   next.focusedBlueprintIssues=undefined;
   next.focusedAuthorChecks=undefined;
-  if(next.repairContext)delete next.repairContext.pending_blueprint_feedback;
+  next.repairContext=withoutPendingBlueprintFeedback(next.repairContext);
   next.projectRevision=revision;
   next.blueprintFeedbackRevision=revision;
   next.blueprintFeedbackUnitIds=unitIds;
@@ -1076,7 +1019,7 @@ async function saveBlueprintFeedback(task:ProductionTask,revision:string,text:st
   clearProductionStagesFrom(next,'blueprint');
   next.editPublication=undefined;
  }else{
-  next.repairContext={...next.repairContext,pending_blueprint_feedback:{text,revision,...(unitIds?{unitIds}:{})}};
+  next.repairContext=updateProductionRepair(next.repairContext,{activeRepair:{pending_blueprint_feedback:{text,revision,...(unitIds?{unitIds}:{})}}});
  }
  if(guards)await saveProductionControl(task,next,store,guards,undefined,task.sequence);else await saveProductionCheckpoint(store,next);
  Object.assign(task,next);
@@ -1122,7 +1065,7 @@ export async function queueDraftBlueprintFeedback(task:ProductionTask,revision:s
  if(!acceptsDraftBlueprintFeedback(task,revision)
   ||typeof revision!=='string'||!revision.trim()
   ||typeof feedback!=='string'||!feedback.trim()||feedback.length>8000)throw Error('蓝图当前不能接收修改意见');
- const text=feedback.trim(),pending=task.repairContext?.pending_blueprint_feedback;
+ const text=feedback.trim(),pending=task.repairContext?.activeRepair?.pending_blueprint_feedback;
  if(task.blueprintFeedbackRevision===revision&&task.blueprintFeedback===text
   &&digestValue(task.blueprintFeedbackUnitIds??[])===digestValue(unitIds??[])&&task.blueprintOpinions?.token===opinions?.token&&!pending)return 'already_dispatched';
  const exhausted=blueprintFeedbackBudgetExhausted(task);
@@ -1199,7 +1142,7 @@ export async function productionFeedback(task:ProductionTask,feedback:unknown,st
  const {bindProductionFeedback}=await import('./production-feedback');
  const bound=await bindProductionFeedback(task,doc,feedback);
  const next=structuredClone(task);
- next.feedback=bound.text;next.feedbackUsed=true;next.repairContext={final_feedback:bound};
+ next.feedback=bound.text;next.feedbackUsed=true;next.repairContext={activeRepair:{final_feedback:bound}};
  next.stage=bound.kind==='execution'?'edit':'blueprint';next.status='queued';next.projectRevision=bound.saved_revision;
  clearProductionStagesFrom(next,next.stage);
  await saveProductionControl(task,next,store,undefined,doc);Object.assign(task,next);return task;

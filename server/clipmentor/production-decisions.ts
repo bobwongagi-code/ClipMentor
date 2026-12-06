@@ -24,11 +24,11 @@ export const savedSourceReceiptUnavailable='Saved source receipt unavailable or 
 export type AuthorMode='ordinary'|'canvas_reflow'|'picture_capacity'|'independent_review'|'author_self_check'|'operator_revision';
 export function productionAuthorDecision(task:Pick<ProductionTask,'stage'|'repairContext'>,boundCanvasReflow:boolean,operatorRevision=false){
  if(operatorRevision&&task.stage==='blueprint')return {mode:'operator_revision' as const,pictureOnly:false,independent:false,selfCheck:false};
- const pictureOnly=task.stage==='blueprint'&&!!task.repairContext?.audio_picture_repair;
- const independent=task.stage==='blueprint'&&!!(task.repairContext?.repair??task.repairContext?.pending_review_repair);
+ const pictureOnly=task.stage==='blueprint'&&!!task.repairContext?.activeRepair?.audio_picture_repair;
+ const independent=task.stage==='blueprint'&&!!(task.repairContext?.activeRepair?.repair??task.repairContext?.activeRepair?.pending_review_repair);
  // Obligations may overlap even though the selected instruction has one priority.
- const selfCheck=task.stage==='blueprint'&&(independent||Array.isArray(task.repairContext?.author_self_check)
-  ||/^(picture_plan_|blueprint_stage_incomplete:)/.test(String(task.repairContext?.blueprint_structure_issue??'')));
+ const selfCheck=task.stage==='blueprint'&&(independent||Array.isArray(task.repairContext?.diagnostics?.author_self_check)
+  ||/^(picture_plan_|blueprint_stage_incomplete:)/.test(String(task.repairContext?.diagnostics?.blueprint_structure_issue??'')));
  const mode:AuthorMode=boundCanvasReflow?'canvas_reflow':pictureOnly?'picture_capacity':independent?'independent_review':selfCheck?'author_self_check':'ordinary';
  return {mode,pictureOnly,independent,selfCheck};
 }
@@ -143,17 +143,17 @@ export function blockedProductionDecision(task:ProductionTask,contentRepairsRema
  // Historical one-off tasks can earn focused repairs. Panel batches keep their saved content cap.
  const canRepair=!task.input.budget.routine||contentRepairsRemaining>0;
  if(canRepair&&task.stage==='edit'&&task.input.humanBlueprintReview&&error.startsWith('Error: Actual sequence mapping incomplete:')
-  &&!task.repairContext?.audio_picture_repair&&moreModel&&moreReview)routes.push('picture_capacity');
+  &&!task.repairContext?.activeRepair?.audio_picture_repair&&moreModel&&moreReview)routes.push('picture_capacity');
  if(task.stage==='copy_review'){
   if(canRepair&&task.input.budget.routine&&['Error: review budget exhausted','Error: 蓝图返修未改变送审内容'].includes(error)
    &&moreReview&&moreModel&&task.attempts.observation<task.input.budget.observation)routes.push('review_source_observation');
   if(canRepair&&task.input.budget.routine&&error==='Error: 蓝图返修未改变送审内容'&&moreReview)routes.push('visual_review_contract');
   if(error==='Error: 蓝图返修未改变送审内容'&&task.blueprintApproval&&moreModel)routes.push('continuation_brief');
-  if(canRepair&&error.startsWith('Error: 已用完自动返修额度')&&task.repairContext?.revision===task.projectRevision){
-   if(task.input.humanBlueprintReview&&!task.sourceEvidenceRecoveryOperation&&moreModel&&Array.isArray(task.repairContext?.author_self_check)
-    &&task.repairContext.author_self_check.some(c=>c?.id==='S2'&&c.status==='fix'))routes.push('source_evidence_import');
+  if(canRepair&&error.startsWith('Error: 已用完自动返修额度')&&task.repairContext?.diagnostics?.revision===task.projectRevision){
+   if(task.input.humanBlueprintReview&&!task.sourceEvidenceRecoveryOperation&&moreModel&&Array.isArray(task.repairContext?.diagnostics?.author_self_check)
+    &&task.repairContext.diagnostics?.author_self_check.some(c=>c?.id==='S2'&&c.status==='fix'))routes.push('source_evidence_import');
    if(task.sourceEvidenceRecoveryOperation)routes.push('focused_author');
-   if(task.repairContext?.repair)routes.push('focused_independent');
+   if(task.repairContext?.activeRepair?.repair)routes.push('focused_independent');
   }
  }
  if(!task.input.humanBlueprintReview||task.stage!=='blueprint')return {routes};
@@ -161,7 +161,7 @@ export function blockedProductionDecision(task:ProductionTask,contentRepairsRema
   &&error.includes(`(read_clipmentor_source_video: ${savedSourceReceiptUnavailable}).`)){
   routes.push('approved_source_receipt');return {routes};
  }
- if(error.startsWith('Error: 已用完自动返修额度')&&task.repairContext?.revision===task.projectRevision){if(canRepair)routes.push('focused_structure');return {routes};}
+ if(error.startsWith('Error: 已用完自动返修额度')&&task.repairContext?.diagnostics?.revision===task.projectRevision){if(canRepair)routes.push('focused_structure');return {routes};}
  // Historical message decoding lives here; it selects inspection, not authority.
  const failedObservation=error.includes('observe_clipmentor_source_video: Source observation failed; read the saved receipt, do not retry');
  const gatewayObservationUnavailable=!task.sourceObservationUnavailableOperation&&error.includes('observe_clipmentor_source_video: source_observation_failed_or_unknown');

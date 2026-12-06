@@ -9,7 +9,7 @@ export function candidateTeachingReview(task:ProductionTask,revision:string){
   if(task.projectRevision!==revision||task.completed.blueprint?.artifact.revision!==revision)return;
   const published=task.completed.blueprint.artifact;
   const publishedDigest=published.authorSelfCheck?published.teaching_baseline_digest:undefined;
-  const pendingDigest=task.repairContext?.revision===revision?task.repairContext.teaching_baseline_digest:undefined;
+  const pendingDigest=task.repairContext?.diagnostics?.revision===revision?task.repairContext.diagnostics?.teaching_baseline_digest:undefined;
   const epoch=`copy_review:${task.feedbackUsed?'feedback':'initial'}:${task.repairs}:teaching-baseline:`;
   const matches=Object.entries(task.effects).flatMap(([key,effect])=>{
     if(!key.startsWith('copy_review:')||effect.kind!=='model')return [];
@@ -19,7 +19,7 @@ export function candidateTeachingReview(task:ProductionTask,revision:string){
       return result?.digest&&result.runId===effect.operationId&&key.endsWith(':teaching-baseline:'+result.digest)
         &&(!result.visualBinding||result.visualBinding.revision===revision)
         ?[{...locator,digest:result.digest,current:key.startsWith(epoch)
-          &&(result.visualBinding?.revision===revision||task.repairContext?.revision===revision),completed:true}]:[];
+          &&(result.visualBinding?.revision===revision||task.repairContext?.diagnostics?.revision===revision),completed:true}]:[];
     }
     if(!key.startsWith(epoch))return [];
     const submission=effect.submission as {narrationSubject?:string;visualBinding?:{revision?:string;baselineDigest?:string;frames?:unknown[]}}|undefined;
@@ -108,7 +108,7 @@ export function humanGroupReviewDisposition(input:GroupInput):GroupReviewDisposi
 export function currentGroupReviewDisposition(task:ProductionTask,revision:string,unitId:string,lineIds:readonly string[],
  receipt=candidateTeachingReview(task,revision),doc?:ProjectDoc):GroupReviewDisposition {
  const artifact=task.completed.blueprint?.artifact;
- const feedback=task.repairContext?.revision===revision?task.repairContext:undefined;
+ const feedback=task.repairContext?.diagnostics?.revision===revision?task.repairContext?.diagnostics:undefined;
  return humanGroupReviewDisposition({unitId,lineIds,review:receipt?.judgment,frameEvidence:receipt?.frames,
    visualOnly:visualOnlyTeachingUnit(doc?.clipMentorAnalysis?.source_breakdown?.units.find(unit=>unit.unit_id===unitId)),
    pendingPicture:artifact?.revision===revision&&array(artifact.blueprint_picture_review_pending).includes(unitId),

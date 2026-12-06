@@ -406,12 +406,12 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
         ...(independentReview?{independentReview:independentReview.operationId}:{}),
         groupReview:currentTask&&usesGroupReviewDisposition(currentTask)||undefined,
         reviewReady:!!independentReview?.judgment, pendingPictures:artifact?.blueprint_picture_review_pending,
-        selfCheckIssues:currentTask?.status==='blocked'&&currentTask.repairContext?.revision===revision
-          ?currentTask.repairContext.author_self_check:undefined,notice,
+        selfCheckIssues:currentTask?.status==='blocked'&&currentTask.repairContext?.diagnostics?.revision===revision
+          ?currentTask.repairContext.diagnostics?.author_self_check:undefined,notice,
         siblingProjectId:siblingEntry?.projectId,siblingRevision:sibling?.revision,siblingMissing:!!siblingEntry&&!sibling});
       // Saving review notes does not change what the reviewer saw.
       const identity=digestValue({artifactIdentity,feedback:currentTask?.blueprintFeedback,feedbackRepair:currentTask?.blueprintFeedbackRepair,
-        feedbackUnits:currentTask?.blueprintFeedbackUnitIds,pending:currentTask?.repairContext?.pending_blueprint_feedback,
+        feedbackUnits:currentTask?.blueprintFeedbackUnitIds,pending:currentTask?.repairContext?.activeRepair?.pending_blueprint_feedback,
         feedbackEpoch:currentTask?.blueprintFeedbackEpoch});
       return {identity,artifactIdentity,siblingEntry,sibling,siblingRevision:sibling?.revision,narrationDecisions,independentReview,notice};
     };
@@ -794,7 +794,7 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
         :undefined;
       const canConfirmBlueprint=!operatorPause&&!productionHold&&!pendingEdit&&!!blueprintRevision&&endings.length===2&&previewReviewAvailable&&task?.status==='awaiting_blueprint'&&task.stage==='copy_review'
         &&blueprintRevision===task.projectRevision&&!!task.input.panelDelivery&&!task.input.panelDelivery.audience
-        &&!task.blueprintApproval&&!task.repairContext?.pending_blueprint_feedback&&!running
+        &&!task.blueprintApproval&&!task.repairContext?.activeRepair?.pending_blueprint_feedback&&!running
         &&panelBlueprintProductionAvailable(task,blueprintRevision,panelBlueprintRequirementsDigest(policy))
         &&!needsSourceRequirementsMaintenance(task);
       if(canConfirmBlueprint&&task&&draft&&!task.blueprintRequests?.final){
@@ -829,7 +829,7 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
           :atLimit?'limit':'maintenance'
         :undefined;
       const blueprintMessage=operatorPause?blueprintNotices.paused:subject?.notice??productionHold??(!blueprintRevision||canConfirmBlueprint||!dualBlueprint&&canApproveBlueprint?undefined
-        :task?.repairContext?.pending_blueprint_feedback?(running||queued?blueprintNotices.saved:blueprintNotices.paused)
+        :task?.repairContext?.activeRepair?.pending_blueprint_feedback?(running||queued?blueprintNotices.saved:blueprintNotices.paused)
         :atLimit?blueprintNotices.checkStopped
         :dualBlueprint&&!canConfirmBlueprint&&!!task&&task.attempts.model>=task.input.budget.model?blueprintNotices.checkStopped
         :!previewReviewAvailable?blueprintNotices.service
@@ -1149,7 +1149,7 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
             next.projectRevision=saved.revision;next.stage='copy_review';next.status='queued';
             next.repairs++;delete next.error;delete next.completed.copy_review;delete decisions.change;decisions.staged={...pending,reviewSubmitted:true};
             const arbitration=existing.repairContext?.history?.teaching_main_arbitration;
-            next.repairContext={revision:saved.revision,teaching_repair_scope:pending.scope,
+            next.repairContext={diagnostics:{revision:saved.revision},activeRepair:{teaching_repair_scope:pending.scope},
               ...(arbitration?{history:{teaching_main_arbitration:arbitration}}:{})};
             const binding=existing.completed.blueprint?.artifact.teaching_main_point;
             const selectionDigest=existing.completed.blueprint?.artifact.teaching_baseline_digest;
@@ -1211,7 +1211,7 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
             throw new PanelReviewIssue('content',reviewMessages.groupCorrection);
           if ((!draftFeedback&&!productionConfirmation&&(existing.status !== 'awaiting_blueprint'||body.revision !== existing.projectRevision)) || body.revision !== saved.revision) throw new Error('蓝图版本已变化，请重新打开审片板');
           const actionPolicy=await readRequirements();
-          if(!draftChecked(existing,saved.revision,actionPolicy)||productionConfirmation&&existing.repairContext?.pending_blueprint_feedback)
+          if(!draftChecked(existing,saved.revision,actionPolicy)||productionConfirmation&&existing.repairContext?.activeRepair?.pending_blueprint_feedback)
             throw Error('蓝图尚未完成教学自检');
           const subject=await boardSubject(saved.revision,existing,actionPolicy);
           const presentation=boardPresentation(saved.doc);

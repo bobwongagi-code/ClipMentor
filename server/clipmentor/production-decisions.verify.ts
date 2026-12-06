@@ -1,3 +1,4 @@
+import {readProductionRepairContext} from './production-repair-state';
 import assert from 'node:assert/strict';
 import {mkdtemp,rm} from 'node:fs/promises';
 import {join} from 'node:path';
@@ -15,12 +16,12 @@ assert.deepEqual(routes(picture),['picture_capacity']);picture.attempts.review=3
 const fallback=fresh();fallback.stage='copy_review';fallback.error='Error: 蓝图返修未改变送审内容';fallback.blueprintApproval={sourceProjectId:'parent',sourceTaskId:'parent',sourceRevision:'r',digest:'d',requirementsDigest:'r',confirmedAt:1};
 assert.deepEqual(routes(fallback),['review_source_observation','visual_review_contract','continuation_brief'],'ordered candidates retain fallback after IO inspection fails');
 fallback.attempts.observation=2;assert.deepEqual(routes(fallback),['visual_review_contract','continuation_brief']);fallback.attempts.review=3;assert.deepEqual(routes(fallback),['continuation_brief']);fallback.attempts.model=10;assert.deepEqual(routes(fallback),[]);
-const focused=fresh();focused.stage='copy_review';focused.error='Error: 已用完自动返修额度';focused.repairContext={revision:'current',author_self_check:[{id:'S2',status:'fix'}],repair:{status:'bound'}};
-assert.deepEqual(routes(focused),['source_evidence_import','focused_independent']);focused.sourceEvidenceRecoveryOperation='saved';assert.deepEqual(routes(focused),['focused_author','focused_independent']);focused.repairContext.revision='stale';assert.deepEqual(routes(focused),[]);
-const structural=fresh();structural.error='Error: 已用完自动返修额度';structural.repairContext={revision:'current'};assert.deepEqual(routes(structural),['focused_structure'],'missing issue must not fall through to an unrelated checkpoint recovery');
+const focused=fresh();focused.stage='copy_review';focused.error='Error: 已用完自动返修额度';focused.repairContext=readProductionRepairContext({revision:'current',author_self_check:[{id:'S2',status:'fix'}],repair:{status:'bound'}});
+assert.deepEqual(routes(focused),['source_evidence_import','focused_independent']);focused.sourceEvidenceRecoveryOperation='saved';assert.deepEqual(routes(focused),['focused_author','focused_independent']);focused.repairContext.diagnostics.revision='stale';assert.deepEqual(routes(focused),[]);
+const structural=fresh();structural.error='Error: 已用完自动返修额度';structural.repairContext=readProductionRepairContext({revision:'current'});assert.deepEqual(routes(structural),['focused_structure'],'missing issue must not fall through to an unrelated checkpoint recovery');
 assert.deepEqual(routes({...picture,attempts:fresh().attempts},0),[]);
 assert.deepEqual(routes({...fallback,attempts:fresh().attempts},0),['continuation_brief']);
-assert.deepEqual(routes({...focused,repairContext:{revision:'current',repair:{status:'bound'}}},0),[]);
+assert.deepEqual(routes({...focused,repairContext:readProductionRepairContext({revision:'current',repair:{status:'bound'}})},0),[]);
 assert.deepEqual(routes(structural,0),[]);
 const checkpoint=fresh();checkpoint.error='Error: copy_scope_incomplete';const before=structuredClone(checkpoint);assert.deepEqual(routes(checkpoint),['author_checkpoint']);assert.deepEqual(checkpoint,before,'selection cannot mutate counters/authority');
 checkpoint.error='Error: picture_plan_revisits_mismatch';assert.deepEqual(routes(checkpoint,0),[]);assert.deepEqual(routes(checkpoint,1),['author_checkpoint']);checkpoint.error='Error: picture_plan_unknown';assert.deepEqual(routes(checkpoint),[]);
@@ -36,15 +37,15 @@ assert.deepEqual(routes(inheritedRead),['approved_source_receipt']);
 inheritedRead.approvedSourceReadRecovered=true;
 assert.deepEqual(routes(inheritedRead),[],'the same read failure cannot reopen a recovered checkpoint');
 for(const status of ['queued','running','cancelled','completed','awaiting_blueprint','awaiting_review'] as const){checkpoint.status=status;checkpoint.error='Error: copy_scope_incomplete';assert.deepEqual(routes(checkpoint),[]);}
-const author=fresh();author.repairContext={audio_picture_repair:{groups:[]},pending_review_repair:{status:'bound'},author_self_check:[]};
+const author=fresh();author.repairContext=readProductionRepairContext({audio_picture_repair:{groups:[]},pending_review_repair:{status:'bound'},author_self_check:[]});
 assert.deepEqual(productionAuthorDecision(author,false),{mode:'picture_capacity',pictureOnly:true,independent:true,selfCheck:true},'priority must not erase pending independent obligations');
 assert.deepEqual(productionAuthorDecision(author,false,true),{mode:'operator_revision',pictureOnly:false,independent:false,selfCheck:false},
  'a new operator instruction is not constrained to the previous repair plan');
-assert.equal(productionAuthorDecision(author,true).mode,'canvas_reflow');delete author.repairContext.audio_picture_repair;assert.equal(productionAuthorDecision(author,false).mode,'independent_review');delete author.repairContext.pending_review_repair;assert.equal(productionAuthorDecision(author,false).mode,'author_self_check');delete author.repairContext.author_self_check;assert.equal(productionAuthorDecision(author,false).mode,'ordinary');author.stage='edit';assert.equal(productionAuthorDecision(author,false).mode,'ordinary');
+assert.equal(productionAuthorDecision(author,true).mode,'canvas_reflow');delete author.repairContext.activeRepair.audio_picture_repair;assert.equal(productionAuthorDecision(author,false).mode,'independent_review');delete author.repairContext.activeRepair.pending_review_repair;assert.equal(productionAuthorDecision(author,false).mode,'author_self_check');delete author.repairContext.diagnostics;assert.equal(productionAuthorDecision(author,false).mode,'ordinary');author.stage='edit';assert.equal(productionAuthorDecision(author,false).mode,'ordinary');
 for(const status of ['reserved','failed','completed'] as const){const old={kind:'render' as const,operationId:'saved',status};for(const recovery of [false,true])assert.equal(productionEffectDecision(old,recovery,0).action,status==='completed'?'reuse':recovery?'recover':'stop');}
 assert.equal(productionEffectDecision(undefined,true,0).action,'stop');assert.equal(productionEffectDecision(undefined,false,1).action,'submit');
 const progress=fresh();assert.equal(productionRecoveryProgress(progress,{stage:'copy_review',repairs:0},['blueprint','copy_review']),false);progress.repairs++;assert.equal(productionRecoveryProgress(progress,{stage:'copy_review',repairs:0},['blueprint','copy_review']),true);
-const privateTask=fresh();privateTask.repairContext={secret:'PRIVATE_REASON'};privateTask.error='PRIVATE_ERROR';privateTask.effects.secret={kind:'review',operationId:'op',status:'completed',result:{secret:'PRIVATE_RESPONSE'}};
+const privateTask=fresh();privateTask.repairContext=readProductionRepairContext({secret:'PRIVATE_REASON'});privateTask.error='PRIVATE_ERROR';privateTask.effects.secret={kind:'review',operationId:'op',status:'completed',result:{secret:'PRIVATE_RESPONSE'}};
 const event=productionDecisionEvent(privateTask,{scope:'effect',action:'reuse',reason:'effect_result_saved',effectKey:'PRIVATE_KEY',operationId:'op',extra:'PRIVATE_EXTRA'} as never);
 const serialized=JSON.stringify(event);assert(!serialized.includes('PRIVATE'));assert(!serialized.includes('private briefing'));assert.equal(event.operationId,'op');assert.equal(event.effectKeySha256?.length,64);privateTask.attempts.model++;assert.equal(event.attempts.model,0);
 // Two variants keep one original confirmation even after independent revisions.

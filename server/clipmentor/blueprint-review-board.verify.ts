@@ -1,3 +1,4 @@
+import {readProductionRepairContext} from './production-repair-state';
 import assert from 'node:assert/strict';
 import {readFile,writeFile,mkdtemp,mkdir,rm,readdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';import {join} from 'node:path';import {createHash,webcrypto} from 'node:crypto';
@@ -1282,7 +1283,7 @@ try{
    assert.equal((await productionTaskStore.load(projectId,task.taskId)).productionChildren,undefined);
    task.completed.blueprint.artifact=structuredClone(pass);
    // A saved but unprocessed edit invalidates confirmation even at the same revision.
-   task.repairContext={pending_blueprint_feedback:{text:'核对本组卖点',revision:snapshot.revision}};
+   task.repairContext=readProductionRepairContext({pending_blueprint_feedback:{text:'核对本组卖点',revision:snapshot.revision}});
    await productionTaskStore.save(task);
    assert.equal((await status()).canConfirmBlueprint,false);
    assert.equal((await action('produce_versions',checked.boardIdentity,undefined,{scope:'whole_blueprint'})).status,409);
@@ -1310,7 +1311,7 @@ try{
    assert.deepEqual(await feedbackResponse.json(),{accepted:true,saved:true,dispatched:false,reason:'limit'});
    const savedFeedback=await productionTaskStore.load(projectId,task.taskId);
    assert.equal(savedFeedback.blueprintFeedback,feedbackText);
-   assert.deepEqual(savedFeedback.repairContext?.pending_blueprint_feedback,{text:feedbackText,revision:snapshot.revision});
+   assert.deepEqual(savedFeedback.repairContext?.activeRepair?.pending_blueprint_feedback,{text:feedbackText,revision:snapshot.revision});
    assert.equal(savedFeedback.productionChildren,undefined);
    assert.deepEqual(savedFeedback.attempts,originalAttempts);
    assert.equal(launched,0);

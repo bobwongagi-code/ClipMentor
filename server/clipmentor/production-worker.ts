@@ -1,4 +1,4 @@
-import {productionRepairRecord} from './production-repair-state';
+import {productionRepairRecord,readProductionRepairContext} from './production-repair-state';
 import {assertEditorLocks} from './production-editor-groups';
 import {pendingTeachingLine} from '../../src/clipmentor/teaching-line-binding';
 import {spokenTeachingView} from './source-viewer-lesson';
@@ -153,11 +153,11 @@ export function usesFirstCopyAuthor(task:ProductionTask,repairScope?:TeachingRep
   ||task.input.authorPicturePairing||task.feedbackUsed)return false;
  if(repairScope?.mainArbitration||repairScope?.groupPlayback)return true;
  if(repairScope?.stage==='blueprint')return repairScope.priorCopy
-  ?!!task.repairContext?.teaching_rebuild:repairScope.groups.every(group=>!group.draft);
+  ?!!task.repairContext?.activeRepair?.teaching_rebuild:repairScope.groups.every(group=>!group.draft);
  if(repairScope)return false;
  if(task.repairs===0)return true;
  // Correcting analysis before any group was written still leads to the first draft.
- if(!usesListenerBrief(task)||!task.repairContext?.teaching_baseline_issue||!analysis?.blueprint.length)return false;
+ if(!usesListenerBrief(task)||!task.repairContext?.diagnostics?.teaching_baseline_issue||!analysis?.blueprint.length)return false;
  return analysis.blueprint.every(unit=>{
   const review=(unit as {internal_review?:Record<string,unknown>}).internal_review;
   return !review?.current_script_candidate&&!review?.current_picture_plan;
@@ -922,12 +922,12 @@ export function productionAuthorToolExecutor({
      next_step:'在 record.plan.phases 给出非空的原声与逐句讲解阶段。使用 mode、source_range_seconds、picture；讲解另加 line_id。保留同组现行稿件和已登记的原片回看。'};
   }
   if(pictureOnlyRepair&&name==='revise_clipmentor_analysis'){
-   const groups=(task.repairContext!.audio_picture_repair as {groups:Array<{unit_id:string}>}).groups;
+   const groups=(task.repairContext!.activeRepair!.audio_picture_repair!).groups;
    const error=pictureRepairWriteError(editor.getDoc(),args,groups);
    if(error)return{error};
   }
   if(pictureOnlyRepair&&['observe_clipmentor_source','observe_clipmentor_source_video','submit_voice'].includes(name))return{error:'picture_repair_reuses_existing_evidence_and_audio'};
-  const scope=task.repairContext?.teaching_repair_scope as TeachingRepairScope|undefined;
+  const scope=task.repairContext?.activeRepair?.teaching_repair_scope;
   if(!productionStageToolAllowed(task.stage,name,!!(scope?.groupPlayback||scope?.mainArbitration))||(!sourceObservationAllowed&&name==='observe_clipmentor_source_video'))
    throw new Error(`production_execution_role_forbids:${name}`);
   if(task.stage==='blueprint'&&task.blueprintApproval&&name==='read_clipmentor_source_video'
@@ -1020,10 +1020,10 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
  let generatedPartnerPicture:ReturnType<typeof panelPartnerPicture>;
  let generatedPartnerEvidence:ReturnType<typeof panelEndingEvidence>|undefined;
  let repairScope=panelDraft
-  ?task.repairContext?.teaching_repair_scope as TeachingRepairScope|undefined:undefined;
+  ?task.repairContext?.activeRepair?.teaching_repair_scope:undefined;
  const restructure=!!(repairScope?.groupPlayback||repairScope?.mainArbitration);
  const repairPublication=task.stage==='blueprint'?pendingBlueprintRepairPublication(task):undefined;
- const savedNarrationFindings=task.repairContext?.narration_repair_findings;
+ const savedNarrationFindings=task.repairContext?.activeRepair?.narration_repair_findings;
  if(panelDraft&&task.stage==='blueprint'&&Array.isArray(savedNarrationFindings)
   &&savedNarrationFindings.some(finding=>!finding?.baseline_criterion))
    throw Error('teaching_final_narration_baseline_criterion_missing_in_saved_review');
@@ -1050,7 +1050,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
  const assertConfirmedTeaching=(doc:ProjectDoc)=>{
   if(approvedOutput&&(!frozenTeaching||confirmedTeachingDigest(doc)!==frozenTeaching))
    throw Error('production_confirmed_teaching_baseline_changed');
-  if(confirmedCreator&&!task.repairContext?.final_feedback&&digestValue(creatorSharedTeaching(doc))!==confirmedCreator)
+  if(confirmedCreator&&!task.repairContext?.activeRepair?.final_feedback&&digestValue(creatorSharedTeaching(doc))!==confirmedCreator)
    throw Error('production_confirmed_creator_narration_changed');
   assertLockedCopy?.(doc);
  };
@@ -1060,11 +1060,11 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
  let retainedReferenceTeaching:ReturnType<typeof retainedReferenceRepairTeaching>;
  let assertQualifiedWrite:((doc:ProjectDoc)=>void)|undefined;
  let assertLocalTeachingWrite:((doc:ProjectDoc)=>void)|undefined;
- const opinions=task.repairContext?.pending_blueprint_feedback?undefined:task.blueprintOpinions;
+ const opinions=task.repairContext?.activeRepair?.pending_blueprint_feedback?undefined:task.blueprintOpinions;
  let opinionStop:Error|undefined;
  const styleTeaching=()=>!!task.input.panelDelivery&&!reflowBaseline
-  &&!task.sharedProduction?.prepared&&!task.repairContext?.final_feedback;
- const editor=await openHeadlessEditor({creatorStoryboardDraft:task.stage==='blueprint'&&!!task.input.panelDelivery,projectId:task.projectId,runId:task.taskId,origin:task.input.author.origin,review:task.input.reviewer,reviewBackend:task.input.reviewerBackend,retryGateway:task.input.humanBlueprintReview,voice:task.input.voice,signal:stage.signal,finalFeedback:task.repairContext?.final_feedback as Record<string,unknown>|undefined,
+  &&!task.sharedProduction?.prepared&&!task.repairContext?.activeRepair?.final_feedback;
+ const editor=await openHeadlessEditor({creatorStoryboardDraft:task.stage==='blueprint'&&!!task.input.panelDelivery,projectId:task.projectId,runId:task.taskId,origin:task.input.author.origin,review:task.input.reviewer,reviewBackend:task.input.reviewerBackend,retryGateway:task.input.humanBlueprintReview,voice:task.input.voice,signal:stage.signal,finalFeedback:task.repairContext?.activeRepair?.final_feedback,
   ...(task.stage==='edit'&&task.input.panelDelivery?{projectForTimelinePreview:(doc:ProjectDoc)=>
    styleTeaching()?productionTeachingPresentation(doc,{apply:true}).doc:doc}:{}),
   ...(task.input.panelDelivery||opinions?{assertCanvas:(next:ProjectDoc)=>{
@@ -1123,7 +1123,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
     const check=await prepareProductionCopyReview(task,next,revisionOf(next),boundVisualCriteria(policy),
      productionOpeningComparison(task,policy,next),stage.signal);
     if(!('prepared' in check)){
-     const required=blueprintFindings(task.repairContext?.blueprint_structure_issue);
+     const required=blueprintFindings(task.repairContext?.diagnostics?.blueprint_structure_issue);
      const remaining=blueprintFindings(check.artifact.blueprint_structure_issue)
       .filter(issue=>required.some(original=>original.id===issue.id&&original.code===issue.code));
      if(remaining.length)throw Error('blueprint_stage_incomplete:'+JSON.stringify(remaining));
@@ -1422,7 +1422,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
   const openingComparison=productionOpeningComparison(task,policy,doc);
   const teachingBrief=productionTeachingBrief(task,policy,doc);
   const teachingBriefDigest=teachingBrief?await handoffDigest(teachingBrief):undefined;
-  const rebuild=panelDraft?task.repairContext?.teaching_rebuild as TeachingRebuild|undefined:undefined;
+  const rebuild=panelDraft?task.repairContext?.activeRepair?.teaching_rebuild:undefined;
   const baselineRequirements=productionAuthorCriteria(task,policy,doc);
   const baselinePolicyDigest=panelBlueprintRequirementsDigest(policy);
   if(repairScope&&repairScope.requirements!==baselinePolicyDigest)throw Error(unlocatedTeachingRepair);
@@ -1462,7 +1462,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
     teaching_baseline_issue:issue,...(nextRebuild?{teaching_rebuild:nextRebuild}:{})},repair:'analysis' as const});
    const repairGaps=(gaps:string[])=>{
     const issue=[...new Set(gaps)].sort().join('；');
-    if(task.repairContext?.teaching_baseline_issue===issue)throw Error('teaching_baseline_repair_no_progress: '+issue);
+    if(task.repairContext?.diagnostics?.teaching_baseline_issue===issue)throw Error('teaching_baseline_repair_no_progress: '+issue);
     return repairBaseline(issue);
    };
    if(a.source_breakdown&&usesListenerBrief(task)&&usesFirstCopyAuthor(task,repairScope,a)){
@@ -1519,7 +1519,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
        ...(group?[normalizeCopy(conclusion??'')]:[])]];
      })})
     :undefined;
-   const priorNarration=task.repairContext?.narration_repair_findings as NarrationReview;
+   const priorNarration=task.repairContext?.activeRepair?.narration_repair_findings;
    const priorNarrationDigest=rejectedNarrationDigest(priorNarration);
    const narrationScope=digestValue({purpose:source.purpose,evidence:source.evidenceBinding,requirements:baselinePolicyDigest,
     criteria:task.input.doneCriteria,brief:source.task,feedback:source.feedback});
@@ -1528,9 +1528,9 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
     narration_repair_findings:findings,teaching_baseline_issue:findings.map(answer=>answer.unit_id+' '+answer.reason).join('；'),
     instruction:'保留已成立的选题。按独立核验逐条把具体拍摄决定和买家多得到的判断依据写进现行口播，核对字幕和回看。',
    });
-   const sameNarrationScope=task.repairContext?.narration_repair_scope===narrationScope;
-   if(priorNarrationDigest&&task.repairContext?.narration_repair_digest===priorNarrationDigest
-    &&(sameNarrationScope||!task.repairContext.narration_repair_scope))
+   const sameNarrationScope=task.repairContext?.activeRepair?.narration_repair_scope===narrationScope;
+   if(priorNarrationDigest&&task.repairContext?.activeRepair?.narration_repair_digest===priorNarrationDigest
+    &&(sameNarrationScope||!task.repairContext.activeRepair?.narration_repair_scope))
     throw Error('teaching_final_narration_repair_no_progress: 现行口播未变');
    if(task.stage==='copy_review'&&task.input.panelDelivery?.blueprintQuality==='v1'){
     copyInput=await prepareProductionCopyReview(task,doc,editor.revision,criteria,openingComparison,stage.signal);
@@ -1746,7 +1746,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
   const authorDecision=productionAuthorDecision(task,!!reflowBaseline,operatorRevision);
   const {pictureOnly:pictureOnlyRepair,independent:repairingIndependent,selfCheck:fixingSelfCheck}=authorDecision;
   await recordProductionDecision(task,{scope:'author',action:'select',reason:authorDecision.mode});
-  const localizedFinal=task.repairContext?.final_feedback as {kind?:string;unit_ids?:string[];item_ids?:string[]}|undefined;
+  const localizedFinal=task.repairContext?.activeRepair?.final_feedback;
   const finalScope=task.stage==='blueprint'&&localizedFinal?.kind==='content'&&localizedFinal.unit_ids?.length
    ?'只修改终审意见所列教学组的口播、字幕和回看方案。保留原有选题、其他组、已审片头片尾和现有素材。若无法局部满足，报告缺口。'
    :task.stage==='edit'&&localizedFinal?.item_ids?.length
@@ -1764,7 +1764,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
    const readiness=await productionBlueprintReadiness(doc,task.input.voice);
    if(!readiness.ready)throw new Error(`production_edit_not_ready:${readiness.code}`);
    const fixed=reflowBaseline?{updates:[]}:frozenParameterEdits(doc);
-   const feedback=task.repairContext?.final_feedback as {kind?:string;item_ids?:string[]}|undefined;
+   const feedback=task.repairContext?.activeRepair?.final_feedback;
    if(feedback?.kind==='execution')fixed.updates=(fixed.updates as Array<Record<string,unknown>>).filter(e=>feedback.item_ids?.includes(String(e.itemId)));
    if((fixed.updates as unknown[]).length){const applied=await editor.execute('edit_item',fixed,'frozen-native-parameters') as Record<string,unknown>;if(applied.error)throw new Error(`frozen_native_parameters_conflict:${applied.error}`);}
   }
@@ -1785,7 +1785,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
     }
    }
   }
-  const recoveryTask=!editTargets&&!approvedOutput&&task.stage==='blueprint'&&!pictureOnlyRepair&&!task.sourceObservationUnavailableOperation?(task.repairContext?.source_observation_recovery
+  const recoveryTask=!editTargets&&!approvedOutput&&task.stage==='blueprint'&&!pictureOnlyRepair&&!task.sourceObservationUnavailableOperation?(task.repairContext?.activeRepair?.source_observation_recovery
    ??(!currentSourceOperation&&productionSourceObservationAllowed(task)?evidenceTask:undefined)):undefined;
   let recoveredSourceOperation:string|undefined=currentSourceOperation;
   if(recoveryTask){
@@ -1893,7 +1893,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
    ...(pictureOnlyRepair?{measuredExecution:await currentExecutionPreparation(doc,task.input.voice)}:{}),
    ...(fixingSelfCheck?{deliveryContract:'先修复无效旧 delivery_sections：用 set_picture_plan 保存该组的新计划，去掉未成功登记的旧无效段，并保留其口播及历史。之后可用 save_clipmentor_source_frame 保存当前原片中已经核实的商品帧供片头或片尾使用，不能把视频 ID 和秒数塞入图片字段。最终用 set_copy_candidate 同时移出正文的交付句、保留其原文并绑定 plan.delivery_sections。每项是 {section_id,kind:performance_opening 或 creator_invitation,line:{line_id,narration_ms,caption_lines,meaning_zh,labels},evidence_ids:[实际业务事实ID],picture:{asset_id,src,sha256,description},voice:{provider,voiceId,speed:1}}。业务事实必须真实且 source_ids 含实际图片 ID，可登记用户已确认的限制与用途，不能把画面推断写成用户事实。没有销量归属就只做学习过渡。'}:{}),
    ...(fixingSelfCheck?{phaseSelectionContract:'在 phases 安排原声和回看，宿主会把计划投影到回看登记。同一句要用多个镜头时可接连写同一 line_id 的解释阶段。更窄的实际选材可在对应阶段写 context_source_ranges:[{segment_id,source_range_seconds:[开始,结束],purpose}]，只能引用登记的同组真实段落。逐句 source_seconds 覆盖所选子窗但不意味着播间隙。不要只把子窗写在 picture 散文里。若两句任务不同，分别写自己的选材和短标。caption_lines 拆成同文的短意群，每项一张卡，并明确分页约定。若计划用关系卡，登记要上屏的确切短标文案；没有依据的绝对说法收窄。'}:{}),
-   ...(task.repairContext?.source_evidence_import?{evidenceRepair:'已从有效原片回执按现行段落登记 source-av 证据。先读 evidence 和 source_breakdown；给确有原话的 original_claim 补准确的中文意思 meaning_zh，引用现有证据，不伪造 transcript 或人工听审。逐句对照同组已登记原话和动作，无法证实的色号、动作完成或购买邀请改成有依据的说法；无法确认的保留未知。同步实际逐句画面范围与原片拆解、画面阶段、字幕分卡。保留已登记片头片尾及实际图片。'}:{}),
+   ...(task.repairContext?.activeRepair?.source_evidence_import?{evidenceRepair:'已从有效原片回执按现行段落登记 source-av 证据。先读 evidence 和 source_breakdown；给确有原话的 original_claim 补准确的中文意思 meaning_zh，引用现有证据，不伪造 transcript 或人工听审。逐句对照同组已登记原话和动作，无法证实的色号、动作完成或购买邀请改成有依据的说法；无法确认的保留未知。同步实际逐句画面范围与原片拆解、画面阶段、字幕分卡。保留已登记片头片尾及实际图片。'}:{}),
    ...(repairTargets.length?{repairTargets,instruction:'只处理列出的单元。片头过渡和达人行动邀请归 plan.delivery_sections，用真实素材和业务证据绑定；正文只放教学句。无法确认销量归属时省略数字。回看可以在本组现有证据内选更窄的窗。证据确实不够时再补证。保存后回读，确认列出的缺口实际消失。'}:{}),
    ...(priorSourceOperation?{sourceObservation:{operationId:priorSourceOperation,instruction:'读已保存回执，按原片时间核实原话和动作。回执对应旧稿，只可用作同一原片的证据，不能证明现行蓝图或剪辑已通过。'}}:{}),
    ...(recoveredSourceOperation?{sourceObservation:{operationId:recoveredSourceOperation,instruction:'已完成修正后的连续原片观察。用 read_clipmentor_source_video 读取这份回执，核对现有五组；只按证据修正，不重写全部稿件。'}}:{})};
@@ -2138,7 +2138,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
        if(result&&typeof result==='object'&&'saved' in result&&result.saved===true){
         recordSavedPictureSelections(id,args,result);
         edits.push(prepared.change);
-        task.repairContext={...task.repairContext,teaching_edit:{baseRevision:editBase,revision:editor.revision,changes:edits}};
+        task.repairContext=readProductionRepairContext({...task.repairContext&&productionRepairRecord(task.repairContext),teaching_edit:{baseRevision:editBase,revision:editor.revision,changes:edits}});
         return {...result,change:prepared.change};
        }
        return result;
@@ -2280,7 +2280,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
     return {artifact:{revision:editor.revision,runId:run.id,execution_validation_error:diagnostic,
      instruction:'上轮草稿未发布。先读现存工程，再针对实际摆放校验指出的差异完成本轮。保留已审计划、稿件或音频。整张已审片尾卡须原样完整显示，按实际组合帧自查。宿主验证并保存后才导出。'},repair:'edit'};
    }
-   assertSharedProduction(task,next);assertLocalFeedbackPreservation(beforeExecution!,next,task.repairContext?.final_feedback as Record<string,unknown>|undefined);
+   assertSharedProduction(task,next);assertLocalFeedbackPreservation(beforeExecution!,next,task.repairContext?.activeRepair?.final_feedback);
    editArtifact={revision:revisionOf(next),analysisRevision:analysis.revision,runId:run.id,
     blueprintReadiness:await productionBlueprintReadiness(next,task.input.voice),executionReport,semantic_quality:'not_certified_by_structure',
     ...(presentation.units.length?{teachingPresentation:presentation.units}:{})};
@@ -2305,7 +2305,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
    ...(selectedMainPoint&&selectedMainOperation?{teaching_main_point:{pointId:selectedMainPoint,operationId:selectedMainOperation}}:{}),
    semantic_quality:'not_certified_by_structure'}};
  }catch(error){
-  if(attemptedAuthorPictures)task.repairContext={...task.repairContext,...attemptedAuthorPictures};
+  if(attemptedAuthorPictures)task.repairContext=readProductionRepairContext({...task.repairContext&&productionRepairRecord(task.repairContext),...attemptedAuthorPictures});
   // A later failure leaves earlier tool commits intact. Keep the draft pointer
   // only when it started current and disk still holds this editor's revision.
   if((task.stage==='audio'||task.stage==='edit'||panelDraft&&task.stage==='blueprint')
@@ -2326,7 +2326,7 @@ export function executionMappingDiagnostic(error:unknown):string|undefined{
 /** A host-recorded recovery may READ one exact legacy snapshot. Every write and
  * render still uses the normal portrait guard; this is not a format exemption. */
 export function isBoundCanvasReflow(task:ProductionTask,doc:ProjectDoc):boolean{
- const recovery=task.repairContext?.canvas_reflow as Record<string,unknown>|undefined;
+ const recovery=task.repairContext?.activeRepair?.canvas_reflow;
  return task.stage==='edit'&&!!task.input.panelDelivery&&!!recovery
   &&recovery.project_revision===task.projectRevision&&recovery.project_digest===digestValue(doc)
   &&recovery.target_width===720&&recovery.target_height===1280;
@@ -2407,7 +2407,7 @@ export async function productionAuthorTaskData(task:ProductionTask,doc:ProjectDo
    &&!doc.clipMentorAnalysis?.source_breakdown&&!doc.clipMentorAnalysis?.points.length&&!doc.clipMentorAnalysis?.blueprint.length
    ?{analysisRegistration:'先登记原片证据。首次用 set_source_breakdown 一次提交 segments、points、units，代码会生成教学发现和蓝图的兼容索引。append 只登记商品、原片证据和听写。teaching_basis.evidence_ids 选本点原片证据编号。teaching_basis.exemplar 填原则 ID，creator_quality.analogy.entry 填范例卡 ID。'}:{}),
   ...(task.input.panelDelivery&&(task.stage==='blueprint'||task.stage==='edit'&&!task.sharedProduction?.prepared
-   &&!task.repairContext?.final_feedback&&!isBoundCanvasReflow(task,doc))?{teachingPhasePalette:{original:stageCuePalette(undefined,'original'),explanation:stageCuePalette(undefined,'explanation')},teachingPresentation:task.stage==='blueprint'
+   &&!task.repairContext?.activeRepair?.final_feedback&&!isBoundCanvasReflow(task,doc))?{teachingPhasePalette:{original:stageCuePalette(undefined,'original'),explanation:stageCuePalette(undefined,'explanation')},teachingPresentation:task.stage==='blueprint'
    ?(phaseOwnedRevisits
     ?'证据窗保留为事实记录。示范压缩时在 phases 的 original 阶段写实际原声窗，由宿主同步。'
     :'证据窗保留为事实记录。需要压缩示范时用 original_playback:{mode:"selected_cuts",ranges,purpose} 登记实际原声选段，和 original 阶段保持一致。')
@@ -2427,13 +2427,13 @@ export async function productionAuthorTaskData(task:ProductionTask,doc:ProjectDo
      :'每组不超过两句。')+'实配时长、画面覆盖及可读性沿用成片复核。'
   }:{}),
   ...(task.input.panelDelivery?.creatorQuality==='v1'&&['analysis','blueprint'].includes(task.stage)?{
-   ...(listenerBrief&&(checked?.firstCopy||task.repairContext?.teaching_repair_scope)&&doc.clipMentorAnalysis?.source_breakdown?.creator_quality?.balance
+   ...(listenerBrief&&(checked?.firstCopy||task.repairContext?.activeRepair?.teaching_repair_scope)&&doc.clipMentorAnalysis?.source_breakdown?.creator_quality?.balance
     ?{filmEmphasis:doc.clipMentorAnalysis.source_breakdown.creator_quality.balance}:{}),
    ...(!listenerBrief?{creatorQuality:creatorAuthorInstruction(doc,creatorConfirmedDecisions(doc,task),relationships,creatorRubric,usesThreeTeachingLayers(spokenRule))}:{}),
-   creatorQualityFindings:task.repairContext?.creator_quality_findings,
+   creatorQualityFindings:task.repairContext?.diagnostics?.creator_quality_findings,
   }:{}),
-  ...(task.stage==='blueprint'&&task.repairContext?.narration_repair_findings?{narrationRepair:{
-   findings:task.repairContext.narration_repair_findings,
+  ...(task.stage==='blueprint'&&task.repairContext?.activeRepair?.narration_repair_findings?{narrationRepair:{
+   findings:task.repairContext.activeRepair?.narration_repair_findings,
    instruction:'对照现行口播和独立审核，逐项修正列出的口播及其同文字幕，核对当句回看是否仍匹配。保留已核选题、未点名的教学组和片头片尾。版本号、标题和短标的改动不能代替口播修订。'} }:{}),
   ...(['analysis','blueprint'].includes(task.stage)?{teachingPurpose,sourceClosing:sourceClosingPolicy(frozenTopics,doc)}:{}),
   ...(task.input.panelDelivery?.firstGlanceWriting&&['analysis','blueprint'].includes(task.stage)?{narrationBrief:{

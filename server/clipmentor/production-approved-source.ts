@@ -49,7 +49,7 @@ export async function recoverApprovedOutputSourceRead(task:ProductionTask){
  const prefix=`blueprint:${task.feedbackUsed?'feedback':'initial'}:${task.repairs}:author-`;
  const snapshot=await loadOfflineStoredProject(task.projectId);
  const attempts=Object.entries(task.effects).filter(([key,effect])=>key.startsWith(prefix)&&effect.kind==='model');
- if(!snapshot||!task.projectRevision||task.repairContext?.revision!==task.projectRevision
+ if(!snapshot||!task.projectRevision||task.repairContext?.diagnostics?.revision!==task.projectRevision
   ||task.completed.blueprint||task.approvedSourceReadRecovered
   ||!attempts.length||attempts.some(([,effect])=>effect.status!=='completed'))
   throw Error('approved_source_receipt_checkpoint_unverified');

@@ -1,3 +1,4 @@
+import {readProductionRepairContext} from './production-repair-state';
 import assert from 'node:assert/strict';
 import * as production from './production-task';
 import {bindBlueprintFeedbackSummary,blueprintFeedbackPoints,captureBlueprintFeedbackSummary} from './production-feedback';
@@ -30,7 +31,7 @@ const negativePreviewReceipt={result:{finish_reasons:['STOP'],issues:['group:tea
  },async()=>{recoveries++;},store);
  assert.deepEqual(visited,['copy_review']);
  assert.equal(saved.status,'blocked');
- assert.equal(saved.repairContext?.teaching_baseline_issue,'编辑原句仍需核对。');
+ assert.equal(saved.repairContext?.diagnostics?.teaching_baseline_issue,'编辑原句仍需核对。');
  assert.equal(recoveries,0);
 }
 for(const failure of ['repairable_picture','recoverable_transport'] as const){
@@ -49,7 +50,7 @@ for(const failure of ['repairable_picture','recoverable_transport'] as const){
  assert.equal(saved.status,'blocked');
  assert.equal(saved.repairs,0);
  assert.equal(saved.stage,'analysis');
- if(failure==='repairable_picture')assert.equal(saved.repairContext?.blueprint_structure_issue,issue);
+ if(failure==='repairable_picture')assert.equal(saved.repairContext?.diagnostics?.blueprint_structure_issue,issue);
 }
 for(const budget of [0,1]){
  const task=fresh();
@@ -69,7 +70,7 @@ for(const budget of [0,1]){
  assert.deepEqual(visited,budget?['copy_review','analysis']:['copy_review']);
  assert.equal(saved.repairs,budget);
  assert.deepEqual(saved.repairContext?.history?.teaching_main_arbitration,budget?arbitration:undefined);
- if(!budget)assert.equal(saved.repairContext?.teaching_repair_scope,undefined);
+ if(!budget)assert.equal(saved.repairContext?.activeRepair?.teaching_repair_scope,undefined);
 }
 console.log('production first-pass-only: a focused picture repair and a recoverable transport error both stop with no redispatch');
 for(const mode of ['new-export','saved-export','running-review'] as const){
@@ -114,7 +115,7 @@ for(const [issue,matchesPeer] of [['group:teaching:not_supported',true],['delive
  },store);
  assert.deepEqual(visited,['self_check']);
  assert.equal(task.completed.export?.artifact.renderId,'kept-render');
- assert.deepEqual(task.repairContext?.receipt,receipt);
+ assert.deepEqual(task.repairContext?.diagnostics?.receipt,receipt);
  assert.equal(task.repairs,0);
  assert.equal(task.attempts.render,0);
  assert.match(task.error??'',matchesPeer?/shared_body_requires_reconciliation/:/shared_ending_requires_local_repair/);
@@ -170,7 +171,7 @@ for(const [finish,issue,error] of [
  assert.equal(task.status,'blocked');
  assert.equal(task.stage,'self_check');
  assert.equal(saved.completed.export?.artifact.renderId,'kept-render');
- assert.deepEqual(saved.repairContext?.receipt,receipt);
+ assert.deepEqual(saved.repairContext?.diagnostics?.receipt,receipt);
  assert.equal(saved.error,'Error: '+error);
  assert.deepEqual(saved.attempts,{model:0,review:0,observation:0,tts:0,render:0});
 }
@@ -197,7 +198,7 @@ for(const mode of ['missing-evidence','same-finding','same-group-finding','inter
  assert.equal(edits,mode==='missing-evidence'?0:mode==='changed-finding'||mode==='intervening-edit-error'?2:1);
  if(mode!=='changed-finding'){
   assert.match(saved.error??'',mode==='missing-evidence'?/alignment_evidence_missing/:/alignment_no_progress/);
-  assert(saved.repairContext?.receipt,'latest independent receipt remains available on pause');
+  assert(saved.repairContext?.diagnostics?.receipt,'latest independent receipt remains available on pause');
  }
 }
 {
@@ -299,7 +300,7 @@ for(const committed of [false,true]){
 }
 const pending=fresh();pending.input.humanBlueprintReview=true;pending.status='blocked';pending.stage='copy_review';
 pending.error='old repair blocked';pending.completed.blueprint={at:1,artifact:{revision:'preceding-draft'}};
-pending.repairContext={pending_review_repair:{status:'bound'},pending_blueprint_feedback:{text:'old note',revision:'current-draft'}};
+pending.repairContext=readProductionRepairContext({pending_review_repair:{status:'bound'},pending_blueprint_feedback:{text:'old note',revision:'current-draft'}});
 const budgetBefore=structuredClone(pending.attempts);
 for(const [reviewedDigest,allowed,requirementsDigest,expected] of [['approved',true,'requirements','awaiting_review'],['changed',true,'requirements','awaiting_blueprint'],['approved',true,'new-requirements','awaiting_blueprint'],['approved',false,'requirements','blocked']] as const){
  const confirmed=fresh();confirmed.input.humanBlueprintReview=true;confirmed.stage='copy_review';confirmed.projectRevision='confirmed-r1';
@@ -312,7 +313,7 @@ for(const [reviewedDigest,allowed,requirementsDigest,expected] of [['approved',t
 assert.equal(await production.queueDraftBlueprintFeedback(pending,'current-draft','保留成绩钩子',store),'queued');
 assert.equal(pending.status,'queued');assert.equal(pending.stage,'blueprint');assert.equal(pending.projectRevision,'current-draft');
 assert.equal(pending.error,undefined);assert.equal(pending.blueprintApproval,undefined);
-assert.deepEqual(pending.repairContext?.pending_review_repair,{status:'bound'});
+assert.deepEqual(pending.repairContext?.activeRepair?.pending_review_repair,{status:'bound'});
 {
  const reviewed=fresh();
  reviewed.input.humanBlueprintReview=true;
@@ -322,7 +323,7 @@ assert.deepEqual(pending.repairContext?.pending_review_repair,{status:'bound'});
  reviewed.error='old blocked stage';
  reviewed.focusedBlueprintIssues=['old finding'];reviewed.focusedAuthorChecks=['S1'];
  reviewed.blueprintFeedbackSummary={sourceDigest:'old',points:['old summary']};
- reviewed.repairContext={pending_blueprint_feedback:{text:'old request',revision:'reviewed-draft'},teaching_rebuild:{},pending_review_repair:{status:'bound'}};
+ reviewed.repairContext=readProductionRepairContext({pending_blueprint_feedback:{text:'old request',revision:'reviewed-draft'},teaching_rebuild:{},pending_review_repair:{status:'bound'}});
  const expiredReview=structuredClone(reviewed);
  expiredReview.createdAt=Date.now()-expiredReview.input.budget.maxElapsedMs;
  await assert.rejects(production.resolveHumanBlueprint(expiredReview,'reviewed-draft','reviewed-draft','只改字幕',store),/资源上限/);
@@ -334,7 +335,7 @@ assert.deepEqual(pending.repairContext?.pending_review_repair,{status:'bound'});
  assert.equal(reviewed.focusedBlueprintIssues,undefined);
  assert.equal(reviewed.focusedAuthorChecks,undefined);
  assert.equal(reviewed.blueprintFeedbackSummary,undefined);
- assert.deepEqual(saved.repairContext,{pending_review_repair:{status:'bound'}});
+ assert.deepEqual(saved.repairContext,{activeRepair:{pending_review_repair:{status:'bound'}}});
  assert.deepEqual(saved.completed,{});
  assert.equal(saved.repairs,1);
 }
@@ -426,7 +427,7 @@ assert(captureBlueprintFeedbackSummary(spoken,rawSpoken,'Done. <feedback_summary
 spoken.blueprintFeedback='新的修改意见'.repeat(30);
 assert.deepEqual(blueprintFeedbackPoints(spoken),[],'a summary for another raw-feedback digest must disappear');
 
-assert.equal(pending.repairContext?.pending_blueprint_feedback,undefined);
+assert.equal(pending.repairContext?.activeRepair?.pending_blueprint_feedback,undefined);
 assert.equal(pending.blueprintFeedback,'保留成绩钩子');
 assert.deepEqual(pending.attempts,budgetBefore);assert.deepEqual(pending.completed,{});
 const changedAfterReview=fresh();changedAfterReview.input.humanBlueprintReview=true;
@@ -440,7 +441,7 @@ const expiredDraft=fresh();expiredDraft.input.humanBlueprintReview=true;expiredD
 expiredDraft.createdAt-=expiredDraft.input.budget.maxElapsedMs+100;
 assert.equal(await production.queueDraftBlueprintFeedback(expiredDraft,'current-draft','过期时只保留原话',store),'limit');
 assert.equal(expiredDraft.status,'blocked');assert.equal(expiredDraft.repairs,0);
-assert.deepEqual(expiredDraft.repairContext?.pending_blueprint_feedback,{text:'过期时只保留原话',revision:'current-draft'});
+assert.deepEqual(expiredDraft.repairContext?.activeRepair?.pending_blueprint_feedback,{text:'过期时只保留原话',revision:'current-draft'});
 validateProductionInput(input);assert.throws(()=>validateProductionInput({...input,budget:{...input.budget,model:-1}}));
 let calls:string[]=[];const task=fresh();
 await advanceProductionTask(task,async(t,c)=>{calls.push(t.stage);await c.effect('model',t.stage,async()=>({value:1}));return {artifact:{saved:true}};},store);
@@ -531,11 +532,11 @@ const persistenceFailure=fresh();let forbiddenPaid=0;
 await advanceProductionTask(persistenceFailure,async(_t,c)=>{await c.effect('review','x',async()=>{forbiddenPaid++;return {};});return {artifact:{saved:true}};},{...store,async save(){throw Error('Injected checkpoint quota');}});assert.equal(forbiddenPaid,0);assert.equal(persistenceFailure.status,'blocked');assert.match(persistenceFailure.error!,/checkpoint_write_failed/);
 console.log('production-task: all stages, saved resume, spent/zero/deadline budgets, bounded repair, one feedback and explicit language acceptance passed; zero provider calls');
 
-const localRepair=fresh();localRepair.stage='self_check';localRepair.repairContext={final_feedback:{kind:'execution',item_ids:['frozen-item'],preview:{timelineId:'frozen-timeline'}}};
+const localRepair=fresh();localRepair.stage='self_check';localRepair.repairContext=readProductionRepairContext({final_feedback:{kind:'execution',item_ids:['frozen-item'],preview:{timelineId:'frozen-timeline'}}});
 let localFailed=false,scopeSeen=false;
 await advanceProductionTask(localRepair,async t=>{
  if(t.stage==='self_check'&&!localFailed){localFailed=true;return{artifact:{receipt:negativePreviewReceipt},repair:'edit'};}
- if(t.stage==='edit'){assert.deepEqual((t.repairContext!.final_feedback as {item_ids:string[]}).item_ids,['frozen-item']);scopeSeen=true;}
+ if(t.stage==='edit'){assert.deepEqual((t.repairContext!.activeRepair?.final_feedback as {item_ids:string[]}).item_ids,['frozen-item']);scopeSeen=true;}
  return{artifact:{saved:true}};
 },store);
 assert.equal(localRepair.status,'awaiting_review');assert(scopeSeen,'an automatic preview repair cannot discard final-feedback scope');
@@ -587,7 +588,7 @@ assert.match(missingReceipt.error??'',/verified_receipts_missing/);
 const noBudget=fresh();noBudget.input.humanBlueprintReview=true;noBudget.input.budget.maxRepairs=0;
 await advanceProductionTask(noBudget,fixtureWorker,store);
 assert.equal(noBudget.status,'blocked');
-assert.deepEqual(noBudget.repairContext?.author_self_check,[{id:'S1',status:'fix'}]);
+assert.deepEqual(noBudget.repairContext?.diagnostics?.author_self_check,[{id:'S1',status:'fix'}]);
 console.log('interactive production: bounded repairs, receipt gate, stale rejection, human feedback, and no duplicated review verified');
 
 const {recoverProductionGateway}=await import('./production-recovery');
@@ -759,7 +760,7 @@ assert.equal(remainingContentRepairs(separate),0,'a real content return still co
 const old=fresh();
 old.status='blocked';old.stage='blueprint';old.sequence=1;old.error='Error: copy_scope_incomplete';
 const recovered={...old,status:'running' as const,sequence:2,repairs:1,projectRevision:'bound',
- repairContext:{blueprint_structure_issue:'copy_scope_incomplete'}};
+ repairContext:readProductionRepairContext({blueprint_structure_issue:'copy_scope_incomplete'})};
 assert.deepEqual(legacyTechnicalRecoveryEpochs([recovered,old],recovered),[1]);
 const zeroMigrated={...recovered,attempts:{...recovered.attempts,preview_review:0}};
 assert.deepEqual(legacyTechnicalRecoveryEpochs([old,zeroMigrated],zeroMigrated),[1]);

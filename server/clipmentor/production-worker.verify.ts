@@ -1,3 +1,4 @@
+import {readProductionRepairContext} from './production-repair-state';
 import './native-execution.verify';
 import './production-format.verify';
 import './production-source-evidence.verify';
@@ -270,7 +271,7 @@ await verifyProductionRepairCycle();
    assert.equal(paused.stage,'copy_review');
    assert.equal(paused.repairs,0);
    assert.equal(paused.repairContext?.history?.teaching_playback_replan,undefined);
-   assert.equal(paused.repairContext?.teaching_repair_scope,undefined);
+   assert.equal(paused.repairContext?.activeRepair?.teaching_repair_scope,undefined);
    const marker=(await pendingBlueprintPause(paused))!;
    paused.operatorPauseAcknowledged=marker.id;
    paused.status='queued';
@@ -355,7 +356,7 @@ await verifyProductionRepairCycle();
     outputDigest:digestValue(updated),analysis:updated.clipMentorAnalysis!,artifact};
    Object.assign(checkpoint,{stage:'blueprint',repairs:1,projectRevision:baseRevision,
     completed:{analysis:{at:checkpoint.createdAt,artifact:{revision:interruption==='followup'?revisionOf(doc):baseRevision}}},
-    repairContext:{teaching_repair_scope:frozen},
+    repairContext:readProductionRepairContext({teaching_repair_scope:frozen}),
     ...(interruption==='before-save'||pausedAfterAuthor?{}:{blueprintRepairPublication:publication})});
    await productionTaskStore.save(checkpoint);
    if(interruption==='before-save'||pausedAfterAuthor){
@@ -448,7 +449,7 @@ await verifyProductionRepairCycle();
  assert.equal(usesFirstCopyAuthor({...task,repairs:2},existingCopy),false);
  assert.equal(usesFirstCopyAuthor({...task,repairs:2},{...preselection,stage:'copy_review'}),false);
  const rebuiltSelection={...existingCopy,priorCopy:{operationId:'prior-copy'}} as typeof preselection;
- const rebuilding={...task,repairs:3,repairContext:{teaching_rebuild:{affected:[{unitId:'U01',pointIds:['P1']}]}}};
+ const rebuilding={...task,repairs:3,repairContext:readProductionRepairContext({teaching_rebuild:{affected:[{unitId:'U01',pointIds:['P1']}]}})};
  assert.equal(usesFirstCopyAuthor(rebuilding,rebuiltSelection),true,'rewrite from a reapproved selection uses the numbered writer');
  assert.equal(usesFirstCopyAuthor(rebuilding,{...rebuiltSelection,stage:'copy_review'}),false,'scope of a copy edit does not become a full rewrite');
  assert.equal(usesFirstCopyAuthor({...task,feedbackUsed:1},preselection),false);
@@ -670,8 +671,8 @@ await verifyRegisteredRecruitmentPoster();
 {
  const guide='S1 no-op recovery fixture';
  const run=await checkProductionAuthorBlueprint(task,selfCheckStage,checkDoc,preparedCheck,guide,[]);
- const newRevision={...task,projectRevision:'changed-unrelated-project-metadata',repairContext:{
-  blueprint_digest:run.digest,author_self_check_source_digest:run.sourceDigest}};
+ const newRevision={...task,projectRevision:'changed-unrelated-project-metadata',repairContext:readProductionRepairContext({
+  blueprint_digest:run.digest,author_self_check_source_digest:run.sourceDigest})};
  const before=effectNames.length;
  await assert.rejects(checkProductionAuthorBlueprint(newRevision,selfCheckStage,checkDoc,preparedCheck,guide,[]),/蓝图返修未改变送审内容/);
  assert.equal(effectNames.length,before,'a different project revision alone cannot spend another author call');
@@ -851,10 +852,10 @@ const wrongCanvas=structuredClone(checkDoc);wrongCanvas.timelines[0].width=1920;
 const formatTask={...task,input:{...task.input,panelDelivery:{productAssetId:'p',salesAssetId:'s',ctaAssetId:'c'}}} as typeof task;
 await assert.rejects(productionAuthorTaskData(formatTask,wrongCanvas),/clipmentor_output_canvas_mismatch/);
 await productionAuthorTaskData(task,wrongCanvas); // Generic editor tasks are not forced into the panel's product format.
-const boundReflow={...formatTask,projectRevision:'exact-old',repairContext:{canvas_reflow:{project_revision:'exact-old',project_digest:digestValue(wrongCanvas),target_width:720,target_height:1280}}};
+const boundReflow={...formatTask,projectRevision:'exact-old',repairContext:readProductionRepairContext({canvas_reflow:{project_revision:'exact-old',project_digest:digestValue(wrongCanvas),target_width:720,target_height:1280}})};
 assert(isBoundCanvasReflow(boundReflow,wrongCanvas));
 await productionAuthorTaskData(boundReflow,wrongCanvas);
-for(const bad of [{...boundReflow,stage:'export'},{...boundReflow,projectRevision:'other'},{...boundReflow,repairContext:{canvas_reflow:{...boundReflow.repairContext.canvas_reflow,target_width:1280}}}])
+for(const bad of [{...boundReflow,stage:'export'},{...boundReflow,projectRevision:'other'},{...boundReflow,repairContext:readProductionRepairContext({canvas_reflow:{...boundReflow.repairContext.activeRepair.canvas_reflow,target_width:1280}})}])
  assert.equal(isBoundCanvasReflow(bad as typeof task,wrongCanvas),false);
 assert.equal(isBoundCanvasReflow(boundReflow,{...wrongCanvas,activeTimelineId:'other'}),false);
 const geometry=structuredClone(wrongCanvas);geometry.timelines[0].width=720;geometry.timelines[0].height=1280;
@@ -1047,7 +1048,7 @@ const ia=inspectDoc.clipMentorAnalysis!;
 const inspectAsset=inspectDoc.assets.find(asset=>asset.id===ia.source.asset_id)!;
 assert(inspectAsset);
 ia.source.sourceContentHash='fixture-source-hash';inspectAsset.sourceContentHash=ia.source.sourceContentHash;
-const inspectTask={...task,stage:'blueprint' as const,input:{...task.input,sourceAssetId:ia.source.asset_id},repairContext:{author_self_check:[{id:'S2',reason:'boundary needs observation'}]}};
+const inspectTask={...task,stage:'blueprint' as const,input:{...task.input,sourceAssetId:ia.source.asset_id},repairContext:readProductionRepairContext({author_self_check:[{id:'S2',reason:'boundary needs observation'}]})};
 const untouched=JSON.stringify(inspectDoc);
 const route=productionEvidenceInspection(inspectDoc,inspectTask)!;
 assert.equal(route.status,'inspection_plan');
@@ -1073,9 +1074,9 @@ const missing=structuredClone(inspectDoc);missing.clipMentorAnalysis!.source_bre
 const missingRoute=productionEvidenceInspection(missing,inspectTask)!;
 assert.equal(missingRoute.targets?.[0].status,'unavailable','missing current pointer cannot borrow old intervals');
 assert(missingRoute.targets?.slice(1).every(t=>t.status==='ready'));
-const stale=productionEvidenceInspection(inspectDoc,{...inspectTask,repairContext:{repair:{status:'receipt_stale'}}});
+const stale=productionEvidenceInspection(inspectDoc,{...inspectTask,repairContext:readProductionRepairContext({repair:{status:'receipt_stale'}})});
 assert.equal(stale?.status,'unavailable');
-const unknown=productionEvidenceInspection(inspectDoc,{...inspectTask,repairContext:{repair:{status:'bound',subject:{revision:ia.revision,digest:ia.production_copy_review!.content_digest},units:[{unit_id:'unknown'}]}}});
+const unknown=productionEvidenceInspection(inspectDoc,{...inspectTask,repairContext:readProductionRepairContext({repair:{status:'bound',subject:{revision:ia.revision,digest:ia.production_copy_review!.content_digest},units:[{unit_id:'unknown'}]}})});
 assert.deepEqual(unknown?.unresolved_unit_ids,['unknown']);
 assert.deepEqual(unknown?.targets,[],'unknown issue is not silently assigned to another group');
 console.log('evidence inspection: real author entry, source binding, missing/stale pointers, frame tool contract and reviewer isolation passed');
@@ -1089,7 +1090,7 @@ assert(!productionSourceObservationAllowed({...permission,stage:'edit'}));
 assert(!productionSourceObservationAllowed({...permission,input:{...permission.input,budget:{...permission.input.budget,observation:0}}}));
 assert(!productionSourceObservationAllowed({...permission,attempts:{...permission.attempts,observation:NaN}}));
 
-const outdated=productionEvidenceInspection(inspectDoc,{...inspectTask,repairContext:{repair:{status:'bound',subject:{revision:ia.revision-1,digest:ia.production_copy_review!.content_digest},units:[{unit_id:ia.source_breakdown!.units[0].unit_id}]}}});
+const outdated=productionEvidenceInspection(inspectDoc,{...inspectTask,repairContext:readProductionRepairContext({repair:{status:'bound',subject:{revision:ia.revision-1,digest:ia.production_copy_review!.content_digest},units:[{unit_id:ia.source_breakdown!.units[0].unit_id}]}})});
 assert.equal(outdated?.status,'unavailable','a bound label cannot revive old review locators');
 
 const {execClipMentorAnalysisTool}=await import('../../src/agent/tools/clipmentor-analysis-tools');
@@ -1118,7 +1119,7 @@ const originalRepair={status:'bound',units:[{unit_id:'U-04',findings:[{finding_i
  {unit_id:'U-05',findings:[{finding_id:'saved:U-05:0',quote:'OLD recommendation 06',reason:'point still exceeds evidence'}]}]};
 const firstContext=productionRepairContext(undefined,{repair:originalRepair});
 const secondContext=productionRepairContext(firstContext,{author_self_check:[{id:'S7',status:'fix'}]});
-assert.deepEqual(secondContext.pending_review_repair,originalRepair);
+assert.deepEqual(secondContext.activeRepair?.pending_review_repair,originalRepair);
 const repairUnit=(unit_id:string,narration_ms:string,range:[number,number]):TeachingPacket['units'][number]=>({
  unit_id,points:[],lines:[{line_id:unit_id+'-1',narration_ms,caption_lines:[],labels:[],meaning_zh:''}],
  picture_plan:{original_source_ranges:[range],explanation_source_ranges:[],line_source_ranges:[],registered_revisits:[]},
@@ -1154,7 +1155,7 @@ for(const quote of ['the separate color comparison is visible','只有作者改�
  assert.throws(()=>validateAuthorSelfCheck(JSON.stringify(badEvidence),repairSource),/repair_reference/,quote);
 }
 const replaced=productionRepairContext(secondContext,{repair:{...originalRepair,units:originalRepair.units.slice(1)}});
-assert.equal((replaced.pending_review_repair as any).units.length,1,'new independent receipt supersedes prior pending set');
+assert.equal((replaced.activeRepair?.pending_review_repair as any).units.length,1,'new independent receipt supersedes prior pending set');
 console.log('PASS repair coverage, preserved findings, current-only references, cross-unit refusal, unresolved blocking and evidence-based response');
 
 // Reopen a completed result through the actual author-check entry. It may be
@@ -1162,9 +1163,9 @@ console.log('PASS repair coverage, preserved findings, current-only references, 
 {
  const unit=preparedCheck.rawPacket.units[0];
  const guide='Saved repair reference fixture';
- const repairedTask={...task,stage:'copy_review',repairs:0,effects:{},repairContext:{repair:{status:'bound',units:[{
+ const repairedTask={...task,stage:'copy_review',repairs:0,effects:{},repairContext:readProductionRepairContext({repair:{status:'bound',units:[{
   unit_id:unit.unit_id,findings:[{finding_id:'saved-finding',quote:'historical disputed copy',reason:'fixture'}],
- }]}}} as import('./production-task').ProductionTask;
+ }]}})} as import('./production-task').ProductionTask;
  let name='';
  const probe={effect:async(_kind:string,effectName:string)=>{
   name=effectName;
@@ -1202,9 +1203,9 @@ console.log('PASS completed repair recovery rechecks current quotes without rewr
 const {unchangedReviewedDelivery}=await import('./production-author-self-check');
 const passedSection={section_id:'existing_partner',line:{narration_ms:'Use the original storyboard'},picture:{asset_id:'own-storyboard',sha256:'fixed'}};
 const priorDelivery={status:'bound',delivery_sections:[passedSection],delivery_checks:[{section_id:'existing_partner',verdict:'pass'}]};
-assert.equal(unchangedReviewedDelivery({repairContext:{pending_review_repair:priorDelivery}},{delivery_sections:[passedSection]}).length,1);
-assert.equal(unchangedReviewedDelivery({repairContext:{pending_review_repair:priorDelivery}},{delivery_sections:[{...passedSection,picture:{asset_id:'other',sha256:'changed'}}] as any}).length,0);
-assert.equal(unchangedReviewedDelivery({repairContext:{pending_review_repair:{...priorDelivery,status:'receipt_stale'}}},{delivery_sections:[passedSection]}).length,0);
+assert.equal(unchangedReviewedDelivery({repairContext:readProductionRepairContext({pending_review_repair:priorDelivery})},{delivery_sections:[passedSection]}).length,1);
+assert.equal(unchangedReviewedDelivery({repairContext:readProductionRepairContext({pending_review_repair:priorDelivery})},{delivery_sections:[{...passedSection,picture:{asset_id:'other',sha256:'changed'}}] as any}).length,0);
+assert.equal(unchangedReviewedDelivery({repairContext:readProductionRepairContext({pending_review_repair:{...priorDelivery,status:'receipt_stale'}})},{delivery_sections:[passedSection]}).length,0);
 console.log('PASS identical previously reviewed delivery context reuse; changed image and stale receipt refused');
 
 const scopeSource={...source,unchangedReviewedDelivery:[{section_id:'existing_partner',scope:'same_saved_delivery_plan_only_not_current_film_approval',prior_check:{reason:'OLD review interpretation only'}}]};

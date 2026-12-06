@@ -20,9 +20,8 @@ export function decodePublishedProductionCheckpoint(artifact:AgentArtifactRecord
  try{value=JSON.parse(body);}catch{throw new Error('production_checkpoint_invalid');}
  if(value?.type!=='clipmentor-production-task/v1'||!value.task||value.task.version!==1
   ||value.task.taskId!==id||value.task.projectId!==projectId)throw new Error('production_checkpoint_invalid');
- const task:ProductionTask=value.task;
- if(task.repairContext)task.repairContext=readProductionRepairContext(task.repairContext);
- return task;
+ const {repairContext,...task}=value.task;
+ return repairContext?{...task,repairContext:readProductionRepairContext(repairContext)}:task;
 }
 /** A reader may hold an index from just before lossless compaction. Reuse
  * that exact body only through a currently indexed, verified archive; a body

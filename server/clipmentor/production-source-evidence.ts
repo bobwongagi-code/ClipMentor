@@ -117,7 +117,7 @@ export function productionEvidenceInspection(
   return {status:'unavailable',reason:'source_binding_mismatch'};
  if(!Number.isFinite(source.duration_seconds)||source.duration_seconds<=0||!Number.isFinite(source.fps)||source.fps<=0)
   return {status:'unavailable',reason:'source_coordinates_invalid'};
- const repair=task.repairContext.repair as {status?:string;subject?:{revision:number;digest:string};units?:Array<{unit_id:string}>}|undefined;
+ const repair=task.repairContext.activeRepair?.repair;
  // An old review is not a locator for the current draft. Self-check may describe a whole group relation.
  if(repair&&(repair.status!=='bound'||repair.subject?.revision!==a.revision
   ||repair.subject?.digest!==a.production_copy_review?.content_digest))return {status:'unavailable',reason:'review_not_bound'};
@@ -210,7 +210,7 @@ function inspectionFrames([start,end]:[number,number],fps:number):[number,number
 export function productionReviewObservation(doc:import('../../src/editor/types').ProjectDoc,
  task:Pick<import('./production-task').ProductionTask,'stage'|'input'|'repairContext'>){
  if(task.stage!=='blueprint')return null;
- const repair=task.repairContext?.repair as {units?:Array<{unit_id:string;verdict:string}>}|undefined;
+ const repair=task.repairContext?.activeRepair?.repair;
  const ids=new Set(repair?.units?.filter(u=>u.verdict==='insufficient_evidence').map(u=>u.unit_id));
  if(!ids.size)return null;
  const inspection=productionEvidenceInspection(doc,task);

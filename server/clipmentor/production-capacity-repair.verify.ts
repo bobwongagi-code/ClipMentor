@@ -1,3 +1,4 @@
+import {readProductionRepairContext} from './production-repair-state';
 import assert from 'node:assert/strict';
 import saved from '../../src/clipmentor/fixtures/production-saved-projects-20261028.json';
 import type {ProjectDoc} from '../../src/editor/types';
@@ -22,10 +23,10 @@ assert.equal(JSON.stringify(doc),before);
 assert(facts.length>0);assert(facts.every(f=>Number.isFinite(f.measured_audio_seconds)&&f.registered_dynamic_seconds>=0));
 for(const f of facts)assert.equal(f.measured_audio_seconds,f.lines.reduce((n,l)=>n+l.audio.durationSeconds,0));
 const context={audio_picture_repair:{groups},pending_review_repair:{reason:'original verdict'},final_feedback:{text:'keep'}};
-const next=productionRepairContext(context,{revision:'next'});
-assert.deepEqual(next.audio_picture_repair,context.audio_picture_repair);
-assert.deepEqual(next.pending_review_repair,context.pending_review_repair);
-assert.deepEqual(next.final_feedback,context.final_feedback);
+const next=productionRepairContext(readProductionRepairContext(context),{revision:'next'});
+assert.deepEqual(next.activeRepair?.audio_picture_repair,context.audio_picture_repair);
+assert.deepEqual(next.activeRepair?.pending_review_repair,context.pending_review_repair);
+assert.deepEqual(next.activeRepair?.final_feedback,context.final_feedback);
 {
  const sample=structuredClone(doc);
  const review=sample.clipMentorAnalysis!.blueprint[0].internal_review as Record<string,any>;

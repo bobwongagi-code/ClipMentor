@@ -222,7 +222,7 @@ function assertGroupPlaybackMain(scope:NonNullable<TeachingRepairScope['groupPla
 }
 
 export function restoreBlueprintRepair(task:ProductionTask,publication:BlueprintRepairPublication,doc:ProjectDoc,revision:string,requirements:string){
- const scope=task.repairContext?.teaching_repair_scope as TeachingRepairScope|undefined;
+ const scope=task.repairContext?.activeRepair?.teaching_repair_scope;
  const main=publication.artifact.teaching_main_point as {pointId?:string;operationId?:string}|undefined;
  const binding=scope?.mainArbitration?.binding;
  if(task.stage!=='blueprint'||(!scope?.groupPlayback&&!scope?.mainArbitration)||scope.requirements!==requirements
