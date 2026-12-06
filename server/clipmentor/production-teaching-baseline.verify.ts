@@ -418,7 +418,8 @@ try{
  const {loadOfflineStoredProject}=await import('../external-agent/offline-project-store');
  const {productionAuthorTaskData}=await import('./stage-author-brief');
  const {productionStageWorker}=await import('./production-worker');
- const {advanceProductionTask,createProductionTask,queueDraftBlueprintFeedback,productionTaskStore,panelBlueprintRequirementsDigest}=await import('./production-task');
+ const {advanceProductionTask,createProductionTask,queueDraftBlueprintFeedback,panelBlueprintRequirementsDigest}=await import('./production-task');
+ const {productionTaskStore}=await import('./production-task-store');
  const {revisionOf}=await import('../../src/agent/external-edit-session');
  const {digestValue}=await import('../agent-runs/store-values');
  const {checkTeachingBaseline,creatorPictureReview,panelNarrationPublication,teachingBaselineSource,validateTeachingBaselineReview,teachingRebuild,staleRebuiltTeaching,

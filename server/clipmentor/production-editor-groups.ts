@@ -6,7 +6,8 @@ import {openHeadlessEditor} from './headless-editor';
 import {currentTeachingGroup,prepareTeachingEdit} from './production-teaching-edits';
 import {currentGroupMaterial,type TeachingRepairScope} from './production-teaching-repair-scope';
 import {candidateTeachingReview,currentGroupReviewDisposition,type GroupReviewDisposition} from './blueprint-review-board-disposition';
-import {productionTaskStore,saveProductionControl,type ProductionTask,type EntryPreconditions} from './production-task';
+import {saveProductionControl,type ProductionTask,type EntryPreconditions} from './production-task';
+import {productionTaskStore} from './production-task-store';
 
 type EditorChange={
  baseRevision:string;beforeRevision:string;revision:string;unitId:string;lineId:string;text:string;

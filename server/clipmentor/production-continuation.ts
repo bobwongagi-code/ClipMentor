@@ -24,7 +24,8 @@ import {collectExportMediaPlan} from '../../src/export/exportMediaPlan';
 import {resolveTimelineRenderPlan} from '../../src/editor/sequenceGraph';
 import {revisionOf} from '../../src/agent/external-edit-session';
 import {HANDOFF_TEMPLATE_VERSION,handoffDigest,type HandoffPolicy} from '../../shared/clipmentor-handoff';
-import {createProductionTask,latestPanelProductionTask,productionCopyRequirements,productionTaskStore,saveProductionCheckpoint,saveProductionControl,compactProductionCheckpoints,type EntryPreconditions,confirmedGroupsFromBlueprint,type ProductionTask} from './production-task';
+import {createProductionTask,productionCopyRequirements,saveProductionControl,type EntryPreconditions,confirmedGroupsFromBlueprint,type ProductionTask} from './production-task';
+import {latestPanelProductionTask,productionTaskStore,saveProductionCheckpoint,compactProductionCheckpoints} from './production-task-store';
 
 export type ProductionAudience='new_contact'|'existing_partner';
 

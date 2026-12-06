@@ -8,7 +8,7 @@ import type {BoardInput} from './blueprint-review-board';
 import {reviewBoardLessonFile} from './blueprint-review-board-artifacts';
 import {runtimeProfile} from '../runtime-profile';
 import {readableSourceObservationDraft} from './production-observation-continuation';
-import {latestPanelProductionTask} from './production-task';
+import {latestPanelProductionTask} from './production-task-store';
 import {pendingReviewTeachingGoal, spokenTeachingView} from './source-viewer-lesson';
 
 type SavedGroup = {unit_id:string; buyerQuestions:readonly {teachingQuestion?:string}[]; requiredRelationship?:string};

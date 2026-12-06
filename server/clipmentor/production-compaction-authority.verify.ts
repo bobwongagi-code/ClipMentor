@@ -9,7 +9,8 @@ const directory=await fs.mkdtemp(join(tmpdir(),'production-compaction-authority-
 const previousData=process.env.OPENCHATCUT_DATA_DIR,previousSqlite=process.env.OPENCHATCUT_SQLITE_STORE;
 process.env.OPENCHATCUT_DATA_DIR=directory;process.env.OPENCHATCUT_SQLITE_STORE='0';
 const {activateOfflineAgentRuntimeBackend}=await import('../external-agent/agent-runtime-persistence');
-const {createProductionTask,productionTaskStore}=await import('./production-task');
+const {createProductionTask}=await import('./production-task');
+const {productionTaskStore}=await import('./production-task-store');
 const {prepareSharedProduction,continuationBrief}=await import('./production-continuation');
 const {loadAgentRuntimeSidecar,loadAgentArtifact,resetAgentRuntimeStoreMemory}=await import('../../src/persist/agentRuntimeStore');
 const {unpackProductionHistory}=await import('./production-task-history');

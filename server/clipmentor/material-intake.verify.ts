@@ -343,7 +343,8 @@ try {
   assert.equal((await loadOfflineStoredProject(id))?.revision,wrongSaved.revision,'format refusal does not silently migrate saved work');
   // Legacy review-ready/completed tasks never revisit the worker. Exercise the
   // existing acceptance and panel media entry points with actual local files.
-  const {createProductionTask,productionTaskStore,acceptProductionTask,latestPanelProductionTask}=await import('./production-task');
+  const {createProductionTask,acceptProductionTask}=await import('./production-task');
+  const {productionTaskStore,latestPanelProductionTask}=await import('./production-task-store');
   const {createProductionPanel}=await import('./production-panel');
   for(const [name,size] of [['legacy-wrong','32x18'],['legacy-portrait','18x32']])
     execFileSync(ffmpegBin(),['-hide_banner','-loglevel','error','-f','lavfi','-i',`color=s=${size}:d=0.1`,

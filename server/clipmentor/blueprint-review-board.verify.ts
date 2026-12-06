@@ -473,7 +473,8 @@ try{
  });
  await test('Legacy review never checkpoints a rejected scoped revision as complete',async()=>{
   const {prepareBlueprintOpinions}=await import('./production-blueprint-opinions');
-  const {advanceProductionTask,createProductionTask,productionTaskStore}=await import('./production-task');
+  const {advanceProductionTask,createProductionTask}=await import('./production-task');
+  const {productionTaskStore}=await import('./production-task-store');
   const {loadOfflineStoredProject}=await import('../external-agent/offline-project-store');
   const {setStoredEntry}=await import('../plugins/project-store');
   const projectId='scoped-opinion-publication',doc=clone(c.newBinding) as unknown as ProjectDoc;
@@ -1048,7 +1049,8 @@ try{
   const {representativeTeachingExcerpt}=await import('./blueprint-teaching-excerpt');
   const {withSerializedProjectStore}=await import('../plugins/project-store');
   const {loadOfflineStoredProject}=await import('../external-agent/offline-project-store');
-  const {createProductionTask,productionTaskStore,panelBlueprintRequirementsDigest}=await import('./production-task');
+  const {createProductionTask,panelBlueprintRequirementsDigest}=await import('./production-task');
+  const {productionTaskStore}=await import('./production-task-store');
   const doc=clone(bindings[0]),projectId='excerpt-panel-fixture';
   const first=doc.clipMentorAnalysis!.blueprint[0] as any;
   const plan=first.internal_review[first.internal_review.current_picture_plan];
@@ -1139,7 +1141,8 @@ try{
   const {withSerializedProjectStore}=await import('../plugins/project-store');
   const {loadOfflineStoredProject}=await import('../external-agent/offline-project-store');
   const {clipMentorProductionPlugin}=await import('../plugins/clipmentor-production');
-  const {createProductionTask,productionTaskStore,requeuePanelAuthorCheck}=await import('./production-task');
+  const {createProductionTask,requeuePanelAuthorCheck}=await import('./production-task');
+  const {productionTaskStore}=await import('./production-task-store');
   const {digestValue}=await import('../agent-runs/store-values');
   const projectId='checked-panel-board',doc=clone(bindings[0]);
   doc.clipMentorAnalysis!.source_breakdown!.units[0].teaching_selection={
@@ -1373,7 +1376,8 @@ try{
   const {withSerializedProjectStore}=await import('../plugins/project-store');
   const {loadOfflineStoredProject}=await import('../external-agent/offline-project-store');
   const {clipMentorProductionPlugin}=await import('../plugins/clipmentor-production');
-  const {createProductionTask,productionTaskStore}=await import('./production-task');
+  const {createProductionTask}=await import('./production-task');
+  const {productionTaskStore}=await import('./production-task-store');
   const {copyReviewSubject}=await import('../../src/clipmentor/production-gate');
   const projectId='observation-502-board',doc=clone(bindings[0]);
   const source=doc.clipMentorAnalysis!.source;
@@ -1464,7 +1468,8 @@ try{
   const {withSerializedProjectStore}=await import('../plugins/project-store');
   const {loadOfflineStoredProject}=await import('../external-agent/offline-project-store');
   const {clipMentorProductionPlugin}=await import('../plugins/clipmentor-production');
-  const {createProductionTask,productionTaskStore}=await import('./production-task');
+  const {createProductionTask}=await import('./production-task');
+  const {productionTaskStore}=await import('./production-task-store');
   const projectId='feedback-board-recovery',doc=clone(bindings[0]);
   const {default:savedProjects}=await import('../../src/clipmentor/fixtures/production-saved-projects-20261028.json');
   const priorDoc=savedProjects.cases[0].doc as unknown as ProjectDoc;
@@ -1598,7 +1603,8 @@ try{
   }finally{
    release.resolve();
    await new Promise<void>(r=>server.close(()=>r()));
-   const {productionExecutionActive,latestPanelProductionTask}=await import('./production-task');
+   const {productionExecutionActive}=await import('./production-task');
+   const {latestPanelProductionTask}=await import('./production-task-store');
    const task=await latestPanelProductionTask(projectId);
    for(let i=0;task&&productionExecutionActive(projectId,task.taskId)&&i<200;i++)await new Promise(resolve=>setTimeout(resolve,5));
   }

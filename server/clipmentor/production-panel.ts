@@ -61,13 +61,14 @@ import type {PublishedNarrationDecision} from './production-teaching-baseline';
 import {assertWholeBlueprintConfirmation,bindBlueprintReview,blueprintReviewEndings,blueprintReviewGroups,panelFeedbackTarget,panelReviewIssue,panelSelectionReviewScope,panelSelectionReviewSummary,PanelReviewIssue} from './production-panel-review';
 import {prepareBlueprintOpinions,type BlueprintOpinionRecord} from './production-blueprint-opinions';
 import {
-  acceptProductionTask, createProductionTask, productionFeedback, productionTaskStore, resolveHumanBlueprint, recordTechnicalRecovery,productionOpeningComparison,
+  acceptProductionTask, createProductionTask, productionFeedback, resolveHumanBlueprint, recordTechnicalRecovery,productionOpeningComparison,
   acceptsDraftBlueprintFeedback, queueDraftBlueprintFeedback,
   isPanelBlueprintDraft, panelAuthorCheckMatches,panelBlueprintRequirementsDigest,
-  latestPanelProductionTask,productionReviewRequirements,productionTeachingBrief,saveProductionControl,sharedPreviewDeliveryHeld,
+  productionReviewRequirements,productionTeachingBrief,saveProductionControl,sharedPreviewDeliveryHeld,
   operatorBlueprintPause,pendingBlueprintPause,pendingBlueprintRepairPublication,publishFinalBlueprintRequest,requestBlueprintPause,
-  type ProductionTask,
+  type ProductionTask
 } from './production-task';
+import {productionTaskStore,latestPanelProductionTask} from './production-task-store';
 
 function needsSourceRequirementsMaintenance(task:ProductionTask){
  return !!task.input.panelDelivery&&!!task.input.openingComparison?.results

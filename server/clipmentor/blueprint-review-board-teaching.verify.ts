@@ -17,7 +17,8 @@ try {
  const {loadReviewBoardInput}=await import('./blueprint-review-board');
  const {reviewBoardLessonFile}=await import('./blueprint-review-board-artifacts');
  const {archiveDetachedBoardTeaching,loadProjectBoardTeaching}=await import('./blueprint-review-board-teaching');
- const {createProductionTask,productionTaskStore}=await import('./production-task');
+ const {createProductionTask}=await import('./production-task');
+ const {productionTaskStore}=await import('./production-task-store');
  const {pendingReviewTeachingGoal}=await import('./source-viewer-lesson');
  const doc=structuredClone(fixture.cases.newBinding) as unknown as ProjectDoc;
  const analysis=doc.clipMentorAnalysis!, units=analysis.source_breakdown!.units;

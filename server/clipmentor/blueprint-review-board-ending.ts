@@ -5,7 +5,7 @@ import type {BoardInput,ReviewBoardRow} from './blueprint-review-board';
 import {endingAudiences,endingMaterialHash,inheritedEndingWords,isEndingRequests,mentionsSpokenCommission,
  unrequestedSpokenCommission,type EndingSpeechScope} from './production-ending-copy';
 import {readPanelSourceRegistration,readReusableRegistration} from './production-panel-source-requirements';
-import {latestPanelProductionTask} from './production-task';
+import {latestPanelProductionTask} from './production-task-store';
 
 const copyKey=(section:string,picture:string,line:string,ms:string,zh:string,captions:string)=>
  digestValue([section,picture,line,ms,zh,captions.replace(/\s+/gu,' ').trim()]);

@@ -8,7 +8,8 @@ import type { ProductionTask } from '../clipmentor/production-task';
 export async function verifyProductionColdStart(
  panelTask:ProductionTask,suppliedScope:NonNullable<ProductionTask['input']['panelDelivery']>,
 ){
- const {createProductionTask,productionTaskStore}=await import('../clipmentor/production-task');
+ const {createProductionTask}=await import('../clipmentor/production-task');
+ const {productionTaskStore}=await import('../clipmentor/production-task-store');
  const {flushServerRunPersistence,resetServerRunStoreForTest}=await import('../agent-runs/store');
  const {clipMentorProductionPlugin}=await import('./clipmentor-production');
  const {setStoredEntry}=await import('./project-store');
@@ -119,7 +120,8 @@ export async function verifyProductionColdStart(
  prior.createdAt=panelTask.createdAt-1000;
  await productionTaskStore.save(panelTask);
  await productionTaskStore.save(prior);
- const {latestPanelProductionTask,productionExecutionActive}=await import('../clipmentor/production-task');
+ const {productionExecutionActive}=await import('../clipmentor/production-task');
+ const {latestPanelProductionTask}=await import('../clipmentor/production-task-store');
  assert.equal((await latestPanelProductionTask(panelTask.projectId))?.taskId,panelTask.taskId,
   'a late checkpoint from an earlier task must not reclaim the current panel');
  await flushServerRunPersistence();resetServerRunStoreForTest();

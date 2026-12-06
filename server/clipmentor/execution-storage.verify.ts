@@ -109,7 +109,8 @@ try{
 
  // Lose the enqueue acknowledgement after a job receipt exists. Resume
  // through the persisted task with real job reads and promotion.
- const {advanceProductionTask,createProductionTask,productionTaskStore}=await import('./production-task');
+ const {advanceProductionTask,createProductionTask}=await import('./production-task');
+ const {productionTaskStore}=await import('./production-task-store');
  const {registerExportJobRoute}=await import('../plugins/export-job-routes');
  const {createGenerationJob}=await import('../plugins/generation-jobs');
  const {exportJobFilename}=await import('../plugins/export-runtime');

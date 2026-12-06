@@ -3,7 +3,8 @@ import { emptyProject } from '../external-agent/projects';
 import { getStoredEntry, withSerializedProjectStore } from '../plugins/project-store';
 import { commitProjectEditRows } from '../plugins/project-store-edit-journal';
 import { readProductionOutput } from './production-continuation';
-import { latestPanelProductionTask, type ProductionTask } from './production-task';
+import { type ProductionTask } from './production-task';
+import {latestPanelProductionTask} from './production-task-store';
 import { pendingProductionPreview } from './production-playable-preview';
 import { CLIPMENTOR_OUTPUT_CANVAS } from './production-format';
 

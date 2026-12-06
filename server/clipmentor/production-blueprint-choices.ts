@@ -28,8 +28,9 @@ import {decodePublishedProductionCheckpoint,loadPublishedProductionCheckpoint} f
 import {openHeadlessEditor} from './headless-editor';
 import {
  isPanelBlueprintDraft,panelAuthorCheckMatches,panelBlueprintRequirementsDigest,pendingBlueprintPause,
- productionOpeningComparison,productionReviewRequirements,productionTaskStore,saveProductionControl,type EntryPreconditions,type ProductionTask,
+ productionOpeningComparison,productionReviewRequirements,saveProductionControl,type EntryPreconditions,type ProductionTask
 } from './production-task';
+import {productionTaskStore} from './production-task-store';
 
 type EditorialDecision = {question:string;answer:string};
 type Option = {id:string;label:string;changes:string[];decisions?:EditorialDecision[];revision:string;digest:string;checkpoint:AgentArtifactIndexEntry;board:{name:string;sha256:string}};

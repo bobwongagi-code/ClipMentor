@@ -13,7 +13,8 @@ import {compactProductionTaskHistory,productionTaskRecord} from './production-ta
 // that the preceding checkpoint (with fewer spent attempts) is current again.
 const directory=await mkdtemp(join(tmpdir(),'checkpoint-boundary-')),previousData=process.env.OPENCHATCUT_DATA_DIR;
 process.env.OPENCHATCUT_DATA_DIR=directory;
-const {productionTaskStore,latestPanelProductionTask,reconcileLegacyTechnicalRecoveries}=await import('./production-task');
+const {reconcileLegacyTechnicalRecoveries}=await import('./production-task');
+const {productionTaskStore,latestPanelProductionTask}=await import('./production-task-store');
 const {runtimeProfile}=await import('../runtime-profile');assert.equal(runtimeProfile().rootDir,directory);
 const entries=new Map<string,unknown>();
 let afterRead:((key:string)=>Promise<void>)|undefined;

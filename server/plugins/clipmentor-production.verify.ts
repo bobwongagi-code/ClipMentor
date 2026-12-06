@@ -17,7 +17,8 @@ import {resetAgentRuntimeStoreMemory} from '../../src/persist/agentRuntimeStore'
 const directory=await mkdtemp(join(tmpdir(),'production-task-http-'));
 const previousData=process.env.OPENCHATCUT_DATA_DIR;process.env.OPENCHATCUT_DATA_DIR=directory;
 process.env.OPENCHATCUT_DEV_PROFILE_ID='11111111-1111-4111-8111-111111111111';
-const {createProductionTask,productionTaskStore}=await import('../clipmentor/production-task');
+const {createProductionTask}=await import('../clipmentor/production-task');
+const {productionTaskStore}=await import('../clipmentor/production-task-store');
 const {resetServerRunStoreForTest,flushServerRunPersistence}=await import('../agent-runs/store');
 const {clipMentorProductionPlugin}=await import('./clipmentor-production');
 assert.equal((await import('../runtime-profile')).runtimeProfile().rootDir,directory,'test storage must be resolved after isolation');
@@ -1359,7 +1360,8 @@ try{
   const criteria=[{kind:'source_performance',source,evidence,quote:'同款商品，这支怎么样？',results:{views:'10k',units:'42',revenue:'RM51'}}];
   const detached=[{...criteria[0],evidence:{...evidence,sha256:'f'.repeat(64)}}];
   const {registerPanelSourceCriteria,readPanelSourceCriteria}=await import('../clipmentor/production-panel-source-requirements');
-  const {latestPanelProductionTask,productionExecutionActive}=await import('../clipmentor/production-task');
+  const {productionExecutionActive}=await import('../clipmentor/production-task');
+  const {latestPanelProductionTask}=await import('../clipmentor/production-task-store');
   assert.equal((await intake({action:'start'})).status,409,'an unavailable preview reviewer must stop before task creation');
   assert.equal(await latestPanelProductionTask(projectId),undefined);
   await setKeys({ROOTIFY_GATEWAY_API_KEY:'local-fixture-only'});

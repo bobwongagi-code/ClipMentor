@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { loadOfflineStoredProject } from '../external-agent/offline-project-store';
 import { activateOfflineAgentRuntimeBackend } from '../external-agent/agent-runtime-persistence';
-import { latestPanelProductionTask } from './production-task';
+import {latestPanelProductionTask} from './production-task-store';
 import { bindPanelSourceCriteria, frozenTeachingTopics } from './production-source-policy';
 import { readProductionOutputs, selectProductionAudience } from './production-continuation';
 import { copyReviewSubject } from '../../src/clipmentor/production-gate';

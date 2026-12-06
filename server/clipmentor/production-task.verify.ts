@@ -845,7 +845,7 @@ await runProductionWithRecovery(sourceStopped,async()=>{
 },async()=>{},store);
 assert.equal(sourceDispatches,0,'a repeated analysis format error remains stopped on resume');
 assert.equal(sourceStopped.status,'blocked');
-const {isSettledSiblingReview}=await import('./production-task');
+const {isSettledSiblingReview}=await import('./production-task-store');
 const staleReview=fresh();
 staleReview.stage='copy_review';staleReview.status='blocked';staleReview.sequence=12;
 staleReview.error='Error: production_project_changed; reconcile the saved project before resuming';

@@ -77,7 +77,8 @@ try{
  }
  const authority=(t:ProductionTask)=>structuredClone({attempts:t.attempts,budget:t.input.budget,effects:t.effects,completed:t.completed});
  {
-  const {createProductionTask,productionTaskStore}=await import('./production-task');
+  const {createProductionTask}=await import('./production-task');
+  const {productionTaskStore}=await import('./production-task-store');
   const {firstGlanceReceiptError}=await import('./production-decisions');
   const {createProductionPanel}=await import('./production-panel');
   const {digestValue}=await import('../agent-runs/store-values');
