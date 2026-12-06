@@ -376,7 +376,7 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
     const draftChecked=(current:ProductionTask,revision:string,currentPolicy:HandoffPolicy|null)=>
       !isPanelBlueprintDraft(current)||panelAuthorCheckMatches(current,revision,panelBlueprintRequirementsDigest(currentPolicy));
     const draftAccess=async(current:ProductionTask,saved:Awaited<ReturnType<typeof snapshot>>,currentPolicy:HandoffPolicy|null)=>{
-      if(editedGroupAwaitingReview(current,saved.revision))return {notice:'已保存编辑原句，待复核。'};
+      if(editedGroupAwaitingReview(current,saved.doc,saved.revision))return {notice:'已保存编辑原句，待复核。'};
       if(draftChecked(current,saved.revision,currentPolicy)||stoppedCandidateReadable(current,saved.revision))return {};
       if(await readableSourceObservationDraft(current,saved))return {notice:blueprintNotices.sourceObservationStopped};
     };
@@ -754,7 +754,7 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
       const dualBlueprint=!!task?.input.panelDelivery&&!task.input.panelDelivery.audience;
       const subject=blueprintRevision?await boardSubject(blueprintRevision,task,policy,access?.notice):undefined;
       const groups=draft?blueprintReviewGroups(draft.doc):[];
-      const pendingEdit=task&&blueprintRevision?editedGroupAwaitingReview(task,blueprintRevision):undefined;
+      const pendingEdit=task&&draft&&blueprintRevision?editedGroupAwaitingReview(task,draft.doc,blueprintRevision):undefined;
       const editorGroups=draft&&task&&task.stage==='copy_review'&&blueprintRevision&&!task.blueprintApproval&&!task.productionChild&&!task.productionChildren?.length&&isPanelBlueprintDraft(task)?groups.map(group=>{
         const lines=blueprintEditorLines(draft.doc,group.id);
         const needsReview=pendingEdit?.unitId===group.id;
@@ -1114,7 +1114,7 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
           const unitId=body.unitId;
           const lines=typeof unitId==='string'?blueprintEditorLines(saved.doc,unitId):[];
           if(typeof unitId!=='string'||!lines.length)throw Error('请选择本组现行口播。');
-          const pending=editedGroupAwaitingReview(existing,saved.revision);
+          const pending=editedGroupAwaitingReview(existing,saved.doc,saved.revision);
           if(editorWriteUnpublished(existing,saved.revision)&&body.operation!=='replace')
             throw Error('上一笔原句保存未完成，请重新采用。');
           const next=structuredClone(existing);
@@ -1193,7 +1193,7 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
         } else if (['approve_blueprint','revise_blueprint','produce_versions'].includes(String(body.action))) {
           const approving=body.action==='approve_blueprint'||body.action==='produce_versions';
           if(editorWriteUnpublished(existing,saved.revision))throw Error('上一笔原句保存未完成，请重新采用。');
-          if(editedGroupAwaitingReview(existing,saved.revision))throw Error('请先复核编辑修改的原句。');
+          if(editedGroupAwaitingReview(existing,saved.doc,saved.revision))throw Error('请先复核编辑修改的原句。');
           assertEditorLocks(saved.doc,existing);
           const dual=!!existing.input.panelDelivery&&!existing.input.panelDelivery.audience;
           if(body.action==='approve_blueprint'&&dual)

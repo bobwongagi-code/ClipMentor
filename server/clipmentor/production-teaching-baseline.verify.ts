@@ -16,6 +16,7 @@ import greenMakesReviewExcerpts from './fixtures/green-makes-g3-review-excerpts.
 import teachingPurpose from '../../src/agent/skills/clipmentor/references/teaching-purpose.json';
 import accepted from '../../src/clipmentor/fixtures/production-saved-projects-20261028.json';
 import { projectDoc } from '../external-agent/offline-runtime.verify-fixtures';
+import { digestValue } from '../agent-runs/store-values';
 import type { ProjectDoc } from '../../src/editor/types';
 import type { AnalysisEvidence,ClipMentorAnalysis } from '../../src/clipmentor/analysis';
 import type { SourceBreakdown } from '../../src/clipmentor/source-breakdown';
@@ -748,9 +749,9 @@ try{
    const existing={editorDecisions:{locks:{[unitId]:fingerprint},staged:{
     beforeRevision:'prior',revision:'changed',retained:[{id:unitId,fingerprint,disposition:{level:'green',message:'已核准'}}]}}} as unknown as ProductionTask;
    assert.equal(editorWriteUnpublished(existing,'prior'),true);
-   assert.equal(editedGroupAwaitingReview(existing,'prior'),undefined);
+   assert.equal(editedGroupAwaitingReview(existing,local,'prior'),undefined);
    assert.equal(editorWriteUnpublished(existing,'changed'),false);
-   assert(editedGroupAwaitingReview(existing,'changed'));
+   assert(editedGroupAwaitingReview(existing,local,'changed'));
    assert.equal(retainedEditorDisposition(existing,local,'changed',unitId)?.level,'green');
    assert.equal(retainedEditorDisposition(existing,local,'another',unitId),undefined);
    assert.doesNotThrow(()=>assertEditorLocks(local,existing));
@@ -764,6 +765,25 @@ try{
    Object.assign(submitted.editorDecisions!.staged!,{unitId,lineId:firstLine,text:currentLines[0].narration_ms,reviewSubmitted:true});
    assert.doesNotThrow(()=>assertEditorLocks(local,submitted));
    assert.throws(()=>assertEditorLocks(altered,submitted),/编辑采用的原句/u);
+   const visualBinding={revision:'changed',baselineDigest:'group-recheck',frames:[{unit:unitId,seconds:0,lineIds:[firstLine]}]};
+   const narrationSubject='candidate-copy';
+   const digest=digestValue({baselineDigest:visualBinding.baselineDigest,narrationSubject,visualBinding});
+   const review={whole_film:{status:'fix'},units:[{unit_id:unitId,status:'ok'}],creator_checks:{groups:[{unit_id:unitId,checks:[
+    {question:'evidence_boundary',status:'ok',line_id:firstLine},
+    {question:'teaching_readback',status:'ok',line_id:firstLine,answer:'保留产品与比较对象同框给观众判断。'},
+    {question:'picture_support',status:'ok',line_id:firstLine,frame_index:1},
+   ]}]}};
+   const effect={kind:'model' as const,status:'completed' as const,operationId:'group-recheck',
+    result:{digest,runId:'group-recheck',narrationSubject,visualBinding,review}};
+   const key='copy_review:initial:1:teaching-baseline:'+digest;
+   Object.assign(submitted,{status:'blocked',repairs:1,projectRevision:'changed',effects:{[key]:effect},
+    completed:{blueprint:{at:1,artifact:{revision:'changed'}}}});
+   assert.equal(editedGroupAwaitingReview(submitted,local,'changed'),undefined,'a group pass releases the edit even when the film is held');
+   assert(editedGroupAwaitingReview(submitted,altered,'changed'),'the receipt cannot release a different edit');
+   const interrupted={...submitted,repairs:2,repairContext:{revision:'changed',teaching_baseline_digest:digest}};
+   assert(editedGroupAwaitingReview(interrupted,local,'changed'),'the previous edit epoch cannot release an interrupted review');
+   review.creator_checks.groups[0].checks[0].status='fix';
+   assert(editedGroupAwaitingReview(submitted,local,'changed'),'a group rejection keeps the edit pending');
   }
   const phaseIndex=currentPlan.phases.findIndex((phase:{line_id?:string})=>phase.line_id===firstLine);
   assert(phaseIndex>=0);

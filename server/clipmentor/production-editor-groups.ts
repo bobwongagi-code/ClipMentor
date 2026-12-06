@@ -40,15 +40,23 @@ function assertLockedGroupsUnchanged(doc:ProjectDoc,task:ProductionTask){
  for(const [unitId,hash] of Object.entries(task.editorDecisions?.locks??{}))
   if(editorGroupFingerprint(doc,unitId)!==hash)throw Error('已锁定组的稿件或画面发生变化，请先解锁该组。');
 }
-export function editedGroupAwaitingReview(task:ProductionTask,revision:string){
- return [task.editorDecisions?.staged,task.editorDecisions?.change].find(change=>change?.revision===revision);
+export function editedGroupAwaitingReview(task:ProductionTask,doc:ProjectDoc,revision:string){
+ const change=[task.editorDecisions?.staged,task.editorDecisions?.change].find(edit=>edit?.revision===revision);
+ if(!change?.reviewSubmitted||task.status!=='blocked')return change;
+ const receipt=candidateTeachingReview(task,revision);
+ const submittedEpoch=`copy_review:${task.feedbackUsed?'feedback':'initial'}:${task.repairs}:teaching-baseline:`;
+ if(!receipt?.effectKey.startsWith(submittedEpoch))return change;
+ const lines=blueprintEditorLines(doc,change.unitId);
+ if(!lines.some(line=>line.id===change.lineId&&line.text===change.text))return change;
+ const disposition=currentGroupReviewDisposition(task,revision,change.unitId,lines.map(line=>line.id),receipt,doc);
+ return disposition.level==='red'?change:undefined;
 }
 export function editorWriteUnpublished(task:ProductionTask,revision:string){
  const prepared=task.editorDecisions?.staged;
  return prepared?.beforeRevision===revision;
 }
 export function retainedEditorDisposition(task:ProductionTask,doc:ProjectDoc,revision:string,unitId:string){
- const frozen=editedGroupAwaitingReview(task,revision)?.retained?.find(item=>item.id===unitId);
+ const frozen=editedGroupAwaitingReview(task,doc,revision)?.retained?.find(item=>item.id===unitId);
  if(frozen&&frozen.fingerprint===editorGroupFingerprint(doc,unitId))return frozen.disposition;
 }
 
@@ -87,7 +95,7 @@ export async function replaceEditorLine(task:ProductionTask,doc:ProjectDoc,unitI
   if(blueprintEditorLines(after,unitId).find(entry=>entry.id===lineId)?.text!==text)throw Error('口播原句未完整保留。');
   const revision=revisionOf(after);
   const next=structuredClone(task);
-  const previous=editedGroupAwaitingReview(task,base);
+  const previous=editedGroupAwaitingReview(task,doc,base);
   const receipt=candidateTeachingReview(task,base);
   const retained=previous?.retained??doc.clipMentorAnalysis!.source_breakdown!.units.flatMap(unit=>{
    if(unit.unit_id===unitId)return [];
