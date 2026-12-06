@@ -26,7 +26,7 @@ import { executeRun } from '../agent-runs/executor';
 import { digestValue } from '../agent-runs/store-values';
 import { authorInvitationPicture,authorSelfCheckMessage,authorSelfCheckReceiptText, authorSelfCheckText, selectAuthorSelfCheckReceipt } from './production-author-self-check';
 import {failedFirstGlanceReceipt} from './production-decisions';
-import type { ProductionTask, StageContext } from './production-task';
+import type { ProductionTask, StageContext } from './production-types';
 import type { UserContent } from 'ai';
 import type { blueprintReviewPictures,blueprintSourceSample } from './blueprint-review-board';
 import {assertTeachingDependencies,currentGroupMaterial,mainTeachingGroup,reviewFindingReason,scopedReviewFrames,unlocatedTeachingRepair,type TeachingRepairScope} from './production-teaching-repair-scope';

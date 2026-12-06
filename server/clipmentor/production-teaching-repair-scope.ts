@@ -6,7 +6,7 @@ import {originalPlaybackRanges,type SourceBreakdown} from '../../src/clipmentor/
 import {revisionOf} from '../../src/agent/external-edit-session';
 import {digestValue} from '../agent-runs/store-values';
 import type {BaselineReview} from './production-teaching-baseline';
-import type {BlueprintRepairPublication,ProductionTask} from './production-task';
+import type {BlueprintRepairPublication,ProductionTask} from './production-types';
 import {bridgeCopyMaxSentences,creatorReviewIssues,firstCopySpokenSentences} from './production-creator-quality';
 import {reviewMessages,supplementalWholeFilmFinding} from '../../shared/clipmentor-review-feedback';
 

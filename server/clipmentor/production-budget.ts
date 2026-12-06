@@ -1,4 +1,4 @@
-import type {ProductionInput} from './production-task';
+import type {ProductionInput} from './production-types';
 
 /** Estimates and hard caps are frozen once at batch creation, never expanded by retry. */
 export function panelProductionBudget(firstPassOnly=false):ProductionInput['budget'] {
