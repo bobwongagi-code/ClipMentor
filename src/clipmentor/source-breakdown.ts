@@ -2,6 +2,7 @@ import {isCreatorFilmWorksheet, type CreatorFilmWorksheet} from './creator-teach
 import {deliverySectionsFromDoc,deliveryTimeline,deliveryAudio} from './delivery-sections';
 import { isSourceReviewScope, type SourceReviewScope } from './source-alignment';
 import {isSourceClosingStatus, type SourceClosingStatus} from '../../shared/clipmentor-handoff';
+import type { AnalysisEvidence } from './analysis';
 import type { ProjectDoc } from '../editor/types';
 import { sourceWindowForTimelineRange } from '../editor/sourceLimit';
 import {trackKind} from '../editor/timelineTypes';
@@ -702,6 +703,20 @@ function checkPlannedRows(
   if(collectOutputWindows)return sorted.map(({output})=>output);
 }
 
+/** Original playback is visual unless the confirmed teaching still needs spoken evidence. */
+export function requiresOriginalPlaybackAudio(
+  breakdown: SourceBreakdown, unit: SourceBreakdown['units'][number], evidence: ReadonlyMap<string,AnalysisEvidence>,
+): boolean {
+  const selected = unit.coverage.filter(item => item.treatment !== 'omit');
+  return !selected.length || selected.some(item => {
+    const basis = breakdown.points.find(point => point.point_id === item.point_id)?.teaching_basis;
+    return !basis?.evidence_ids.length || basis.evidence_ids.some(id => {
+      const kind = evidence.get(id)?.kind;
+      return kind !== 'source_frame' && kind !== 'visible_action';
+    });
+  });
+}
+
 /** Read actual native placements against the frozen phase selections. Never
  * writes a blueprint, invents timing, or changes an independent receipt.
  * Legacy plans with reviewed production_rows continue through their old path. */
@@ -745,11 +760,13 @@ export function nativeExecutionMapping(doc:ProjectDoc){
   const allVoices=[...unitLines.values()].flat().map(v=>[v.item.startFrame,v.item.startFrame+v.item.durationInFrames] as [number,number]);
   for(let i=1;i<allVoices.length;i++)if(allVoices[i][0]<allVoices[i-1][1])fail('native_mapping_narration_order_or_overlap','analysis');
   const overlaps=(x:[number,number],y:[number,number])=>x[0]<y[1]&&x[1]>y[0];
+  const evidence = new Map(a.evidence.map(item => [item.evidence_id, item]));
   for(const u of b.units){
     if(!unitLines.has(u.unit_id))continue;
     const unit=a.blueprint.find(v=>v.unit_id===u.unit_id)!;
     const ir=(unit as unknown as Row).internal_review as Row,plan=ir[String(ir.current_picture_plan)] as Row,candidate=ir[String(ir.current_script_candidate)] as Row;
     const lines=unitLines.get(u.unit_id)!,originals:Array<[number,number]>=[];
+    const originalAudioRequired = requiresOriginalPlaybackAudio(b, u, evidence);
     for(const range of originalPlaybackRanges(b,u)){
       const wanted:[number,number]=[Math.round(range[0]*t.fps),Math.round(range[1]*t.fps)],found:Array<{source:[number,number];output:[number,number]}>=[];
       for(const item of t.items){
@@ -758,7 +775,8 @@ export function nativeExecutionMapping(doc:ProjectDoc){
         if((item.playbackRate??1)!==1||item.deletedWordIdx?.length||item.transcriptPlayOrder?.length||item.silenceFrames!==undefined||Object.keys(item.gapCapsMs??{}).length){fail('nonlinear_source_not_inspected',item.id);continue;}
         const start=Math.max(wanted[0],item.srcInFrame??0),end=Math.min(wanted[1],(item.srcInFrame??0)+item.durationInFrames);
         if(end<=start)continue;
-        if(t.tracks?.[item.track]?.muted||(item.volume??1)<=0)fail('native_mapping_original_audio_missing',item.id);
+        if(originalAudioRequired && (t.tracks?.[item.track]?.muted || (item.volume ?? 1) <= 0))
+          fail('native_mapping_original_audio_missing',item.id);
         if(item.sourceContentHash&&item.sourceContentHash!==a.source.sourceContentHash)fail('item_source_hash_mismatch',item.id);
         const output:[number,number]=[item.startFrame+start-(item.srcInFrame??0),item.startFrame+end-(item.srcInFrame??0)];
         found.push({source:[start,end],output});

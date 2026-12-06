@@ -2411,7 +2411,7 @@ export async function productionAuthorTaskData(task:ProductionTask,doc:ProjectDo
     +(creatorRubric?'阶段条和静帧按 creatorEditRubric 登记。':checked?.firstCopy
      ?'阶段样式由宿主应用，按工具说明填写每个阶段的提示。'
      :'用 viewer_stage_cues.layout 交接本片已认可的样式；选用贯通顶栏时填 placement:"top_strip"、可选 height_fraction。没指定颜色时用 teachingPhasePalette。')
-   :'按已审原声选段和回看顺序执行。用近景、随口播出现的提示或局部放大交代读图重点。若口播逐处点名，切到被点名的部位或突出对应的格；只总结共同拍法时，用清楚的各处画面和短标举例，给总览单独的读图任务。大图与总览复用同一短标，标题、字幕和提示留出位置，保证画面主体不被盖住。仅在 viewer_stage_cues.layout 选 top_strip 时宿主应用贴顶通栏；其他版式照本片的配色和位置。用 view_timeline_frames 抽查原声切讲解、一个关键局部及总览或对照的进出点，在手机大小看字幕、焦点和留白，随后连实际配音听一次，逐词对位和听感未验时标明。'}:{}),
+   :'按已审原片选段和回看顺序执行。执行视图中 original_audio 为 can_mute 时可关掉不服务该组的原声。用近景、随口播出现的提示或局部放大交代读图重点。若口播逐处点名，切到被点名的部位或突出对应的格；只总结共同拍法时，用清楚的各处画面和短标举例，给总览单独的读图任务。大图与总览复用同一短标，标题、字幕和提示留出位置，保证画面主体不被盖住。仅在 viewer_stage_cues.layout 选 top_strip 时宿主应用贴顶通栏；其他版式照本片的配色和位置。用 view_timeline_frames 抽查原声切讲解、一个关键局部及总览或对照的进出点，在手机大小看字幕、焦点和留白，随后连实际配音听一次，逐词对位和听感未验时标明。'}:{}),
   ...(creatorRubric&&task.stage==='blueprint'?{creatorEditRubric:
    (checked?.firstCopy?'宿主应用顶部阶段条，按首稿工具说明提交阶段提示和讲解细节。'
     :'每组在 viewer_stage_cues.layout 用 placement:"top_strip"，省略色值即可用默认色。为定格在本句 context_source_ranges 登记源时点，purpose 对应本句的 labels 短标或对应中文标。')

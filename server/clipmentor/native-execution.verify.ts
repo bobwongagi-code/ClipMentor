@@ -356,6 +356,26 @@ reject('wrong reference identity',d=>{d.assets.find(a=>a.id==='reference')!.prop
 reject('wrong reference time',d=>{d.assets.find(a=>a.id==='reference')!.props!.sourceSeconds=3;},/reference_unbound/);
 reject('original source incomplete',d=>{d.timelines[0].items.find(i=>i.id==='original')!.durationInFrames--;},/original_incomplete/);
 reject('original muted',d=>{d.timelines[0].items.find(i=>i.id==='original')!.volume=0;},/original_audio_missing/);
+
+{
+ const staged=structuredClone(project),analysis=staged.clipMentorAnalysis!;
+ const original=staged.timelines[0].items.find(item=>item.id==='original')!;
+ for (const [index,point] of analysis.source_breakdown!.points.entries()) {
+  point.teaching_basis={selling_point:'Inspect the form',evidence_ids:['E'+(index+1)],method:'Show the object',
+    connection:'See its shape',must_capture:'Keep the shape visible',claim_limit:'Appearance only',
+    exemplar:'complete-demo',difference:'The clip shows the object'};
+ }
+ original.volume=0;
+ assert.deepEqual(nativeExecutionMapping(staged).issues,[],'a visual teaching choice survives removal of incidental speech');
+ assert.equal(checkSourceBreakdown(staged,true).status,'structurally_ready');
+ const originalSpeech={...analysis.evidence[0],evidence_id:'speech',kind:'original_claim' as const,source_range_seconds:[0,1] as [number,number]};
+ analysis.evidence.push(originalSpeech);
+ analysis.source_breakdown!.segments[0].claim_evidence_ids=['speech'];
+ analysis.source_breakdown!.points[0].teaching_basis!.evidence_ids.push('speech');
+ assert(nativeExecutionMapping(staged).issues.some(issue=>issue.code==='native_mapping_original_audio_missing'),
+   'muting a teaching choice that cites original speech remains blocked');
+}
+
 reject('slow motion',d=>{d.timelines[0].items.find(i=>i.id==='revisit2')!.playbackRate=0.5;},/nonlinear/);
 for(const id of ['original','revisit2'])reject('actual source gap edit '+id,d=>{d.timelines[0].items.find(i=>i.id===id)!.gapCapsMs={0:100};},/nonlinear/);
 reject('cross-unit narration swapped',d=>{d.timelines[0].items.find(i=>i.id==='line1')!.startFrame=210;d.timelines[0].items.find(i=>i.id==='line2')!.startFrame=120;},/narration_order/);

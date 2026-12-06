@@ -8,6 +8,7 @@ import {digestValue} from '../agent-runs/store-values';
 import {createSpeechAnchorReader} from './word-anchors';
 import {NATIVE_TEXT_STYLE_VERSION,NATIVE_TEXT_PROPS} from '../../shared/native-text-style';
 import {sourceRelationsShape} from '../../src/clipmentor/source-alignment';
+import {requiresOriginalPlaybackAudio} from '../../src/clipmentor/source-breakdown';
 
 /** A contradictory audit is retained, but cannot give an author a new assignment. */
 export function confirmedCopyReviewScopeConflict(doc:ProjectDoc,packet:TeachingPacket){
@@ -92,10 +93,13 @@ async function executionView(doc:ProjectDoc,prepared:Awaited<ReturnType<typeof c
     ...(anchors?{speech_anchors:anchors}:{})};
   }catch(error){return {line_id:line.line_id,status:'missing_or_unverified' as const,reason:String(error)};}
  }));
+ const breakdown = a.source_breakdown!;
+ const evidence = new Map(a.evidence.map(item => [item.evidence_id, item]));
  const units=packet.units.map(u=>{
   const registered=a.blueprint.find(x=>x.unit_id===u.unit_id)!;
-  const relation=a.source_breakdown!.units.find(x=>x.unit_id===u.unit_id)!;
+  const relation=breakdown.units.find(x=>x.unit_id===u.unit_id)!;
   return {...u,intent_zh:registered.intent_zh,placement:relation.placement??null,
+   ...(!requiresOriginalPlaybackAudio(breakdown,relation,evidence)?{original_audio:'can_mute' as const}:{}),
    coverage:relation.coverage,original_segment_ids:relation.original_segment_ids,explanation_segment_ids:relation.explanation_segment_ids};
  });
  const value={subject:reviewed.subject,packet:{...packet,units},source:a.source,
