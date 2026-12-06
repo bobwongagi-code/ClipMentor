@@ -860,7 +860,7 @@ export async function runIsolatedCodexReview(prompt: string, frames: ReviewFrame
 
 export function copyReviewDependencies(): CopyReviewDependencies {
   return { directory: join(runtimeProfile().rootDir, 'clipmentor-copy-review'), resolve: resolveUploadFile, hash: sha256File,
-    async requirements(projectId){const {productionCopyRequirements}=await import('./production-task');return productionCopyRequirements(projectId);},
+    async requirements(projectId){const {productionCopyRequirements}=await import('./production-review-requirements');return productionCopyRequirements(projectId);},
     async sharedBodyReview(projectId){const {loadSharedCopyReview}=await import('./production-continuation');return loadSharedCopyReview(projectId);},
     // Source samples are snapped to frame starts. Rounding milliseconds upward can select
     // the next frame, or EOF for the last frame; seek no later than the requested instant.

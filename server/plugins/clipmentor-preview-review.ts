@@ -24,7 +24,7 @@ import { readJson } from '../agent-runs/request';
 import { PREVIEW_REVIEW_ENDPOINT, previewBoundaryRevalidation, interpretPreviewResponse, previewReviewFormats, previewReviewIdentity, evaluatePreviewTeachingJudgment, parsePreviewTeachingJudgment, validatePreviewReviewInput, previewBlueprintAlignmentDigest, previewReceiptFailure } from '../clipmentor/preview-review';
 import { checkPreviewTimelineObservations, previewReviewWindows } from '../clipmentor/preview-timeline-check';
 import { boundVisualCriteria,visualReferenceFrames,type BoundVisualCriteria } from '../clipmentor/visual-done-criteria';
-import { productionReviewRequirements } from '../clipmentor/production-task';
+import { productionReviewRequirements } from '../clipmentor/production-review-requirements';
 import { copyReviewDependencies } from '../clipmentor/copy-review';
 import {previewVisualEvidence,visualEvidenceFailure,type VisualEvidenceIO} from '../clipmentor/preview-visual-evidence';
 import {extractOneFrame} from './extract-frames';

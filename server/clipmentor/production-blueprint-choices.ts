@@ -27,9 +27,10 @@ import {intactAsset} from './material-intake';
 import {decodePublishedProductionCheckpoint,loadPublishedProductionCheckpoint} from './production-task-history';
 import {openHeadlessEditor} from './headless-editor';
 import {
- isPanelBlueprintDraft,panelAuthorCheckMatches,panelBlueprintRequirementsDigest,pendingBlueprintPause,
- productionOpeningComparison,productionReviewRequirements,saveProductionControl,type EntryPreconditions,type ProductionTask
+ isPanelBlueprintDraft, panelAuthorCheckMatches, pendingBlueprintPause, productionOpeningComparison,
+ saveProductionControl, type EntryPreconditions, type ProductionTask,
 } from './production-task';
+import {panelBlueprintRequirementsDigest, productionReviewRequirements} from './production-review-requirements';
 import {productionTaskStore} from './production-task-store';
 
 type EditorialDecision = {question:string;answer:string};

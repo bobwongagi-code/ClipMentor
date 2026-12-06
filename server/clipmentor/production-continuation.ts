@@ -21,7 +21,8 @@ import type {ProjectDoc} from '../../src/editor/types';
 import {collectExportMediaPlan} from '../../src/export/exportMediaPlan';
 import {resolveTimelineRenderPlan} from '../../src/editor/sequenceGraph';
 import {HANDOFF_TEMPLATE_VERSION,handoffDigest,type HandoffPolicy} from '../../shared/clipmentor-handoff';
-import {createProductionTask,productionCopyRequirements,saveProductionControl,type EntryPreconditions,confirmedGroupsFromBlueprint,type ProductionTask} from './production-task';
+import {createProductionTask, saveProductionControl, type EntryPreconditions, type ProductionTask} from './production-task';
+import {productionCopyRequirements, confirmedGroupsFromBlueprint} from './production-review-requirements';
 import {latestPanelProductionTask,productionTaskStore,saveProductionCheckpoint,compactProductionCheckpoints} from './production-task-store';
 
 import type {ProductionAudience} from './production-types';

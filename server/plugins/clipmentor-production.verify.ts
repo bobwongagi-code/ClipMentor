@@ -529,7 +529,7 @@ try{
   const {loadAgentRuntimeSidecar}=await import('../../src/persist/agentRuntimeStore');
   const {digestValue}=await import('../agent-runs/store-values');
   const {revisionOf}=await import('../../src/agent/external-edit-session');
-  const {panelBlueprintRequirementsDigest}=await import('../clipmentor/production-task');
+  const {panelBlueprintRequirementsDigest}=await import('../clipmentor/production-review-requirements');
   const {offerSavedBlueprintDirections}=await import('../clipmentor/production-blueprint-choices');
   const {editorGroupFingerprint,blueprintEditorLines}=await import('../clipmentor/production-editor-groups');
   const base=structuredClone(full);
@@ -699,7 +699,7 @@ try{
  assert(!output.input.brief.includes(confirmationParent.input.brief),'an old local-repair command cannot become the next production command');
  assert.equal(output.input.budget.model,13);assert.equal(output.input.budget.render,1);
  assert.equal(confirmationParent.attempts.review,8);assert.equal(confirmationParent.error,'original HTTP 502');
- const {productionReviewRequirements}=await import('../clipmentor/production-task');
+ const {productionReviewRequirements}=await import('../clipmentor/production-review-requirements');
  const inherited=await productionReviewRequirements(output.projectId);
  assert.deepEqual(inherited!.brief.doneCriteria.filter(c=>typeof c!=='string').map(c=>c.sectionId),['existing_partner',full.clipMentorAnalysis!.blueprint[0].unit_id]);
  assert.equal(inherited!.brief.doneCriteria[0],'Keep the supplied words and pictures');
@@ -1214,7 +1214,7 @@ try{
   const producer=await productionTaskStore.load(batch[0].projectId,batch[0].taskId);
   const follower=await productionTaskStore.load(batch[1].projectId,batch[1].taskId);
   const basis=await copyReviewSubject(contact);
-  const groups=(await import('../clipmentor/production-task')).confirmedGroupsFromBlueprint(contact);
+  const groups=(await import('../clipmentor/production-review-requirements')).confirmedGroupsFromBlueprint(contact);
   assert(groups?.length);
   const before=digestValue(rawOpening(contact).picture);
   for(const doc of [partner,contact]){

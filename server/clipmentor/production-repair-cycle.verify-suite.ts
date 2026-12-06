@@ -13,8 +13,10 @@ import {projectDoc} from '../external-agent/offline-runtime.verify-fixtures';
 import {setStoredEntry} from '../plugins/project-store';
 import fixture from './fixtures/judydoll-teaching-baseline-r9.json';
 import {openHeadlessEditor} from './headless-editor';
-import {advanceProductionTask,createProductionTask,panelBlueprintRequirementsDigest,
- type ProductionInput,type ProductionTask,type StageResult} from './production-task';
+import {
+ advanceProductionTask, createProductionTask, type ProductionInput, type ProductionTask, type StageResult,
+} from './production-task';
+import {panelBlueprintRequirementsDigest} from './production-review-requirements';
 import {productionTaskStore} from './production-task-store';
 import {blueprintTeachingSelection,type BaselineReview} from './production-teaching-baseline';
 import {teachingBaselineSource} from './teaching-baseline-source';

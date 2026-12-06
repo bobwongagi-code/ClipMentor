@@ -1,4 +1,5 @@
-import {isPanelBlueprintDraft,pendingBlueprintRepairPublication,assertConfirmedReviewGroups} from './production-task';
+import {isPanelBlueprintDraft, pendingBlueprintRepairPublication} from './production-task';
+import {assertConfirmedReviewGroups} from './production-review-requirements';
 import {loadOfflineStoredProject} from '../external-agent/offline-project-store';
 import {publishedProductionParent,selectProductionAudience} from './production-output-authority';
 import {confirmedOutputCopyLocks,guardBlueprintOpinionWrite} from './production-blueprint-opinions';

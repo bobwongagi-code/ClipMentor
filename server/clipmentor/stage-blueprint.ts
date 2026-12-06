@@ -4,9 +4,8 @@ import {assertEditorLocks} from './production-editor-groups';
 import type {BlueprintRepairPublication,ProductionTask,StageResult,StageContext} from './production-types';
 import type {ProjectDoc} from '../../src/editor/types';
 import {boundVisualCriteria,assertVisualCriteriaPlan,visualCriteriaPlanReceiptMatches} from './visual-done-criteria';
-import {
- panelBlueprintRequirementsDigest,pendingBlueprintRepairPublication,productionReviewRequirements,
-} from './production-task';
+import {pendingBlueprintRepairPublication} from './production-task';
+import {panelBlueprintRequirementsDigest, productionReviewRequirements} from './production-review-requirements';
 import {createProductionPreparation,productionBoardPhaseIssues,prepareProductionBlueprint,productionBlueprintReadiness} from './production-readiness';
 import {blueprintFindings,pictureRepairFindings} from './production-decisions';
 import {deliverySectionsFromDoc,openingPerformanceHeadlines} from '../../src/clipmentor/delivery-bindings';

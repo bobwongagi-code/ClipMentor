@@ -6,7 +6,7 @@ import {firstCopyLesson,type firstCopyAuthor} from './production-first-copy';
 import {newContactNarrationPurpose} from '../../src/clipmentor/delivery-sections';
 import type {ProjectDoc} from '../../src/editor/types';
 import {frozenTeachingTopics,approvedSourcePictures,sourceClosingPolicy,sourceTeachingAdvice} from './production-source-policy';
-import {productionReviewRequirements} from './production-task';
+import {productionReviewRequirements} from './production-review-requirements';
 import {teachingReferenceInputs,boundVisualCriteria} from './visual-done-criteria';
 import type {productionLocalSpeech} from './production-local-speech';
 import {spokenTeachingView} from './source-viewer-lesson';

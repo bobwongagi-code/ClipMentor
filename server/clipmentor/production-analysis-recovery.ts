@@ -1,5 +1,6 @@
 import { revisionOf } from '../../src/agent/external-edit-session';
-import { isPanelBlueprintDraft, panelBlueprintRequirementsDigest, type ProductionTask } from './production-task';
+import { isPanelBlueprintDraft, type ProductionTask } from './production-task';
+import { panelBlueprintRequirementsDigest } from './production-review-requirements';
 import type { HandoffPolicy } from '../../shared/clipmentor-handoff';
 import { productionWorkDeadline } from './production-shared-clock';
 import { productionReferenceStop } from './production-references';

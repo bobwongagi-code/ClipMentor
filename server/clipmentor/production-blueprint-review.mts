@@ -5,7 +5,7 @@ import {loadOfflineStoredProject} from '../external-agent/offline-project-store'
 import {candidateTeachingReview} from './blueprint-review-board-disposition';
 import {offerSavedBlueprintDirections} from './production-blueprint-choices';
 import {panelSelectionReviewScope,panelSelectionReviewSummary} from './production-panel-review';
-import {panelBlueprintRequirementsDigest,productionReviewRequirements} from './production-task';
+import {panelBlueprintRequirementsDigest,productionReviewRequirements} from './production-review-requirements';
 import {productionTaskStore} from './production-task-store';
 
 const [action,projectId,taskId,file,...extra]=process.argv.slice(2);

@@ -15,7 +15,7 @@ import type {openHeadlessEditor} from './headless-editor';
 import type {createProductionGatewayEffects} from './production-gateway-effects';
 import type {productionOpeningComparison} from './production-opening-policy';
 import type {boundVisualCriteria} from './visual-done-criteria';
-import {panelBlueprintRequirementsDigest,productionReviewRequirements} from './production-task';
+import {panelBlueprintRequirementsDigest,productionReviewRequirements} from './production-review-requirements';
 import type {FrozenTeachingBrief,ProductionTask,StageContext,StageResult} from './production-types';
 import {
  assertTeachingRepairProgress,copyTeachingRepairScope,selectionTeachingRepairScope,teachingSelectionReviewScope,

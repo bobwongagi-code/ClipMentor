@@ -1049,7 +1049,8 @@ try{
   const {representativeTeachingExcerpt}=await import('./blueprint-teaching-excerpt');
   const {withSerializedProjectStore}=await import('../plugins/project-store');
   const {loadOfflineStoredProject}=await import('../external-agent/offline-project-store');
-  const {createProductionTask,panelBlueprintRequirementsDigest}=await import('./production-task');
+  const {createProductionTask}=await import('./production-task');
+  const {panelBlueprintRequirementsDigest}=await import('./production-review-requirements');
   const {productionTaskStore}=await import('./production-task-store');
   const doc=clone(bindings[0]),projectId='excerpt-panel-fixture';
   const first=doc.clipMentorAnalysis!.blueprint[0] as any;

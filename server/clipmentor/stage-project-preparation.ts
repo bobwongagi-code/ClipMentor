@@ -11,9 +11,10 @@ import {
 import {currentCreatorDocument} from './creator-storyboard-document';
 import {retainedReferenceRepairTeaching} from './production-source-policy';
 import {resumeTeachingAnalysis} from './stage-analysis';
+import {productionOpeningComparison} from './production-opening-policy';
 import {
- productionReviewRequirements,productionOpeningComparison,productionTeachingBrief,panelBlueprintRequirementsDigest,
-} from './production-task';
+ panelBlueprintRequirementsDigest,productionReviewRequirements,productionTeachingBrief,
+} from './production-review-requirements';
 import {digestValue} from '../agent-runs/store-values';
 import {feedbackProjectDigest} from './production-feedback';
 import {
