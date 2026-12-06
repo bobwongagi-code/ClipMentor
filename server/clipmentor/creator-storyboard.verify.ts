@@ -77,10 +77,16 @@ try{
  assert(rounded<seconds);
  visible.source_range_seconds=[rounded,rounded];
  await verifyCreatorStoryboardEvidence(local);
- const milliseconds=Number(seconds.toFixed(3));
- assert(milliseconds<seconds);
- visible.source_range_seconds=[milliseconds,milliseconds];
- await verifyCreatorStoryboardEvidence(local);
+ for(const precision of [3,4,6]){
+  const displayed=Number(seconds.toFixed(precision));
+  assert(displayed<seconds);
+  visible.source_range_seconds=[displayed,displayed];
+  await verifyCreatorStoryboardEvidence(local);
+ }
+ visible.source_range_seconds=[0.0332,0.0332];
+ await assert.rejects(verifyCreatorStoryboardEvidence(local),/storyboard_original_excerpt_changed/,
+  'nearby times that could not be a rounding of this frame are still rejected');
+ visible.source_range_seconds=[seconds,seconds];
  const {storyboardRowInputFailure,storyboardRowMenu,storyboardRowSchema,storyboardRowWrite}=await import('./production-storyboard-rows');
  const {EDIT_ASSET_TOOL_SCHEMAS}=await import('../../src/agent/tools/schemas/edit-asset-tools');
  const {codexModelInputSchema}=await import('../codex/turn-manager');

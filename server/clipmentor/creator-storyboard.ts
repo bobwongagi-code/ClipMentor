@@ -17,6 +17,14 @@ import {creatorDocumentHtml,renderCreatorDocument} from './creator-storyboard-pd
 
 const hash=(value:string|Buffer)=>createHash('sha256').update(value).digest('hex');
 
+function isRoundedFrameBoundary(seconds:number,endpoint:number,fps:number,frame:number){
+ if(Math.round(endpoint*fps)!==frame)return false;
+ for(let places=3;places<=9;places++){
+  if(Number(seconds.toFixed(places))===endpoint)return true;
+ }
+ return false;
+}
+
 /** The creator document describes the source, independently of selected teaching windows. */
 export function creatorStoryboardSource(doc:ProjectDoc){
  const a=doc.clipMentorAnalysis,s=a?.source;
@@ -44,9 +52,9 @@ function visibleStoryboardFrameBound(analysis:ClipMentorAnalysis,evidence:Analys
    ||frame.observation_method!=='local_frame_extraction_only'||frame.observation_id!==observation.observation_id
    ||!observation.frame_evidence_ids.includes(id)||id!==observation.observation_id+':f'+n)return;
   const seconds=n/fps;
-  // A persisted endpoint can be the display milliseconds of this exact, receipt-bound frame.
-  const displayedSeconds=Number(seconds.toFixed(3));
-  if((n<start*fps-boundaryRoundoff&&displayedSeconds!==start)||(n>end*fps+boundaryRoundoff&&displayedSeconds!==end)
+  // A persisted endpoint can be a decimal rendering of this exact, receipt-bound frame.
+  if((n<start*fps-boundaryRoundoff&&!isRoundedFrameBoundary(seconds,start,fps,n))
+   ||(n>end*fps+boundaryRoundoff&&!isRoundedFrameBoundary(seconds,end,fps,n))
    ||seconds>=analysis.source.duration_seconds||frame.time_seconds!==seconds
    ||!observation.requested_times_seconds.includes(seconds))return;
   return n;

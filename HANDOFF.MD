@@ -1,5 +1,7 @@
 # ClipMentor 当前交接
 
+- 2026-12-06，《治理.md》要求先跑通真实 Cottonday 和马来语盲评，再单独做零行为治理。片尾分镜校验接受同一已绑定原片帧合法舍入后的时间。检查点 22 原提交不改一字即通过该校验，错误近邻时点仍被拒；原任务此前因同缺口重复退回停机，保留检查点并另开隔离实跑，不手改状态或代替人审。
+
 - 2026-12-06，仓库只保留 `main` 检出，已移除旧 Cottonday 检查点 34 的隔离 worktree。旧服务在运行任务为 0 后关闭，当前检查点 22 的隔离工作台继续可读。旧检出的四份实验改动逐字等同于存档补丁，并已从 `d4683a2e` 用隔离 Git 索引验证恢复。需要恢复时，在该提交新建隔离 worktree 后应用补丁。正式任务、原片和原判留存。[恢复补丁](/Users/wangbo5/.openchatcut/cottonday-live-main.CXy9iKaZ/recovery.patch) · [旧检查点](/Users/wangbo5/.openchatcut/cottonday-live-main.CXy9iKaZ/checkpoint34.json)
 
 - 2026-12-06，隔离工作台实际加载 `2e5e0dea`，Cottonday 从四份同哈希原素材只启动一次。第一次选题预审退回第 1 组和整片主线，定点回选后同一主讲通过。三组首稿保存于 `v3-94d2c887`，检查点 22 停在片尾原片证据绑定，未送成稿独审或制作。原提交把 30fps 第 1729 帧记作 57.6333 秒，校验只认同帧精确时间或恰好三位小数。零调用用同一已登记帧的精确时间在内存复核通过，未改保存稿。工作台能看见暂停，但展开原因只重复暂停状态，当前没有续跑入口。保留本次副本和两笔选题原判，正式任务未动。[检查点](/Users/wangbo5/.openchatcut/cottonday-architecture-live.hKGY87/current.json) · [原提交复验](/Users/wangbo5/.openchatcut/cottonday-architecture-live.hKGY87/片尾绑定复验.json)
