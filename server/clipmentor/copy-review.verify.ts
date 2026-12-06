@@ -210,10 +210,12 @@ try {
       resolve:(name:string)=>name==='review-test.mp4'?'mock-original':join(root,name),
       hash:async(file:string)=>file==='mock-original'?first.source.hash:createHash('sha256').update(await readFile(file)).digest('hex'),
       frame:async()=> 'YQ=='};
-    const producer=await reviewClipMentorCopy(first,{...io,run:async(_prompt,frames)=>{
+    const producer=await reviewClipMentorCopy(first,{...io,run:async(prompt,frames)=>{
       producerCalls++;
       assert(frames.some(frame=>frame.phase==='original'));
       assert(frames.some(frame=>frame.unit_id==='existing_partner'&&frame.asset_id===partnerImage.asset_id));
+      assert(prompt.includes('原商品图自带的印字是固定素材，只核商品辨识与构图'));
+      assert(prompt.includes('新增的口播、字幕、短标及 Storyboard 自写内容仍须核实'));
       return {...teachingAnswer(),delivery_checks:[answer(opening),answer(existing)]};
     }});
     assert.equal(producer.receipt.verdict,'pass');

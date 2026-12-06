@@ -268,11 +268,14 @@ export function deliveryReviewCriteria(sections: readonly DeliverySection[]): st
 }
 
 function composedDeliveryReviewCriteria(sections:readonly DeliverySection[],recruitmentComposition:string):string {
+ const partnerComposition=sections.some(section=>section.picture.layout?.kind==='product_storyboard')
+  ? '已合作核已登记的原商品图和本片 Storyboard 是否同时可辨，以及口播是否给出开拍动作。原商品图自带的印字是固定素材，只核商品辨识与构图。新增的口播、字幕、短标及 Storyboard 自写内容仍须核实，不能复述未经授权的商品功效。'
+  : '已合作核本片拍摄参考和开拍动作。';
  const audienceChecks=sections.some(s=>s.section_id==='new_contact')&&sections.some(s=>s.section_id==='existing_partner')
   ? '\n本材料的两个达人片尾独立审。new_contact 核实际招商海报与联系合作的行动、可见佣金是否准确及广告预算有无被说成个人保证。existing_partner 核是否用本商品原片 Storyboard 承接开拍，不假设已到货。片头核同款提问是否保留，以及没有已绑定的本视频成绩证据时是否删去归属于该视频的数字。'
   : '';
  const layeredChecks=sections.some(s=>s.picture.layout)
-  ? '\n计划整屏以 planned_composition 图片核对。片头要看到压暗原片、可读的已确认成绩前景（仅 show_sales 时）及回到原片的分段，不能用电商静图充当底层。'+recruitmentComposition+'已合作核本片拍摄参考和开拍动作。整屏图只证明计划构图，实际音画时机留到成片。'
+  ? '\n计划整屏以 planned_composition 图片核对。片头要看到压暗原片、可读的已确认成绩前景（仅 show_sales 时）及回到原片的分段，不能用电商静图充当底层。'+recruitmentComposition+partnerComposition+'整屏图只证明计划构图，实际音画时机留到成片。'
   : '';
  return DELIVERY_REVIEW_CRITERIA + audienceChecks + layeredChecks + (sections.some(s=>s.picture.display)
   ? '\n若picture.display存在，fps是范围帧率，ranges为相对于本段音频起点的半开帧区间。逐段核对图片出现、退出与后续文字/画面的分工是否讲得通；不能以整句总时长替代这些阶段，也不能仅凭区间合法认定语义通过。范围缺失仍按全段要求，不从描述或代码猜范围。'

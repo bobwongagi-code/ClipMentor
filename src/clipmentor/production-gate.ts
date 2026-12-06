@@ -144,10 +144,16 @@ function normalizeViewerChain(value: unknown, groupIndex?: number): unknown {
 }
 /** Response-boundary conversion only. Never edits the raw model response or a consumed ledger. */
 export function normalizeGroupReview(value: unknown, unit: TeachingPacket['units'][number]): unknown {
-  value = Array.isArray(value) ? value.map((g, i) => normalizeViewerChain(g, i)) : normalizeViewerChain(value);
+  const canonicalGroup = (value: unknown, index: number) => {
+    const group = normalizeViewerChain(value, index);
+    return row(group) && !Object.hasOwn(group, 'scope')
+      ? { ...group, scope: 'planned_group_teaching_only' }
+      : group;
+  };
+  value = Array.isArray(value) ? value.map(canonicalGroup) : normalizeViewerChain(value);
   if (!Array.isArray(value)) {
     if (row(value) && Array.isArray(value.group_reviews)) {
-      value = { ...value, group_reviews: value.group_reviews.map((g, i) => normalizeViewerChain(g, i)) };
+      value = { ...value, group_reviews: value.group_reviews.map(canonicalGroup) };
     }
     if (row(value) && value.group_reviews !== undefined
       && (!groupReviewShape(value) || !completePlaybackGroups(value.group_reviews!, unit))) throw new Error('group_checks_group_coverage_invalid');

@@ -183,6 +183,8 @@ export async function verifyGroupedReviewReceipts({root,deps,base,request,goodRa
     const raw:any=structuredClone(groupedRawResponse);
     raw.copy_units[0].group_checks.forEach((g:any)=>{g.L2.viewer_chain=[g.L2.viewer_chain,'Ordered final cue'];});
     const expected=raw.copy_units[0].group_checks.map((g:any)=>({...g,L2:{...g.L2,viewer_chain:g.L2.viewer_chain.join('\n')}}));
+    // Cottonday's complete judgment omitted the fixed host scope on each playback group.
+    raw.copy_units[0].group_checks.forEach((g:any)=>{delete g.scope;});
     if(container==='unit_group_reviews'){
       const aggregate:any=normalizeGroupReview(expected,groupPacket.units[0]);
       aggregate.L2.viewer_chain=[aggregate.L2.viewer_chain];aggregate.group_reviews=raw.copy_units[0].group_checks;
@@ -383,6 +385,7 @@ export async function verifyGroupedReviewReceipts({root,deps,base,request,goodRa
     ['duplicate group',(v:any)=>{v.copy_units[0].group_checks[3].group_id='G3';}],
     ['unknown group',(v:any)=>{v.copy_units[0].group_checks[3].group_id='G5';}],
     ['missing ID',(v:any)=>{delete v.copy_units[0].group_checks[1].group_id;}],
+    ['wrong scope',(v:any)=>{v.copy_units[0].group_checks[1].scope='complete_film';}],
     ['missing L2',(v:any)=>{delete v.copy_units[0].group_checks[1].L2;}],
     ['empty reason',(v:any)=>{v.copy_units[0].group_checks[1].L1.reason='  ';}],
     ['coerced verdict',(v:any)=>{v.copy_units[0].group_checks[1].L1.verdict=['pass'];}],
