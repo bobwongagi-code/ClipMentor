@@ -1786,6 +1786,7 @@ export async function checkTeachingBaseline(task:ProductionTask,stage:StageConte
    ?{currentMainPoint:scope.groupPlayback?.mainPointId??scope.review.whole_film?.main_point_id}:{}),
   ...(scope.balance?{selectionBalance:{current:source.creatorWorksheet?.film?.balance,previousFinding:scope.balance.reason,
    mainPoint:scope.review.whole_film?.main_point_id,contextUnits:scope.balance.contextUnits,
+   copyContext:source.creatorWorksheet?.copy,
    frozenGroups:source.units.map(unit=>({unit_id:unit.unit_id,points:unit.points.map(point=>({point_id:point.point_id,
     question:point.teaching_question,evidence_ids:point.teaching_basis?.evidence_ids}))}))}}:{}),
   ...(balance?{balanceRecheck:{...balance,copyContext:source.creatorWorksheet?.copy}}:{}),
