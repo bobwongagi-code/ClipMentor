@@ -247,6 +247,19 @@ try {
     assert.equal(rejectedEnding.receipt.verdict,'needs_revision','a valid shared body cannot clear an unsupported statement');
     await assert.rejects(reviewClipMentorCopy(second(),{...follower,hash:async(file)=>
       file.endsWith('recruit.png')?'f'.repeat(64):io.hash(file),run:async()=>{assert.fail('poster bytes must be checked before dispatch');}}),/frames_unavailable/);
+    const explicitPoster:BoundVisualCriteria={digest:'b'.repeat(64),entries:[{
+      criterion:{id:'poster-fit',sectionId:'new_contact',layout:'recruitment_card',pictureStage:'完整招商卡',
+        quote:'完整保留原海报',question:'画面是否完整保留原海报？',reference:{assetId:recruitImage.asset_id,fileName:'recruit.png',seconds:0}},
+      src:recruitImage.src,sha:recruitImage.sha256,
+    }]};
+    const clipped=await reviewClipMentorCopy(second(),{...follower,requirements:undefined,visualCriteria:async()=>explicitPoster,
+      run:async(prompt,frames)=>{
+        assert(prompt.includes('完整保留原海报'));
+        assert(frames.some(frame=>frame.unit_id==='new_contact'&&frame.delivery_view==='planned_composition'));
+        return {...teachingAnswer(),delivery_checks:[answer(opening),{...answer(following),ending_picture:undefined}],
+          visual_criteria_checks:[{id:'poster-fit',picture_stage:'完整招商卡',answer:'no',observation:'Explicit visual criterion failed.'}]};
+      }});
+    assert.equal(clipped.receipt.verdict,'needs_revision','an explicit picture obligation remains reviewable separately');
     await assert.rejects(reviewClipMentorCopy(second(),{...follower,run:async()=>({delivery_checks:[answer(opening),answer(following)]})}),/response_scope_invalid/);
     const changedBody=second();
     changedBody.packet.units[0].lines[0].meaning_zh='Changed candidate body.';
