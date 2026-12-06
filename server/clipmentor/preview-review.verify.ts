@@ -238,7 +238,12 @@ console.log('Film origin: exact first-unit scope, empty/zero boundary markers, r
   const heardOnly={...claim,quote:undefined,heard_quote:'Gelas jernih.'};
   const newWire=buildPreviewReviewRequest(video,discovered);
   const oldWire=buildPreviewReviewRequest(video,discovered,'bounded-thinking');
+  const savedWire=buildPreviewReviewRequest(video,discovered,'story-evidence');
   assert.notEqual(newWire.instruction_sha256,oldWire.instruction_sha256);
+  assert.notEqual(newWire.instruction_sha256,savedWire.instruction_sha256);
+  assert.match(newWire.body,/两段引文相同时也分别填写/);
+  assert.match(newWire.body,/阶段条也要记录/);
+  assert.match(savedWire.body,/heard_quote 已唯一引完整现行句时，只交一次/);
   assert.match(newWire.body,/个人体感、画面演示与实测/);
   assert.doesNotMatch(oldWire.body,/个人体感、画面演示与实测/);
   assert.equal(buildPreviewReviewRequest(video,input,'bounded-thinking').request_sha256,built.request_sha256,
