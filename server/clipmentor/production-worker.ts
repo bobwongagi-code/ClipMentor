@@ -1350,7 +1350,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
     semantic_quality:'not_certified_by_structure'}};
   }
   // Keep the evidence used by a submitted review, a scoped repair or an approved output intact.
-  if(!approvedOutput&&!opinions&&!editTargets&&!localCopyReview&&!restructure
+  if(!approvedOutput&&!opinions&&!editTargets&&!localCopyReview&&!repairScope
    &&(task.stage==='blueprint'||task.stage==='copy_review'&&(!panelDraft||unsubmittedBlueprint))){
    const next=await mergedSourceEvidence(editor.getDoc().clipMentorAnalysis!);
    if(next){
@@ -1859,12 +1859,16 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
    const current=editor.getDoc();
    generatedPartnerPicture=panelPartnerPicture(current,panelScope,await currentCreatorDocument(current));
   }
-  const partnerGoal='各组正文和现有交付段已保存。按原片完成剩余 Storyboard 行，回读后只补已合作片尾。用 set_picture_plan 交 narration_ms 和 meaning_zh；已合作邀请收到产品后按自己的风格拍摄。素材只支持已登记的用途。';
   const firstCopy=writingFirstCopy?firstCopyAuthor(editor.getDoc,requiredViews,inheritedEndings,scopedAuthorEvidence,usesListenerBrief(task)?task:undefined,requiresTeachingLine(task.input),selectedMainPoint):undefined;
   let storyboardMenu=panelDraft&&task.stage==='blueprint'&&(!repairScope||writingFirstCopy)&&!restructure&&!editTargets&&!pictureOnlyRepair
    &&panelScope?.audience!=='new_contact'&&!await currentCreatorDocument(editor.getDoc())
    ?storyboardRowMenu(editor.getDoc()):undefined;
   const storyboardRows=!!storyboardMenu;
+  const partnerGoal='各组正文和现有交付段已保存。'
+   +(storyboardRows
+    ?'先用 storyboard/draft_rows 回读尚未写的本片 Storyboard 行，用 edit_asset 完成。'
+    :'本片 Storyboard 已完成，宿主会绑定同源附件。')
+   +' 用 set_picture_plan 只交 narration_ms 和 meaning_zh，邀请已合作达人收到本品后参考分镜、按自己的风格拍。保存后结束。';
   const storyboardReads=new Set<string>();
   const baseAuthorData=await productionAuthorTaskData(task,editor.getDoc(),{policy,references,firstCopy:!!firstCopy,storyboardRows,localSpeech});
   const taskData={...baseAuthorData,goal:firstCopy?firstCopyGoal(task):goal,
@@ -2012,9 +2016,9 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
   await executeRun(run,{backend:task.input.authorBackend??'api',provider:task.input.author.provider,model:task.input.author.model,openAiApiMode:task.input.author.apiMode,cacheMode:'short',maxOutputTokens:8192,
    autonomousAcceptance:false,maxAcceptanceIterations:1,origin:task.input.author.origin,tools,
    messages:[finishPartner?{role:'user',content:JSON.stringify({goal:partnerGoal,task:task.input.brief,
-    rows:storyboardMenu?.choices,frameInstruction:storyboardRowFrameInstruction,
+    ...(storyboardMenu?{rows:storyboardMenu.choices,frameInstruction:storyboardRowFrameInstruction}:{}),
     inheritedWords:inheritedEndings.existing_partner,endingRequest:panelScope?.endingNarrationRequests?.existing_partner})}:firstRequest?.message??{role:'user',content:authorPictures?.content(authorInput)??JSON.stringify(authorInput)}],
-   instructions:finishPartner?partnerGoal+' 先用 read_clipmentor_analysis 的 storyboard/draft_rows 核对未写行，再用 edit_asset 逐行登记本片原片。只使用现有工具，保存后结束。':firstRequest&&!editTargets?firstRequest.instructions:(editTargets?'读整组的拍摄决定、马来语、实际播放顺序与证据。让达人明白下一条怎么拍和为什么。只用工具清单里的局部写入格式。给出点名位置和实际改动，现行画面、字幕和证据由宿主继承或派生。可用备注说明取舍，不自行送审或宣布通过。'+sourceVisualGuidance
+   instructions:finishPartner?partnerGoal:firstRequest&&!editTargets?firstRequest.instructions:(editTargets?'读整组的拍摄决定、马来语、实际播放顺序与证据。让达人明白下一条怎么拍和为什么。只用工具清单里的局部写入格式。给出点名位置和实际改动，现行画面、字幕和证据由宿主继承或派生。可用备注说明取舍，不自行送审或宣布通过。'+sourceVisualGuidance
     :`${guidance}\n服务端制作任务；只使用可用工具。临时网关故障由系统在额度内处理；不要自行换服务或重提同一技术故障。不要等待逐阶段人工指令，不能调用本机Codex、文件脚本或自签审核。先读当前工程与现行稿，不读旧稿替代当前指针。阶段目标：${scopedAuthorData.goal}${sourceVisualGuidance}${recoveredSourceOperation?' 本轮已经完成连续观察，直接使用任务所附的只读回执。':''}${feedbackSource?' 完成本轮后，在最终回复末尾附 <feedback_summary>["位置：用户希望的效果", "另一位置：另一项要求"]</feedback_summary>。用中文归并本次意见的独立修改目标，通常2至5点，每点短句；保留范围、否定和条件，不逐句照抄口语，不添加要求或声称已解决。只用于页面显示，原始意见始终是修改与审核依据。不要为摘要追加模型调用或工具。':''}`)+spokenWritingDirection(task,pictureOnlyRepair,editTargets),
    ...(task.input.humanBlueprintReview&&task.input.authorBackend==='codex'?{localProductionCodex:true as const}:{}),
    host:{signal:teachingAnalysis||referenceSelection||editTargets||authorPictures||firstCopy||storyboardRows?AbortSignal.any([stage.signal,breakdownStop.signal]):stage.signal,
