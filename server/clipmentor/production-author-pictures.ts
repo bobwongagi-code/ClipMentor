@@ -259,3 +259,33 @@ export async function prepareAuthorPictures(doc:ProjectDoc,mode:AuthorPicturePai
   },
  };
 }
+
+/** Retain only frame choices confirmed by the corresponding saved tool write. */
+export function trackAuthorPictureSelections(enabled:boolean){
+ const pendingPictureSelections=new Map<string,SelectedWindow[]>();
+ let savedPictureSelections:SelectedWindow[]=[];
+ function recordSaved(id:string,args:Record<string,unknown>,result:unknown){
+  const next=pendingPictureSelections.get(id);
+  pendingPictureSelections.delete(id);
+  if(!enabled||!result||typeof result!=='object'||!('saved' in result)||result.saved!==true)return;
+  const draft=args.record as {line_ids?:unknown[];plan?:{phases?:Array<Record<string,unknown>>}}|undefined;
+  const activeLines=draft?.line_ids;
+  if(args.action==='select_copy_lines'&&Array.isArray(activeLines))
+   savedPictureSelections=savedPictureSelections.filter(selection=>selection.unit_id!==args.id||activeLines.includes(selection.line_id));
+  if(draft?.plan?.phases)savedPictureSelections=savedPictureSelections.map(selection=>{
+   if(selection.unit_id!==args.id||!selection.line_id)return selection;
+   const index=draft.plan!.phases!.findIndex(phase=>phase.mode==='explanation'&&picturePhaseLineIds(phase).includes(String(selection.line_id)));
+   return index<0?selection:{...selection,phase_index:index+1};
+  });
+  if(!next)return;
+  savedPictureSelections=savedPictureSelections.filter(selection=>selection.unit_id!==args.id
+   ||args.action!=='set_copy_candidate'&&!next.some(change=>change.line_id===selection.line_id));
+  savedPictureSelections.push(...next);
+ }
+ return {
+  get saved(){return savedPictureSelections;},
+  propose:(id:string,selections:SelectedWindow[])=>{pendingPictureSelections.set(id,selections);},
+  clearPending:()=>pendingPictureSelections.clear(),
+  recordSaved,
+ };
+}
