@@ -223,22 +223,29 @@ try {
       run:async(prompt:string,frames:ReviewFrame[])=>{
         endingCalls++;
         assert(!prompt.includes('CURRENT_PLAN_CONTENT')&&!prompt.includes('existing_partner')&&prompt.includes('confirmedGroups'));
-        assert(prompt.includes('read_review_frames'));
-        assert.deepEqual(frames.map(frame=>[frame.unit_id,frame.asset_id,frame.phase]),[['new_contact',recruitImage.asset_id,'delivery']]);
-        return {delivery_checks:[answer(following)]};
+        assert(!prompt.includes('read_review_frames'));
+        assert(prompt.includes('退回依据只针对作者新增的口播、字幕和短标'));
+        assert.deepEqual(frames,[],'the intact poster is bound by bytes and does not enter the copy judgment');
+        return {delivery_checks:[{...answer(following),ending_picture:undefined}]};
     }};
     const next=second(),completed=await reviewClipMentorCopy(next,follower);
     assert.equal(completed.receipt.verdict,'pass');
     assert.equal(completed.receipt.shared_body_review?.reviewer_run_id,producer.receipt.reviewer_run_id);
     assert.deepEqual(completed.receipt.units,producer.receipt.units);
-    assert.deepEqual(completed.receipt.delivery_checks,[answer(opening),answer(following)]);
+    assert.deepEqual(completed.receipt.delivery_checks,[answer(opening),{...answer(following),ending_picture:undefined}]);
     assert.equal((await reviewClipMentorCopy(next,follower,undefined,true)).cached,true);
     assert.equal(producerCalls,1);assert.equal(endingCalls,1);
-    const hidden=await reviewClipMentorCopy(second(),{...follower,run:async()=>({delivery_checks:[answer(following,'no')]})});
-    assert.equal(hidden.receipt.verdict,'needs_revision','a valid shared body cannot clear a rejected ending');
-    const swapped=await reviewClipMentorCopy(second(),{...follower,run:async()=>({delivery_checks:[
-      {...answer(following),ending_picture:answer(existing).ending_picture}]})});
-    assert.equal(swapped.receipt.verdict,'insufficient_evidence','follower cannot borrow another ending picture answer');
+    const unauthorized=second();
+    const claim='Produk ini buang toksin.';
+    unauthorized.packet.delivery_sections[1].line={...following.line,narration_ms:claim,caption_lines:[claim]};
+    const rejectedEnding=await reviewClipMentorCopy(unauthorized,{...follower,run:async(prompt,frames)=>{
+      assert(prompt.includes(claim));assert.deepEqual(frames,[]);
+      return {delivery_checks:[{...answer(following),verdict:'needs_revision',claims_supported:'contradicted',
+        reason:'Unsupported authored claim: '+claim,ending_picture:undefined}]};
+    }});
+    assert.equal(rejectedEnding.receipt.verdict,'needs_revision','a valid shared body cannot clear an unsupported statement');
+    await assert.rejects(reviewClipMentorCopy(second(),{...follower,hash:async(file)=>
+      file.endsWith('recruit.png')?'f'.repeat(64):io.hash(file),run:async()=>{assert.fail('poster bytes must be checked before dispatch');}}),/frames_unavailable/);
     await assert.rejects(reviewClipMentorCopy(second(),{...follower,run:async()=>({delivery_checks:[answer(opening),answer(following)]})}),/response_scope_invalid/);
     const changedBody=second();
     changedBody.packet.units[0].lines[0].meaning_zh='Changed candidate body.';

@@ -1,4 +1,4 @@
-import { deliveryCropShape as cropShape, deliveryAudio, deliverySectionsFromDoc, deliveryPictureRanges, deliveryRangesCovered, nativeDeliveryPicture, type DeliverySection } from './delivery-bindings';
+import { deliveryCropShape as cropShape, deliveryAudio, deliverySectionsFromDoc, deliveryPictureRanges, deliveryRangesCovered, isFixedRecruitmentPoster, nativeDeliveryPicture, type DeliverySection } from './delivery-bindings';
 export { deliveryAudio, deliverySectionsFromDoc, deliverySectionsShape, assertDeliveryPicturePreservation, type DeliverySection } from './delivery-bindings';
 import type { ProjectDoc } from '../editor/types';
 import { renderedVisualFrameRect } from '../editor/visualFrameGeometry';
@@ -57,7 +57,8 @@ export function deliveryReview(sections:DeliverySection[],raw:unknown,openingCom
     issues.push(s.section_id+':opening_comparison_evidence_invalid');if(verdict!=='needs_revision')verdict='insufficient_evidence';
    }
   }
-  if((endingPictureRequired||typeof openingComparisonRequired==='object'&&openingComparisonRequired.results)&&s.kind==='creator_invitation'){
+  if((endingPictureRequired||typeof openingComparisonRequired==='object'&&openingComparisonRequired.results)
+   &&s.kind==='creator_invitation'&&!isFixedRecruitmentPoster(s)){
    const observation=r.ending_picture;
    if(!row(observation)||observation.asset_id!==s.picture.asset_id||!text(observation.observation)
     ||endingPictureRequired&&(!s.picture.layout||observation.view!=='planned_composition')

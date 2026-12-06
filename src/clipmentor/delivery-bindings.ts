@@ -95,6 +95,11 @@ export interface DeliverySection {
   display?:PictureDisplay};
  voice:{provider:string;voiceId:string;speed:1;existing_audio?:{assetId:string;src:string;sha256:string;durationSeconds:number;text:string}};
 }
+export function isFixedRecruitmentPoster(section:DeliverySection):boolean {
+ const {picture}=section,layout=picture.layout;
+ return section.section_id==='new_contact'&&section.kind==='creator_invitation'&&layout?.kind==='recruitment_card'
+  &&picture.asset_id===layout.poster.asset_id&&picture.src===layout.poster.src&&picture.sha256===layout.poster.sha256;
+}
 const normalize=(s:string)=>s.replace(/\s+/g,' ').trim();
 function deliverySectionInvalidFields(section:unknown):string[]{
  if(!row(section))return ['section'];

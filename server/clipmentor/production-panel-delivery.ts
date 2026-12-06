@@ -4,7 +4,7 @@ import {join} from 'node:path';
 import sharp from 'sharp';
 import {digestValue} from '../agent-runs/store-values';
 import type {MediaAsset,ProjectDoc} from '../../src/editor/types';
-import {deliverySectionsFromDoc,type DeliverySection} from '../../src/clipmentor/delivery-bindings';
+import {deliverySectionsFromDoc,isFixedRecruitmentPoster,type DeliverySection} from '../../src/clipmentor/delivery-bindings';
 import {isSafeUploadName,resolveUploadFile,uploadDir} from '../media-dir';
 import {sha256File} from '../../shared/node-content-hash';
 import {creatorStoryboard,verifyCreatorStoryboardEvidence} from './creator-storyboard';
@@ -138,7 +138,7 @@ export function panelDeliveryIssues(doc:ProjectDoc,scope:NonNullable<ProductionT
    ||fresh?.picture.asset_id!==scope.ctaAssetId||fresh.picture.sha256!==scope.ctaAssetHash?['new_contact_cta_image']:[]),
   ...(scope.audience!=='existing_partner'&&layered&&freshLayout?.kind!=='product_commission'&&freshLayout?.kind!=='recruitment_card'?['new_contact_product_commission_composition_missing']:[]),
   ...(scope.audience!=='existing_partner'&&scope.editorialPolicy==='exemplar-v1'
-   &&(freshLayout?.kind!=='recruitment_card'||!!fresh?.picture.crop)?['new_contact_full_cta_required']:[]),
+   &&(!fresh||!isFixedRecruitmentPoster(fresh))?['new_contact_full_cta_required']:[]),
   ...(scope.audience==='new_contact'?[]:partnerLayout?.kind==='product_storyboard'
    ?partnerLayout.product.asset_id!==scope.productAssetId||partnerLayout.product.sha256!==scope.productAssetHash?['existing_partner_product_image']
     :panelStoryboardAsset(doc,content)?.id!==partnerLayout.storyboard.asset_id?['existing_partner_storyboard']:[]
