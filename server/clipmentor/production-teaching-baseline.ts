@@ -567,7 +567,7 @@ export type BaselineReview = {feedback_scope:'none'|'copy'|'baseline';units:Deci
  whole_film_alternative?:WholeFilmDecision;
  spokenReadingSources?:SpokenReadingSource[];confirmed_teaching_checks?:ConfirmedDecisionCheck[];creator_checks?:CreatorChecks;affected_unit_ids?:string[]};
 
-// Only a balance finding citing a reviewed, rejected line can follow that line into local repair.
+// A local edit can reopen balance only through the rejected narration it addresses.
 export function locatedBalanceFinding(review:BaselineReview) {
  const balance=review.creator_checks?.film.find(check=>check.question==='balance'&&check.status==='fix');
  if(!balance)return;
@@ -577,8 +577,13 @@ export function locatedBalanceFinding(review:BaselineReview) {
   return {unitId:cited[0].unit_id,lineId:cited[0].line_id!,reason:balance.answer};
 }
 
-function balanceForRecheck(scope:TeachingRepairScope|undefined){
- if(scope?.stage!=='copy_review')return;
+function balanceForRecheck(scope:TeachingRepairScope|undefined,retainedWhole:WholeFilmDecision|undefined){
+ if(scope?.stage!=='copy_review'||scope.balance||scope.mainArbitration)return;
+ const whole=scope.review.whole_film;
+ const balance=scope.review.creator_checks?.film.find(check=>check.question==='balance'&&check.status==='fix');
+ if(scope.priorCopy&&!retainedWhole&&balance&&whole&&wholeFilmIssue(whole)
+  &&whole.affected_unit_ids.length&&whole.affected_unit_ids.every(id=>scope.reviewUnits.includes(id)))
+  return {reason:balance.answer,contextUnits:whole.affected_unit_ids};
  const finding=locatedBalanceFinding(scope.review);
  return finding&&scope.reviewUnits.includes(finding.unitId)?finding:undefined;
 }
@@ -1484,7 +1489,7 @@ export function mergeTargetReview(raw:unknown,source:BaselineSource,target:Basel
   if(groups.some(group=>row(group)&&Array.isArray(group.checks)&&group.checks.some(check=>row(check)
    &&typeof check.frame_index==='number'&&check.frame_index>freshFrames)))throw Error('scoped_review_frame_outside_submission');
   let film:unknown[]=creator.film.filter(check=>questions?.[check.question]);
-  if(scope.mainArbitration||scope.balance||balanceForRecheck(scope)){
+  if(scope.mainArbitration||scope.balance||balanceForRecheck(scope,retainedWhole)){
    const answers=fresh.creator_checks.film;
    if(!Array.isArray(answers)||answers.length!==1||!row(answers[0])||answers[0].question!=='balance')
     throw Error('creator_review_criteria_invalid');
@@ -1531,8 +1536,8 @@ export async function checkTeachingBaseline(task:ProductionTask,stage:StageConte
   &&creatorRetry.effect?.startsWith(`${task.stage}:`)?creatorRetry.effect:undefined;
  const eligibleReviews=priorReviews.filter(([id,effect])=>id!==receiptRetry
   &&!(id===skipCreator&&effect.status==='failed'&&effect.error==='Error: creator_review_criteria_invalid'));
- const balance=balanceForRecheck(scope);
  const retainedWhole=scope?retainedWholeFilm(source,scope,project):undefined;
+ const balance=balanceForRecheck(scope,retainedWhole);
  const scopeDigest=(base:string)=>scope?digestValue({base,reviewUnits:scope.reviewUnits,retainedOperation:scope.operationId,
   ...(scope.mainArbitration?{mainArbitration:task.repairContext?.teaching_main_arbitration}:{}),...(scope.groupPlayback?{groupPlayback:scope.groupPlayback.mainPointId}:{}),
   ...(!scope.mainArbitration&&scope.review.whole_film?.status==='ok'&&!retainedWhole?{mainPresentationChanged:true}:{}),

@@ -667,7 +667,8 @@ try{
    }
    assert.equal(locatedBalanceFinding({...review,narration_checks:[{...rejectedLine,status:'ok'}]}),undefined);
    assert.equal(locatedBalanceFinding({...review,creator_checks:{groups:[],film:[{...balance,status:'unresolved'}]}}),undefined);
-   const withWorksheet={...source,creatorWorksheet:{...source.creatorWorksheet!,questions:{opening:'片头',balance:'分配'}}} as typeof source;
+   const withWorksheet={...source,creatorWorksheet:{...source.creatorWorksheet,groups:source.creatorWorksheet?.groups??[],
+    questions:{opening:'片头',balance:'分配'}}} as typeof source;
    const mergeFilm=(film:unknown)=>mergeTargetReview({units:[],creator_checks:{groups:[],film}},
     withWorksheet,target,{...scope,review},0);
    assert.throws(()=>mergeFilm(undefined),/creator_review_criteria_invalid/);
@@ -677,6 +678,21 @@ try{
     const merged=mergeFilm([fresh]);
     assert.deepEqual((merged.creator_checks as typeof review.creator_checks).film,[opening,fresh]);
    }
+   const filmFinding={...balance,answer:'全片漏了片头的疑问和后段回扣。'};
+   const wholeFilm={...heldReport.whole_film!,status:'fix' as const,affected_unit_ids:['U-02','U-03']};
+   const beforeReselection={...review,whole_film:wholeFilm,narration_checks:[],creator_checks:{groups:[],film:[opening,filmFinding]}};
+   const afterReselection={...scope,review:beforeReselection,reviewUnits:['U-02','U-03'],
+    priorCopy:{operationId:scope.operationId,review:beforeReselection,frames:[],reviewUnits:[]}};
+   const freshBalance={...balance,status:'ok',answer:'现稿让人看出片头疑问和后段回扣的关系。'} as const;
+   const freshWhole={...wholeFilm,status:'ok',affected_unit_ids:[]};
+   const readReselection=(repair:typeof afterReselection,film?:unknown)=>mergeTargetReview({units:[],whole_film:freshWhole,
+    creator_checks:{groups:[],film}},withWorksheet,reviewTargetSource(withWorksheet,repair),repair,0);
+   assert.throws(()=>readReselection(afterReselection),/creator_review_criteria_invalid/);
+   const refreshed=readReselection(afterReselection,[freshBalance]);
+   assert.deepEqual(refreshed.whole_film,freshWhole);
+   assert.deepEqual((refreshed.creator_checks as typeof review.creator_checks).film,[opening,freshBalance]);
+   const elsewhere=readReselection({...afterReselection,reviewUnits:['U-03']});
+   assert.deepEqual((elsewhere.creator_checks as typeof review.creator_checks).film,[opening,filmFinding]);
   }
 
   assert.deepEqual(target.approvedPictures?.groups.map(group=>group.confirmedDecisionId),['U-02','U-03'],
