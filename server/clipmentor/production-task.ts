@@ -14,7 +14,7 @@ import {
  compactProductionCheckpoints,latestPanelProductionTask,productionTaskStore,readLiveProductionCheckpoints,saveProductionCheckpoint,
 } from './production-task-store';
 import {pictureRepairFindings,blueprintRepairStopped,productionDecisionEvent,productionEffectDecision,productionRecoveryProgress,type ProductionDecisionDetails} from './production-decisions';
-import {loadedProductionGeneration,usesThreeTeachingLayers} from './production-generation';
+import {loadedProductionGeneration,supportsSpokenReview} from './production-generation';
 import type {ProjectDoc} from '../../src/editor/types';
 import {getStoredEntry,isStoredProjectDeleted,withSerializedProjectStore} from '../plugins/project-store';
 import {runProjectMigrations} from '../../src/persist/migrations';
@@ -287,7 +287,7 @@ export function validateProductionInput(v:ProductionInput){
   const generation=v.blueprintGeneration;
   if(!generation||v.panelDelivery?.blueprintQuality!=='v1'||generation.qualityRules!=='v1'
    ||generation.referenceRules!==undefined&&generation.referenceRules!=='registered-v1'
-   ||generation.spokenReview!==undefined&&generation.spokenReview!=='blind-v1'&&!usesThreeTeachingLayers(generation.spokenReview)
+   ||!supportsSpokenReview(generation.spokenReview)
    ||generation.claimReview!==undefined&&generation.claimReview!=='source-claims-v1'
    ||generation.visualReview!==undefined&&generation.visualReview!=='candidate-frames-v1'
    ||generation.authorEvidence!==undefined&&generation.authorEvidence!=='scoped-source-v1'
@@ -380,6 +380,8 @@ export async function recordProductionDecision(task:ProductionTask,decision:Prod
  catch{ /* Diagnostic failure cannot authorize retry, reopen transport or discard saved production. */ }
 }
 async function withProductionExecution(task:ProductionTask,work:(controller:AbortController)=>Promise<ProductionTask>){
+ if(!supportsSpokenReview(task.input.blueprintGeneration?.spokenReview))
+  throw Error('Unsupported saved production spoken review contract');
  const key=`${task.projectId}:${task.taskId}`;
  if(cancellations.has(key))throw new Error('Production task already running');
  const controller=new AbortController();

@@ -717,14 +717,18 @@ assert.match(firstGlanceInput.narrationBrief!.instruction,/原片只能让人尝
 const firstGlanceCopy=await productionAuthorTaskData({...firstGlanceTask,stage:'blueprint',input:{...firstGlanceTask.input,
  panelDelivery:{...firstGlanceTask.input.panelDelivery!,audience:'new_contact'}}},firstGlanceDoc,{policy:null,references:[]});
 assert.match(firstGlanceCopy.narrationBrief!.instruction,/讲解回看要分别给出这两个对象/u);
-const editorialTask:ProductionTask={...firstGlanceTask,stage:'blueprint',input:{...firstGlanceTask.input,
- blueprintGeneration:{...firstGlanceTask.input.blueprintGeneration!,spokenReview:'three-layers-v3'}}};
-const lineEditTask:ProductionTask={...editorialTask,input:{...editorialTask.input,panelDelivery:{...editorialTask.input.panelDelivery!,audience:'new_contact'},
- blueprintGeneration:{...editorialTask.input.blueprintGeneration!,spokenReview:'three-layers-v4'}}};
+const lineEditTask:ProductionTask={...firstGlanceTask,stage:'blueprint',input:{...firstGlanceTask.input,
+ panelDelivery:{...firstGlanceTask.input.panelDelivery!,audience:'new_contact'},
+ blueprintGeneration:{...firstGlanceTask.input.blueprintGeneration!,spokenReview:'three-layers-v4'}}};
 const lineEditInput=await productionAuthorTaskData(lineEditTask,firstGlanceDoc,{policy:null,references:[],firstCopy:true});
 assert.doesNotMatch(JSON.stringify(lineEditInput),/用第三人称讲她选了什么镜头|讲解写 creatorLesson：原作者选什么镜头|口播以简明第三人称解释取舍/u);
-assert.match(spokenWritingDirection(lineEditTask,false),/拿掉/u);
+const lineEditDirection=spokenWritingDirection(lineEditTask,false);
+assert.match(lineEditDirection,/拿掉/u);
+assert.equal(spokenWritingDirection(lineEditTask,false,[{action:'set_copy_candidate'}]),lineEditDirection);
 assert.equal(spokenWritingDirection(lineEditTask,false,[{action:'set_picture_plan'}]),'');
+assert.equal(spokenWritingDirection(lineEditTask,true),'');
+assert.equal(spokenWritingDirection({...lineEditTask,stage:'edit'},false),'');
+assert.equal(spokenWritingDirection({...lineEditTask,input:firstGlanceTask.input},false),'');
 // Older analysis can combine the source choice and our editing plan in the same string.
 {
  const {default:fixture}=await import('./fixtures/judydoll-teaching-baseline-r9.json');
@@ -839,13 +843,6 @@ assert.equal(spokenWritingDirection(lineEditTask,false,[{action:'set_picture_pla
  assert(analyst.creatorQuality?.groups?.length);
  assert(analyst.teachingExemplars);
 }
-const editorialDirection=spokenWritingDirection(editorialTask,false);
-assert.match(editorialDirection,/最容易错过什么/u);
-assert.equal(spokenWritingDirection(editorialTask,false,[{action:'set_copy_candidate'}]),editorialDirection);
-assert.equal(spokenWritingDirection(editorialTask,false,[{action:'set_picture_plan'}]),'');
-assert.equal(spokenWritingDirection(editorialTask,true),'');
-assert.equal(spokenWritingDirection({...editorialTask,stage:'edit'},false),'');
-assert.equal(spokenWritingDirection({...editorialTask,input:firstGlanceTask.input},false),'');
 assert.match(firstGlanceInput.narrationBrief!.instruction,/teaching_selection\.hook_curiosity 写 \{point_id,question\}/u);
 assert.deepEqual(firstGlanceInput.narrationBrief!.groups,[],'fresh analysis must not import another source\'s teaching choices');
 const legacyFirstGlanceInput=await productionAuthorTaskData({...firstGlanceTask,input:{

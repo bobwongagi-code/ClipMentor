@@ -1,5 +1,7 @@
 # ClipMentor 当前交接
 
+- 2026-12-07，旧审稿契约按已保存任务核对。生产读取器从 42 份存储副本读回 293 笔任务的最新检查点，另快筛 285 个存储目录。未见 `three-layers-v3` 检查点，已删除其写稿和审稿分支及旧指纹回退。仍有 `blind-v1`、`three-layers-v1`、`three-layers-v2` 和未登记版本的保存任务。30 份保存稿的教学输入、写稿要求和首次复述请求差分一致，零调用。 [生产读回](</Users/wangbo5/.openchatcut/cottonday-governance-evidence.3rey6jym/结构治理-旧契约-真实检查点与工作台.json>) · [休眠目录](</Users/wangbo5/.openchatcut/cottonday-governance-evidence.3rey6jym/结构治理-旧契约-休眠目录快筛.json>) · [差分](</Users/wangbo5/.openchatcut/cottonday-governance-evidence.3rey6jym/结构治理-旧契约下线-真实稿差分.json>)
+
 - 2026-12-07，Cottonday 已合作隔离版 `v3-ebaa3b31` 达到一条业务基准。文案与画面计划通过，连续成片复核 `8d05c2a6-cc9d-4afb-9579-889d67c49e9a` 通过且无阻断。真实文件哈希与同版马来语模型首答及最终预览证据一致。达人拍法和画面无法说明成因的边界均复述到位。片尾分镜屏上小字难读，四页可下载原片分镜验证存在。新建联 `v3-515cc9c5` 三个教学点及片尾均获支持，仍欠单片组 `claim_kind` 回执。`995e3e41` 的实际新请求和原历史指纹均核对，成片复核和生产回归通过。正式任务和最终人审未动。后续结构治理从此基线另开工作树和提交。[已合作基线核验](</Users/wangbo5/.openchatcut/cottonday-governance-evidence.3rey6jym/收口实声原声-已合作业务基线核验.json>) · [两版原判及分镜](</Users/wangbo5/.openchatcut/cottonday-governance-evidence.3rey6jym/收口实声-业务验收记录.md>)
 
 - 2026-12-07，`7b8abf8d` 让时点主张使用该条实际画面证据。原判零调用复验中，新建联片头待核由两条减到一条，缺完整主张引文与真错时点仍拦。`v3-e20caa04`／`v3-17ec60fc` 的连续复核各发送一次并已保存，两份均确认整片与蓝图一致，三个教学点和片尾均成立。整体仍待核。已合作漏完整时点引文，新建联漏起声当刻举证及阶段条逐字记录。两版各从实际导出抽四处阶段条，文字均与冻结稿一致。当前版本的新建联马来语盲答保住教学，也再次指出源句被截断。同为 5.80 秒的完整短句试排已完成本机转写，未替换待审文件。下一步分清确定性阶段条与独审教学证据的责任，明确时点回执必须保留实际主张和该时点的举证，再复验。结构治理暂缓。[现行两版原判、盲答与原声试排](</Users/wangbo5/.openchatcut/cottonday-governance-evidence.3rey6jym/收口实声-业务验收记录.md>)

@@ -205,7 +205,7 @@ assert.deepEqual(spokenReaderMessage(spoken),[{group:1,lines:['Rakam dekat ikut 
    {line:2,sentence:1,start:0,end:'Tengok bunganya,'.length},{line:2,sentence:1,start:wordStart,end:wordStart+'warna pink'.length},
    {line:2,sentence:2,start:0,end:'Corak itu sama.'.length}]}],'the chosen phrase stands when a narrower word range cannot be located');
  assert.deepEqual(readSpokenAnswers(JSON.stringify([{group:1,heard,notice_choices:[{choice:99,words:[1,2]}]}]),script,true,rule)[0].protectedSpans,[]);
- assert.deepEqual(readSpokenAnswers(reply,script,true,'three-layers-v3'),[{unit_id:script[0].unit_id,heard}]);
+ assert.deepEqual(readSpokenAnswers(reply,script,true,'three-layers-v2'),[{unit_id:script[0].unit_id,heard}]);
  assert.deepEqual(readSpokenAnswers(JSON.stringify([{group:1,heard}]),script,true,rule)[0].protectedSpans,[]);
  assert.notEqual(spokenReaderDigest(script,rule),spokenReaderDigest([{...script[0],lines:script[0].lines.toReversed()}],rule));
  const v5='three-layers-v5';
@@ -244,23 +244,18 @@ assert.deepEqual(spokenReaderMessage(spoken),[{group:1,lines:['Rakam dekat ikut 
  // Previously signed blind readings must still resolve after updating the service.
  const historicalDigest='5c2be415772f266639d84470f26e6aab35bef1e1788f3ea40f0bf02c8062cb58';
  assert.equal(spokenReaderDigest(transcript,'three-layers-v2'),historicalDigest);
- const editorialDigest=spokenReaderDigest(transcript,'three-layers-v3');
- assert.equal(editorialDigest,'7c9f5e6cad973129923bcbbaf15c86b6a511240186b0ea17ce0f46a59438a190');
- assert.notEqual(editorialDigest,historicalDigest);
- const editorialKey=epoch+'blind-spoken:'+editorialDigest;
- const editorialTask={...task,input:{...task.input,blueprintGeneration:{spokenReview:'three-layers-v3'}},effects:{[editorialKey]:task.effects[key]}};
- assert.equal(recoverReadingSources(editorialTask as never,reviewKey,transcript).length,2);
- const newer={...editorialTask,input:{...task.input,blueprintGeneration:{spokenReview:'three-layers-v4'}}};
- assert.notEqual(spokenReaderDigest(transcript,'three-layers-v4'),editorialDigest);
+ const retiredKey=epoch+'blind-spoken:7c9f5e6cad973129923bcbbaf15c86b6a511240186b0ea17ce0f46a59438a190';
  const v4Digest=spokenReaderDigest(transcript,'three-layers-v4');
  assert.equal(v4Digest,'dc9d432e9600b8d5ef47e182570bbe6f85f013fd009c779ffa7744e3d6817183');
- const v5Task={...newer,input:{...task.input,blueprintGeneration:{spokenReview:'three-layers-v5'}}};
+ const v4Task={...task,input:{...task.input,blueprintGeneration:{spokenReview:'three-layers-v4'}},
+  effects:{[epoch+'blind-spoken:'+v4Digest]:task.effects[key]}};
+ assert.equal(recoverReadingSources(v4Task as never,reviewKey,transcript).length,2);
+ assert.equal(recoverReadingSources({...v4Task,effects:{[retiredKey]:task.effects[key]}} as never,reviewKey,transcript).length,0);
+ const v5Task={...task,input:{...task.input,blueprintGeneration:{spokenReview:'three-layers-v5'}}};
  assert.equal(recoverReadingSources({...v5Task,effects:{[epoch+'blind-spoken:'+v4Digest]:task.effects[key]}} as never,reviewKey,transcript).length,0,
   'a new continuous reading cannot use an earlier indexed reading as its original verdict');
  const v5Key=epoch+'blind-spoken:'+spokenReaderDigest(transcript,'three-layers-v5');
  assert.equal(recoverReadingSources({...v5Task,effects:{[v5Key]:task.effects[key]}} as never,reviewKey,transcript).length,2);
- assert.equal(recoverReadingSources(newer as never,reviewKey,transcript).length,2,'an already sealed v4 free read remains readable');
- assert.equal(recoverReadingSources({...editorialTask,effects:task.effects} as never,reviewKey,transcript).length,0);
  const sources=recoverReadingSources(task as never,reviewKey,transcript);
  assert.equal(sources.length,2);
  const read=()=>panelSpokenReadings(task as never,[run] as never,sources,4);

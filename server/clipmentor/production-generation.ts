@@ -6,7 +6,7 @@ export interface ProductionGeneration {
  qualityRules:'v1';
  referenceRules?:'registered-v1';
  creatorRules?:'creator-teaching-v1'|'creator-teaching-v2'|'creator-teaching-v3';
- spokenReview?:'blind-v1'|'three-layers-v1'|'three-layers-v2'|'three-layers-v3'|'three-layers-v4'|'three-layers-v5';
+ spokenReview?:'blind-v1'|'three-layers-v1'|'three-layers-v2'|'three-layers-v4'|'three-layers-v5';
  visualReview?:'candidate-frames-v1';
  claimReview?:'source-claims-v1';
  authorEvidence?:'scoped-source-v1';
@@ -44,14 +44,18 @@ export function requiresTeachingLine(input:{panelDelivery?:{creatorQuality?:'v1'
 
 export {usesCreatorRubric} from './production-stage-policy';
 
-export function usesThreeTeachingLayers(rule:ProductionGeneration['spokenReview']){
+export function supportsSpokenReview(rule:unknown):rule is ProductionGeneration['spokenReview']{
+ return rule===undefined||rule==='blind-v1'||usesThreeTeachingLayers(rule);
+}
+
+export function usesThreeTeachingLayers(rule:unknown){
  return rule==='three-layers-v1'||usesBoundTeachingWindows(rule);
 }
 
-export function usesBoundTeachingWindows(rule:ProductionGeneration['spokenReview']){
- return rule==='three-layers-v2'||rule==='three-layers-v3'||usesReplayEditing(rule);
+export function usesBoundTeachingWindows(rule:unknown){
+ return rule==='three-layers-v2'||usesReplayEditing(rule);
 }
 
-export function usesReplayEditing(rule:ProductionGeneration['spokenReview']){
+export function usesReplayEditing(rule:unknown){
  return rule==='three-layers-v4'||rule==='three-layers-v5';
 }

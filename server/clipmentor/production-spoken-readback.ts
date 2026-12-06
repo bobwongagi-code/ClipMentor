@@ -18,9 +18,7 @@ const previousReaderInstruction='你是第一次接触这些口播的达人。�
 
 const spokenReaderEditingTask='若只听出分镜顺序，就说还没听懂什么。组里有哪句拿掉也不影响理解，可以指出；必要的指路、过渡和选镜条件要保留。把本次听到的教学组连起来听。若连续几组都在报镜头，指出听起来重复的那两句。保留确有用处的先后和细节。不猜画面。分清原句、你自己的推测和对听众的指令。只报成绩或联络邀请的段落复述事实或邀请；讲解原片开场拍法的组仍按教学来读。';
 const spokenReaderTask='你是第一次接触这些口播的达人。只根据马来语，用中文说哪句让你留意到容易错过的东西，下一条会据此作什么拍摄选择。'+spokenReaderEditingTask;
-export const spokenReaderInstruction=spokenReaderTask+'只返回 JSON 数组，每组一项 {group:序号,heard:"复述"}。';
 export const spokenComparisonInstruction='对照每组的 heard（封存复述）、current（这次实际听到的原句）和 confirmed（如有，同源人审原句）。先读本组当前登记的教学决定。附有确认稿原句时，逐条核对仍适用的示范、选镜或比较办法。只有参考画面时，不得从旧画面反推本组仍要教旧拍法。用当前口播原句核对各项是否仍能学到。听者自己补的做法、在附图中猜到的动作不能给口播加分。一个选择讲清不能替另一个选择得分。在 teaching_readback 的理由写明保住和丢掉的具体选择。遗漏影响下一条怎么拍时判 fix；有证据的等价表达可通过。画面另核，单帧能证明构图，运动要有过程证据。';
-export const editorialComparisonInstruction='结合本组完整口播和实际画面，检查去掉某句会少学什么。只剩动作顺序、听者仍不知道为什么这样选镜，点名缺少的判断和原句，判 fix。能听懂具体取舍时保留必要的指路、过渡和关系句；有重复或听起来像念分镜，在本组 teaching_readback.answer 指出具体措辞及原因，作为表达建议，不改变已听懂的拍法判定。通读本次所审的教学组开头。若连续几组都在报镜头再补用途，把听起来重复的原句举在对应组，说明其中哪处拍法仍值得保留。只送一组就只评本组。片级 suggestions 如有，整份最多三条。';
 const editMarkFormat='每处写 {line:本组第几行,sentence:本行第几句,part:该句第几小句（只在选小句时填）,kind:"notice"或"repeat",reason:具体中文理由}，序号从 1 开始，以 lineSources.sentences 分句为准。lineSources.clauses 给出有多个小句的句子编号和小句清单。repeat 只选理由覆盖的文字。有多个小句时用 part。若同一小句还有须保留的判断，可改用 words:[全句第一个要改的词序号,最后一个要改的词序号]，按空格分词，从 1 开始，两种选法择一。无法精确指出就保留。无图的组交空数组。只选本行有实际配图的位置。表达重复用 repeat 单独点名，教学、选题和事实仍按各自依据判。';
 export const replayEditingInstruction='封存复述只判教会了什么。你另担当随画面听稿的编辑，在各教学组的 creator_checks.groups 项返回 spoken_edits 数组。对着 lineSources 本行的实际附图与马来语边看边读，只标两种位置：notice 是点醒了容易忽略的参照、区别或归属；repeat 是删去或压掉这句话仍知道看哪里、怎么判断，只重念眼前动作或上一句。先把疑似多余的半句静音，连读前后两句并看图：如果下一句已讲清认什么、怎么认，前一句只是报同框，就单独点出前一句。要在该帧出现时仍知道看哪里。后文会解释，不能替代当下的指路。去掉后只剩半个对照、会误认对象、顺序或判断依据时，保留原话。若两句在说同件事，先对照首次听者在 noticed 选出的原话。保住当时的提醒，再看相邻那句是否仍有独立作用。组内可以同时有点睛句和重复句。保留解释为什么要看、所能判断的买家疑问和无法证实的边界。两个定格只证明各自时点的构图，把中间全程说成一样要另核连续画面。两种都可空，没把握不要求改。'+editMarkFormat;
 export const groupReplayEditingInstruction='合读封存复述里的拍法和观众要判断的事，对照本组登记要教的选择。听者用自己的话说清了这个选择，就保留这个判断。只有复述遗漏或改变关键选择时，再试想两种都符合这句话的拍法，指出哪几个词没把它们区分开。filming_conditions 和 must_capture 逐项看片，这些条件无需逐项念出；画面缺项归画面，别拿假想的操作失误退口播。原片支持的选择可以直接说给同行听。选镜和用途各有价值，仍可说得绕。若有更省的说法能让同行拍出同样的演示、粉丝作同样的判断，在 creator_checks.suggestions 引用原词并指出可以压短的部分。遇到歧义，把马来语原句放回当时的画面。若只是中文复述的选词不同，把疑处留给编辑听审；口播实际改变了拍法或观众判断的对象，才据此退回。'
@@ -77,7 +75,7 @@ export function spokenReaderDigest(groups:readonly SpokenGroup[],rule?:Productio
 function readerInstruction(rule:ProductionGeneration['spokenReview']){
   if(rule==='three-layers-v5')return '你是第一次接触这些口播的达人。只凭听到的马来语用中文回答：你下次介绍产品时会怎样给自己的观众看？希望他们看过后能做什么、认出什么或判断什么？没听出来就直说。'+spokenReaderEditingTask+'先将每组 transcript 当作一段话连续读完，独立复述。把原话还让你多做的事也说出来。自己另外想到的拍法单独说明。若有让你留意到原本会错过的提示，读完再看 choices：按原稿每行、每句、每个小句的次序列出可选编号。在 notice_choices 选真正用到的编号；只有几个词起作用时可填 {choice:编号,words:[小句首词序号,末词序号]}，按空格从 1 数。没听出就留空。只返回 JSON 数组，每组一项 {group:序号,heard:"首次复述",notice_choices:[所选编号]}。';
   if(rule==='three-layers-v4')return spokenReaderTask+'按顺序读每组的马来语小句，先独立复述。如果某处确实让你留意到原本会错过的东西，在本组 notice_choices 选它的 choice 序号。只选亲自听出的提示。若只有其中几个词起作用，可以填 {choice:序号,words:[小句首词序号,末词序号]}，按空格从 1 数。没有就留空数组，毋须凑数。只返回 JSON 数组，每组一项 {group:序号,heard:"首次复述",notice_choices:[所选序号]}。';
-  return rule==='three-layers-v3'?spokenReaderInstruction:previousReaderInstruction;
+  return previousReaderInstruction;
 }
 
 type SpokenWorksheet={opening?:{narration:string};copy?:readonly (SpokenGroup&{narrated:boolean})[];endings?:readonly {section_id:string;narration:string}[]};
@@ -97,8 +95,7 @@ export function recoverReadingSources(task:ProductionTask,reviewKey:string|undef
   const prefix=reviewKey.slice(0,reviewKey.indexOf(':teaching-baseline:'))+':blind-spoken:';
   const keys=Object.keys(task.effects).filter(key=>key.startsWith(prefix));
   const rule=task.input.blueprintGeneration?.spokenReview;
-  if(keys.length!==1||!(keys[0]===prefix+spokenReaderDigest(transcript,rule)
-    ||rule==='three-layers-v4'&&keys[0]===prefix+spokenReaderDigest(transcript,'three-layers-v3')))return [];
+  if(keys.length!==1||keys[0]!==prefix+spokenReaderDigest(transcript,rule))return [];
   return readingSources(transcript,keys[0]);
 }
 

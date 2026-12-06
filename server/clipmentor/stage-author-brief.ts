@@ -44,11 +44,10 @@ export function shotSelectionCopy(task:ProductionTask){
 
 export function spokenWritingDirection(task:ProductionTask,pictureOnly:boolean,targets?:readonly {action:string}[]){
  const rule=task.input.blueprintGeneration?.spokenReview;
- if(task.stage!=='blueprint'||(rule!=='three-layers-v3'&&!usesReplayEditing(rule))||pictureOnly)return '';
+ if(task.stage!=='blueprint'||!usesReplayEditing(rule)||pictureOnly)return '';
  if(targets&&!targets.some(target=>target.action==='set_copy_candidate'))return '';
  if(rule==='three-layers-v5')return ' 对照本组教学问题和同一时刻的原片，一起选这句值得说的判断和能让人看懂它的画面。有 hook_curiosity 的组，让人听懂这个细节为什么紧接在这里、买家由此会对什么产生疑问。画面里的商品说法只按原片归属，限定放在容易听成事实的那一句。用法示范要讲清达人怎样让观众学会一个可跟做的动作。只有本组确实教选镜时，才把按什么挑写进口播。';
- if(rule==='three-layers-v4')return ' 跟一位达人一起看本组回放。先让画面交代动作，开口只点她可能漏看的参照、差别或归属。逐句试着拿掉：如果她仍会看向同一处、作同一个判断，就删去或用发现替换重复的半句，删后再听：她还知道为什么看这里吗？若本组选题包含买家的疑问，检查的用途要听得出，原片没有证实的结果仍留未知。若拿掉会认错对象、错过先后或误会是谁在说，保留必要的指路和顺序。选镜理由写进画面安排，马来语和中文大意都说观众此刻需要听的话。';
- return ' 达人正和你一起看这段回放。她自己看这段最容易错过什么？把那个发现直接用马来语说给她听。可以从疑问、反应或一个不起眼的细节说起，按这一组的素材选讲法。分镜表已经交代先拍什么、再拍什么；只把听懂这个发现所需的动作、顺序和选镜条件说出口。把本轮可改的讲解连起来读，若都像在念分镜，把多余的动作叙述换成这组真正值得回看的那一点。';
+ return ' 跟一位达人一起看本组回放。先让画面交代动作，开口只点她可能漏看的参照、差别或归属。逐句试着拿掉：如果她仍会看向同一处、作同一个判断，就删去或用发现替换重复的半句，删后再听：她还知道为什么看这里吗？若本组选题包含买家的疑问，检查的用途要听得出，原片没有证实的结果仍留未知。若拿掉会认错对象、错过先后或误会是谁在说，保留必要的指路和顺序。选镜理由写进画面安排，马来语和中文大意都说观众此刻需要听的话。';
 }
 
 const blueprintWritingGoal=(task:ProductionTask)=>'成绩与学习过渡缺资料时明确记录原因，不静默删掉；按完整话意和动作决定看一组讲一组或其他组织，不固定四组。按 planning.md 的 Before drafting the narration 从本组事实与回看安排起稿。'+(task.input.blueprintGeneration?.spokenReview==='three-layers-v5'
@@ -57,10 +56,9 @@ const blueprintWritingGoal=(task:ProductionTask)=>'成绩与学习过渡缺资�
 
 export function firstCopySystemInstruction(task:ProductionTask, writeDelivery=true){
  const rule=task.input.blueprintGeneration?.spokenReview;
- // Only previously admitted contracts use the legacy direction. Future editions start with listener copy.
- const legacy=rule===undefined||rule==='blind-v1'||rule==='three-layers-v1'||rule==='three-layers-v2'
-  ||rule==='three-layers-v3'||rule==='three-layers-v4';
- const direction=legacy?'按 narrationBrief 本组的拍摄选择写口播。':'按本组回放写达人实际听到的话。你和一位有带货经验的同行看到这里，此刻你会提醒她什么，让她的粉丝看清自己关心的结果？把执行镜头的说明放进画面安排。';
+ const direction=rule==='three-layers-v5'
+  ?'按本组回放写达人实际听到的话。你和一位有带货经验的同行看到这里，此刻你会提醒她什么，让她的粉丝看清自己关心的结果？把执行镜头的说明放进画面安排。'
+  :'按 narrationBrief 本组的拍摄选择写口播。';
  const spokenFocus=task.input.blueprintGeneration?.authorEvidence==='scoped-source-v1'
   ?'编辑选这段的理由留在画面计划。压短时分别问：拿掉这句，买家还知道怎么用或怎么判断吗？达人还知道怎样把它示范清楚吗？哪一问会丢，就把原片里起作用的参照、区别或先后贴着动作讲。两问用来取舍，不必各写一句。'
   :'口播讲本组选定的教学用途。用法示范讲达人怎样让自己的观众看懂产品怎么用，有一个动作能照着试。';
