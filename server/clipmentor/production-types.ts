@@ -16,6 +16,7 @@ import type {TeachingWriteFailures} from './production-teaching-edits';
 
 export type EntryPreconditions=Extract<ProjectStoreRequest,{operation:'agent-runtime-write'}>['entryPreconditions'];
 
+export type ProductionAudience='new_contact'|'existing_partner';
 export type ProductionStage = 'analysis' | 'blueprint' | 'copy_review' | 'audio' | 'edit' | 'export' | 'self_check';
 export type EffectKind='model'|'review'|'observation'|'tts'|'render'|'preview_review';
 export interface EditPublication {
@@ -47,14 +48,14 @@ export interface ProductionInput {
  /** Internal, first-pass comparison only. The workbench does not set it. */
  authorPicturePairing?:'text'|'images';
  panelDelivery?:{productAssetId:string;productAssetHash:string;salesAssetId:string;ctaAssetId:string;ctaAssetHash:string;
-  endingNarrationRequests?:EndingRequests;bookends?:'layered-v1';partnerEnding?:'product_storyboard_pdf';editorialPolicy?:'exemplar-v1';selectionPolicy?:'v1';firstGlanceWriting?:true;blueprintQuality?:'v1';creatorQuality?:'v1';creatorReference?:CreatorConfirmedReference;salesAssetHash?:string;salesEvidenceId?:string;salesEvidenceSha256?:string;audience?:'new_contact'|'existing_partner'};
+  endingNarrationRequests?:EndingRequests;bookends?:'layered-v1';partnerEnding?:'product_storyboard_pdf';editorialPolicy?:'exemplar-v1';selectionPolicy?:'v1';firstGlanceWriting?:true;blueprintQuality?:'v1';creatorQuality?:'v1';creatorReference?:CreatorConfirmedReference;salesAssetHash?:string;salesEvidenceId?:string;salesEvidenceSha256?:string;audience?:ProductionAudience};
  authorBackend?:'codex';
  reviewerBackend?:'codex';
  budget:EffectCounts&{maxElapsedMs:number;maxRepairs:number;routine?:EffectCounts;firstPassOnly?:true};
 }
 export interface ProductionTask {
- productionChild?:{projectId:string;taskId:string;audience:'new_contact'|'existing_partner'};
- productionChildren?:Array<{projectId:string;taskId:string;audience:'new_contact'|'existing_partner'}>;
+ productionChild?:{projectId:string;taskId:string;audience:ProductionAudience};
+ productionChildren?:Array<{projectId:string;taskId:string;audience:ProductionAudience}>;
  sharedProduction?:{projectId:string;taskId:string;prepared?:true;endFrame?:number;digest?:string;workStartedAt?:number};
  previewReviewRetry?:{operationId:string;priorOperationId:string;renderId:string;videoSha256:string;reason:string;authorizedAt:number;readOnly?:true};
  sourceObservationContinuation?:{priorOperationId:string;analysisRevision:number;reason:string}&(

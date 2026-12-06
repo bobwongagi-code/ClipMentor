@@ -4,12 +4,11 @@ import {panelDeliveryIssues,partnerStoryboardRequired,panelPartnerCardIssue,asse
 import {currentCreatorDocument} from './creator-storyboard-document';
 import {productionOutputsMatch} from './production-decisions';
 import {digestValue} from '../agent-runs/store-values';
-import {withSerializedProjectStore,getStoredEntry,isStoredProjectDeleted} from '../plugins/project-store';
+import {withSerializedProjectStore,getStoredEntry} from '../plugins/project-store';
 import {loadOfflineStoredProject} from '../external-agent/offline-project-store';
 import {copyReviewSubject,copyTeachingPacketFromDoc,checkCopyProduction,type CopyProductionReview,type TeachingPacket} from '../../src/clipmentor/production-gate';
 import {storeAgentArtifact,agentRuntimeKey} from '../../src/persist/agentRuntimeStore';
 import {currentAgentSessionGeneration} from '../../src/persist/agentSessionGeneration';
-import {agentSessionGenerationKey} from '../../shared/agent-session-generation';
 import {createHash,randomUUID} from 'node:crypto';
 import {runProjectMigrations} from '../../src/persist/migrations';
 import {deliverySectionsFromDoc,deliveryAudio,type DeliverySection} from '../../src/clipmentor/delivery-bindings';
@@ -17,17 +16,19 @@ import {productionFeedbackAnchor,matchesExportedPreviewProject} from './producti
 import {pendingProductionPreview,openPendingProductionPreview} from './production-playable-preview';
 import {canLaunchSharedFollower,unstartedSharedFollower} from './production-shared-clock';
 import {confirmedTeachingDigest} from './production-teaching-baseline';
-import {confirmedOutputCopyLocks} from './production-blueprint-opinions';
 import {boundVisualCriteria,plannedVisualCriteria,visualCriteriaPlanApproved} from './visual-done-criteria';
 import type {ProjectDoc} from '../../src/editor/types';
 import {collectExportMediaPlan} from '../../src/export/exportMediaPlan';
 import {resolveTimelineRenderPlan} from '../../src/editor/sequenceGraph';
-import {revisionOf} from '../../src/agent/external-edit-session';
 import {HANDOFF_TEMPLATE_VERSION,handoffDigest,type HandoffPolicy} from '../../shared/clipmentor-handoff';
 import {createProductionTask,productionCopyRequirements,saveProductionControl,type EntryPreconditions,confirmedGroupsFromBlueprint,type ProductionTask} from './production-task';
 import {latestPanelProductionTask,productionTaskStore,saveProductionCheckpoint,compactProductionCheckpoints} from './production-task-store';
 
-export type ProductionAudience='new_contact'|'existing_partner';
+import type {ProductionAudience} from './production-types';
+import {
+ confirmedProductionRefinement,productionParentControlGuards,publishedProductionParent,
+ readProductionOutputs,retainedProducerMatches,selectProductionAudience,
+} from './production-output-authority';
 
 /** The current production command is generated from the confirmed mode, never appended to a past repair command. */
 export function continuationBrief(productName:string,audience:ProductionAudience){
@@ -42,26 +43,6 @@ export async function upgradeContinuationBrief(task:ProductionTask){
  const legacy=source.input.brief+'\n用户已确认含两种结尾的完整蓝图。本执行任务负责其中的'+audience+'输出；两版共用片头、教学主体与同文配音，仅片尾不同。从独立审核接续，不重新分析原片。片尾使用独立时间线实例，片头和教学主体的实例在片尾起点前闭合，便于直接复用实际剪辑。';
  if(task.input.brief!==legacy)return false;
  task.input.brief=continuationBrief(task.input.product.name,audience);return true;
-}
-
-/** Internal output scope only; the human confirms the complete two-ending blueprint once. */
-export function selectProductionAudience(doc:ProjectDoc,audience:ProductionAudience){
- if(!['new_contact','existing_partner'].includes(audience))throw Error('Invalid production output');
- const sections=deliverySectionsFromDoc(doc);
- if(!sections.some(s=>s.kind==='performance_opening')||!sections.some(s=>s.kind==='creator_invitation'&&s.section_id===audience))
-  throw Error('这个版本的片头或结尾尚未齐备');
- if(doc.timelines.some(t=>t.items.length))throw Error('工程已有剪辑，请从成片页修改');
- const selected=structuredClone(doc);
- for(const unit of selected.clipMentorAnalysis!.blueprint){
-  const review=(unit as unknown as {internal_review?:Record<string,unknown>}).internal_review;
-  const plan=review?.[String(review.current_picture_plan)] as {delivery_sections?:DeliverySection[]}|undefined;
-  if(!Array.isArray(plan?.delivery_sections))continue;
-  const retained=plan.delivery_sections.filter(section=>section.kind==='performance_opening'||section.section_id===audience);
-  if(retained.length)plan.delivery_sections=retained;
-  else delete plan.delivery_sections;
- }
- selected.clipMentorAnalysis!.revision++;
- return selected;
 }
 
 /** This is called only by a user's confirmation. Old effects and failed receipts remain on the source task. */
@@ -170,108 +151,6 @@ export async function queueBlueprintContinuations(parent:ProductionTask){
  finally{release();if(outputReleaseTurns.get(key)===turn)outputReleaseTurns.delete(key);}
 }
 
-export async function readProductionOutputs(parent:ProductionTask):Promise<ProductionTask[]>{
- if(parent.productionChildren?.length){
-  const entries=parent.productionChildren;
-  const results=await Promise.all(entries.map(async entry=>{
-   try{return await productionTaskStore.load(entry.projectId,entry.taskId);}
-   catch(error){
-    if(entry.audience==='new_contact'&&await isStoredProjectDeleted(entry.projectId))return null;
-    throw error;
-   }
-  }));
-  const children=results.filter(child=>child!==null);
-  if(children.length===results.length){
-   if(!productionOutputsMatch(parent,children))throw Error('production_outputs_binding_invalid');
-  }else{
-   const [producer]=children;
-   const deleted=entries[results.indexOf(null)];
-   if(entries.length!==2||children.length!==1||!retainedProducerMatches(parent,producer,deleted))
-    throw Error('production_outputs_binding_invalid');
-  }
-  return children;
- }
- const entry=parent.productionChild;
- if(!entry)return [];
- return [await readProductionOutput(parent,entry)];
-}
-
-/** A status or media read for one version must not depend on its sibling's checkpoint. */
-export async function readProductionOutput(parent:ProductionTask,entry:NonNullable<ProductionTask['productionChild']>){
- const child=await productionTaskStore.load(entry.projectId,entry.taskId);
- if(child.projectId===parent.projectId||child.input.panelDelivery?.audience!==entry.audience
-  ||child.blueprintApproval?.sourceProjectId!==parent.projectId||child.blueprintApproval.sourceTaskId!==parent.taskId
-  ||child.input.sourceAssetId!==parent.input.sourceAssetId)throw Error('production_outputs_binding_invalid');
- return child;
-}
-
-/** The durable manifest still identifies both outputs after a follower is
- * purged. Only the live producer is independent of that removed project. */
-function retainedProducerMatches(parent:ProductionTask,producer:ProductionTask,deleted:NonNullable<ProductionTask['productionChild']>){
- const entry=parent.productionChildren?.find(item=>item.audience==='existing_partner');
- const approval=producer.blueprintApproval,shared=producer.sharedProduction;
- return entry?.taskId===producer.taskId&&entry.projectId===producer.projectId
-  &&deleted.taskId!==producer.taskId&&deleted.projectId!==producer.projectId
-  &&parent.projectId!==producer.projectId&&parent.projectId!==deleted.projectId
-  &&producer.input.panelDelivery?.audience==='existing_partner'&&producer.input.sourceAssetId===parent.input.sourceAssetId
-  &&approval?.sourceProjectId===parent.projectId&&approval.sourceTaskId===parent.taskId&&!!approval.sourceRevision
-  &&(!shared||shared.prepared===true&&shared.projectId===deleted.projectId&&shared.taskId===deleted.taskId);
-}
-
-export async function publishedProductionParent(task:ProductionTask,options?:{playbackOnly:true}){
- const approval=task.blueprintApproval;
- if(!approval)return;
- const index=(await getStoredEntry('projects')).value;
- if(Array.isArray(index)&&index.some(row=>row?.deletedAt&&(row.id===task.projectId||row.id===approval.sourceProjectId)))
-  throw Error('production_output_project_deleted');
- const parent=await latestPanelProductionTask(approval.sourceProjectId);
- if(parent?.taskId!==approval.sourceTaskId)throw Error('production_outputs_binding_invalid');
- if(options?.playbackOnly){
-  const outputs=parent.productionChildren?.length?parent.productionChildren:parent.productionChild?[parent.productionChild]:[];
-  if(task.input.sourceAssetId!==parent.input.sourceAssetId||!outputs.some(output=>output.taskId===task.taskId
-   &&output.projectId===task.projectId&&output.audience===task.input.panelDelivery?.audience))throw Error('production_outputs_binding_invalid');
-  return parent;
- }
- if(!(await readProductionOutputs(parent)).some(child=>child.taskId===task.taskId&&child.projectId===task.projectId))
-  throw Error('production_outputs_binding_invalid');
- return parent;
-}
-
-/** A current independent pass may advance a refinement under the original
- * approval when its teaching and both variant-specific delivery choices stand. */
-export async function confirmedProductionRefinement(task:ProductionTask,doc:ProjectDoc){
- const approval=task.blueprintApproval,audience=task.input.panelDelivery?.audience;
- if(!audience||!approval?.confirmedTeachingDigest||!approval.teachingBrief?.confirmedGroups?.length)return;
- const parent=await publishedProductionParent(task);
- const key='project:'+approval.sourceProjectId;
- const entry=await getStoredEntry(key);
- const source=entry.found?runProjectMigrations(entry.value):null;
- if(!parent||!source||revisionOf(source.doc)!==approval.sourceRevision)throw Error('production_confirmed_blueprint_source_stale');
- const baseline=selectProductionAudience(source.doc,audience);
- if((await copyReviewSubject(baseline)).digest!==approval.digest
-  ||confirmedTeachingDigest(baseline)!==approval.confirmedTeachingDigest
-  ||confirmedTeachingDigest(doc)!==approval.confirmedTeachingDigest
-  ||!confirmedDeliveryMatches(baseline,doc,approval.openingPictureAdjustment))return;
- confirmedOutputCopyLocks(parent.blueprintOpinions,source.doc,baseline)?.(doc);
- return {key,digest:digestValue(entry.value)};
-}
-
-/** Explicitly approved opening timing changes keep the performance claim,
- * visual materials and each ending exactly as they were confirmed. */
-export function confirmedDeliveryMatches(before:ProjectDoc,after:ProjectDoc,
- adjustment:NonNullable<ProductionTask['blueprintApproval']>['openingPictureAdjustment']){
- const expected=deliverySectionsFromDoc(before),current=deliverySectionsFromDoc(after);
- if(digestValue(expected)===digestValue(current))return true;
- if(!adjustment)return false;
- const from=expected.find(section=>section.kind==='performance_opening');
- const to=current.find(section=>section.kind==='performance_opening');
- if(!from||!to||from.picture.layout?.kind!=='original_underlay'||to.picture.layout?.kind!=='original_underlay'
-  ||digestValue(from.picture)!==adjustment.before||digestValue(to.picture)!==adjustment.after)return false;
- const timingOnly=({...to.picture,display:from.picture.display,layout:{...to.picture.layout,range:from.picture.layout.range}});
- return digestValue(timingOnly)===digestValue(from.picture)
-  &&digestValue(current.map(section=>section===to?{...section,picture:from.picture}:section))===digestValue(expected);
-}
-
 /** Carry forward the author attachment only for an authorized opening reflow.
  * The new picture still needs its own independent receipt. */
 export async function priorAuthorCheckForOpeningAdjustment(task:ProductionTask,doc:ProjectDoc,packet:TeachingPacket,briefDigest:string|undefined){
@@ -326,25 +205,6 @@ export async function loadSharedCopyReview(projectId:string){
  if(!gate.allowed||!receipt.teaching_review)return;
  return {receipt,visual:plannedVisualCriteria(criteria),briefing,source:doc.clipMentorAnalysis!.source,
   sourceSrc:doc.assets.find(asset=>asset.id===doc.clipMentorAnalysis!.source.asset_id)?.src};
-}
-
-/** Bind a child control to the same parent publication and session at commit. */
-export async function productionParentControlGuards(task:ProductionTask):Promise<NonNullable<EntryPreconditions>>{
- const approval=task.blueprintApproval;
- if(!approval)return [];
- const source=approval.sourceProjectId;
- const parent=await publishedProductionParent(task);
- const projects=new Set([source,...(parent?.productionChildren??(parent?.productionChild?[parent.productionChild]:[])).map(child=>child.projectId)]);
- const keys=['projects'];
- for(const project of projects)keys.push(agentSessionGenerationKey(project),agentRuntimeKey(project,await currentAgentSessionGeneration(project)));
- const guards=await Promise.all(keys.map(async key=>{const entry=await getStoredEntry(key);return {key,digest:entry.found?digestValue(entry.value):null};}));
- const verified=await publishedProductionParent(task);
- if(digestValue([parent?.taskId,parent?.productionChildren,parent?.productionChild])!==digestValue([verified?.taskId,verified?.productionChildren,verified?.productionChild]))throw Error('production_outputs_binding_invalid');
- for(const guard of guards){
-  const entry=await getStoredEntry(guard.key);
-  if((entry.found?digestValue(entry.value):null)!==guard.digest)throw Error('production_outputs_binding_invalid');
- }
- return guards;
 }
 
 /** Recover the narrow gap between persisting a confirmed batch and queueing its children. */

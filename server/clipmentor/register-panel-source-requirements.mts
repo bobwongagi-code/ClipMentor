@@ -3,7 +3,7 @@ import { loadOfflineStoredProject } from '../external-agent/offline-project-stor
 import { activateOfflineAgentRuntimeBackend } from '../external-agent/agent-runtime-persistence';
 import {latestPanelProductionTask} from './production-task-store';
 import { bindPanelSourceCriteria, frozenTeachingTopics } from './production-source-policy';
-import { readProductionOutputs, selectProductionAudience } from './production-continuation';
+import {readProductionOutputs,selectProductionAudience} from './production-output-authority';
 import { copyReviewSubject } from '../../src/clipmentor/production-gate';
 import { captureCreatorReference } from './production-creator-quality';
 import { registerPanelSourceCriteria } from './production-panel-source-requirements';

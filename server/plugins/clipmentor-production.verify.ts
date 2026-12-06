@@ -289,7 +289,8 @@ try{
  const {loadOfflineStoredProject}=await import('../external-agent/offline-project-store');
  await setStoredEntry(`project:${panelTask.projectId}`,projectDoc());
  const {default:boardFixture}=await import('../clipmentor/fixtures/blueprint-review-board-20261031.json');
- const {createBlueprintContinuation,createBlueprintContinuations,selectProductionAudience,sharedProductionDocument,alignUnstartedSharedBlueprint,commonProductionDigest,assertSharedProduction,prepareSharedProduction,queueBlueprintContinuations,continuationBrief,upgradeContinuationBrief}=await import('../clipmentor/production-continuation');
+ const {createBlueprintContinuation,createBlueprintContinuations,sharedProductionDocument,alignUnstartedSharedBlueprint,commonProductionDigest,assertSharedProduction,prepareSharedProduction,queueBlueprintContinuations,continuationBrief,upgradeContinuationBrief}=await import('../clipmentor/production-continuation');
+ const {selectProductionAudience}=await import('../clipmentor/production-output-authority');
  const {deliverySectionsFromDoc}=await import('../../src/clipmentor/delivery-bindings');
  const {checkCopyProduction}=await import('../../src/clipmentor/production-gate');
  const full=structuredClone(boardFixture.cases.newBinding) as unknown as import('../../src/editor/types').ProjectDoc;

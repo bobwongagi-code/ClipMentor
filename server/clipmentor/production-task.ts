@@ -396,7 +396,7 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
   ||['awaiting_blueprint','awaiting_review'].includes(task.status)&&!abort.signal.aborted)return task;
  const published=async()=>{
   if(task.blueprintApproval&&task.input.panelDelivery?.audience){
-   const {publishedProductionParent}=await import('./production-continuation');
+   const {publishedProductionParent}=await import('./production-output-authority');
    await publishedProductionParent(task);
   }
  };
@@ -405,7 +405,7 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
  const save=async()=>{await saveProductionCheckpoint(store,task);safeCheckpoint=structuredClone(task);};
  const publishStage=async(extraGuards?:EntryPreconditions,next=task)=>{
   try{
-   const {productionParentControlGuards}=await import('./production-continuation');
+   const {productionParentControlGuards}=await import('./production-output-authority');
    if(store===productionTaskStore)await compactProductionCheckpoints(task);
    const parentGuards=task.blueprintApproval&&task.input.panelDelivery?.audience?await productionParentControlGuards(task):undefined;
    const guards=extraGuards?.length?[...parentGuards??[],...extraGuards]:parentGuards;
@@ -655,7 +655,7 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
     if(humanApprovalRequired&&task.blueprintApproval?.requirementsDigest===result.artifact.requirementsDigest
      &&task.blueprintApproval?.teachingBrief?.confirmedGroups?.length){
      const {doc,guard}=await checkedHumanBlueprint(task);
-     const {confirmedProductionRefinement}=await import('./production-continuation');
+     const {confirmedProductionRefinement}=await import('./production-output-authority');
      const approvalGuard=await confirmedProductionRefinement(task,doc);
      if(approvalGuard){humanApprovalRequired=false;reviewGuards=[guard,approvalGuard];}
     }
@@ -745,7 +745,7 @@ export async function runProductionWithRecovery(task:ProductionTask,worker:Stage
    const repaired=structuredClone(task);
    try{
      if(task.blueprintApproval&&task.input.panelDelivery?.audience){
-      const {publishedProductionParent}=await import('./production-continuation');await publishedProductionParent(task);
+      const {publishedProductionParent}=await import('./production-output-authority');await publishedProductionParent(task);
      }
      await reconcile(repaired);
     }catch(error){
@@ -862,7 +862,7 @@ export async function queueDraftBlueprintFeedback(task:ProductionTask,revision:s
  * concurrently published immutable shared-body marker. Never overwrite another
  * worker's effects, counters, feedback or acceptance with an old control clone. */
 export async function saveProductionControl(base:ProductionTask,next:ProductionTask,store:TaskStore,guards?:EntryPreconditions,expectedDoc?:ProjectDoc,expectedSequence?:number){
- const {productionParentControlGuards}=await import('./production-continuation');
+ const {productionParentControlGuards}=await import('./production-output-authority');
  const bindParent=!!base.input.panelDelivery?.audience&&next.status!=='cancelled';
  let parentGuards=bindParent?await productionParentControlGuards(base):[];
  const subject=(task:ProductionTask)=>{const {updatedAt:_at,sequence:_sequence,sharedProduction:_shared,...rest}=task;return digestValue(rest);};

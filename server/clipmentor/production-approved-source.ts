@@ -3,7 +3,7 @@ import type {SourceVideoResult} from '../../shared/clipmentor-source-video';
 import {loadAgentRuntimeSidecar} from '../../src/persist/agentRuntimeStore';
 import {loadOfflineStoredProject} from '../external-agent/offline-project-store';
 import {digestValue} from '../agent-runs/store-values';
-import {publishedProductionParent} from './production-continuation';
+import {publishedProductionParent} from './production-output-authority';
 import {savedSourceReceiptUnavailable} from './production-decisions';
 import type {ProductionTask} from './production-task';
 import {prepareProductionBlueprint} from './production-readiness';

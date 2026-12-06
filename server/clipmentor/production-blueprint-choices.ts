@@ -16,7 +16,7 @@ import {canServeHumanBoard,reviewBoardArtifactRoot} from './blueprint-review-boa
 import {blueprintTimingFindings,withPictureTiming} from './blueprint-picture-timing';
 import {createLineAudition} from './blueprint-line-audio';
 import {displayCopy} from './blueprint-review-board-controls';
-import {selectProductionAudience,publishedProductionParent} from './production-continuation';
+import {selectProductionAudience,publishedProductionParent} from './production-output-authority';
 import {publicEndingSpeechFor} from './blueprint-review-board-ending';
 import {spokenTeachingView} from './source-viewer-lesson';
 import {isSafeUploadName} from '../media-dir';

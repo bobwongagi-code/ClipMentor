@@ -78,7 +78,7 @@ import {loadOfflineProjectVersion,loadOfflineStoredProject} from '../external-ag
 import type {ProjectDoc} from '../../src/editor/types';
 
 import {productionOpeningComparison,productionReviewRequirements,productionTeachingBrief,assertConfirmedReviewGroups} from './production-task';
-import {publishedProductionParent,selectProductionAudience} from './production-continuation';
+import {publishedProductionParent,selectProductionAudience} from './production-output-authority';
 import {confirmedOutputCopyLocks} from './production-blueprint-opinions';
 
 import {boundVisualCriteria,teachingReferenceInputs} from './visual-done-criteria';

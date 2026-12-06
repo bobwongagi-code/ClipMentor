@@ -33,7 +33,8 @@ import {representativeTeachingExcerpt,renderTeachingExcerpt,verifyTeachingExcerp
 import { productionFeedbackAnchor,matchesExportedPreviewProject } from './production-feedback';
 import {blueprintNotices,opinionClarificationText,reviewMessages} from '../../shared/clipmentor-review-feedback';
 import { panelDeliveryIssues,panelDeliveryFindings,declaredPanelOpening,panelOpeningComparison,panelSalesEvidence,panelPartnerCardIssue,assertPanelDeliveryReady } from './production-panel-delivery';
-import { createBlueprintContinuations,publishedProductionParent,queueBlueprintContinuations,readProductionOutput,readProductionOutputs } from './production-continuation';
+import {createBlueprintContinuations,queueBlueprintContinuations} from './production-continuation';
+import {publishedProductionParent,readProductionOutput,readProductionOutputs} from './production-output-authority';
 import { assertVisualCriteriaPlan,boundVisualCriteria,visualCriteriaPlanApproved,visualReferenceFrames } from './visual-done-criteria';
 import {checkCopyProduction} from '../../src/clipmentor/production-gate';
 import {handoffDigest,sourcePerformanceCriterion,type HandoffPolicy} from '../../shared/clipmentor-handoff';
