@@ -1916,9 +1916,9 @@ try{
    'an explicit contradictory conclusion still fails with a picture rejection');
   {
    const layerTask=structuredClone(task);
-   layerTask.input.blueprintGeneration!.spokenReview='three-layers-v1';
-   const source=teachingBaselineSource(doc,layerTask,[]);
-   const worksheet=source.creatorWorksheet!;
+   layerTask.input.blueprintGeneration!.spokenReview='three-layers-v2';
+   const v2=structuredClone(teachingBaselineSource(doc,layerTask,[]));
+   const worksheet=v2.creatorWorksheet!;
    const group=visual.review.creator_checks!.groups[0];
    const shooting='我会等刷头离开才保留鼻侧近景，让观众看清颜色。';
    const forbidden='原句额外把鼻侧色痕归给特定盘号，原片没有该依据。';
@@ -1933,10 +1933,6 @@ try{
     {question:'ending_speech',status:'ok',answer:'现行片尾只邀请联系。'}];
    const pointCheck=layerReport.narration_checks![0];
    Object.assign(pointCheck,{status:'fix',reason:forbidden,baseline_criterion:{field:'claim_limit',quote:ledger.points[0].teaching_basis!.claim_limit}});
-   const old=validateTeachingBaselineReview(layerReport,source,true,true);
-   assert.equal(old.creator_checks!.groups[0].checks[1].status,'fix','old frozen receipt uses its original interpretation');
-   layerTask.input.blueprintGeneration!.spokenReview='three-layers-v2';
-   const v2=structuredClone(teachingBaselineSource(doc,layerTask,[]));
    const preselection=teachingBaselineSource(doc,{...layerTask,stage:'blueprint'},[]).creatorWorksheet!;
    assert.equal(preselection.layerVersion,'three-layers-v2');
    assert.equal(preselection.copy,undefined);assert.equal(preselection.threeLayers,undefined);

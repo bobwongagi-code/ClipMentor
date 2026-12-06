@@ -1,5 +1,7 @@
 # ClipMentor 当前交接
 
+- 2026-12-07，`blind-v1` 与 `three-layers-v1` 已封存退役。36 笔空队列没有对应工程，两笔保存原判的旧实验不在工作台工程索引。从封存副本用 `30a7c4ca` 冷读全部 38 笔，并读回两笔工程、原片及盲读回执。仍在索引的 SugarBomb `three-layers-v2` 继续按原契约。 [封存清单](</Users/wangbo5/.openchatcut/cottonday-governance-evidence.3rey6jym/旧审稿实验封存.ktRyag/manifest.json>) · [冷读结果](</Users/wangbo5/.openchatcut/cottonday-governance-evidence.3rey6jym/旧审稿实验封存.ktRyag/frozen-reader-restore.json>)
+
 - 2026-12-07，旧审稿契约按已保存任务核对。生产读取器从 42 份存储副本读回 293 笔任务的最新检查点，另快筛 285 个存储目录。未见 `three-layers-v3` 检查点，已删除其写稿和审稿分支及旧指纹回退。仍有 `blind-v1`、`three-layers-v1`、`three-layers-v2` 和未登记版本的保存任务。30 份保存稿的教学输入、写稿要求和首次复述请求差分一致，零调用。 [生产读回](</Users/wangbo5/.openchatcut/cottonday-governance-evidence.3rey6jym/结构治理-旧契约-真实检查点与工作台.json>) · [休眠目录](</Users/wangbo5/.openchatcut/cottonday-governance-evidence.3rey6jym/结构治理-旧契约-休眠目录快筛.json>) · [差分](</Users/wangbo5/.openchatcut/cottonday-governance-evidence.3rey6jym/结构治理-旧契约下线-真实稿差分.json>)
 
 - 2026-12-07，Cottonday 已合作隔离版 `v3-ebaa3b31` 达到一条业务基准。文案与画面计划通过，连续成片复核 `8d05c2a6-cc9d-4afb-9579-889d67c49e9a` 通过且无阻断。真实文件哈希与同版马来语模型首答及最终预览证据一致。达人拍法和画面无法说明成因的边界均复述到位。片尾分镜屏上小字难读，四页可下载原片分镜验证存在。新建联 `v3-515cc9c5` 三个教学点及片尾均获支持，仍欠单片组 `claim_kind` 回执。`995e3e41` 的实际新请求和原历史指纹均核对，成片复核和生产回归通过。正式任务和最终人审未动。后续结构治理从此基线另开工作树和提交。[已合作基线核验](</Users/wangbo5/.openchatcut/cottonday-governance-evidence.3rey6jym/收口实声原声-已合作业务基线核验.json>) · [两版原判及分镜](</Users/wangbo5/.openchatcut/cottonday-governance-evidence.3rey6jym/收口实声-业务验收记录.md>)

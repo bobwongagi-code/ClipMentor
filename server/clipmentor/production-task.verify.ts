@@ -26,15 +26,17 @@ const store:TaskStore={async save(t){saved=structuredClone(t);},async load(){ret
  };
  task.input.blueprintGeneration={qualityRules:'v1',spokenReview:'three-layers-v2'};
  validateProductionInput(task.input);
- Object.assign(task.input.blueprintGeneration,{spokenReview:'three-layers-v3'});
- assert.throws(()=>validateProductionInput(task.input),/Invalid blueprint generation metadata/);
- const before=structuredClone(task);
  const unexpected=()=>assert.fail('retired review contract must stop before execution or checkpoint writes');
  const retiredStore:TaskStore={save:unexpected,load:unexpected};
- await assert.rejects(advanceProductionTask(task,unexpected,retiredStore),/Unsupported saved production spoken review contract/);
- await assert.rejects(runProductionWithRecovery(task,unexpected,unexpected,retiredStore,unexpected),
-  /Unsupported saved production spoken review contract/);
- assert.deepEqual(task,before);
+ for(const spokenReview of ['blind-v1','three-layers-v1','three-layers-v3']){
+  Object.assign(task.input.blueprintGeneration,{spokenReview});
+  const before=structuredClone(task);
+  assert.throws(()=>validateProductionInput(task.input),/Invalid blueprint generation metadata/);
+  await assert.rejects(advanceProductionTask(task,unexpected,retiredStore),/Unsupported saved production spoken review contract/);
+  await assert.rejects(runProductionWithRecovery(task,unexpected,unexpected,retiredStore,unexpected),
+   /Unsupported saved production spoken review contract/);
+  assert.deepEqual(task,before);
+ }
 }
 const negativePreviewReceipt={result:{finish_reasons:['STOP'],issues:['group:teaching:not_supported']},
  effective_review:{manifest_binding:'frozen_at_request',blockers:['group:teaching:not_supported','saved_review_not_passed']}};

@@ -9,7 +9,7 @@ import {creatorAnalogyEvidenceIssues,creatorReviewWorksheet,creatorNarrationRela
 import type {ProductionTask} from './production-types';
 import {spokenTeachingView} from './source-viewer-lesson';
 import {frozenTeachingTopics,sourceClosingPolicy,approvedSourcePictures} from './production-source-policy';
-import {usesCreatorRubric,usesThreeTeachingLayers,usesBoundTeachingWindows,usesReplayEditing} from './production-generation';
+import {usesCreatorRubric,usesBoundTeachingWindows,usesReplayEditing} from './production-generation';
 import {authorInvitationPicture} from './production-invitation-picture';
 import {teachingLayerQuestions,teachingWindowIntersection} from '../../src/clipmentor/teaching-layers';
 import {inheritedEndingWords} from './production-ending-copy';
@@ -158,7 +158,7 @@ export function teachingBaselineSource(doc: ProjectDoc, task: ProductionTask, re
  const approvedPictures=reviewNarration&&confirmedDecisions?.length?approvedSourcePictures(doc,task):undefined;
  const spokenRule=task.input.blueprintGeneration?.spokenReview;
  const blindSpoken=reviewNarration&&usesCreatorRubric(task.input)&&!!spokenRule;
- const threeLayers=blindSpoken&&usesThreeTeachingLayers(spokenRule);
+ const threeLayers=blindSpoken&&usesBoundTeachingWindows(spokenRule);
  const compareConfirmedTeaching=blindSpoken||task.input.blueprintGeneration?.visualReview==='candidate-frames-v1'
   &&!!approvedPictures?.groups.some(group=>group.phases.some(phase=>phase.narration));
  const invitation=blindSpoken?authorInvitationPicture({delivery_sections:deliverySectionsFromDoc(doc)},task.input.panelDelivery):undefined;
@@ -178,7 +178,7 @@ export function teachingBaselineSource(doc: ProjectDoc, task: ProductionTask, re
   ...(task.input.sourceClosingRegistration?{sourceClosingRegistration:true as const}:{}),
   scope:baseline.review_scope, units:baseline.units.map(unit => unitDefinition(baseline,unit,spoken)),
   ...(confirmedDecisions?.length?{confirmedDecisions}:{}),
-  ...(usesCreatorRubric(task.input)&&usesThreeTeachingLayers(spokenRule)&&!reviewNarration?{selectionQuestions:teachingLayerQuestions}:{}),
+  ...(usesCreatorRubric(task.input)&&usesBoundTeachingWindows(spokenRule)&&!reviewNarration?{selectionQuestions:teachingLayerQuestions}:{}),
   ...(blindSpoken?{blindSpoken:true as const,endingRequest:task.input.panelDelivery?.endingNarrationRequests,
    confirmedEndingSpeech:inheritedEndingWords(doc,task.input),...(invitation?{invitationPicture:invitation}:{})}:{}),
   ...(approvedPictures?{approvedPictures}:{}),

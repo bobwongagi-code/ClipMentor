@@ -1,4 +1,4 @@
-import {type ProductionGeneration,usesReplayEditing,usesThreeTeachingLayers} from './production-generation';
+import {type ProductionGeneration,usesReplayEditing,usesBoundTeachingWindows} from './production-generation';
 import type {AgentRunRecord} from '../../src/persist/agentRuntimeTypes';
 import {hasReaderDecision} from '../../src/clipmentor/teaching-layers';
 import {creatorSpokenParts,creatorSpokenSentences,spokenEditRange,type CreatorConfirmedReference} from './production-creator-quality';
@@ -180,7 +180,7 @@ export function editorSpokenReadback(reading:SpokenReading,lines:readonly {sente
 export async function readSpokenGroups(task:ProductionTask,stage:StageContext,groups:readonly SpokenGroup[]){
   const rule=task.input.blueprintGeneration?.spokenReview;
   const message=spokenReaderMessage(groups,rule);
-  const threeLayers=usesThreeTeachingLayers(rule);
+  const threeLayers=usesBoundTeachingWindows(rule);
   const instructions=readerInstruction(rule);
   const digest=spokenReaderDigest(groups,rule);
   const backend=task.input.authorBackend??'api',author=task.input.author;
