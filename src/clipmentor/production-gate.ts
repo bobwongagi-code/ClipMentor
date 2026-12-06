@@ -1,7 +1,7 @@
 import {assertHandoffCopy} from './handoff-copy';
 import {handoffDigest,type OpeningComparisonCriterion} from '../../shared/clipmentor-handoff';
 import {assertNoReferenceMedia} from './delivery-bindings';
-import {deliverySectionsFromDoc,deliverySectionsShape,deliveryReview,deliveryReviewCriteria,type DeliverySection} from './delivery-sections';
+import {deliverySectionsFromDoc,deliverySectionsShape,deliveryReview,deliveryReviewCriteria,authoredDeliveryReviewCriteria,type DeliverySection} from './delivery-sections';
 import { buildSourceContext, sourceReviewRanges, isSourceContext, assessSourceAlignment, sourceRelationsShape, type SourceContext, type SourceRelation } from './source-alignment';
 import { clipMentorHandoffBlock } from './handoff-guard';
 /** Copy/plan release gate. It does not certify audio, rendered video or efficacy. */
@@ -1014,7 +1014,7 @@ export function buildCopyTeachingReviewRequest(cases: Array<{ case_id: string; p
     .replace('material_gap可发现清单未选的关系，point_ids/line_ids可空；没有ID不等于没有问题。','material_gap 只记已确认重点的实质遗漏，必须填写该组的已选 point_ids 及其登记证据。新选题用 optional_depth，point_ids 和 line_ids 留空。'):GROUP_REVIEW_CRITERIA;
   const revisitCriteria = cases.some(({packet}) => packet.units.some(unit => unit.picture_plan?.revisit_plan))
     ? '\n核对 revisit_plan.cuts 所列的相邻实际切点。结合口播与画面判断观众看得懂回来找什么、为什么值得看。purpose 只交代作者意图。' : '';
-  return { instructions: `${groupCriteria}\n\n${pointReview}\n\n${NARRATION_REVIEW_CRITERIA}\n\n${visualReview}\n\n${deliveryReviewCriteria(cases.flatMap(c=>c.packet.delivery_sections??[]))}${basisReview}${revisitCriteria}`, input: { cases: cases.map(({ case_id, packet }) => ({ case_id, packet: {
+  return { instructions: `${groupCriteria}\n\n${pointReview}\n\n${NARRATION_REVIEW_CRITERIA}\n\n${visualReview}\n\n${authoredDeliveryReviewCriteria(cases.flatMap(c=>c.packet.delivery_sections??[]))}${basisReview}${revisitCriteria}`, input: { cases: cases.map(({ case_id, packet }) => ({ case_id, packet: {
     ...(packet.delivery_sections?.length?{delivery_sections:reviewableDeliverySections(packet.delivery_sections)}:{}),
     audience: packet.audience,
     product: { name: packet.product.name, purchase_concerns: [...packet.product.purchase_concerns], unknowns: [...packet.product.unknowns] },

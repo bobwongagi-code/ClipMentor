@@ -265,13 +265,24 @@ export const newContactNarrationPurpose='新建联口播邀请达人联系合作
 export const DELIVERY_REVIEW_CRITERIA=`材料如有delivery_sections，是成绩片头或对达人的行动邀请，不是原片教学点。审数字口径与用户事实/截图一致、商品和行动清楚、马来语自然、计划画面可承载。不要要求邀请句新增教学知识，不把消费者促单和达人邀请混算。成绩开场可提问、对比或普通报数，不强制句式。对比或“很多人在卖”等前提必须有给定证据支持，无证据记claims_supported:uncertain，不能因使用问句而省略核实。不得暗示其他视频表现差或拆解能证明成交原因；有此暗示记needs_revision，并在reason引用具体措辞与依据。邀请看拍法不等于承诺解释成交原因。evidence为用户提供的业务事实，不当成外部独立验证或当前佣金承诺。另在JSON顶层返回delivery_checks，逐section恰好一次：{section_id,verdict:pass/needs_revision/insufficient_evidence,claims_supported:supported/uncertain/contradicted,purpose_clear:boolean,evidence_ids:[本段所用证据ID],reason:具体依据,narration_checks:[{line_id,necessity:necessary/redundant/uncertain,omission_loss:删去后损失的成绩背景或行动信息,naturalness:natural/awkward/uncertain,reason:具体依据}]}。必须看给定素材图片及裁切，不签发成片验收，不改稿。`;
 /** Criteria are part of the existing review digest; changed criteria invalidate prior delivery approvals. */
 export function deliveryReviewCriteria(sections: readonly DeliverySection[]): string {
+ return composedDeliveryReviewCriteria(sections, '新建联同一屏必须认得商品与已确认佣金，只有佣金条时记 needs_revision。');
+}
+
+function composedDeliveryReviewCriteria(sections:readonly DeliverySection[],recruitmentComposition:string):string {
  const audienceChecks=sections.some(s=>s.section_id==='new_contact')&&sections.some(s=>s.section_id==='existing_partner')
   ? '\n本材料的两个达人片尾独立审。new_contact 核实际招商海报与联系合作的行动、可见佣金是否准确及广告预算有无被说成个人保证。existing_partner 核是否用本商品原片 Storyboard 承接开拍，不假设已到货。片头核同款提问是否保留，以及没有已绑定的本视频成绩证据时是否删去归属于该视频的数字。'
   : '';
  const layeredChecks=sections.some(s=>s.picture.layout)
-  ? '\n计划整屏以 planned_composition 图片核对。片头要看到压暗原片、可读的已确认成绩前景（仅 show_sales 时）及回到原片的分段，不能用电商静图充当底层。新建联同一屏必须认得商品与已确认佣金，只有佣金条时记 needs_revision。已合作核本片拍摄参考和开拍动作。整屏图只证明计划构图，实际音画时机留到成片。'
+  ? '\n计划整屏以 planned_composition 图片核对。片头要看到压暗原片、可读的已确认成绩前景（仅 show_sales 时）及回到原片的分段，不能用电商静图充当底层。'+recruitmentComposition+'已合作核本片拍摄参考和开拍动作。整屏图只证明计划构图，实际音画时机留到成片。'
   : '';
  return DELIVERY_REVIEW_CRITERIA + audienceChecks + layeredChecks + (sections.some(s=>s.picture.display)
   ? '\n若picture.display存在，fps是范围帧率，ranges为相对于本段音频起点的半开帧区间。逐段核对图片出现、退出与后续文字/画面的分工是否讲得通；不能以整句总时长替代这些阶段，也不能仅凭区间合法认定语义通过。范围缺失仍按全段要求，不从描述或代码猜范围。'
   : '');
+}
+
+export function authoredDeliveryReviewCriteria(sections:readonly DeliverySection[]):string {
+ const composed=sections.filter(section=>!isFixedRecruitmentPoster(section));
+ if(composed.length===sections.length)return deliveryReviewCriteria(sections);
+ const authoredPoster='固定新建联片尾只审新增口播、同文字幕、短标。核对合作邀请清楚、马来语自然、没有新增未经授权的事实或承诺。原海报及其完整展示由宿主校验，无须查看海报或评价可读性。没有新增越权主张且邀请清楚自然时给 pass。固定海报的 delivery_checks 不填 ending_picture；若另有画面对照要求，只在 visual_criteria_checks 回答。逐段返回 delivery_checks，每项一次：{section_id,verdict:pass/needs_revision/insufficient_evidence,claims_supported:supported/uncertain/contradicted,purpose_clear:boolean,evidence_ids:[本段证据ID],reason:针对所审文案的具体依据,narration_checks:[{line_id,necessity:necessary/redundant/uncertain,omission_loss:删去后损失的行动信息,naturalness:natural/awkward/uncertain,reason:具体依据}]}。';
+ return composed.length?composedDeliveryReviewCriteria(composed,'')+'\n'+authoredPoster:authoredPoster;
 }

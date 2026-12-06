@@ -224,7 +224,8 @@ try {
         endingCalls++;
         assert(!prompt.includes('CURRENT_PLAN_CONTENT')&&!prompt.includes('existing_partner')&&prompt.includes('confirmedGroups'));
         assert(!prompt.includes('read_review_frames'));
-        assert(prompt.includes('退回依据只针对作者新增的口播、字幕和短标'));
+        assert(prompt.includes('固定新建联片尾只审新增口播、同文字幕、短标'));
+        assert(!prompt.includes('新建联同一屏必须认得商品')&&!prompt.includes('必须看给定素材图片及裁切'));
         assert.deepEqual(frames,[],'the intact poster is bound by bytes and does not enter the copy judgment');
         return {delivery_checks:[{...answer(following),ending_picture:undefined}]};
     }};
@@ -251,6 +252,7 @@ try {
     changedBody.packet.units[0].lines[0].meaning_zh='Changed candidate body.';
     const checked=await reviewClipMentorCopy(changedBody,{...follower,run:async(prompt,frames)=>{
       assert(prompt.includes('Changed candidate body.')&&frames.some(frame=>frame.phase==='original'));
+      assert(!prompt.includes('新建联同一屏必须认得商品'));
       return {...teachingAnswer(),delivery_checks:[answer(opening),answer(following)]};
     }});
     assert.equal(checked.receipt.shared_body_review,undefined);

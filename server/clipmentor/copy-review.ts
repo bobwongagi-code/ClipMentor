@@ -1,6 +1,6 @@
 import {externalCall,readSavedExternalResponse} from './external-call';
 import {sourceFrameSeekMs}from'../../shared/source-frame-seek';
-import {deliveryReview,deliveryReviewCriteria} from '../../src/clipmentor/delivery-sections';
+import {deliveryReview,authoredDeliveryReviewCriteria} from '../../src/clipmentor/delivery-sections';
 import {isFixedRecruitmentPoster,type DeliverySection} from '../../src/clipmentor/delivery-bindings';
 import teachingPurpose from '../../src/agent/skills/clipmentor/references/teaching-purpose.json';
 import { createHash } from 'node:crypto';
@@ -229,8 +229,6 @@ function deliveryFrameRequired(section:DeliverySection,criteria:BoundVisualCrite
  return !isFixedRecruitmentPoster(section)||!!criteria?.entries.some(({criterion})=>criterion.sectionId===section.section_id);
 }
 
-const fixedPosterCopyCriteria='完整的新建联招商原图由宿主核对素材与完整上屏。delivery_checks 的事实判断和退回依据只针对作者新增的口播、字幕和短标。原图印字仅是用户素材自带内容，不得据此退回、要求补证或把它当成新增口播的授权。若另有明确画面对照要求，只在 visual_criteria_checks 回答该项，不为这张原图填写 ending_picture。';
-
 function endingReviewPrompt(request:CopyReviewRequest,criteria:BoundVisualCriteria|undefined,reused:ReusedBody,
  confirmedGroups:FrozenTeachingBrief['confirmedGroups'],inlineFrames:boolean){
  const scoped=request.packet.delivery_sections!.filter(section=>section.kind==='creator_invitation');
@@ -240,9 +238,9 @@ function endingReviewPrompt(request:CopyReviewRequest,criteria:BoundVisualCriter
   +(hasImages?(inlineFrames?'片尾计划合成帧附在本请求。':'先用 read_review_frames 读取全部片尾图像批次。'):'')
   +'核对片尾当前文案、字幕和事实边界。不重新审核正文，不写替换稿。只返回 JSON。'
   +'顶层仅填 delivery_checks'+(criteria?' 和 visual_criteria_checks':'')+'。'
-  +deliveryReviewCriteria(scoped)
-  +(scoped.some(isFixedRecruitmentPoster)?fixedPosterCopyCriteria
-    :' 必须返回 ending_picture:{asset_id:实际观察的片尾素材ID,view:"planned_composition",both_visible:yes/no/unknown,observation:可辨内容}。只核绑定填 unknown。')
+  +authoredDeliveryReviewCriteria(scoped)
+  +(scoped.some(section=>!isFixedRecruitmentPoster(section))
+    ?' 必须返回 ending_picture:{asset_id:实际观察的片尾素材ID,view:"planned_composition",both_visible:yes/no/unknown,observation:可辨内容}。只核绑定填 unknown。':'')
   +(criteria?'逐项比较参照和片尾计划合成图，填写 visual_criteria_checks:[{id,answer:yes/no/unknown,observation,picture_stage}]。picture_stage 原样填写。'
    +JSON.stringify(criteria.entries.map(entry=>entry.criterion)):'')
   +' 已确认组选题只用于限定范围。数据：'+JSON.stringify({confirmedGroups,product:projected.product,
@@ -293,7 +291,6 @@ function reviewPrompt(request: CopyReviewRequest, inlineFrames=false,criteria?:B
       `。核现行马来语口播与同文字幕是否用同款商品为前提，问这支原片如何取得已证实的成绩，并用现有 delivery_checks 的 reason 写明依据。不暗示只有它、其他视频差或已经证明成交因果。成绩片头的 delivery_checks 项另填 opening_comparison:{status:preserved/changed/uncertain,${selection?'same_product_words:同款前提词窗,outcome_question_words:成绩问句词窗':'same_product_quote:同款前提原句,outcome_question_quote:所问成绩原句'},reason:依据}。仅当两条原句都能在本片头口播和字幕中回读且确实表达对应意思时填 preserved。`+
       (content.opening.results?'固定三项 '+JSON.stringify(content.opening.results)+` 须在同一个成绩问句内。另填 ${selection?'opening_comparison.invitation_words 选择唯一的看拍法邀请的词窗':'opening_comparison.invitation_quote 逐字引用唯一的看拍法邀请'}。三条引文按前提、问句、邀请覆盖整段口播和同文字幕，连接词随所属引文，问句保留问号。创作者人数、额外结果陈述、错误指标或把 Revenue 说成佣金、商品 GMV 均退回。`:''):'')+
     (content?.endingPictures||content?.opening?.results?'已合作片尾和另行制图的新建联片尾的 delivery_checks 必须返回 ending_picture:{asset_id:实际查看的合成图标签中的素材ID,view:"planned_composition",both_visible:yes/no/unknown,observation:指出看到的图及实际可辨内容}。已合作核商品和Storyboard同屏；另行制图的新建联核商品与任务已确认的合作条件。只核绑定填unknown。':'')
-    +(request.packet.delivery_sections?.some(isFixedRecruitmentPoster)?fixedPosterCopyCriteria:'')
     +(mode?' 引用协议 selection-v1：在顶层填 reference_protocol:"selection-v1"。稿件引文统一用 {line_id,channel}，channel 为 narration/caption/label；'+(selection?'label 填从 0 起的 label_index；claim_impact 引用多卡字幕时，以从 0 起的 caption_index 选择一张。':'label 另填从 0 起的 label_index。')+'省略 quote 或引文的 text，由宿主回填。findings 照样提供 severity 和 reason，L1、source_relations、claim_impact 保留原有判定，引用同样只选编号。source_quote 仅填 evidence_id，必须已登记给本点。'+(openingReferences?openingReferences+JSON.stringify(openingReferenceWords(request.packet)??[]):''):'')
     +(mode==='bound-selection-v1'?' L1视觉引证只选下列本组的 phase、source_seconds、evidence_id 组合。全片原片证据用于理解，但不替代本组可选视觉引用；若引同帧，只用本组可选编号。真实新增断言、错误素材或未兑现的决定仍退回。'
       +JSON.stringify(plannedGroupVisualReferences(request.packet,reviewSourceSamples(request)))
