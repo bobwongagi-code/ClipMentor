@@ -199,7 +199,9 @@ export function productionExecutionActive(projectId:string,id:string){
  return cancellations.has(`${projectId}:${id}`);
 }
 export function cancelActiveProductionTask(projectId:string,id:string){
- const controller=cancellations.get(`${projectId}:${id}`);if(controller)controller.abort(new Error('Production cancelled by user'));return !!controller;
+ const controller=cancellations.get(`${projectId}:${id}`);
+ if(controller)controller.abort(new Error('Production cancelled by user'));
+ return !!controller;
 }
 export function validateProductionInput(v:ProductionInput){
  if(!v||!/^[A-Za-z0-9_-]{1,160}$/.test(v.projectId)||!v.sourceAssetId||!v.product?.name?.trim()||typeof v.brief!=='string'||!v.brief.trim()||v.brief.length>32000)throw new Error('Invalid production input');
@@ -322,26 +324,34 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
  };
  let safeCheckpoint=structuredClone(task);
  const restoreSafe=()=>replaceProductionSnapshot(task,structuredClone(safeCheckpoint));
- const save=async()=>{await saveProductionCheckpoint(store,task);safeCheckpoint=structuredClone(task);};
+ const save=async()=>{
+  await saveProductionCheckpoint(store,task);
+  safeCheckpoint=structuredClone(task);
+ };
  const publishStage=async(extraGuards?:EntryPreconditions,next=task)=>{
   try{
    const {productionParentControlGuards}=await import('./production-output-authority');
    if(store===productionTaskStore)await compactProductionCheckpoints(task);
    const parentGuards=task.blueprintApproval&&task.input.panelDelivery?.audience?await productionParentControlGuards(task):undefined;
    const guards=extraGuards?.length?[...parentGuards??[],...extraGuards]:parentGuards;
-   check();await saveProductionCheckpoint(store,next,guards);
+   check();
+   await saveProductionCheckpoint(store,next,guards);
    if(next!==task)replaceProductionSnapshot(task,next);
    safeCheckpoint=structuredClone(task);
   }
   catch(error){
    const saved=await store.load(task.projectId,task.taskId).catch(()=>undefined);
    if(saved)safeCheckpoint=structuredClone(saved);
-   restoreSafe();throw error;
+   restoreSafe();
+   throw error;
   }
  };
  const deadline=productionDeadline(task);
  const timer=setTimeout(()=>abort.abort(new Error('Production deadline exceeded')),Math.max(0,deadline-now()));
- const check=()=>{abort.signal.throwIfAborted();if(now()>=deadline)throw new Error('Production deadline exceeded');};
+ const check=()=>{
+  abort.signal.throwIfAborted();
+  if(now()>=deadline)throw new Error('Production deadline exceeded');
+ };
  const checkPause=async()=>{
   if(store===productionTaskStore&&await pendingBlueprintPause(task))throw Error(operatorBlueprintPause);
  };
@@ -359,26 +369,36 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
   check,checkPause,published,save,
   pendingOperatorPause:store===productionTaskStore?()=>pendingBlueprintPause(task):undefined,
  });
- const ctx:StageContext={signal:abort.signal,...effects,assertCurrent:async()=>{check();await published();check();},
+ const ctx:StageContext={signal:abort.signal,...effects,assertCurrent:async()=>{
+  check();
+  await published();
+  check();
+ },
  async checkpointTeachingWriteFailure(failures){
   if(task.stage!=='blueprint'||failures.epoch!==task.repairs||failures.feedbackUsed!==task.feedbackUsed)
    throw Error('production_teaching_write_failure_scope_changed');
   task.teachingWriteFailures=failures;
   const stop=stopTeachingWrite(failures);
-  if(stop){task.status='blocked';task.error=String(stop);task.projectRevision=failures.second!.revision;}
+  if(stop){
+   task.status='blocked';
+   task.error=String(stop);
+   task.projectRevision=failures.second!.revision;
+  }
   await publishStage();
  },
  async checkpointEditPublication(publication){
   if(task.stage!=='edit'||publication.repairEpoch!==task.repairs||publication.feedbackUsed!==task.feedbackUsed
     ||task.projectRevision!==undefined&&publication.baseRevision!==task.projectRevision)
    throw Error('production_edit_publication_binding_mismatch');
-  task.editPublication=structuredClone(publication);await publishStage();
+  task.editPublication=structuredClone(publication);
+  await publishStage();
  },
  async checkpointTeachingAnalysis(publication){
   if(task.stage!=='analysis'||!isPanelBlueprintDraft(task)||publication.repairEpoch!==task.repairs
    ||task.projectRevision!==undefined&&task.projectRevision!==publication.baseRevision)
    throw Error('production_teaching_analysis_publication_binding_mismatch');
-  task.teachingAnalysisPublication=structuredClone(publication);await publishStage();
+  task.teachingAnalysisPublication=structuredClone(publication);
+  await publishStage();
  },
  async checkpointBlueprintRepair(publication,scope=task.repairContext?.activeRepair?.teaching_repair_scope){
   if(task.stage!=='blueprint'||!isPanelBlueprintDraft(task)||publication.repairEpoch!==task.repairs
@@ -402,18 +422,24 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
   };
   if(content(current)!==content(safeCheckpoint))throw new ProductionCheckpointSuperseded('production_checkpoint_superseded');
   // Keep local origin rebinding and pending in-memory counter migrations.
-  task.sequence=current.sequence;task.updatedAt=current.updatedAt;
+  task.sequence=current.sequence;
+  task.updatedAt=current.updatedAt;
   if(current.sharedProduction)task.sharedProduction=structuredClone(current.sharedProduction);
   else delete task.sharedProduction;
   safeCheckpoint=structuredClone(current);
  };
  try{
   await checkPause();
-  if(task.stage==='export'||task.stage==='self_check'){check();await notifySavedExport();}
+  if(task.stage==='export'||task.stage==='self_check'){
+   check();
+   await notifySavedExport();
+  }
   check();
   if(task.input.panelDelivery?.blueprintQuality==='v1'){
    const {creatorRules,claimReview:_loadedClaimReview,analysisRegistration:_loadedAnalysisRegistration,revisitPolicy:_loadedRevisitPolicy,spokenReview:_loadedSpokenReview,...generation}=await loadedProductionGeneration;
-   check();await published();check();
+   check();
+   await published();
+   check();
    const history=task.executionGenerations??[];
    const started=history.length||task.attempts.model>0||task.repairs>0||task.status!=='queued';
    const analysisRegistration=task.input.blueprintGeneration?.analysisRegistration;
@@ -424,11 +450,23 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
     ...(task.input.panelDelivery.creatorQuality==='v1'?{creatorRules:task.input.blueprintGeneration?.creatorRules??'creator-teaching-v2',loadedCreatorRules:creatorRules}:{}),checkpoint:task.sequence+1,repairEpoch:task.repairs,
     stage:task.stage,kind:started?'resume':'start'}];
   }
-  task.status='running';delete task.error;await save();
+  task.status='running';
+  delete task.error;
+  await save();
   for(let index=PRODUCTION_STAGES.indexOf(task.stage);index<PRODUCTION_STAGES.length;){
-   check();await checkPause();await published();check();task.stage=PRODUCTION_STAGES[index]!;
-   if(task.completed[task.stage]){index++;continue;}
-   const result=await worker(task,ctx);check();await published();check();
+   check();
+   await checkPause();
+   await published();
+   check();
+   task.stage=PRODUCTION_STAGES[index]!;
+   if(task.completed[task.stage]){
+    index++;
+    continue;
+   }
+   const result=await worker(task,ctx);
+   check();
+   await published();
+   check();
    let pauseGuard:EntryPreconditions|undefined;
    if((result.pause||result.repair)&&store===productionTaskStore&&canPauseBlueprint(task)){
     const key=pauseKey(task.projectId),entry=await getStoredEntry(key);
@@ -455,7 +493,8 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
       if(pauseGuard&&await pendingBlueprintPause(task))await stopBeforeRepair(result.artifact.revision);
       throw error;
      }
-     index=PRODUCTION_STAGES.indexOf(task.stage);continue;
+     index=PRODUCTION_STAGES.indexOf(task.stage);
+     continue;
     case 'advance':
      task.projectRevision=transition.revision;
    }
@@ -497,10 +536,13 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
     const {blueprint_picture_review_pending:_previousPictureReview,...savedDraft}=blueprint.artifact;
     blueprint.artifact={...savedDraft,...result.artifact};
     if(task.editorDecisions?.staged?.reviewSubmitted&&result.artifact.authorSelfCheck==='passed'){
-     delete task.editorDecisions.staged;delete task.editorDecisions.change;
+     delete task.editorDecisions.staged;
+     delete task.editorDecisions.change;
     }
     task.repairContext=withoutNarrationRepair(task.repairContext);
-    task.status='awaiting_blueprint';await publishStage(teachingGuards);break;
+    task.status='awaiting_blueprint';
+    await publishStage(teachingGuards);
+    break;
    }
    if(task.stage==='copy_review'&&isPanelBlueprintDraft(task)&&task.input.panelDelivery?.editorialPolicy==='exemplar-v1')
     throw Error('human_blueprint_draft_binding_missing');
@@ -518,7 +560,10 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
      const {doc,guard}=await checkedHumanBlueprint(task);
      const {confirmedProductionRefinement}=await import('./production-output-authority');
      const approvalGuard=await confirmedProductionRefinement(task,doc);
-     if(approvalGuard){humanApprovalRequired=false;reviewGuards=[guard,approvalGuard];}
+     if(approvalGuard){
+      humanApprovalRequired=false;
+      reviewGuards=[guard,approvalGuard];
+     }
     }
     if(humanApprovalRequired&&task.blueprintOpinions&&!task.repairContext?.activeRepair?.pending_blueprint_feedback){
      const {guard}=await checkedHumanBlueprint(task);
@@ -539,13 +584,18 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
     task.repairContext=withoutReviewRepair(task.repairContext);
    }
    if(humanApprovalRequired){
-    task.status='awaiting_blueprint';await publishStage(reviewGuards);break;
+    task.status='awaiting_blueprint';
+    await publishStage(reviewGuards);
+    break;
    }
    await publishStage(reviewGuards);
    if(task.stage==='export')await notifySavedExport();
    index++;
   }
-  if(task.status==='running'){task.status='awaiting_review';await publishStage();}
+  if(task.status==='running'){
+   task.status='awaiting_review';
+   await publishStage();
+  }
   if(abort.signal.aborted&&String(abort.signal.reason).includes('cancelled by user'))abort.signal.throwIfAborted();
  }catch(error){
   if(error instanceof ProductionCheckpointSuperseded)throw error;
@@ -563,7 +613,11 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
  }
  finally{clearTimeout(timer);}
  const run=await recoverServerRun(task.projectId,task.taskId);
- if(run){run.error=task.error??null;pushRunEvent(run,'production-stage',{stage:task.stage,status:task.status,attempts:task.attempts,error:task.error});await setRunStatus(run,['awaiting_blueprint','awaiting_review'].includes(task.status)?'awaiting-user':task.status==='cancelled'?'cancelled':'failed');}
+ if(run){
+  run.error=task.error??null;
+  pushRunEvent(run,'production-stage',{stage:task.stage,status:task.status,attempts:task.attempts,error:task.error});
+  await setRunStatus(run,['awaiting_blueprint','awaiting_review'].includes(task.status)?'awaiting-user':task.status==='cancelled'?'cancelled':'failed');
+ }
  return task;
 }
 /** Keep recoverable checkpoints within the same server job and ownership window. */
@@ -578,13 +632,18 @@ export async function runProductionWithRecovery(task:ProductionTask,worker:Stage
   if(blueprintRepairStopped(task)||['completed','cancelled','awaiting_blueprint','awaiting_review'].includes(task.status))return task;
   if(prepare){
    try{
-    const checkPreparation=()=>{if(Date.now()>=deadline&&!controller.signal.aborted)controller.abort(new Error('Production deadline exceeded'));controller.signal.throwIfAborted();};
+    const checkPreparation=()=>{
+     if(Date.now()>=deadline&&!controller.signal.aborted)controller.abort(new Error('Production deadline exceeded'));
+     controller.signal.throwIfAborted();
+    };
     checkPreparation();
     const ready=await prepare(controller.signal);
     checkPreparation();
     if(!ready)return task;
     if(task.sharedProduction?.workStartedAt!==undefined&&productionDeadline(task)!==deadline){
-     clearTimeout(timer);deadline=productionDeadline(task);timer=armDeadline();
+     clearTimeout(timer);
+     deadline=productionDeadline(task);
+     timer=armDeadline();
     }
    }catch(error){
     if(!controller.signal.aborted)throw error;
@@ -601,12 +660,19 @@ export async function runProductionWithRecovery(task:ProductionTask,worker:Stage
    &&!task.input.budget.firstPassOnly&&!blueprintRepairStopped(task)){
    const from={stage:task.stage,repairs:task.repairs};
    const stop=(reason:'cancelled_or_expired'|'checkpoint_unpersisted'|'no_verified_progress')=>recordProductionDecision(task,{scope:'recovery',action:'stop',reason,fromStage:from.stage,fromEpoch:from.repairs});
-   if(controller.signal.aborted||Date.now()>=productionDeadline(task)){await stop('cancelled_or_expired');return advance();}
-   if(task.error?.includes('checkpoint_write_failed:')){await stop('checkpoint_unpersisted');return task;}
+   if(controller.signal.aborted||Date.now()>=productionDeadline(task)){
+    await stop('cancelled_or_expired');
+    return advance();
+   }
+   if(task.error?.includes('checkpoint_write_failed:')){
+    await stop('checkpoint_unpersisted');
+    return task;
+   }
    const repaired=structuredClone(task);
    try{
      if(task.blueprintApproval&&task.input.panelDelivery?.audience){
-      const {publishedProductionParent}=await import('./production-output-authority');await publishedProductionParent(task);
+      const {publishedProductionParent}=await import('./production-output-authority');
+      await publishedProductionParent(task);
      }
      await reconcile(repaired);
     }catch(error){
@@ -617,9 +683,14 @@ export async function runProductionWithRecovery(task:ProductionTask,worker:Stage
    }
    if(controller.signal.aborted)return advance();
    if(blueprintRepairStopped(repaired)){
-    Object.assign(task,repaired);await saveProductionCheckpoint(store,task);return task;
+    Object.assign(task,repaired);
+    await saveProductionCheckpoint(store,task);
+    return task;
    }
-   if(!productionRecoveryProgress(repaired,from,PRODUCTION_STAGES)){await stop('no_verified_progress');return task;}
+   if(!productionRecoveryProgress(repaired,from,PRODUCTION_STAGES)){
+    await stop('no_verified_progress');
+    return task;
+   }
    invalidateReconciledProductionStages(repaired,from);
    Object.assign(task,repaired);
    await advance();
@@ -666,7 +737,8 @@ async function saveBlueprintFeedback(task:ProductionTask,revision:string,text:st
  }else{
   next.repairContext=updateProductionRepair(next.repairContext,{activeRepair:{pending_blueprint_feedback:{text,revision,...(unitIds?{unitIds}:{})}}});
  }
- if(guards)await saveProductionControl(task,next,store,guards,undefined,task.sequence);else await saveProductionCheckpoint(store,next);
+ if(guards)await saveProductionControl(task,next,store,guards,undefined,task.sequence);
+ else await saveProductionCheckpoint(store,next);
  Object.assign(task,next);
 }
 
@@ -695,8 +767,10 @@ export async function resolveHumanBlueprint(task:ProductionTask,displayedRevisio
  if(review)next.blueprintReview=review;
  next.stage='audio';
  next.status='queued';
- if(guards)await saveProductionControl(task,next,store,guards);else await saveProductionCheckpoint(store,next);
- Object.assign(task,next);return task;
+ if(guards)await saveProductionControl(task,next,store,guards);
+ else await saveProductionCheckpoint(store,next);
+ Object.assign(task,next);
+ return task;
 }
 /** Publish the revision request before dispatch. A cold worker can claim the same queue. */
 export function acceptsDraftBlueprintFeedback(task:ProductionTask,revision:string){
@@ -726,13 +800,17 @@ export async function saveProductionControl(base:ProductionTask,next:ProductionT
  const {productionParentControlGuards}=await import('./production-output-authority');
  const bindParent=!!base.input.panelDelivery?.audience&&next.status!=='cancelled';
  let parentGuards=bindParent?await productionParentControlGuards(base):[];
- const subject=(task:ProductionTask)=>{const {updatedAt:_at,sequence:_sequence,sharedProduction:_shared,...rest}=task;return digestValue(rest);};
+ const subject=(task:ProductionTask)=>{
+  const {updatedAt:_at,sequence:_sequence,sharedProduction:_shared,...rest}=task;
+  return digestValue(rest);
+ };
  let contention:unknown=new Error('agent_runtime_precondition_changed');
  for(let attempt=0;attempt<3;attempt++){
   const key=agentRuntimeKey(base.projectId,await currentAgentSessionGeneration(base.projectId)),entry=await getStoredEntry(key);
   if(!entry.found){
    if(expectedSequence!==undefined)throw Error('production_control_subject_changed');
-   await saveProductionCheckpoint(store,next,[...(guards??[]),...parentGuards]);return;
+   await saveProductionCheckpoint(store,next,[...(guards??[]),...parentGuards]);
+   return;
   }
   const current=await productionTaskStore.load(base.projectId,base.taskId);
   if((expectedSequence!==undefined&&current.sequence!==expectedSequence)||subject(current)!==subject(base))throw Error('production_control_subject_changed');
@@ -748,8 +826,12 @@ export async function saveProductionControl(base:ProductionTask,next:ProductionT
    if(!doc||feedbackProjectDigest(doc)!==feedbackProjectDigest(expectedDoc))throw Error('feedback_project_changed');
    conditions.push({key:'project:'+base.projectId,digest:digestValue(project.value)});
   }
-  next.sequence=current.sequence;next.updatedAt=current.updatedAt;
-  try{await saveProductionCheckpoint(store,next,conditions);return;}
+  next.sequence=current.sequence;
+  next.updatedAt=current.updatedAt;
+  try{
+   await saveProductionCheckpoint(store,next,conditions);
+   return;
+  }
   catch(error){
    if(!(error instanceof Error)||!error.message.includes('agent_runtime_precondition_changed'))throw error;
    // Only a runtime checkpoint contest can be merged. Changed project or
@@ -787,15 +869,22 @@ export async function productionFeedback(task:ProductionTask,feedback:unknown,st
  const {bindProductionFeedback}=await import('./production-feedback');
  const bound=await bindProductionFeedback(task,doc,feedback);
  const next=structuredClone(task);
- next.feedback=bound.text;next.feedbackUsed=true;next.repairContext={activeRepair:{final_feedback:bound}};
- next.stage=bound.kind==='execution'?'edit':'blueprint';next.status='queued';next.projectRevision=bound.saved_revision;
+ next.feedback=bound.text;
+ next.feedbackUsed=true;
+ next.repairContext={activeRepair:{final_feedback:bound}};
+ next.stage=bound.kind==='execution'?'edit':'blueprint';
+ next.status='queued';
+ next.projectRevision=bound.saved_revision;
  const snapshot=withoutProductionStages(next,next.stage);
- await saveProductionControl(task,snapshot,store,undefined,doc);Object.assign(task,snapshot);return task;
+ await saveProductionControl(task,snapshot,store,undefined,doc);
+ Object.assign(task,snapshot);
+ return task;
 }
 export async function acceptProductionTask(task:ProductionTask,languageConfirmed:boolean,store=productionTaskStore,
  visual?:{digest?:unknown;confirmed?:unknown;renderId?:unknown;wholePreviewConfirmed?:unknown;watched?:unknown}){
  if(task.status!=='awaiting_review'||languageConfirmed!==true)throw new Error('Final reviewer must confirm Malay delivery suitability');
- const next=structuredClone(task);let entryPreconditions:EntryPreconditions;
+ const next=structuredClone(task);
+ let entryPreconditions:EntryPreconditions;
  if(task.input.panelDelivery){
   const renderId=task.completed.export?.artifact.renderId;
   if(visual?.watched!==true||typeof renderId!=='string'||visual.renderId!==renderId)throw Error('preview_acceptance_binding_required');
@@ -838,7 +927,10 @@ export async function acceptProductionTask(task:ProductionTask,languageConfirmed
   if(typeof renderId!=='string'||!renderId||visual?.renderId!==renderId)throw Error('请核对当前成片版本');
   next.visualAcceptance={criteriaDigest:criteria.digest,renderId,confirmedIds:visual?.wholePreviewConfirmed===true?[]:criteria.entries.map(({criterion})=>criterion.id),...(visual?.wholePreviewConfirmed===true?{scope:'whole_preview' as const}:{})};
  }
- next.status='completed';await saveProductionControl(task,next,store,entryPreconditions);Object.assign(task,next);return task;
+ next.status='completed';
+ await saveProductionControl(task,next,store,entryPreconditions);
+ Object.assign(task,next);
+ return task;
 }
 
 export async function cancelProductionTask(task:ProductionTask,store=productionTaskStore){
@@ -846,5 +938,6 @@ export async function cancelProductionTask(task:ProductionTask,store=productionT
  if(cancelActiveProductionTask(task.projectId,task.taskId))return {taskId:task.taskId,status:'cancelling'};
  const next={...structuredClone(task),status:'cancelled' as const};
  await saveProductionControl(task,next,store);
- Object.assign(task,next);return task;
+ Object.assign(task,next);
+ return task;
 }

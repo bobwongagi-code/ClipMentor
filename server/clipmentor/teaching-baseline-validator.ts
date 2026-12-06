@@ -161,11 +161,17 @@ export function creatorPictureReview(units:readonly {unit_id:string;coverage?:So
  const attached=new Set(frames.map(frame=>frame.unit));
  const contextOnly=new Set(frames.filter(frame=>frame.contextOnly).map(frame=>frame.unit));
  for(const {unit_id:unitId,coverage} of units){
-  if(contextOnly.has(unitId)){pending.push(unitId);continue;}
+  if(contextOnly.has(unitId)){
+   pending.push(unitId);
+   continue;
+  }
   const group=checks?.groups.find(group=>group.unit_id===unitId);
   const verdict=group?.checks.find(check=>check.question==='picture_support');
   const waiting=group?.checks.some(check=>check.question==='teaching_readback'&&check.status==='unresolved'&&check.pending_for==='picture');
-  if(waiting&&(verdict?.status==='ok'||verdict?.pending_for==='category_comparison')){pending.push(unitId);continue;}
+  if(waiting&&(verdict?.status==='ok'||verdict?.pending_for==='category_comparison')){
+   pending.push(unitId);
+   continue;
+  }
   if(verdict&&(verdict.status!=='unresolved'||verdict.pending_for==='category_comparison')&&verdict.frame_index!==undefined
    &&illustratesTeachingPicture(frames[verdict.frame_index-1],unitId,verdict,coverage&&visualOnlyTeachingUnit({coverage})))continue;
   if(verdict?.status==='fix'&&attached.has(unitId))unlocatedFixes.push({unitId,reason:verdict.answer});

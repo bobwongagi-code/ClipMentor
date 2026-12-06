@@ -191,14 +191,32 @@ export function maintenanceReviewBoardPage(board:ReviewBoardPlan,data:Data,lint:
   const group=teachingGroup(id);
   const brief=text(obj(group?.teaching_selection).first_glance).trim();
   if(brief)return brief;
-  const u=data.selectedPlans.find(p=>p.unit.unit_id===id)?.unit;const intent=text(u?.intent_zh).trim();
+  const u=data.selectedPlans.find(p=>p.unit.unit_id===id)?.unit;
+  const intent=text(u?.intent_zh).trim();
   if(embedded||intent)return intent;
-  return arr(breakdown.points).map(obj).filter(p=>arr(u?.point_ids).includes(p.point_id)).map(p=>text(p.teaching_question)).filter(Boolean).join('；')||'本组教学点尚未登记';};
- const originalDescription=(id:string)=>{const breakdown=obj(data.analysis.source_breakdown),unit=arr(breakdown.units).map(obj).find(u=>u.unit_id===id),segments=arr(breakdown.segments).map(obj).filter(s=>arr(unit?.original_segment_ids).includes(s.segment_id)),evidenceIds=segments.flatMap(s=>arr(s.visible_evidence_ids));const evidence=arr(data.analysis.evidence).map(obj).find(e=>evidenceIds.includes(e.evidence_id)&&e.kind==='visible_action'),range=evidence?.source_range_seconds;if(!text(evidence?.text)||!Array.isArray(range)||range.length!==2||!range.every(v=>typeof v==='number'&&Number.isFinite(v))||range[0]<0||range[1]<range[0])return null;return{text:text(evidence?.text),range:range as [number,number]};};
+  return arr(breakdown.points).map(obj).filter(p=>arr(u?.point_ids).includes(p.point_id)).map(p=>text(p.teaching_question)).filter(Boolean).join('；')||'本组教学点尚未登记';
+ };
+ const originalDescription=(id:string)=>{
+  const breakdown=obj(data.analysis.source_breakdown),
+   unit=arr(breakdown.units).map(obj).find(u=>u.unit_id===id),
+   segments=arr(breakdown.segments).map(obj).filter(s=>arr(unit?.original_segment_ids).includes(s.segment_id)),
+   evidenceIds=segments.flatMap(s=>arr(s.visible_evidence_ids));
+  const evidence=arr(data.analysis.evidence).map(obj).find(e=>evidenceIds.includes(e.evidence_id)&&e.kind==='visible_action'),
+   range=evidence?.source_range_seconds;
+  if(!text(evidence?.text)||!Array.isArray(range)||range.length!==2
+   ||!range.every(v=>typeof v==='number'&&Number.isFinite(v))||range[0]<0||range[1]<range[0])return null;
+  return{text:text(evidence?.text),range:range as [number,number]};
+ };
  const frameLabel=(r:ReviewBoardRow,i:number)=>`${r.stage==='original'?'原片':'讲解'}画面${i+1}`;
- const image=(r:ReviewBoardRow,i:number,detail?:string,stage=false)=>{const f=r.frames[i],label=detail??frameLabel(r,i);return `<button class="image-button" data-zoom="${board.rows.indexOf(r)}"${detail?` data-zoom-frame="${i}"`:''} aria-label="放大${esc(label)}">${stage?`<span class="frame-phase">${esc(r.stage_text&&r.stage_text!=='未登记阶段标识'?r.stage_text:r.stage==='original'?'原片':'讲解')}</span>`:''}<img src="data:image/jpeg;base64,${f.jpeg}" alt="${esc(label)}" decoding="async"></button>`;};
+ const image=(r:ReviewBoardRow,i:number,detail?:string,stage=false)=>{
+  const f=r.frames[i],label=detail??frameLabel(r,i);
+  return `<button class="image-button" data-zoom="${board.rows.indexOf(r)}"${detail?` data-zoom-frame="${i}"`:''} aria-label="放大${esc(label)}">${stage?`<span class="frame-phase">${esc(r.stage_text&&r.stage_text!=='未登记阶段标识'?r.stage_text:r.stage==='original'?'原片':'讲解')}</span>`:''}<img src="data:image/jpeg;base64,${f.jpeg}" alt="${esc(label)}" decoding="async"></button>`;
+ };
  const strip=(r:ReviewBoardRow,kind:string,showSelection=true)=>`<div class="thumb-strip ${kind}">${r.frames.map((f,i)=>(r.stage==='original'||r.replayFrames)?`<figure>${image(r,i,embedded?frameLabel(r,i):undefined,embedded)}<figcaption>${showSelection&&f.selection?.shortLabel?`<strong>${esc(f.selection.shortLabel.zh||f.selection.shortLabel.ms)}</strong> · `:''}${selectedFrameTime(f)}</figcaption></figure>`:image(r,i,embedded?frameLabel(r,i):undefined,embedded)).join('')}</div>`;
- const labelList=(lineId:string)=>{const labels=translatedLabels(data,lineId);return `${labels.invalid&&!embedded?'<p class="input-notice" data-input-code="INPUT">输入提示：短标中文与原文数量或类型不一致，未猜测对应。</p>':''}${labels.pairs.length?`<div class="label-copy"><h4>${embedded?'画面标注':'短标对照'}</h4><ul>${labels.pairs.map(p=>`<li><span lang="ms">${esc(p.ms)}</span>${p.zh||!embedded?`<span aria-hidden="true"> → </span><span>${esc(p.zh||'短标译文未登记')}</span>`:''}</li>`).join('')}</ul></div>`:''}`;};
+ const labelList=(lineId:string)=>{
+  const labels=translatedLabels(data,lineId);
+  return `${labels.invalid&&!embedded?'<p class="input-notice" data-input-code="INPUT">输入提示：短标中文与原文数量或类型不一致，未猜测对应。</p>':''}${labels.pairs.length?`<div class="label-copy"><h4>${embedded?'画面标注':'短标对照'}</h4><ul>${labels.pairs.map(p=>`<li><span lang="ms">${esc(p.ms)}</span>${p.zh||!embedded?`<span aria-hidden="true"> → </span><span>${esc(p.zh||'短标译文未登记')}</span>`:''}</li>`).join('')}</ul></div>`:''}`;
+ };
  const stageCue=(row:ReviewBoardRow,style:string)=>embedded&&row.stage_text==='未登记阶段标识'?'':`<div class="stage-cue" style="${style}">${esc(row.stage_text)}</div>`;
  const copy=(r:ReviewBoardRow,lines=r.lines)=>lines.map(l=>`<div class="line-copy"><p class="meaning">${esc(l.zh)}</p><p class="narration" lang="ms">${esc(l.ms)}</p><div class="caption-cards">${l.cards.map((card,i)=>`<div class="caption-card"><span>${embedded?'字幕 ':'字幕卡'}${i+1}</span>${card.map(s=>`<p lang="ms">${esc(s)}</p>`).join('')}</div>`).join('')}</div>${labelList(l.id)}</div>`).join('');
  const mock=(r:ReviewBoardRow,lines:ReviewBoardRow['lines'][number],showSelection:boolean)=>{
@@ -228,7 +246,10 @@ export function maintenanceReviewBoardPage(board:ReviewBoardPlan,data:Data,lint:
   }).join('');
   return `<div class="replay-gallery"><div class="replay-navigation" role="group" aria-label="回看画面">${controls}${areas.length>1?'<button type="button" data-show="recap" aria-pressed="false">总览</button>':''}</div>${stageCue(views[0].row,stageStyle(views[0].row))}<div class="replay-frames">${frames}</div></div>`;
  };
- const questionHtml=(id:string)=>{const q=[...questions.get(id)??[]];return q.length?`<aside class="questions"><h3>需要你看一眼</h3>${q.map(v=>`<p>${esc(v)}</p>`).join('')}</aside>`:'';};
+ const questionHtml=(id:string)=>{
+  const q=[...questions.get(id)??[]];
+  return q.length?`<aside class="questions"><h3>需要你看一眼</h3>${q.map(v=>`<p>${esc(v)}</p>`).join('')}</aside>`:'';
+ };
  const visualQuestions=(id:string)=>references.filter(({criterion})=>criterion.sectionId===id).map(({criterion,base64})=>
   `<aside class="questions"><h3>${esc(criterion.question)}</h3><blockquote style="white-space:pre-wrap">${esc(criterion.quote)}</blockquote><details class="picture-note"><summary>核对参照（不上屏）</summary><figure><img style="display:block;width:100%;max-width:15rem;height:auto" src="data:image/jpeg;base64,${esc(base64)}" alt="参照画面"><figcaption>${esc(criterion.reference.fileName)} · ${n(criterion.reference.seconds)}秒</figcaption></figure></details></aside>`).join('');
  // Older records also store Chinese listening notes in the original-language field.
@@ -250,13 +271,31 @@ export function maintenanceReviewBoardPage(board:ReviewBoardPlan,data:Data,lint:
   }).join('');
   return `<details class="source-speech" id="source-group-${index+1}"><summary>附录 · 原片听写</summary><p class="provenance-note">${provenance}</p>${entries||`<p>${empty}</p>`}</details>`;
  };
- const sourceLink=(row:ReviewBoardRow,index:number,originals:ReviewBoardRow[])=>{const order=[index,...unitIds.map((_,i)=>i).filter(i=>i!==index)];let target=`source-group-${index+1}`;for(const i of order){const claims=transcript(i===index?originals:body.filter(r=>r.unit_id===unitIds[i]&&r.stage==='original')),match=claims.findIndex(c=>row.range&&overlaps(c.range,row.range));if(match>=0){target=`speech-${i+1}-${match}`;break;}}if(!row.range)return '';const [start,end]=row.range;
+ const sourceLink=(row:ReviewBoardRow,index:number,originals:ReviewBoardRow[])=>{
+  const order=[index,...unitIds.map((_,i)=>i).filter(i=>i!==index)];
+  let target=`source-group-${index+1}`;
+  for(const i of order){
+   const claims=transcript(i===index?originals:body.filter(r=>r.unit_id===unitIds[i]&&r.stage==='original')),
+    match=claims.findIndex(c=>row.range&&overlaps(c.range,row.range));
+   if(match>=0){
+    target=`speech-${i+1}-${match}`;
+    break;
+   }
+  }
+  if(!row.range)return '';
+  const [start,end]=row.range;
   return `<p class="source-link"><a href="#${target}">${embedded?'原片听写':'回看原片'} ${sourceTime(start,end)}秒${start===end?'（定格）':''}</a></p>`;
  };
 
  const stageZh=new Map([['Video asal','原片'],['Lihat semula','回看讲解'],['Ulasan semula','回看讲解']]);
- const stageList=(rows:ReviewBoardRow[])=>{const pairs=[...new Map(rows.flatMap(r=>stageTranslations(data,r)).map(p=>[p.ms+'\0'+p.zh,p])).values()];return pairs.length?`<p class="stage-translations">阶段标识：${pairs.map(p=>`${esc(p.ms)+((p.zh||stageZh.get(p.ms))?' → '+esc(p.zh||stageZh.get(p.ms)):'')}`).join('；')}</p>`:'';};
- const unknownBlock=(id:string)=>{const unknowns=unitUnknowns(data,id);return `<details class="evidence-boundaries"><summary>证据边界与未知</summary>${unknowns.length?`<ul>${unknowns.map(v=>`<li>${esc(v)}</li>`).join('')}</ul>`:'<p>本组没有登记未知项，不等于已全部核实。</p>'}</details>`;};
+ const stageList=(rows:ReviewBoardRow[])=>{
+  const pairs=[...new Map(rows.flatMap(r=>stageTranslations(data,r)).map(p=>[p.ms+'\0'+p.zh,p])).values()];
+  return pairs.length?`<p class="stage-translations">阶段标识：${pairs.map(p=>`${esc(p.ms)+((p.zh||stageZh.get(p.ms))?' → '+esc(p.zh||stageZh.get(p.ms)):'')}`).join('；')}</p>`:'';
+ };
+ const unknownBlock=(id:string)=>{
+  const unknowns=unitUnknowns(data,id);
+  return `<details class="evidence-boundaries"><summary>证据边界与未知</summary>${unknowns.length?`<ul>${unknowns.map(v=>`<li>${esc(v)}</li>`).join('')}</ul>`:'<p>本组没有登记未知项，不等于已全部核实。</p>'}</details>`;
+ };
  const opening=board.rows.find(r=>r.stage==='opening');
  const openingImages=opening?.deliveryLayout?opening.frames.map((frame,i)=>`<figure>${image(opening,i)}<figcaption>${esc(frame.label)}</figcaption></figure>`).join('')
   :opening?image(opening,0):'';

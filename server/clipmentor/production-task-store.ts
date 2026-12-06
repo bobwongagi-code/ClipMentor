@@ -49,7 +49,8 @@ export async function compactProductionCheckpoints(task:ProductionTask){
 export const productionTaskStore:TaskStore={
  async save(task,entryPreconditions){
   await compactProductionCheckpoints(task);
-  task.updatedAt=Math.max(Date.now(),task.updatedAt+1);task.sequence++;
+  task.updatedAt=Math.max(Date.now(),task.updatedAt+1);
+  task.sequence++;
   const body=JSON.stringify({type:'clipmentor-production-task/v1',task:productionTaskRecord(task)});
   const ok=await storeAgentArtifact({version:1,artifactId:`p_${randomUUID().replaceAll('-','').slice(0,18)}`,projectId:task.projectId,runId:task.taskId,
    kind:'checkpoint-source',toolName:'clipmentor-production-task',body,bodySha256:createHash('sha256').update(body).digest('hex'),
