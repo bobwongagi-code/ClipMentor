@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {configureSharedKvBackend} from '../../src/persist/sharedKv';
 import {agentArtifactKey,agentRuntimeKey,createAgentRun,loadAgentRuntimeSidecar,loadAgentArtifact,archiveAgentArtifacts,type AgentArtifactRecord} from '../../src/persist/agentRuntimeStore';
 import {recoverProductionGateway} from './production-recovery';
-import {productionGatewayDecisionArtifact,persistProductionGatewayDecision} from './production-worker';
+import {productionGatewayDecisionArtifact,persistProductionGatewayDecision} from './production-gateway-effects';
 import {productionTaskStore,type ProductionTask} from './production-task';
 import {unpackProductionHistory} from './production-task-history';
 const entries=new Map<string,unknown>();

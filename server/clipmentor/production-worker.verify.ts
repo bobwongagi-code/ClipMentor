@@ -13,7 +13,8 @@ import {createServer} from 'node:http';
 import {once} from 'node:events';
 import {spokenWritingDirection,productionAuthorTaskData,loadProductionAuthorGuidance} from './stage-author-brief';
 import {productionStageToolAllowed} from './stage-author-tools';
-import {productionPreviewFacts,productionGatewayDecisionArtifact} from './production-worker';
+import {productionPreviewFacts} from './production-worker';
+import {productionGatewayDecisionArtifact} from './production-gateway-effects';
 import {isValidAgentArtifactRecord} from '../../src/persist/agentRuntimeCodec';
 import {sha256Text} from '../../src/persist/agentRuntimeStore';
 import {projectDoc} from '../external-agent/offline-runtime.verify-fixtures';
@@ -1257,7 +1258,7 @@ assert.deepEqual(completedSourceEvidenceOperations(effectsFixture),['ok']);
 assert.deepEqual(completedSourceEvidenceOperations({...effectsFixture,sourceEvidenceRecoveryOperation:'explicit'}),['ok','explicit']);
 assert.equal(effectsFixture.effects.bad.result.status,400,'failed effects remain unchanged');
 
-const {persistProductionGatewayDecision}=await import('./production-worker');
+const {persistProductionGatewayDecision}=await import('./production-gateway-effects');
 const decisionBodies=new Map<string,any>();let decisionWrites=0;
 const decisionDeps={store:async(r:any)=>{if(decisionBodies.has(r.artifactId))return false;decisionBodies.set(r.artifactId,structuredClone(r));decisionWrites++;return true;},load:async(_p:string,id:string)=>decisionBodies.get(id)??null};
 await persistProductionGatewayDecision(recoveryArtifact,decisionDeps);await persistProductionGatewayDecision({...recoveryArtifact,createdAt:recoveryArtifact.createdAt+1},decisionDeps);

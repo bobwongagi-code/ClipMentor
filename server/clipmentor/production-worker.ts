@@ -1,3 +1,7 @@
+import {createProductionGatewayEffects} from './production-gateway-effects';
+import {
+ mergedSourceEvidence,prepareSourceObservation,resumeSourceObservation,saveSourceEvidence,sourceObservationForAuthor,
+} from './stage-source-observation';
 import {productionAuthorCriteria} from './production-opening-policy';
 import {
  authorStageGoal,creatorConfirmedDecisions,exemplarReference,firstCopyGoal,loadProductionAuthorGuidance,
@@ -29,7 +33,6 @@ import {reusePairedToolFrames} from './author-frame-reuse';
 import {prepareTeachingEdit,recordTeachingWriteFailure,resolveTeachingEdit,stopTeachingWrite,teachingEditMaterial,teachingEditSchema,teachingEditTargets,uneditedTeachingTargets} from './production-teaching-edits';
 import {productionReferenceSelection,productionReferenceTool,productionReferenceKinds} from './production-references';
 import {assertReferenceRepairTeaching,frozenTeachingTopics,retainedReferenceRepairTeaching} from './production-source-policy';
-import {compactProductionTaskHistory,findArchivedProductionGatewayDecision} from './production-task-history';
 import {blueprintFindingKeys,blueprintFindings,productionAuthorDecision,repairableBlueprintIssue} from './production-decisions';
 
 
@@ -51,25 +54,20 @@ import {revisionOf} from '../../src/agent/external-edit-session';
 import {createRun,flushRunPersistence} from '../agent-runs/store';
 import {executeRun} from '../agent-runs/executor';
 import {canonicalServerRunToolCatalog} from '../agent-runs/tool-policy';
-import {type SourceVideoReceipt,type SourceVideoTask,type SourceVideoRequest} from '../../shared/clipmentor-source-video';
-import {loadAgentArtifact,storeAgentArtifact} from '../../src/persist/agentRuntimeStore';
 import {currentAgentSessionGeneration} from '../../src/persist/agentSessionGeneration';
-import {copyTeachingPacketFromDoc,copyReviewSubject} from '../../src/clipmentor/production-gate';
+import {copyTeachingPacketFromDoc} from '../../src/clipmentor/production-gate';
 import {handoffDigest} from '../../shared/clipmentor-handoff';
 
 import {openingSpokenMetrics} from '../../src/clipmentor/opening-spoken-metrics';
 import {deliverySectionsFromDoc} from '../../src/clipmentor/delivery-bindings';
 import {picturePhaseLineIds} from '../../src/clipmentor/blueprint-picture-notices';
 import {copyPreparationReady,checkSourceBreakdown,visualOnlyTeachingUnit} from '../../src/clipmentor/source-breakdown';
-import {completedSourceEvidenceOperations,importProductionSourceEvidence,productionSourceObservationAllowed,productionReviewObservation,verifiedUnavailableSourceObservation} from './production-source-evidence';
+import {productionSourceObservationAllowed} from './production-source-evidence';
 import {invalidateChangedReviews,isClipMentorAnalysis} from '../../src/clipmentor/analysis';
 import {isExternalServerDirectTool} from '../../src/agent/external-tool-policy';
 import {resolveUploadFile} from '../media-dir';
 import {sha256File} from '../../shared/node-content-hash';
-import {setTimeout as sleep} from 'node:timers/promises';
-import {readSourceVideoReceipt,recoverSourceVideoReceipt,sourceVideoDependencies} from './source-video';
 import {productionLocalSpeech,registerProductionLocalSpeech} from './production-local-speech';
-import {recoverProductionGateway,type GatewayRecoveryDecision} from './production-recovery';
 import {preparePanelStoryboardForAuthor,panelStoryboardAsset,panelSalesEvidence,panelEndingEvidence,preparePanelPartnerCard,panelPartnerPicture,partnerStoryboardRequired} from './production-panel-delivery';
 
 import {currentCreatorDocument} from './creator-storyboard-document';
@@ -89,35 +87,7 @@ export {productionPreviewFacts} from './production-preview-facts';
 export {reconcileBlockedBlueprint} from './production-blueprint-recovery';
 export {productionBoardPhaseIssues} from './production-readiness';
 
-/** Use the existing artifact contract, including its 20-character ID bound. */
-export function productionGatewayDecisionArtifact(task:ProductionTask,revision:string,kind:'review'|'preview_review'|'observation',
- decision:GatewayRecoveryDecision,remaining:number){
- const body=JSON.stringify({type:'clipmentor-gateway-recovery/v1',taskId:task.taskId,stage:task.stage,
-  revision,decision,remaining,hardLimit:task.input.budget[kind]??0});
- const sha=createHash('sha256').update(body).digest('hex');
- return {version:1 as const,artifactId:'g_'+sha.slice(0,18),projectId:task.projectId,runId:task.taskId,
-  kind:'checkpoint-source' as const,toolName:'clipmentor-gateway-recovery',body,bodySha256:sha,
-  originalBytes:Buffer.byteLength(body),originalChars:body.length,createdAt:Date.now(),redacted:false,binaryOmitted:false};
-}
-/** Re-reading a live or losslessly archived decision is not another write.
- * Diagnostics retain the existing quota; they cannot crowd out task checkpoints. */
-export async function persistProductionGatewayDecision(record:ReturnType<typeof productionGatewayDecisionArtifact>,
- deps:{store:typeof storeAgentArtifact;load:typeof loadAgentArtifact;archived?:typeof findArchivedProductionGatewayDecision;compact?:typeof compactProductionTaskHistory}=
- {store:storeAgentArtifact,load:loadAgentArtifact,archived:findArchivedProductionGatewayDecision,compact:compactProductionTaskHistory}){
- let envelope;try{envelope=JSON.parse(record.body);}catch{throw Error('gateway_recovery_decision_not_saved');}
- if(envelope?.type!=='clipmentor-gateway-recovery/v1'||envelope.taskId!==record.runId)throw Error('gateway_recovery_decision_not_saved');
- const matches=(existing:Awaited<ReturnType<typeof loadAgentArtifact>>)=>!!existing&&existing.projectId===record.projectId&&existing.runId===record.runId&&existing.kind===record.kind
-  &&existing.toolName===record.toolName&&existing.bodySha256===record.bodySha256&&existing.body===record.body
-  &&existing.originalBytes===record.originalBytes&&existing.originalChars===record.originalChars
-  &&existing.redacted===record.redacted&&existing.binaryOmitted===record.binaryOmitted;
- const existing=await deps.load(record.projectId,record.artifactId)??await deps.archived?.(record);
- if(existing){if(!matches(existing))throw Error('gateway_recovery_decision_not_saved');return;}
- if(deps.compact)for(let batch=0;batch<64&&await deps.compact(record.projectId,record.runId);batch++){ /* existing lossless low-water mark */ }
- if(await deps.store(record))return;
- const saved=await deps.load(record.projectId,record.artifactId)??await deps.archived?.(record);
- if(!matches(saved??null))throw Error('gateway_recovery_decision_not_saved');
-}
-import {recordProductionDecision,isPanelBlueprintDraft,panelBlueprintRequirementsDigest,pendingBlueprintRepairPublication,type StageWorker,type StageResult,type ProductionTask} from './production-task';
+import {recordProductionDecision,isPanelBlueprintDraft,panelBlueprintRequirementsDigest,pendingBlueprintRepairPublication,type StageWorker,type StageResult} from './production-task';
 
 const hostNames=new Set(['load_skill','edit_item','edit_asset','read_clipmentor_analysis','revise_clipmentor_analysis','observe_clipmentor_source',
  'observe_clipmentor_source_video','read_clipmentor_source_video','view_asset_frames','view_timeline_frames','save_clipmentor_source_frame','submit_voice']);
@@ -210,38 +180,11 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
  const blueprintPublication=createBlueprintPublication({task,stage,editor,restructure,getScope:()=>repairScope});
  if(panelDraft&&task.stage==='analysis')analysisCopyDigest=teachingDraftPointersDigest(editor.getDoc());
  editor.context.getAgentRunSignal=()=>stage.signal;
- const executeWithRecovery=(name:string,args:Record<string,unknown>,id:string)=>{
-  const execute=(next:Record<string,unknown>)=>editor.execute(name,next,id);
-  if(!task.input.humanBlueprintReview&&task.input.gatewayRecovery!=='bounded')return execute(args);
-  const kind=name==='request_clipmentor_copy_review'?'review':name==='review_clipmentor_preview'?'preview_review':'observation';
-  return recoverProductionGateway(name,args,task.projectId,next=>!stage.signal.aborted&&((stage.remaining?.(kind)??0)>0||stage.hasEffect?.(kind,next)===true),
-   execute,ms=>sleep(ms,undefined,{signal:stage.signal}),task.input.budget.routine?(task.input.budget[kind]??0):2,{
-    // Old explicitly bounded/no-retry batches are not migrated into automatic recovery.
-    allowRetry:kind!=='observation'&&task.input.gatewayRecovery==='bounded'&&!task.input.budget.firstPassOnly,
-    ...(name==='request_clipmentor_copy_review'?{}:{readOriginal:(operationId:string)=>
-     name==='observe_clipmentor_source_video'
-      ?editor.execute('read_clipmentor_source_video',{operationId},'gateway-read:'+operationId)
-      :editor.execute('review_clipmentor_preview',{action:'read',operationId,videoSha256:args.videoSha256},'gateway-read:'+operationId)}),
-    recordDecision:async decision=>{
-     await persistProductionGatewayDecision(productionGatewayDecisionArtifact(task,editor.revision,kind,decision,stage.remaining?.(kind)??0));
-    },
-   });
- };
- const operation=(scope:string)=>{const h=createHash('sha256').update(`${task.taskId}:${task.stage}:${task.repairs}:${task.feedbackUsed}:${scope}`).digest('hex');return `${h.slice(0,8)}-${h.slice(8,12)}-4${h.slice(13,16)}-8${h.slice(17,20)}-${h.slice(20,32)}`;};
+ const {executeWithRecovery,operation}=createProductionGatewayEffects(task,stage,editor);
  const blueprint=task.stage==='copy_review'&&panelDraft&&!opinions&&!repairScope?task.completed.blueprint:undefined;
  const reviewEpoch=`copy_review:${task.feedbackUsed?'feedback':'initial'}:${task.repairs}:`;
  const unsubmittedBlueprint=blueprint&&blueprint.artifact.revision===task.projectRevision&&!blueprint.artifact.teaching_edit
   &&!Object.keys(task.effects).some(key=>key.startsWith(reviewEpoch))?blueprint:undefined;
- const mergedSourceEvidence=async(before:NonNullable<ProjectDoc['clipMentorAnalysis']>,savedAudit?:typeof before.audit)=>{
-  let next=before;
-  for(const id of completedSourceEvidenceOperations(task)){
-   const receipt=await readSourceVideoReceipt(id,task.projectId,sourceVideoDependencies());
-   const at=savedAudit?.find(entry=>entry.action==='import_source_video_evidence'&&entry.target_id===id&&entry.revision===next.revision+1)?.at;
-   if(savedAudit&&at===undefined)continue;
-   next=importProductionSourceEvidence(next,receipt,task.projectId,at)??next;
-  }
-  return next===before?undefined:next;
- };
  const bindImportedBlueprint=async(artifact:NonNullable<typeof blueprint>,analysisRevision:number)=>{
   const blueprintReadiness=await productionBlueprintReadiness(editor.getDoc(),task.input.voice);
   task.projectRevision=editor.revision;
@@ -287,7 +230,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
    const previous=unsubmittedBlueprint&&await loadOfflineProjectVersion(task.projectId,task.projectRevision);
    const current=editor.getDoc();
    const recovered=previous&&previous.clipMentorAnalysis&&current.clipMentorAnalysis
-    &&await mergedSourceEvidence(previous.clipMentorAnalysis,current.clipMentorAnalysis.audit);
+    &&await mergedSourceEvidence(task,previous.clipMentorAnalysis,current.clipMentorAnalysis.audit);
    if(recovered)await invalidateChangedReviews(recovered);
    if(!unsubmittedBlueprint||!previous||!recovered
     ||revisionOf({...previous,clipMentorAnalysis:recovered})!==editor.revision)
@@ -326,65 +269,14 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
     ]:[],points:[],blueprint:[],transcripts:[],reviews:[],audit:[]}});
    if(!teachingAnalysis)await editor.commit();
   }
-  const saveSourceEvidence=async(next:ProjectDoc['clipMentorAnalysis']|null)=>{
-   if(!next)return false;
-   await invalidateChangedReviews(next);
-   const withEvidence={...editor.getDoc(),clipMentorAnalysis:next};
-   if(!isClipMentorAnalysis(next)||!copyPreparationReady(withEvidence))
-    throw new Error('source_evidence_import_did_not_validate');
-   editor.context.commands.applyDoc(withEvidence);
-   await editor.commit();
-   task.projectRevision=editor.revision;
-   return true;
-  };
   const continuation=task.stage==='blueprint'?task.sourceObservationContinuation:undefined;
-  if(continuation){
-   const doc=editor.getDoc(),analysis=doc.clipMentorAnalysis!;
-   if(!panelDraft||!task.input.budget.firstPassOnly||task.input.budget.maxRepairs!==0||task.repairs!==0
-    ||!task.projectRevision||analysis.revision!==continuation.analysisRevision)
-    throw Error('source_observation_continuation_draft_mismatch');
-   if(continuation.localEvidence){
-    const next=structuredClone(analysis);
-    for(const {segmentId,evidence} of continuation.localEvidence){
-     const segment=next.source_breakdown?.segments.find(item=>item.segment_id===segmentId);
-     if(!segment||next.evidence.some(item=>item.evidence_id===evidence.evidence_id))throw Error('source_observation_continuation_local_evidence_invalid');
-     next.evidence.push(evidence);
-     segment.visible_evidence_ids.push(evidence.evidence_id);
-    }
-    next.revision++;
-    next.audit.push({revision:next.revision,action:'attach_local_visual_evidence',target_id:continuation.priorOperationId,
-     actor:{operator:'task_operator',executor:'production_host',instruction:'attach authorized local original-frame observations',identity:'local_declared_not_authenticated'},
-     at:Date.now(),reason:continuation.reason});
-    await prepareProductionBlueprint({...doc,clipMentorAnalysis:next});
-    // The ordinary project commit also saves the untouched pre-evidence draft as a version.
-    await saveSourceEvidence(next);
-    return {artifact:{revision:editor.revision,analysisRevision:next.revision,
-     priorSourceObservationOperation:continuation.priorOperationId,
-     localSourceEvidenceIds:continuation.localEvidence.map(({evidence})=>evidence.evidence_id),semantic_quality:'not_certified_by_structure'}};
-   }
-   const {subject}=await prepareProductionBlueprint(doc);
-   const result=await executeWithRecovery('observe_clipmentor_source_video',{
-    operationId:continuation.operationId,maxRequests:1,expectedRevision:analysis.revision,
-   },'source-observation-continuation') as {ok?:boolean;current_binding?:string;receipt?:SourceVideoReceipt};
-   if(result.ok!==true||result.current_binding!=='current')
-    throw Error(result.receipt?.upstream_http_status===502?'source_observation_continuation_repeated_502':'source_observation_continuation_failed');
-   const receipt=await readSourceVideoReceipt(continuation.operationId,task.projectId,sourceVideoDependencies());
-   if(receipt.status!=='completed'||receipt.result?.validation.status!=='valid'||receipt.result.source_hash!==analysis.source.sourceContentHash
-    ||receipt.subject.revision!==subject.revision||receipt.subject.digest!==subject.digest)
-    throw Error('source_observation_continuation_result_unverified');
-   // Import neutral evidence before the normal copy-review stage, so it can
-   // review the saved draft without returning it to the author.
-   await saveSourceEvidence(importProductionSourceEvidence(analysis,receipt,task.projectId));
-   return {artifact:{revision:editor.revision,analysisRevision:editor.getDoc().clipMentorAnalysis!.revision,
-    blueprintReadiness:await productionBlueprintReadiness(editor.getDoc(),task.input.voice),sourceObservationOperation:receipt.operationId,
-    semantic_quality:'not_certified_by_structure'}};
-  }
+  if(continuation)return await resumeSourceObservation(task,editor,panelDraft,continuation,executeWithRecovery);
   // Keep the evidence used by a submitted review, a scoped repair or an approved output intact.
   if(!approvedOutput&&!opinions&&!editTargets&&!localCopyReview&&!repairScope
    &&(task.stage==='blueprint'||task.stage==='copy_review'&&(!panelDraft||unsubmittedBlueprint))){
-   const next=await mergedSourceEvidence(editor.getDoc().clipMentorAnalysis!);
+   const next=await mergedSourceEvidence(task,editor.getDoc().clipMentorAnalysis!);
    if(next){
-    await saveSourceEvidence(next);
+    await saveSourceEvidence(task,editor,next);
     if(unsubmittedBlueprint)await bindImportedBlueprint(unsubmittedBlueprint,next.revision);
     else if(task.stage==='copy_review'){
      return {artifact:{revision:editor.revision,source_evidence_import:'saved_receipts'},repair:'blueprint'};
@@ -433,30 +325,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
   }
   const doc=editor.getDoc(),a=doc.clipMentorAnalysis!;
   if(a.source.asset_id!==task.input.sourceAssetId)throw new Error('Task/source binding changed');
-  // A cold worker can see the settled effect before the next stage checkpoint.
-  // Restore the no-dispatch fence from the original durable receipt.
-  async function recoverUnavailableObservation(value:unknown,expectedOperation:unknown):Promise<string|undefined>{
-   const receipt=(value as {receipt?:SourceVideoReceipt}|undefined)?.receipt;
-   if(!panelDraft||!receipt||receipt.operationId!==expectedOperation||receipt.status!=='failed')return;
-   const saved=await readSourceVideoReceipt(receipt.operationId,task.projectId,sourceVideoDependencies()).catch(()=>null);
-   if(!verifiedUnavailableSourceObservation(receipt,saved,{projectId:task.projectId,sourceHash:a.source.sourceContentHash,revision:editor.getDoc().clipMentorAnalysis!.revision}))return;
-   task.sourceObservationUnavailableOperation=receipt.operationId;
-   return receipt.operationId;
-  }
-  if(panelDraft&&!task.sourceObservationUnavailableOperation){
-   for(const effect of Object.values(task.effects)){
-    if(effect.kind==='observation'&&effect.status==='completed'&&await recoverUnavailableObservation((effect.result as {body?:unknown}|undefined)?.body,effect.operationId))break;
-   }
-  }
-  const requestObservation=async(args:Record<string,unknown>,id:string)=>{
-   if(task.sourceObservationUnavailableOperation)return {status:'source_observation_unavailable',
-    operationId:task.sourceObservationUnavailableOperation,observation_submitted:false,local_speech:localSpeech};
-   const result=await executeWithRecovery('observe_clipmentor_source_video',args,id);
-   const unavailable=await recoverUnavailableObservation(result,args.operationId);
-   if(!unavailable)return result;
-   return {status:'source_observation_unavailable',operationId:unavailable,local_speech:localSpeech,
-    instruction:'保留原观察失败回执。继续用本地抽帧和机器听写候选完成蓝图。未知内容留空或收窄；不要再次提交连续观察。',production_approved:false};
-  };
+  const requestObservation=await prepareSourceObservation(task,editor,panelDraft,a.source.sourceContentHash,localSpeech,executeWithRecovery);
   const references=['analysis','blueprint','copy_review'].includes(task.stage)
    ?await teachingReferenceInputs(doc,criteria,{resolve:resolveUploadFile,hash:sha256File}):[];
   const openingComparison=productionOpeningComparison(task,policy,doc);
@@ -736,53 +605,10 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
   const beforeExecution=task.stage==='edit'?structuredClone(doc):undefined;
 
   if(task.stage==='edit')await prepareProductionEditParameters(task,editor,doc,!!reflowBaseline);
-  const evidenceTask=productionReviewObservation(doc,task);
-  let priorSourceOperation:string|undefined;
-  let currentSourceOperation:string|undefined;
-  if(fixingSelfCheck&&!editTargets){
-   const dependencies=sourceVideoDependencies();
-   for(const effect of Object.values(task.effects).reverse()){
-    if(effect.kind!=='observation'||effect.status!=='completed')continue;
-    const receipt=await readSourceVideoReceipt(effect.operationId,task.projectId,dependencies).catch(()=>null);
-    if(receipt?.result?.validation.status==='valid'&&receipt.source_hash===a.source.sourceContentHash){
-     priorSourceOperation??=receipt.operationId;
-     if(evidenceTask&&receipt.subject.revision===a.revision&&receipt.subject.digest===a.production_copy_review?.content_digest
-      &&digestValue(receipt.observation_task??null)===digestValue(evidenceTask)){
-      currentSourceOperation=receipt.operationId;break;
-     }
-    }
-   }
-  }
-  const recoveryTask=!editTargets&&!approvedOutput&&task.stage==='blueprint'&&!pictureOnlyRepair&&!task.sourceObservationUnavailableOperation?(task.repairContext?.activeRepair?.source_observation_recovery
-   ??(!currentSourceOperation&&productionSourceObservationAllowed(task)?evidenceTask:undefined)):undefined;
-  let recoveredSourceOperation:string|undefined=currentSourceOperation;
-  if(recoveryTask){
-   const observed=await requestObservation({
-    operationId:operation('source-boundary-context-recovery'),maxRequests:1,expectedRevision:a.revision,
-    observationTask:recoveryTask,
-   },'source-boundary-context-recovery') as {ok?:boolean;operationId?:string;current_binding?:string;error?:string;receipt?:SourceVideoReceipt};
-   if(observed.ok===true&&observed.current_binding==='current'&&observed.operationId){
-    recoveredSourceOperation=observed.operationId;
-   }else if(observed.receipt?.validation?.issues.length===1
-    &&observed.receipt.validation.issues[0]?.code==='missing_task_observation'){
-    const asset=doc.assets.find(item=>item.id===a.source.asset_id);
-    const subject=await copyReviewSubject(doc);
-    if(!asset||!a.source.sourceContentHash||asset.sourceContentHash!==a.source.sourceContentHash)
-     throw new Error('source_recovery_asset_binding_mismatch');
-    const request:SourceVideoRequest={operationId:observed.receipt.operationId,maxRequests:1,projectId:task.projectId,authorRunId:task.taskId,
-     source:{src:asset.src,hash:a.source.sourceContentHash,fps:a.source.fps,duration:a.source.duration_seconds},
-     subject:{revision:subject.revision,digest:subject.digest,units:subject.units.map(({unit_id,candidate_id})=>({unit_id,candidate_id}))},
-     packet:await copyTeachingPacketFromDoc(doc),observationTask:recoveryTask as SourceVideoTask};
-    const revalidated=await recoverSourceVideoReceipt(request,undefined,sourceVideoDependencies());
-    if(revalidated.validation?.status!=='valid'||!revalidated.result)throw new Error('source_recovery_validation_failed');
-    recoveredSourceOperation=revalidated.operationId;
-   }else if(!task.sourceObservationUnavailableOperation)throw new Error(`原片观察仍未取得有效回执（${observed.receipt?.error??observed.error??'unknown'}）`);
-  }
-  if(recoveredSourceOperation){
-   const savedObservation=await readSourceVideoReceipt(recoveredSourceOperation,task.projectId,sourceVideoDependencies());
-   if(savedObservation?.result?.validation.status!=='valid'||savedObservation.source_hash!==a.source.sourceContentHash
-    ||savedObservation.subject.revision!==a.revision)throw new Error('source_observation_saved_binding_mismatch');
-  }
+  const {priorSourceOperation,recoveredSourceOperation}=await sourceObservationForAuthor({
+   task,doc,findPrevious:fixingSelfCheck&&!editTargets,allowRecovery:!editTargets&&!approvedOutput&&!pictureOnlyRepair,
+   requestObservation,operation,
+  });
   const outstanding=fixingSelfCheck?[...checkSourceBreakdown(doc).issues,
    ...(task.input.panelDelivery?productionBoardPhaseIssues(doc):[])]:[];
   const affected=new Set(outstanding.map(issue=>issue.id));
