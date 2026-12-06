@@ -2370,8 +2370,8 @@ try{
    // separate handoff run-admission path is covered by the handoff suites.
    if(withHandoff)await registerHandoff({projectId:current.projectId,expectedProjectRevision:revision,previousDigest:null,brief});
    const pending=scenario==='pending-author-attachment'||scenario==='pending-without-review';
-   return {artifact:{revision,requirementsDigest:requirements,authorSelfCheck:pending?'pending':'passed',
-    ...(pending?{authorSelfCheckReferenceIssues:[{field:'S5.reference_ids[0]',material:'current_author_check_source'}]}:{}),
+   return {artifact:{revision,requirementsDigest:requirements,authorSelfCheck:'passed',
+    ...(pending?{authorSelfCheckReferenceIssues:[{field:'S3.reference[0]',material:'current_author_check_source'}]}:{}),
     author_self_check_source_digest:'d'.repeat(64),teaching_baseline_digest:digest,
     independentNarrationAnswers:[{status:'ok',decision:'Ignored worker claim',quote:actionable}]},awaitBlueprintFeedback:true};
   },scenario.endsWith('-race')?raceStore:productionTaskStore);

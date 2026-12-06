@@ -1233,8 +1233,8 @@ try{
    assert.equal(overnight.boardIdentity,checked.boardIdentity);
    assert.equal(overnight.canConfirmBlueprint,true,'waiting for a human does not expire a checked dual blueprint');
    const checkedArtifact=task.completed.blueprint.artifact;
-   task.completed.blueprint.artifact={...checkedArtifact,authorSelfCheck:'pending',
-    authorSelfCheckReferenceIssues:[{field:'S7.reference_ids[0]',material:'current_author_check_source'}]};
+   task.completed.blueprint.artifact={...checkedArtifact,
+    authorSelfCheckReferenceIssues:[{field:'S7.reference[0]',material:'current_author_check_source'}]};
    await productionTaskStore.save(task);
    assert.equal((await status()).canConfirmBlueprint,true,'a draft already eligible for human review keeps that eligibility overnight');
    task.completed.blueprint.artifact=checkedArtifact;
@@ -1270,27 +1270,16 @@ try{
    assert.equal((await partialEnding.json()).issue.kind,'binding');
    assert.equal((await productionTaskStore.load(projectId,task.taskId)).productionChildren,undefined);
    const pass=structuredClone(task.completed.blueprint.artifact);
-   task.completed.blueprint.artifact={...pass,authorSelfCheck:'needs_human_review',
-    authorSelfCheckNotice:'PRIVATE_S7_SENTINEL：片头成绩与字幕信息待核对',
-    authorSelfCheckFinding:{id:'S7',status:'unresolved',reason:'需要核对片头已经引用的数字'},
-    authorSelfCheckReferenceIssues:[{field:'S1.reference_ids[0]',material:'current_author_check_source'}]};
-   const priorModelAttempts=task.attempts.model;
-   task.attempts.model=task.input.budget.model;
+   task.completed.blueprint.artifact={...pass,
+    author_self_check:[{id:'S7',status:'unresolved',reason:'PRIVATE_S7_SENTINEL'}]};
    await productionTaskStore.save(task);
-   const needsBusiness=await status();
-   assert.equal(needsBusiness.canConfirmBlueprint,false);
-   assert.match(needsBusiness.blueprintMessage,/请核对片尾的佣金/,'a spent model budget does not hide the actionable business check');
-   assert.doesNotMatch(JSON.stringify(needsBusiness),/PRIVATE_S7_SENTINEL|片尾合作条款待核实|片尾有待确认|authorSelfCheckNotice/);
-   const unresolved=await action('produce_versions',needsBusiness.boardIdentity,undefined,{scope:'whole_blueprint'});
-   assert.equal(unresolved.status,409);
-   assert.doesNotMatch(await unresolved.text(),/PRIVATE_S7_SENTINEL|待核实|自检|回执/);
+   const diagnostic=await status();
+   assert.equal(diagnostic.canConfirmBlueprint,true);
+   assert.doesNotMatch(JSON.stringify(diagnostic),/PRIVATE_S7_SENTINEL|请核对片尾的佣金/);
+   const diagnosticBoard=await board(diagnostic.boardIdentity);
+   assert.equal(diagnosticBoard.status,200);
+   assert.doesNotMatch(await diagnosticBoard.text(),/PRIVATE_S7_SENTINEL|请核对片尾的佣金/);
    assert.equal((await productionTaskStore.load(projectId,task.taskId)).productionChildren,undefined);
-   task.createdAt=Date.now()-task.input.budget.maxElapsedMs-1;
-   await productionTaskStore.save(task);
-   assert.match((await status()).blueprintMessage,/蓝图检查已暂停/,'the CTA prompt does not hide an expired task');
-   task.createdAt=originalCreatedAt;
-   task.attempts.model=priorModelAttempts;
-   assert.equal(task.completed.blueprint.artifact.authorSelfCheckNotice,'PRIVATE_S7_SENTINEL：片头成绩与字幕信息待核对');
    task.completed.blueprint.artifact=structuredClone(pass);
    // A saved but unprocessed edit invalidates confirmation even at the same revision.
    task.repairContext={pending_blueprint_feedback:{text:'核对本组卖点',revision:snapshot.revision}};
@@ -1309,8 +1298,7 @@ try{
    task.completed.blueprint={at:Date.now(),artifact:{revision:snapshot.revision}};
    await productionTaskStore.save(task);
    assert.equal(await requeuePanelAuthorCheck(task),false,'expired authority is never silently extended');
-   task.completed.blueprint.artifact={...pass,authorSelfCheck:'needs_human_review',
-    authorSelfCheckNotice:'PRIVATE_S7_SENTINEL：有待核实的上屏事实'};
+   task.completed.blueprint.artifact=structuredClone(pass);
    delete task.repairContext;
    await productionTaskStore.save(task);
    const feedbackBoard=await status();
@@ -1327,18 +1315,13 @@ try{
    assert.deepEqual(savedFeedback.attempts,originalAttempts);
    assert.equal(launched,0);
    savedFeedback.createdAt=originalCreatedAt;
-   const referenceIssues=[{field:'S7.reference_ids[0]',material:'current_author_check_source'}];
-   savedFeedback.completed.blueprint!.artifact={...pass,authorSelfCheck:'pending',
+   const referenceIssues=[{field:'S7.reference[0]',material:'current_author_check_source'}];
+   savedFeedback.completed.blueprint!.artifact={...pass,
     authorSelfCheckReferenceIssues:referenceIssues};
    delete savedFeedback.repairContext;
    await productionTaskStore.save(savedFeedback);
    assert.equal((await status()).canConfirmBlueprint,true,'an incomplete author attachment does not prevent whole-board approval');
-   // Exact legacy checkpoint shape from an invalid attachment with no bound business finding.
-   Object.assign(savedFeedback.completed.blueprint!.artifact,{authorSelfCheck:'needs_human_review',
-    authorSelfCheckNotice:'片尾素材中的合作条款还需核实。'});
-   await productionTaskStore.save(savedFeedback);
    const previous=await status();
-   assert.equal(previous.canConfirmBlueprint,true,'a previously misclassified attachment is readable without a new review');
    savedFeedback.blueprintReview={
     revision:snapshot.revision,boardIdentity:previous.boardIdentity,
     groups:[{id:checked.reviewGroups[0].id,decision:'旧版表态',stance:'changes'}],endings:[],
@@ -1371,7 +1354,7 @@ try{
    const published=await productionTaskStore.load(projectId,task.taskId);
    assert.equal(published.blueprintReview?.scope,'whole_blueprint');
    assert.deepEqual(published.completed.blueprint?.artifact.authorSelfCheckReferenceIssues,referenceIssues);
-   assert.equal(published.completed.blueprint?.artifact.authorSelfCheck,'needs_human_review','the human review does not rewrite the original checkpoint');
+   assert.equal(published.completed.blueprint?.artifact.authorSelfCheck,'passed','the human review does not rewrite the original checkpoint');
    assert.deepEqual(published.blueprintReview?.groups,[],'empty opinions and no stances can confirm');
    const {blueprintReviewEndings}=await import('./production-panel-review');
    assert.deepEqual(published.blueprintReview?.endings,blueprintReviewEndings(doc),'the host binds both actual endings');

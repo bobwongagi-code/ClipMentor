@@ -570,79 +570,29 @@ try{
   }
  }finally{await hostEditor.close();}
 
- const authorInput={blueprint:{units:[],source_evidence:[]},sourceEvidence:[{text:'Only this exact quote is registered.'}]};
- const authorRows=['S1','S2','S3','S4','S5','S6','S7'].map(id=>({id,status:'ok',reference_ids:[1],reason:'Read the registered material.'}));
- const receipt=(rows:unknown)=>readAuthorCheckAttachment(JSON.stringify(rows),authorInput,'numbered');
- assert.deepEqual(receipt(authorRows).checks.map(check=>check.reference),authorRows.map(()=>['Only this exact quote is registered.']));
- assert.equal(receipt(authorRows.map(row=>({...row,reference_ids:['sourceEvidence.0.text']}))).referenceIssues?.length,7);
- assert.equal(receipt(authorRows.map(row=>({...row,reference_ids:[2]}))).referenceIssues?.length,7);
- const pending=['S3','S5'];
- const partial=(rows:typeof authorRows)=>readAuthorCheckAttachment(JSON.stringify(rows),authorInput,'numbered',pending);
- const submitted=authorRows.filter(row=>pending.includes(row.id));
- assert.deepEqual(partial(submitted).checks.map(check=>check.id),pending);
- assert.deepEqual(partial(authorRows),partial(submitted),'older full retries only contribute requested rows');
- assert.deepEqual(partial(submitted.slice(0,1)).referenceIssues?.map(issue=>issue.field),['S5.reference[0]']);
- for(const count of [24,25,27,32]){
-  const result=partial(submitted.map(row=>row.id==='S5'?{...row,reference_ids:Array(count).fill(1)}:row));
-  if(count===24)assert.equal(result.referenceIssues,undefined);
-  else{
-   assert.deepEqual(result.checks.map(check=>check.id),['S3']);
-   assert.match(result.referenceIssues![0].value!,new RegExp('已选 '+count+' 项，允许 1–24 项'));
-  }
- }
- const locationSource={blueprint:{units:[{unit_id:'U1',lines:[{line_id:'L1',caption_lines:['Same words']}]}],
-  delivery_sections:[{section_id:'ending',line:{line_id:'end',labels_zh:['Same words']}}]}};
- const locationRows=authorRows.map(row=>({...row,status:'fix',reference_ids:[1,2],fix_reference_ids:[row.id==='S3'?1:2]}));
- const locationReceipt=(rows:unknown)=>readAuthorCheckAttachment(JSON.stringify(rows),locationSource,'numbered');
- const locations=locationReceipt(locationRows).checks;
- assert.deepEqual(locations.find(c=>c.id==='S3')?.text_locations?.map(l=>l.line_id),['end']);
- assert.deepEqual(locations.find(c=>c.id==='S5')?.text_locations?.map(l=>l.line_id),['L1']);
- for(const selected of [[1],[2,3],[],['2']]){
-  const r=locationReceipt(locationRows.map(row=>row.id==='S5'?{...row,fix_reference_ids:selected}:row));
-  assert.equal(r.checks.find(c=>c.id==='S5')?.text_locations,undefined,'unsupported targets never grant edit scope');
-  assert.equal(r.checks.find(c=>c.id==='S5')?.status,'fix','retains the content verdict');
- }
- assert.equal(locationReceipt(locationRows.map(row=>({...row,reference_ids:[1]}))).checks.find(c=>c.id==='S5')?.text_locations,undefined);
- const ordered=readAuthorCheckAttachment(JSON.stringify(authorRows),{description:'Registered description.',text:'Registered text.'},'numbered');
- const reordered=readAuthorCheckAttachment(JSON.stringify(authorRows),{text:'Registered text.',description:'Registered description.'},'numbered');
- assert.deepEqual(reordered,ordered,'numbered replay must keep quote identity across equivalent object ordering');
-
- const checks=['S2','S3','S4','S5','S6','S7'].map(id=>({id,status:'ok' as const,reference:'same guide text',reason:'validated'}));
- const remainingCheck=checks.filter(c=>c.id!=='S5').map(c=>c.id==='S2'?{...c,status:'fix' as const}:c);
- const stages: string[]=[];
- const reviewTask={input:{brief:'same guide text',panelDelivery:{blueprintQuality:'v1',editorialPolicy:'exemplar-v1'},budget:{model:2,maxElapsedMs:60000}},
-  effects:{},createdAt:Date.now(),repairs:0,attempts:{model:0}} as import('./production-task').ProductionTask;
+ const refs=['S2','S3','S4','S7'];
+ const authorInput={panelTeachingReview:true,editorialPolicy:'exemplar-v1',
+  blueprint:{units:[],source_evidence:[]},sourceEvidence:[{text:'Only this exact quote is registered.'}]};
+ const checks=refs.map(id=>({id,status:'ok' as const,reference:'Only this exact quote is registered.',reason:'Read the registered material.'}));
+ const badReferences=checks.map(row=>row.id==='S3'?{...row,reference:undefined,reference_ids:[999]}:row);
+ const attachment=readAuthorCheckAttachment(JSON.stringify([
+  {id:'S1',teaching_units:'Missing group details'},...badReferences,
+  {id:'S5',status:'fix',reason:'A window looks odd.'},{id:'S6',status:'fix',reason:'Repeat the report.'},
+ ]),authorInput);
+ assert.deepEqual(attachment.checks.map(row=>row.id),['S2','S4','S7']);
+ assert.deepEqual(attachment.referenceIssues?.map(issue=>issue.field),['S3.reference[0]']);
+ const stages:string[]=[];
+ const reviewTask={input:{brief:'same guide text',panelDelivery:{blueprintQuality:'v1',editorialPolicy:'exemplar-v1'},
+  budget:{model:2,maxElapsedMs:60000}},effects:{},createdAt:Date.now(),repairs:0,attempts:{model:0}} as import('./production-task').ProductionTask;
  const context={signal:new AbortController().signal,remaining:()=>2,async effect<T>(_kind:unknown,name:string):Promise<T>{
   stages.push(name);
-  const retry=name.endsWith(':format-retry');
-  return {digest:'same-packet',sourceDigest:name.split(':')[1],runId:'receipt',checks:retry?checks:remainingCheck,
-   ...(!retry?{referenceIssues:[{field:'S5.reference[0]',material:'draft'}]}:{})} as T;
+  return {digest:'same-packet',sourceDigest:name.split(':')[1],runId:'receipt',...attachment} as T;
  }};
  const prep={reviewed:{subject:{digest:'same-packet'}},rawPacket:{units:[],source_evidence:[]}} as unknown as
   Awaited<ReturnType<typeof import('./production-readiness').createProductionPreparation>>;
- const merged=await checkProductionAuthorBlueprint(reviewTask,context,projectDoc(),prep,'guide',[],undefined,true);
- assert.equal(stages.length,2);
- assert.equal(merged.checks.find(c=>c.id==='S2')?.status,'fix','a reference correction cannot overwrite a validated finding');
- assert.equal(merged.checks.find(c=>c.id==='S5')?.status,'ok','the originally invalid row can be corrected');
- const overLimitCounts:number[]=[];
- const overLimitContext={...context,async effect<T>(_kind:unknown,name:string):Promise<T>{
-  const count=name.endsWith(':format-retry')?25:27;
-  overLimitCounts.push(count);
-  return {digest:'same-packet',sourceDigest:name.split(':')[1],runId:'receipt',checks:remainingCheck,
-   referenceIssues:[{field:'S5.reference_ids',material:'current_author_check_source',value:'已选 '+count+' 项，允许 1–24 项。'}]} as T;
- }};
- await assert.rejects(checkProductionAuthorBlueprint(reviewTask,overLimitContext,projectDoc(),prep,'guide',[],undefined,true),
-  /production_reference_retry_no_progress/);
- assert.deepEqual(overLimitCounts,[27,25]);
- const {productionAuthorSelfCheckSource}=await import('./production-author-self-check');
- const legacySource={...productionAuthorSelfCheckSource(projectDoc(),prep,['same guide text'],true),panelTeachingReview:true,
-  editorialPolicy:'exemplar-v1',teachingPurpose:(await import('../../src/agent/skills/clipmentor/references/teaching-purpose.json')).default,
-  repairReview:[],unchangedReviewedDelivery:[]};
- const unchanged=structuredClone(reviewTask);
- unchanged.repairs=1;
- unchanged.repairContext={blueprint_digest:'same-packet',author_self_check_source_digest:digestValue({source:legacySource,guide:'guide'})};
- await assert.rejects(checkProductionAuthorBlueprint(unchanged,context,projectDoc(),prep,'guide',[],undefined,true),/蓝图返修未改变送审内容/);
- assert.equal(stages.length,2,'changing the citation format does not justify a new attempt on an unchanged subject');
+ const reported=await checkProductionAuthorBlueprint(reviewTask,context,projectDoc(),prep,'guide',[],undefined,true);
+ assert.equal(stages.length,1,'a damaged reference records the diagnostic without purchasing a format retry');
+ assert.deepEqual(reported.referenceIssues,attachment.referenceIssues);
 
  const generation=await loadedProductionGeneration;
  assert.equal(generation.revisitPolicy,'picture-phases-v1');

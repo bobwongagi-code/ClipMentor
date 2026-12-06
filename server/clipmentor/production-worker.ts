@@ -730,7 +730,7 @@ async function runProductionCopyReview({
  const priorAuthorCheck=task.input.humanBlueprintReview&&!panelDraft
   ?await priorAuthorCheckForOpeningAdjustment(task,doc,prepared.rawPacket,teachingBriefDigest):undefined;
  if(task.input.humanBlueprintReview&&!priorAuthorCheck){
-  const pictures=panelScope?deliveryPictureBindings(doc,prepared.rawPacket.delivery_sections):undefined;
+  const pictures=panelScope&&!(panelDraft&&strictEditorial)?deliveryPictureBindings(doc,prepared.rawPacket.delivery_sections):undefined;
   const hostDeliveryEvidence:Record<string,unknown>|undefined=pictures?{
    pictureBindings:pictures,
    referenceText:pictures.flatMap(binding=>{
@@ -747,34 +747,20 @@ async function runProductionCopyReview({
   }
   const check=await checkProductionAuthorBlueprint(task,stage,doc,prepared,await editor.loadSkill('clipmentor','references/blueprint-self-check.md'),authorCriteria,hostDeliveryEvidence,panelDraft,reviewScope?.reviewUnits);
   if(check.digest!==digest)throw new Error('blueprint_author_self_check_stale');
-  const issues=blockingAuthorBlueprintChecks(check.checks,panelDraft&&strictEditorial);
-  const incompleteAttachment=panelDraft&&strictEditorial&&!!check.referenceIssues?.length;
-  const businessCheck=check.checks.find(entry=>entry.id==='S7');
-  const pendingBusinessClaim=incompleteAttachment
-   ?businessCheck?.status==='ok'?undefined:businessCheck
-   :panelDraft&&issues.length===1&&issues[0].id==='S7'&&issues[0].status==='unresolved'?issues[0]:undefined;
-  const businessNotice=pendingBusinessClaim?.reason;
-  if(issues.length&&!pendingBusinessClaim&&!incompleteAttachment){
-   const artifact={revision:editor.revision,blueprint_digest:digest,author_self_check_source_digest:check.sourceDigest,author_self_check:issues};
-   if(panelDraft&&task.input.blueprintGeneration?.visualReview==='candidate-frames-v1'){
-    const located=issues.every(issue=>issue.text_locations?.length);
-    return {artifact,pause:located?'字幕或短标需要修改，已标出本版中对应的位置。':unlocatedTeachingRepair};
-   }
-   return {artifact,repair:'blueprint'};
-  }
+  const issues=blockingAuthorBlueprintChecks(check.checks,panelDraft,strictEditorial);
+  if(issues.length)return {artifact:{revision:editor.revision,blueprint_digest:digest,
+   author_self_check_source_digest:check.sourceDigest,author_self_check:issues},repair:'blueprint'};
   if(panelDraft){
    const currentPolicy=await productionReviewRequirements(task.projectId);
    if(panelBlueprintRequirementsDigest(currentPolicy)!==baselinePolicyDigest)return repairRequirements();
    const current=await loadOfflineStoredProject(task.projectId);
    if(current?.revision!==editor.revision)throw Error('blueprint_author_self_check_stale');
    return {artifact:{revision:editor.revision,blueprint_digest:digest,
-    authorSelfCheck:businessNotice?'needs_human_review':incompleteAttachment?'pending':'passed',
-    ...(businessNotice?{authorSelfCheckNotice:businessNotice}:{}),
-    ...(pendingBusinessClaim?{authorSelfCheckFinding:pendingBusinessClaim}:{}),
-    ...(incompleteAttachment?{authorSelfCheckReferenceIssues:check.referenceIssues}:{}),
+    authorSelfCheck:'passed',
+    author_self_check:check.checks,
+    ...(check.referenceIssues?.length?{authorSelfCheckReferenceIssues:check.referenceIssues}:{}),
     teaching_baseline_digest:teachingDigest,
     ...(pictureReviewPending?.length?{blueprint_picture_review_pending:pictureReviewPending}:{}),
-    ...(strictEditorial?{authorNarrationAnswers:check.checks.find(entry=>entry.id==='S1')?.teaching_units??[]}:{}),
     author_self_check_source_digest:check.sourceDigest,requirementsDigest:panelBlueprintRequirementsDigest(currentPolicy),
     ...(task.input.doneCriteria?.length?{sourceCriteriaDigest:digestValue(task.input.doneCriteria)}:{})},awaitBlueprintFeedback:true};
   }

@@ -1765,7 +1765,7 @@ export async function checkTeachingBaseline(task:ProductionTask,stage:StageConte
   ...(retainedWhole?{retainedMainPoint:retainedWhole.main_point_id,
    ...(retainedWhole.status==='unresolved'?{retainedWholeNote:'整片还有送审范围外的组待核。本轮只审所列组，整片沿用待核原判。'}:{})}
    :source.pointReview?{wholeFilmBindingRequired:true}:{})}:modelInput;
- const poster=!amendment&&modelSource.invitationPicture?await authorSelfCheckMessage('这是本任务新建联片尾的合作海报，用来核对可见事实。哪些条件要念出，请对照任务的口播要求。',modelSource.invitationPicture,stage.signal):undefined;
+ const poster=!amendment&&modelSource.invitationPicture?await authorSelfCheckMessage('这是商家确认的新建联海报。只对照实际片尾口播引用的条件和任务授权。原海报的其他字样不属于口播审核。',modelSource.invitationPicture,stage.signal):undefined;
  const editingInstructions=task.input.blueprintGeneration?.spokenReview==='three-layers-v5'?groupReplayEditingInstruction:replayEditingInstruction;
  const evidenceGroups=lineSources?.filter(group=>!amendment||targets.some(t=>t.unit_id===group.unit_id));
  const earlierFrames=[...new Set(evidenceGroups?.flatMap(g=>g.lines.flatMap(line=>

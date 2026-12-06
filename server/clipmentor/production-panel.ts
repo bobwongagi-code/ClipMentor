@@ -63,7 +63,7 @@ import {prepareBlueprintOpinions,type BlueprintOpinionRecord} from './production
 import {
   acceptProductionTask, createProductionTask, productionFeedback, productionTaskStore, resolveHumanBlueprint, recordTechnicalRecovery,productionOpeningComparison,
   acceptsDraftBlueprintFeedback, queueDraftBlueprintFeedback,
-  isPanelBlueprintDraft, panelAuthorCheckMatches,panelAuthorCheckPending,panelAuthorNeedsHumanReview,panelBlueprintRequirementsDigest,
+  isPanelBlueprintDraft, panelAuthorCheckMatches,panelBlueprintRequirementsDigest,
   latestPanelProductionTask,productionReviewRequirements,productionTeachingBrief,saveProductionControl,sharedPreviewDeliveryHeld,
   operatorBlueprintPause,pendingBlueprintPause,pendingBlueprintRepairPublication,publishFinalBlueprintRequest,requestBlueprintPause,
   type ProductionTask,
@@ -115,7 +115,7 @@ function panelBlueprintProductionAvailable(task:ProductionTask,revision:string,r
   const deadline=productionWorkDeadline(task);
   // Human review of a settled draft starts separate output tasks on confirmation.
   return Date.now()<deadline||(task.completed.blueprint?.at??Infinity)<deadline
-    &&(panelAuthorCheckMatches(task,revision,requirementsDigest)||panelAuthorCheckPending(task,revision,requirementsDigest));
+    &&panelAuthorCheckMatches(task,revision,requirementsDigest);
 }
 
 export function canResumeUndispatchedAnalysis(task:ProductionTask) {
@@ -374,9 +374,7 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
     const criteria=boundVisualCriteria(policy);
     const requirementsDigest=policy?digestValue(policy.brief.doneCriteria):undefined;
     const draftChecked=(current:ProductionTask,revision:string,currentPolicy:HandoffPolicy|null)=>
-      !isPanelBlueprintDraft(current)||panelAuthorCheckMatches(current,revision,panelBlueprintRequirementsDigest(currentPolicy))
-        ||panelAuthorNeedsHumanReview(current,revision,panelBlueprintRequirementsDigest(currentPolicy))
-        ||current.status==='awaiting_blueprint'&&panelAuthorCheckPending(current,revision,panelBlueprintRequirementsDigest(currentPolicy));
+      !isPanelBlueprintDraft(current)||panelAuthorCheckMatches(current,revision,panelBlueprintRequirementsDigest(currentPolicy));
     const draftAccess=async(current:ProductionTask,saved:Awaited<ReturnType<typeof snapshot>>,currentPolicy:HandoffPolicy|null)=>{
       if(editedGroupAwaitingReview(current,saved.revision))return {notice:'已保存编辑原句，待复核。'};
       if(draftChecked(current,saved.revision,currentPolicy)||stoppedCandidateReadable(current,saved.revision))return {};
@@ -752,7 +750,6 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
       const checked=task?.completed.copy_review?.artifact;
       const teachingBrief=blueprintRevision?productionTeachingBrief(task,policy,draft?.doc):undefined;
       const teachingDigest=teachingBrief?await handoffDigest(teachingBrief):undefined;
-      const needsHuman=!!blueprintRevision&&!!task&&panelAuthorNeedsHumanReview(task,blueprintRevision,panelBlueprintRequirementsDigest(policy));
       const previewReviewAvailable=!blueprintRevision||!!previewReviewCredential();
       const dualBlueprint=!!task?.input.panelDelivery&&!task.input.panelDelivery.audience;
       const subject=blueprintRevision?await boardSubject(blueprintRevision,task,policy,access?.notice):undefined;
@@ -781,7 +778,7 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
         if(endings.length!==2)reviewIssue??={kind:'binding',message:reviewMessages.endingMissing};
       }
       const unfinishedWrite=!!task&&!!blueprintRevision&&editorWriteUnpublished(task,blueprintRevision);
-      const canApproveBlueprint=!unfinishedWrite&&!pendingEdit&&!!blueprintRevision&&!needsHuman&&previewReviewAvailable
+      const canApproveBlueprint=!unfinishedWrite&&!pendingEdit&&!!blueprintRevision&&previewReviewAvailable
         &&task?.status==='awaiting_blueprint'&&task.stage==='copy_review'&&blueprintRevision===task.projectRevision
         &&checked?.revision===blueprintRevision&&checked.authorSelfCheck==='passed'
         &&(checked.gate as {allowed?:boolean}|undefined)?.allowed===true
@@ -799,7 +796,7 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
         &&blueprintRevision===task.projectRevision&&!!task.input.panelDelivery&&!task.input.panelDelivery.audience
         &&!task.blueprintApproval&&!task.repairContext?.pending_blueprint_feedback&&!running
         &&panelBlueprintProductionAvailable(task,blueprintRevision,panelBlueprintRequirementsDigest(policy))
-        &&!needsHuman&&!needsSourceRequirementsMaintenance(task);
+        &&!needsSourceRequirementsMaintenance(task);
       if(canConfirmBlueprint&&task&&draft&&!task.blueprintRequests?.final){
         const next=structuredClone(task);
         publishFinalBlueprintRequest(next,Date.now());
@@ -834,7 +831,6 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
       const blueprintMessage=operatorPause?blueprintNotices.paused:subject?.notice??productionHold??(!blueprintRevision||canConfirmBlueprint||!dualBlueprint&&canApproveBlueprint?undefined
         :task?.repairContext?.pending_blueprint_feedback?(running||queued?blueprintNotices.saved:blueprintNotices.paused)
         :atLimit?blueprintNotices.checkStopped
-        :needsHuman?reviewMessages.commission
         :dualBlueprint&&!canConfirmBlueprint&&!!task&&task.attempts.model>=task.input.budget.model?blueprintNotices.checkStopped
         :!previewReviewAvailable?blueprintNotices.service
         :stopReason||task&&needsSourceRequirementsMaintenance(task)?blueprintNotices.checkStopped
@@ -1215,8 +1211,6 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
             throw new PanelReviewIssue('content',reviewMessages.groupCorrection);
           if ((!draftFeedback&&!productionConfirmation&&(existing.status !== 'awaiting_blueprint'||body.revision !== existing.projectRevision)) || body.revision !== saved.revision) throw new Error('蓝图版本已变化，请重新打开审片板');
           const actionPolicy=await readRequirements();
-          if(approving&&panelAuthorNeedsHumanReview(existing,saved.revision,panelBlueprintRequirementsDigest(actionPolicy)))
-            throw new PanelReviewIssue('content',reviewMessages.commission);
           if(!draftChecked(existing,saved.revision,actionPolicy)||productionConfirmation&&existing.repairContext?.pending_blueprint_feedback)
             throw Error('蓝图尚未完成教学自检');
           const subject=await boardSubject(saved.revision,existing,actionPolicy);

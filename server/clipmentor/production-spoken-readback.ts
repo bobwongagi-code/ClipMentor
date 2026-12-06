@@ -29,7 +29,7 @@ export const groupReplayEditingInstruction='合读封存复述里的拍法和观
   +'首次认出对象、第一次解开买家疑问、反应发生的先后、事实的限度，以及理解下一句所需的提示，都可能值得留下。后文才揭晓的答案不能代替此刻的指路；提出疑问和真正答出它各有作用。'
   +'首读复述和 noticed 保留听者用到的原话，另一半是否多余须结合这段画面另判。'
   +'单帧只证明该时点，连续过程须有连续证据。遣词若另加了说话时机、语气或确定程度，在 evidence_boundary 核该行的画面、屏字或已听核的声音，指出证据能支持到哪一层。每组可同时有点醒处和重复处，也可以都空。'+editMarkFormat;
-export const spokenEndingInstruction='分别核对两种受众的实际邀请。海报能证明条件真实。新增口播商业条件还须能指到本任务明确要求念出的原话。只要求展示就额外念出，ending_speech 判 fix；明确要求口播且有材料支持，允许报出。';
+export const spokenEndingInstruction='只核两种受众实际听到的片尾邀请。新增口播内容必须有任务明确授权及材料依据；海报只核口播所引用的内容。原海报自带的其他文字不在本项里判定。只要求展示就额外念出，ending_speech 判 fix。';
 
 export function spokenTeachingComparison(groups:readonly (SpokenGroup & {decision?:string})[],
   readback:readonly {unit_id:string;heard:string}[],

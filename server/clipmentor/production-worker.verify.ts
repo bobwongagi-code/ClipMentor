@@ -584,7 +584,7 @@ console.log('production worker projection: unsorted valid clips, teaching IDs, o
 // Saved real plans exercise the same message generator used by executeRun, no API call.
 const {default:saved}=await import('../../src/clipmentor/fixtures/production-saved-projects-20261028.json');
 const {currentExecutionView}=await import('./execution-view');
-const task={projectId:'production-worker-message-fixture',stage:'edit',input:{brief:'Implement frozen decisions',sourceAssetId:'d24aef47-f694-4a50-a639-42d80e25d75a'}} as import('./production-task').ProductionTask;
+const task={projectId:'production-worker-message-fixture',stage:'edit',repairs:0,effects:{},input:{brief:'Implement frozen decisions',sourceAssetId:'d24aef47-f694-4a50-a639-42d80e25d75a'}} as import('./production-task').ProductionTask;
 for(const entry of saved.cases){
  const project=entry.doc as unknown as import('../../src/editor/types').ProjectDoc;
  const actual=JSON.parse(JSON.stringify(await productionAuthorTaskData(task,project)));
@@ -654,19 +654,24 @@ const {buildCopyTeachingReviewRequest}=await import('../../src/clipmentor/produc
 const reviewInput=JSON.stringify(buildCopyTeachingReviewRequest([{case_id:'isolation',packet:checkSource.blueprint}]));
 assert(!reviewInput.includes('originalRequirements'),'author-check material cannot leak through the independent review projection');
 const effectNames:string[]=[];
-const selfCheckStage={effect:async(_kind:string,name:string)=>{effectNames.push(name);return {digest:'fixture',runId:'fixture',checks:[]};}} as unknown as import('./production-task').StageContext;
 const preparedCheck=await createProductionPreparation(checkDoc);
+const selfCheckStage={effect:async(_kind:string,name:string)=>{
+ effectNames.push(name);
+ const payload=preparedCheck.rawPacket.units[0].lines[0].narration_ms;
+ return {digest:preparedCheck.reviewed.subject.digest,sourceDigest:name.split(':')[1],runId:'fixture',
+  checks:['S1','S2','S3','S4','S5','S6','S7'].map(id=>({id,status:'ok',reference:payload,reason:'Fixture'}))};
+}} as unknown as import('./production-task').StageContext;
 await verifyAuthorSelfCheckRecovery(checkDoc, preparedCheck);
 await verifyRegisteredRecruitmentPoster();
 {
  const guide='S1 no-op recovery fixture';
- const panelSource={...productionAuthorSelfCheckSource(checkDoc,preparedCheck,[task.input.brief],true),
-  panelTeachingReview:true,repairReview:[],unchangedReviewedDelivery:[]};
+ const run=await checkProductionAuthorBlueprint(task,selfCheckStage,checkDoc,preparedCheck,guide,[]);
  const newRevision={...task,projectRevision:'changed-unrelated-project-metadata',repairContext:{
-  blueprint_digest:preparedCheck.reviewed.subject.digest,author_self_check_source_digest:digestValue({source:panelSource,guide})}};
+  blueprint_digest:run.digest,author_self_check_source_digest:run.sourceDigest}};
  const before=effectNames.length;
- await assert.rejects(checkProductionAuthorBlueprint(newRevision,selfCheckStage,checkDoc,preparedCheck,guide,[],undefined,true),/蓝图返修未改变送审内容/);
+ await assert.rejects(checkProductionAuthorBlueprint(newRevision,selfCheckStage,checkDoc,preparedCheck,guide,[]),/蓝图返修未改变送审内容/);
  assert.equal(effectNames.length,before,'a different project revision alone cannot spend another author call');
+ effectNames.length=0;
 }
 for(const [currentRequirements,guide] of [[['原始要求'],'guide'],[['原始要求'],'guide'],[['更新要求'],'guide'],[['更新要求'],'updated-guide']] as const){
  await checkProductionAuthorBlueprint(task,selfCheckStage,checkDoc,preparedCheck,guide,[...currentRequirements]);
@@ -867,7 +872,7 @@ for(const name of ['revise_clipmentor_analysis','submit_voice','observe_clipment
 assert.equal(productionStageToolAllowed('blueprint','revise_clipmentor_analysis'),true);assert.equal(productionStageToolAllowed('edit','edit_item'),true);
 
 
-const {validateAuthorSelfCheck,readAuthorCheckAttachment,recoveredAuthorChecks,runAuthorSelfCheckWithFormatRetry,selectAuthorSelfCheckReceipt}=await import('./production-author-self-check');
+const {validateAuthorSelfCheck,readAuthorCheckAttachment,runAuthorSelfCheckWithFormatRetry,selectAuthorSelfCheckReceipt}=await import('./production-author-self-check');
 const source={currentLine:'Perhatikan warna di tangan'};
 const checks=Array.from({length:7},(_,index)=>({id:`S${index+1}`,status:'ok',reference:'warna di tangan',reason:'对应当前口播及手背演示'}));
 assert.equal(validateAuthorSelfCheck(JSON.stringify(checks),source).length,7);
@@ -880,40 +885,6 @@ assert.throws(()=>validateAuthorSelfCheck(JSON.stringify(damagedReceipt),source)
 });
 const multipleReferences=[{...checks[0],status:'fix',reference:['Perhatikan warna','warna di tangan']},...checks.slice(1)];
 assert.deepEqual(validateAuthorSelfCheck(JSON.stringify(multipleReferences),source)[0],multipleReferences[0]);
-const selectableSource={blueprint:{units:[{lines:[{narration_ms:source.currentLine}]}]}};
-const picked=checks.map(({reference:_,...check})=>({...check,reference_ids:['blueprint.units.0.lines.0.narration_ms']}));
-assert.equal(readAuthorCheckAttachment(JSON.stringify(picked),selectableSource,true).checks[4]?.reference instanceof Array,true);
-const injected=picked.map(check=>check.id==='S5'?{...check,reference_ids:['僅看','Dentro']}:check);
-const partial=readAuthorCheckAttachment(JSON.stringify(injected),selectableSource,true);
-assert.equal(partial.checks.length,6);
-assert.deepEqual(partial.referenceIssues?.map(issue=>issue.value),['僅看','Dentro']);
-{
- const line={line_id:'line-a',narration_ms:source.currentLine,caption_lines:['Perhatikan','warna di tangan'],labels:['02']};
- const a={unit_id:'group-a',lines:[line],points:[]};
- const b={unit_id:'group-b',lines:[{...line,line_id:'line-b'}],points:[]};
- const material={blueprint:{units:[a,b]},repairReview:[{finding_id:'finding-a',unit_id:a.unit_id,current:a}]};
- const reply=(pick:string)=>picked.map(row=>row.id==='S2'?{...row,repair_resolutions:[{
-  finding_id:'finding-a',status:'resolved',reference_ids:[pick],reason:'Current passage checked',
- }]}:row);
- for(const field of ['caption_lines.1','labels.0'])
-  assert.equal(readAuthorCheckAttachment(JSON.stringify(reply(`blueprint.units.0.lines.0.${field}`)),material,true).referenceIssues,undefined);
- for(const field of ['narration_ms','labels.0']){
-  const crossGroup=readAuthorCheckAttachment(JSON.stringify(reply(`blueprint.units.1.lines.0.${field}`)),material,true);
-  assert.equal(crossGroup.referenceIssues?.[0].field,'S2.repair_resolutions.finding-a.reference_ids[0]');
-  assert(!crossGroup.checks.some(row=>row.id==='S2'));
- }
-}
-{
- const incomplete=(hold:boolean)=>readAuthorCheckAttachment(JSON.stringify(injected.map(row=>row.id==='S7'&&hold
-  ?{...row,status:'unresolved',reason:'Original ending terms need confirmation.'}:row)),selectableSource,true).checks;
- const first=incomplete(true),retry=incomplete(false);
- const original=structuredClone(first);
- assert.equal(recoveredAuthorChecks(first,retry).find(row=>row.id==='S7')?.status,'unresolved');
- assert.equal(recoveredAuthorChecks(first,retry.filter(row=>row.id!=='S7')).find(row=>row.id==='S7')?.status,'unresolved');
- assert.equal(recoveredAuthorChecks(retry,first).find(row=>row.id==='S7')?.status,'unresolved');
- assert.equal(recoveredAuthorChecks(retry,retry).find(row=>row.id==='S7')?.status,'ok');
- assert.deepEqual(first,original);
-}
 // Reduced replay of JUDYDOLL v3-8fed2080. The first group names
 // visible actions correctly but never teaches the hook-to-product handoff.
 {
@@ -971,17 +942,12 @@ assert.deepEqual(partial.referenceIssues?.map(issue=>issue.value),['僅看','Den
  const strictPanel={...related,editorialPolicy:'exemplar-v1'};
  const strictRows=[{...checks[0],reference:corrected,teaching_units:[{...rows[0],status:'fix',delivered:undefined},...rows.slice(1)]},
   ...checks.slice(1).map(check=>({...check,reference:corrected}))];
- const strictChecks=validateAuthorSelfCheck(JSON.stringify(strictRows),strictPanel);
- assert.equal(strictChecks.find(check=>check.id==='S1')?.status,'fix','preserve the original author opinion');
- assert.deepEqual(blockingAuthorBlueprintChecks(strictChecks,true),[]);
- assert.equal(blockingAuthorBlueprintChecks(strictChecks,false)[0].id,'S1');
- assert.deepEqual(validateAuthorSelfCheck(JSON.stringify(strictRows.slice(1)),strictPanel).map(check=>check.id),['S2','S3','S4','S5','S6','S7']);
- const labelOnly={...rows[0],delivered:{line_id:'L0',quote:'仅有短标'}};
- strictPanel.blueprint.units[0].lines[0].labels=['仅有短标'];
- const invalidS1={...strictRows[0],teaching_units:[labelOnly,...rows.slice(1)]};
- assert(!validateAuthorSelfCheck(JSON.stringify([invalidS1,...strictRows.slice(1)]),strictPanel).some(check=>check.id==='S1'));
- const strictS2Fix=strictChecks.map(check=>check.id==='S2'?{...check,status:'fix' as const}:check);
- assert.deepEqual(blockingAuthorBlueprintChecks(strictS2Fix,true).map(check=>check.id),['S2']);
+ const strictChecks=readAuthorCheckAttachment(JSON.stringify(strictRows),strictPanel);
+ assert.deepEqual(strictChecks.checks.map(check=>check.id),['S2','S3','S4','S7']);
+ assert.equal(strictChecks.referenceIssues,undefined);
+ const concerns=strictChecks.checks.map(check=>({...check,status:'fix' as const}));
+ assert.deepEqual(blockingAuthorBlueprintChecks(concerns,true,true),[]);
+ assert.equal(blockingAuthorBlueprintChecks(concerns,false,false).length,4);
  const visual=structuredClone(panelSource) as {panelTeachingReview:boolean;blueprint:TeachingPacket};
  visual.blueprint.units[0].points=[{point_id:'P0',role:'primary',question:rows[0].takeaway,evidence_ids:['raw-0','bare-frame'],
   treatment:'visual_only',visual_evidence:[{segment_id:'S0',phase:'explanation',source_range_seconds:[0,4],evidence_ids:['raw-0','bare-frame']}]}];
@@ -1195,10 +1161,13 @@ console.log('PASS repair coverage, preserved findings, current-only references, 
  const repairedTask={...task,stage:'copy_review',repairs:0,effects:{},repairContext:{repair:{status:'bound',units:[{
   unit_id:unit.unit_id,findings:[{finding_id:'saved-finding',quote:'historical disputed copy',reason:'fixture'}],
  }]}}} as import('./production-task').ProductionTask;
- const cachedSource={...productionAuthorSelfCheckSource(checkDoc,preparedCheck,[task.input.brief]),
-  repairReview:productionRepairTargets(repairedTask,preparedCheck.rawPacket),unchangedReviewedDelivery:[]};
- const sourceDigest=digestValue({source:cachedSource,guide});
- const name='blueprint-author-self-check:'+sourceDigest;
+ let name='';
+ const probe={effect:async(_kind:string,effectName:string)=>{
+  name=effectName;
+  throw Error('probe exact operation');
+ }} as unknown as import('./production-task').StageContext;
+ await assert.rejects(checkProductionAuthorBlueprint(repairedTask,probe,checkDoc,preparedCheck,guide,[]),/probe exact operation/);
+ const sourceDigest=name.split(':')[1];
  const quote=unit.lines[0].narration_ms;
  const answers=checks.map(row=>({...row,reference:quote}));
  const read=(repairQuote:string)=>{
