@@ -1,5 +1,7 @@
 # ClipMentor 当前交接
 
+- 2026-12-07，`7b8abf8d` 让时点主张使用该条实际画面证据。原判零调用复验中，新建联片头待核由两条减到一条，缺完整主张引文与真错时点仍拦。`v3-e20caa04`／`v3-17ec60fc` 的连续复核各发送一次并已保存，两份均确认整片与蓝图一致，三个教学点和片尾均成立。整体仍待核。已合作漏完整时点引文，新建联漏起声当刻举证及阶段条逐字记录。两版各从实际导出抽四处阶段条，文字均与冻结稿一致。当前版本的新建联马来语盲答保住教学，也再次指出源句被截断。同为 5.80 秒的完整短句试排已完成本机转写，未替换待审文件。下一步分清确定性阶段条与独审教学证据的责任，明确时点回执必须保留实际主张和该时点的举证，再复验。结构治理暂缓。[现行两版原判、盲答与原声试排](</Users/wangbo5/.openchatcut/cottonday-governance-evidence.3rey6jym/收口实声-业务验收记录.md>)
+
 - 2026-12-07，Cottonday 实声重剪两版已走独审并原生导出。新建联 `v3-1eb4f330` 由原响应 `0a78a6a1-46f1-4fa6-a6d2-b903f9daca7e` 零调用恢复。已合作 `v3-94fbb3e6` 复审 `5b8f850d-e556-49d2-b8e9-e86bcac0df3f` 通过。`8e0fd3fd` 由宿主补播放组的固定范围，独审把已登记原商品图印字与本片新增文字分开。两条实际成片均为 46.07 秒，前 41.10 秒的画面和音频安排一致。实际文件在 26.03 秒亮盒，28.57 秒回看斑痕，新建联完整保留原 CTA。两份马来语模型首次观看均复述了拍法和成因边界，分别指出原声断句、无声段感和分镜小字。原片和正式工程未动。[两版出口、原判和首次答卷](</Users/wangbo5/.openchatcut/cottonday-governance-evidence.3rey6jym/收口实声-业务验收记录.md>)
 
 - 两版连续复核均已保存，三个教学点均为 `supported`，整片退回。28.57 秒沿用了旧短标 `Soalan tadi`，与已审 `Tompok muncul semula` 不符。新建联四条片段式起声引文缺完整主张引文，片头第二条起声位于该主张的直接画面证据内，当前校验读取的组级教学画面证据却晚于起声。已合作首次媒体传输失败且模型发送 0 次，补派 `68f01317-58d9-47d7-badc-b09c61eef457` 发送 1 次并保存原判。两版恢复已审短标后重导出 `v3-e20caa04`／`v3-17ec60fc`，镜头窗、源哈希和时间线音频相同。下一步先用两版存档核清起声回执的字段和分工，再复核改后的实际文件。业务验收完成前暂缓结构治理。[新建联原判](</Users/wangbo5/.openchatcut/cottonday-governance-evidence.3rey6jym/收口实声-new_contact-成片复核原判.json>) · [已合作原判](</Users/wangbo5/.openchatcut/cottonday-governance-evidence.3rey6jym/收口实声重审-existing_partner-媒体补派原判.json>) · [修后导出帧](</Users/wangbo5/.openchatcut/cottonday-governance-evidence.3rey6jym/收口实声归位-new_contact-29秒.jpg>)
