@@ -1,5 +1,7 @@
 # ClipMentor 当前交接
 
+- 2026-12-06，治理实跑检查点 39 已保存已合作片尾 `v3-ce15d2a8`，先前一次正文长度查询误伤片尾作者结果。分镜完整的片尾任务现在只给片尾写入工具。已核对成功写入回执、分镜附件、声画计划及各组正文，隔离接续进入成稿独审。[保存检查点](/Users/wangbo5/.openchatcut/cottonday-governance-live.8vzJHV/checkpoint39-partner-saved.json)
+
 - 2026-12-06，治理实跑检查点 35 已取得有效的连续原片观察。分镜完整时，续跑只向作者索取已合作片尾原句，由宿主绑定本片附件。分组冻结期间，连续观察保留原回执，延后导入以免改变冻结组的送审证据。[检查点](/Users/wangbo5/.openchatcut/cottonday-governance-live.8vzJHV/checkpoint35-partner.json)
 
 - 2026-12-06，隔离实跑检查点 23 暴露续跑误审。分镜与首稿保存后，选题复审核对主讲时把已写出口播和配画误算为选题变更，导致仅获第 1 组材料的审核被要求重新判整片。选题阶段现在只核对选题和计划播放范围，成稿独审仍核对实际口播、画面与证据。原检查点零调用读回已经通过的 P2 选题原判；该次失败回执留存。[续跑复验](/Users/wangbo5/.openchatcut/cottonday-governance-live.8vzJHV/选题续跑复验.jsonl)

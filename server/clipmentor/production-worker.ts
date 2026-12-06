@@ -1859,11 +1859,14 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
    const current=editor.getDoc();
    generatedPartnerPicture=panelPartnerPicture(current,panelScope,await currentCreatorDocument(current));
   }
-  const firstCopy=writingFirstCopy?firstCopyAuthor(editor.getDoc,requiredViews,inheritedEndings,scopedAuthorEvidence,usesListenerBrief(task)?task:undefined,requiresTeachingLine(task.input),selectedMainPoint):undefined;
+  const firstCopy=writingFirstCopy&&!finishPartner?firstCopyAuthor(editor.getDoc,requiredViews,inheritedEndings,scopedAuthorEvidence,usesListenerBrief(task)?task:undefined,requiresTeachingLine(task.input),selectedMainPoint):undefined;
   let storyboardMenu=panelDraft&&task.stage==='blueprint'&&(!repairScope||writingFirstCopy)&&!restructure&&!editTargets&&!pictureOnlyRepair
    &&panelScope?.audience!=='new_contact'&&!await currentCreatorDocument(editor.getDoc())
    ?storyboardRowMenu(editor.getDoc()):undefined;
   const storyboardRows=!!storyboardMenu;
+  const partnerTools=storyboardRows
+   ?new Set(['read_clipmentor_analysis','read_clipmentor_references','revise_clipmentor_analysis','view_asset_frames','edit_asset'])
+   :new Set(['revise_clipmentor_analysis']);
   const partnerGoal='各组正文和现有交付段已保存。'
    +(storyboardRows
     ?'先用 storyboard/draft_rows 回读尚未写的本片 Storyboard 行，用 edit_asset 完成。'
@@ -1940,8 +1943,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
   const sourceObservationAllowed=!approvedOutput&&!panelDraft&&productionSourceObservationAllowed(task,recoveredSourceOperation);
   const tools=canonicalServerRunToolCatalog(false,true).filter(s=>s.name===productionReferenceTool?!!referenceSelection:
    (hostNames.has(s.name)||isExternalServerDirectTool(s.name))&&productionStageToolAllowed(task.stage,s.name,restructure)
-   &&(sourceObservationAllowed||s.name!=='observe_clipmentor_source_video')).filter(s=>!finishPartner
-     ||['read_clipmentor_analysis','read_clipmentor_references','revise_clipmentor_analysis','view_asset_frames','edit_asset'].includes(s.name)).filter(s=>!editTargets
+   &&(sourceObservationAllowed||s.name!=='observe_clipmentor_source_video')).filter(s=>!finishPartner||partnerTools.has(s.name)).filter(s=>!editTargets
      ||['read_clipmentor_analysis','read_clipmentor_references','revise_clipmentor_analysis','load_skill','view_asset_frames'].includes(s.name));
   const executeTool=productionAuthorToolExecutor({task,editor,panelDraft,panelScope,pictureOnlyRepair,sourceObservationAllowed,
    source:a.source,hasQualifiedTeaching:()=>writingSelectionDigest(editor.getDoc(),!!creatorDecisions)===teachingDefinition,
@@ -1981,7 +1983,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
   const sourceVisualGuidance=chatSourceFrames
    ?' 本轮刚抽的原片图随工具回执显示。后续请求保留帧号和时点，需再次辨认画面时按原片位置回查。':'';
   const copyChoices=firstCopy?.choices.filter(group=>group.spokenRole==='visual_only'||!writableUnits||writableUnits.includes(group.unit_id));
-  const firstRequest=firstCopy&&copyChoices&&!finishPartner?await productionFirstCopyRequest(task,scopedAuthorData,copyChoices,
+  const firstRequest=firstCopy&&copyChoices?await productionFirstCopyRequest(task,scopedAuthorData,copyChoices,
    file=>editor.loadSkill('clipmentor',file),referenceSelection,taskData.deliveryRequirements,sourceVisualGuidance,guidance):undefined;
   const authorInput=firstRequest?.input??{...scopedAuthorData,...referenceAuthorFields(referenceSelection,inheritsDeclaration&&!hasNewFeedback)};
   const sentBrief='narrationBrief' in authorInput ? authorInput.narrationBrief : undefined;
