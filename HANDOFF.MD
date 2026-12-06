@@ -1,5 +1,8 @@
 # ClipMentor 当前交接
 
+- 2026-12-06，《治理.md》Cottonday 隔离续跑。检查点 78 第 3 组真实复审通过拍法、画面和事实，整片待核，随后第 1 组可独立保存。在检查点 86，第 1 组首次复述听懂了用斑迹引出追问，成稿原判仍指出缺少红字的作用；整片保留第 3 组的使用情境缺口。原始独审回执修后冷读，模型调用 0。原片 20–34 秒另取机器听写，精确原话和时间仍供后续核听。老副本已到执行时限。[原判冷读](/Users/wangbo5/.openchatcut/cottonday-governance-resume.d2a1Pd/回执冷读-86.log) · [原声听写](/Users/wangbo5/.openchatcut/cottonday-governance-resume.d2a1Pd/原片20至34秒-机器听写.json)
+- 隔离新实跑四份素材哈希与原版一致，检查点 5 停于观察帧引用。原补交在隔离复原中写入 12 条画面观察和三张上传图证据，仍拒绝跨观察错帧。原海报、正式 Cottonday 均保留。成片及盲评尚未完成，结构治理待真实基准通过。[首次提交回执](/Users/wangbo5/.openchatcut/cottonday-governance-resume.d2a1Pd/new-author-tools-5.json) · [补交冷读](/Users/wangbo5/.openchatcut/cottonday-governance-resume.d2a1Pd/首次证据补交冷读.log)
+
 - 2026-12-06，`17fe8cad` 删除了 S7 旧判覆盖、原海报人工裁决和编号引用补交。严格网页稿作者自检只留 S2、S3、S4、S7 的诊断，独立原判仍是工作台放行的依据。原海报由宿主核已登记的素材、完整上屏和实际文件。最终版本的 `verify:clipmentor-production` 与 `tsc -b` 均通过。
 - Cottonday 用原海报从检查点 62 接续到隔离稿 `v3-c7781b43`。只替换第 3 组一句，保存读回后定点复审一次。模型首读听出了睡前用一片和捏边展示。检查点 70 的独审仍退整片与第 3 组：新句漏掉先亮包装再切实物，睡前时点还没绑定该句回指的原声。独审也保留了第 1 组「斑痕近景为什么值得追看」的缺口。第 2 组、选题、原海报保持原样，无新增自动返修，尚未进入制作。[复审原判](/Users/wangbo5/.openchatcut/cottonday-governance-live.8vzJHV/audit/s7-lightweight-continuation/teaching-baseline.json) · [检查点 70](/Users/wangbo5/.openchatcut/cottonday-governance-live.8vzJHV/audit/s7-lightweight-continuation/current.json)
 

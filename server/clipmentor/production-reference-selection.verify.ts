@@ -185,6 +185,29 @@ try{
   actor:{operator:'fixture',executor:'production_host',instruction:'loaded source receipt',identity:'local_declared_not_authenticated'},
   at:0,reason:'fixture'});
  const typed=productionReferenceSelection(()=>referenceDoc,full,new AbortController());
+ {
+  const observed=structuredClone(referenceDoc);
+  const a=observed.clipMentorAnalysis!;
+  a.observations=['window-a','window-b'].map((id,index)=>({observation_id:id,source_hash:a.source.sourceContentHash!,
+   requested_times_seconds:[index+1],frame_evidence_ids:[id+'-frame'],status:'images_returned',method:'source_frames_for_main_agent',at:0}));
+  a.evidence=a.observations.map(o=>({evidence_id:o.frame_evidence_ids[0],kind:'source_frame',
+   text:'Observed frame',status:'candidate',time_seconds:o.requested_times_seconds[0],supporting_evidence_ids:[],source_ids:[]}));
+  const refs=productionReferenceSelection(()=>observed,full,new AbortController());
+  const frames=refs.list('frame').choices;
+  const [matching,foreign]=a.observations.map(o=>frames.find(frame=>frame.id===o.frame_evidence_ids[0])!.selection);
+  const append=(parent:string|number,frame:number)=>({action:'append',records:{evidence:[{
+   kind:'visible_action',observation_id:parent,supporting_evidence_ids:[frame],text:'Source action.'}]}});
+  const tool='revise_clipmentor_analysis';
+  const first=refs.resolveReferences(tool,append('window-a',matching),'initial');
+  assert.equal(first.failure?.field,'records.evidence.0.observation_id');
+  assert.equal(first.failure?.otherFields,undefined,'an exact parent ID leaves valid frame selections intact');
+  const observation=first.failure?.candidates.find(choice=>choice.id==='window-a')!.selection!;
+  const accepted=refs.resolveReferences(tool,{...append(observation,matching),referenceRetry:first.failure?.referenceRetry},'retry');
+  assert.equal(accepted.failure,undefined);
+  assert.deepEqual((accepted.args.records as {evidence:Array<{supporting_evidence_ids:string[]}>}).evidence[0].supporting_evidence_ids,['window-a-frame']);
+  const rejected=refs.resolveReferences(tool,append(observation,foreign),'foreign-frame');
+  assert.equal(rejected.failure?.field,'records.evidence.0.supporting_evidence_ids.0');
+ }
  const analysisSchema=canonicalServerRunToolCatalog(false,true).find(schema=>schema.name==='revise_clipmentor_analysis')!;
  const initialSelection=productionReferenceSelection(()=>referenceDoc,full,new AbortController(),true,true);
  const appendProperties=(initialSelection.modelSchema(analysisSchema).input_schema.properties.records as {properties:Record<string,unknown>}).properties;
@@ -291,6 +314,14 @@ try{
  assert(!recovered.failure);
  assert.equal(recovered.operation,'evidence-original');
  assert.deepEqual((recovered.args.records as typeof initial.records).evidence[0].source_ids,[image.id]);
+ const {appendAnalysisFindings}=await import('../../src/clipmentor/append-findings');
+ const imageFact={evidence_id:'observed-upload',kind:'operator_supplied',text:'Registered uploaded image.',
+  status:'operator_provided_not_independently_verified',source_ids:[image.id]};
+ const imageActor={...closingWrite.actor,identity:'local_declared_not_authenticated' as const};
+ const savedImage=await appendAnalysisFindings(native,{evidence:[imageFact]},imageActor,'Registered image only',[image.id]);
+ assert.deepEqual(savedImage.evidence.at(-1),{...imageFact,supporting_evidence_ids:[]});
+ await assert.rejects(appendAnalysisFindings(native,{evidence:[{...imageFact,source_ids:[full]}]},imageActor,'Wrong source',[image.id]),
+  /Invalid evidence reference/);
  const noProgress=new AbortController();
  const repeated=productionReferenceSelection(()=>referenceDoc,full,noProgress);
  const primary=repeated.list('source').choices.find(choice=>choice.id===full)!;

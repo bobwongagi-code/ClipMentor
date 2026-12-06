@@ -113,7 +113,10 @@ export function productionReferenceSelection(getDoc:()=>ProjectDoc,sourceId:stri
     ||record.kind==='operator_supplied'&&assets.some(a=>a.kind==='image'&&a.id===c.id));
   }
   if(kind==='frame'&&record.kind==='visible_action'){
-   const observation=catalogue('observation',doc).find(c=>c.selection===record.observation_id&&published.has(c.selection));
+   // Observation receipts expose the exact ID. Use it to locate dependent frame
+   // choices during correction; the write still requires the published number.
+   const observation=catalogue('observation',doc).find(c=>c.id===record.observation_id
+    ||c.selection===record.observation_id&&published.has(c.selection));
    const frames=new Set(doc.clipMentorAnalysis?.observations?.find(o=>o.observation_id===observation?.id)?.frame_evidence_ids);
    return choices.filter(c=>frames.has(c.id));
   }

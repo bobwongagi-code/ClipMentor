@@ -30,6 +30,9 @@ export async function appendAnalysisFindings(current: ClipMentorAnalysis, input:
     }
   }
   const added = a.evidence.slice(current.evidence.length);
+  for (const item of added) {
+    if (item?.kind === 'operator_supplied' && item.supporting_evidence_ids === undefined) item.supporting_evidence_ids = [];
+  }
   const evidenceInputIssues: EvidenceIssue[] = [];
   const recordIssue = (index: number, evidenceId: unknown, field: string, reason: string) => {
     evidenceInputIssues.push({ index, ...(typeof evidenceId === 'string' && /^[\p{L}\p{N}_:.-]{1,160}$/u.test(evidenceId) ? { evidence_id: evidenceId } : {}), field, reason });
