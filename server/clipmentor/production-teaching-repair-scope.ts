@@ -1,11 +1,12 @@
 import type {ProjectDoc} from '../../src/editor/types';
 import type {AgentToolSchema} from '../../src/agent/tool-schema';
 import {deliverySectionsFromDoc} from '../../src/clipmentor/delivery-bindings';
+import {picturePhaseLineIds} from '../../src/clipmentor/blueprint-picture-notices';
 import {originalPlaybackRanges,type SourceBreakdown} from '../../src/clipmentor/source-breakdown';
 import {revisionOf} from '../../src/agent/external-edit-session';
 import {digestValue} from '../agent-runs/store-values';
 import type {BaselineReview} from './production-teaching-baseline';
-import type {GroupPlaybackPublication,ProductionTask} from './production-task';
+import type {BlueprintRepairPublication,ProductionTask} from './production-task';
 import {creatorReviewIssues} from './production-creator-quality';
 import {reviewMessages,supplementalWholeFilmFinding} from '../../shared/clipmentor-review-feedback';
 
@@ -14,6 +15,8 @@ export type TeachingRepairFinding={unitId:string;reason:string;spokenEditKey?:st
 type Finding=TeachingRepairFinding;
 type Frame={unit:string;index?:number};
 type ReviewFrame=Omit<Awaited<ReturnType<typeof import('./blueprint-review-board').blueprintReviewPictures>>[number],'base64'>&{index:number};
+
+const words=(text:string|undefined)=>text?.normalize('NFKC').replace(/[\p{P}\s]+/gu,' ').trim()??'';
 
 export function assertTeachingDependencies(ids:readonly string[],reviewUnits:readonly string[],affected:readonly string[]){
  const positions=reviewUnits.map(id=>ids.indexOf(id));
@@ -77,11 +80,22 @@ export function currentGroupMaterial(doc:ProjectDoc,reviewed?:BaselineReview,uni
   const reviewEvidence=reviewIds.length?digestValue(boundEvidence(new Set(reviewIds))):undefined;
   const {status:_status,review_status:_review,production_allowed:_production,base_analysis_revision:_revision,
    script_candidate_id:_script,selected_narration:_lines,...currentPicture}=plan as Record<string,unknown>|undefined??{};
-  const playbackSelection=digestValue({original:originalPlaybackRanges(baseline,unit),explanation:unit.explanation_segment_ids,
-   coverage:unit.coverage.map(({point_id,treatment,merged_into_point_id})=>({point_id,treatment,merged_into_point_id}))
-    .sort((left,right)=>left.point_id.localeCompare(right.point_id)),
+  const coverageRoles=digestValue(unit.coverage.map(({point_id,treatment,merged_into_point_id})=>({point_id,treatment,merged_into_point_id}))
+   .sort((left,right)=>left.point_id.localeCompare(right.point_id)));
+  // The explanation segment list is an inventory. Only the selected playback sequence is ordered.
+  const playbackSelection=digestValue({original:originalPlaybackRanges(baseline,unit),explanation:[...unit.explanation_segment_ids].sort(),
+   coverage:coverageRoles,
    revisits:revisits.map(({from_segment_id,to_segment_id})=>({from_segment_id,to_segment_id}))});
-  return {id:unit.unit_id,lines,playbackSelection,playback:digestValue({revisits,original_source_ranges}),selection:digestValue({selection,points,segments,...selectionEvidence,
+  const playbackPhases=Array.isArray(currentPicture.phases)?currentPicture.phases as Array<Record<string,unknown>|null>:[];
+  const playedPicture=digestValue(playbackPhases.map(phase=>phase&&({
+   mode:phase.mode,source:phase.source_asset_id??analysis.source.asset_id,range:phase.source_range_seconds??phase.source_seconds,
+   sentences:picturePhaseLineIds(phase).map(id=>lines.findIndex(line=>line.id===id)),
+   details:['detail_source_ranges','context_source_ranges'].map(field=>(Array.isArray(phase[field])?phase[field] as Array<{source_range_seconds:unknown}|null>:[])
+    .map(detail=>detail?.source_range_seconds)),
+  })));
+  return {id:unit.unit_id,lines,playbackSelection,playedPicture,coverageRoles,selectionDecision:words(unit.teaching_selection?.decision),
+   spokenText:words(lines.map(line=>line.text).join(' ')),
+   playback:digestValue({revisits,original_source_ranges}),selection:digestValue({selection,points,segments,...selectionEvidence,
    intent:blueprint?.intent_zh,pointsInBlueprint:blueprint?.point_ids}),
    content:candidate&&plan?digestValue({lines:candidate.lines,picture:currentPicture}):undefined,reviewEvidence,
    evidenceContent:candidate&&plan?digestValue({assetBindings,draftEvidence}):undefined,
@@ -111,7 +125,7 @@ export type TeachingRepairScope={
  revision:string;requirements:string;stage:'blueprint'|'copy_review';review:BaselineReview;
  operationId:string;frames:ReviewFrame[];editable:string[];reviewUnits:string[];
  findings:Finding[];seen:Finding[];groups:ReturnType<typeof currentGroupMaterial>;shared:string;delivery?:string;
- reviewedOnRevision?:string[];blueprintUnits?:string[];pendingDrafts?:string[];
+ reviewedOnRevision?:string[];blueprintUnits?:string[];pendingDrafts?:string[];blueprintFollowup?:true;
  balance?:{before:string;reason:string;contextUnits:string[];basis:string;frozenSelection?:string};
  mainArbitration?:FrozenTeachingSource&{balanceBefore:string|undefined};
  groupPlayback?:FrozenTeachingSource&{mainPointId:string;mainUnitId:string};
@@ -182,7 +196,7 @@ export function mainTeachingArbitrationScope(scope:TeachingRepairScope,doc:Proje
 export function groupPlaybackRepairScope(scope:TeachingRepairScope,doc:ProjectDoc,mainPointId:string):TeachingRepairScope{
  const mainUnitId=mainTeachingUnit(doc.clipMentorAnalysis!.source_breakdown!.units,mainPointId);
  if(!mainUnitId)throw Error(unlocatedTeachingRepair);
- return {...scope,delivery:digestValue(deliverySectionsFromDoc(doc)),
+ return {...scope,shared:repairSharedMaterial(doc),delivery:digestValue(deliverySectionsFromDoc(doc)),
   groupPlayback:{...frozenTeachingSource(doc),mainPointId,mainUnitId}};
 }
 
@@ -196,14 +210,13 @@ function assertGroupPlaybackMain(scope:NonNullable<TeachingRepairScope['groupPla
  if(mainTeachingUnit(units,scope.mainPointId)!==scope.mainUnitId)throw Error('本轮须保留已核定的主讲组。');
 }
 
-export function restoreGroupPlayback(task:ProductionTask,publication:GroupPlaybackPublication,doc:ProjectDoc,revision:string,requirements:string){
+export function restoreBlueprintRepair(task:ProductionTask,publication:BlueprintRepairPublication,doc:ProjectDoc,revision:string,requirements:string){
  const scope=task.repairContext?.teaching_repair_scope as TeachingRepairScope|undefined;
  const main=publication.artifact.teaching_main_point as {pointId?:string;operationId?:string}|undefined;
- if(task.stage!=='blueprint'||!scope?.groupPlayback||scope.requirements!==requirements
+ if(task.stage!=='blueprint'||(!scope?.groupPlayback&&!scope?.mainArbitration)||scope.requirements!==requirements
   ||publication.repairEpoch!==task.repairs||publication.scopeDigest!==digestValue(scope)
-  ||task.completed.analysis?.artifact.revision!==publication.baseRevision
   ||publication.artifact.revision!==publication.revision
-  ||main?.pointId!==scope.groupPlayback.mainPointId||!main.operationId
+  ||!main?.pointId||!main.operationId||scope.groupPlayback&&main.pointId!==scope.groupPlayback.mainPointId
   ||task.projectRevision!==publication.baseRevision&&task.projectRevision!==publication.revision
   ||revision!==publication.baseRevision&&revision!==publication.revision)return;
  const restored={...doc,clipMentorAnalysis:publication.analysis};
@@ -224,7 +237,7 @@ export function rebindMainTeachingScope(scope:TeachingRepairScope,doc:ProjectDoc
  const units=doc.clipMentorAnalysis!.source_breakdown!.units;
  const mainUnits=new Set(units.filter(unit=>unit.coverage.some(point=>mainPoints.includes(point.point_id))).map(unit=>unit.unit_id));
  const changed=currentGroupMaterial(doc,scope.review).filter((group,index)=>mainUnits.has(group.id)
-  ||group.selection!==scope.groups[index]?.selection||group.playback!==scope.groups[index]?.playback).map(group=>group.id);
+  ||mainSelectionChanged(scope.groups[index],group)).map(group=>group.id);
  const reviewUnits=[...new Set([...changed,...playbackDependents(scope,changed)])];
  return {...scope,editable:scope.editable.filter(id=>changed.includes(id)),reviewUnits,
   ...(scope.priorCopy?{priorCopy:{...scope.priorCopy,reviewUnits}}:{})};
@@ -263,8 +276,12 @@ export function teachingSelectionReviewScope(scope:TeachingRepairScope|undefined
  return scope?.priorSelection?{...scope,...scope.priorSelection,frames:[]}:scope;
 }
 
+export function teachingRepairScopeNeedsUpgrade(scope:TeachingRepairScope){
+ return !scope.blueprintUnits||!!(scope.groupPlayback||scope.mainArbitration)&&scope.groups.some(group=>group.playedPicture===undefined);
+}
+
 export function upgradeTeachingRepairScope(scope:TeachingRepairScope,doc:ProjectDoc,revision:string){
- if(scope.blueprintUnits)return scope;
+ if(!teachingRepairScopeNeedsUpgrade(scope))return scope;
  if(scope.revision!==revision)throw Error(unlocatedTeachingRepair);
  assertTeachingRepairScope(scope,doc);
  return {...scope,groups:currentGroupMaterial(doc,scope.review),blueprintUnits:doc.clipMentorAnalysis!.blueprint.map(unit=>unit.unit_id)};
@@ -312,15 +329,49 @@ export function writableTeachingUnits(scope:TeachingRepairScope,drafting=false){
  return scope.groups.filter(group=>scope.editable.includes(group.id)||drafting&&scope.pendingDrafts?.includes(group.id)||!group.draft).map(group=>group.id);
 }
 
-export function assertTeachingRepairProgress(scope:TeachingRepairScope,doc:ProjectDoc,stage:TeachingRepairScope['stage']){
- if(scope.groupPlayback){
-  if(pendingSelectionRepair(scope,doc).length)throw Error('组内重排没有改变已登记的播放或教学职责。');
+function mainSelectionChanged(before:TeachingRepairScope['groups'][number]|undefined,after:TeachingRepairScope['groups'][number]){
+ return before?.selectionDecision!==after.selectionDecision||before?.playbackSelection!==after.playbackSelection;
+}
+
+export function assertTeachingRepairProgress(scope:TeachingRepairScope,doc:ProjectDoc,stage:TeachingRepairScope['stage'],boundMainPoint?:string){
+ if(stage==='blueprint'&&!scope.blueprintFollowup&&(scope.groupPlayback||scope.mainArbitration)){
+  if(pendingSelectionRepair(scope,doc).length)throw Error(scope.groupPlayback
+   ?'组内重排没有改变已登记的播放或教学职责。':'teaching_baseline_repair_no_progress: 整片主讲没有改变。');
   return;
  }
  const groups=currentGroupMaterial(doc,scope.review);
+ if(scope.blueprintFollowup){
+  if(stage==='copy_review'&&!groups.some((group,index)=>scope.editable.includes(group.id)
+   &&group.content!==scope.groups[index]?.content))
+   throw Error('teaching_final_narration_repair_no_progress: 本轮点名的蓝图内容未改变。');
+  return;
+ }
+ if(scope.groupPlayback){
+  if(scope.groups.some((before,index)=>{
+   const after=groups[index];
+   return scope.editable.includes(before.id)&&before.playedPicture===after?.playedPicture
+    &&(before.coverageRoles===after.coverageRoles||before.spokenText===after.spokenText);
+  }))throw Error('teaching_final_narration_repair_no_progress: 组内重排没有兑现到实际播放或讲解。');
+  return;
+ }
+ if(scope.mainArbitration){
+  const changed=scope.groups.some((before,index)=>{
+   const after=groups[index];
+   return scope.editable.includes(before.id)&&(before.spokenText!==after?.spokenText||before.playedPicture!==after?.playedPicture);
+  });
+  const priorPoint=scope.priorSelection?.review.whole_film?.main_point_id;
+  const mainChanged=priorPoint&&boundMainPoint&&boundMainPoint!==priorPoint;
+  if(!changed&&!mainChanged)
+   throw Error('teaching_final_narration_repair_no_progress: 整片主讲重裁没有改变主讲或实际讲解。');
+  if(scope.groups.some((before,index)=>{
+   const after=groups[index];
+   return scope.editable.includes(before.id)&&before.spokenText&&before.spokenText===after?.spokenText
+    &&(before.coverageRoles!==after.coverageRoles||before.selectionDecision!==after.selectionDecision);
+  }))throw Error('teaching_final_narration_repair_no_progress: 整片重裁仍沿用改选前的口播。');
+  return;
+ }
  if(scope.balance&&stage==='blueprint'&&doc.clipMentorAnalysis?.source_breakdown?.creator_quality?.balance.trim()===scope.balance.before.trim())
   throw Error('teaching_baseline_repair_no_progress: 整片主次未改变。');
- if(scope.mainArbitration)return;
  const unchanged=scope.groups.find((before,index)=>{
   const after=groups[index];
   return scope.editable.includes(before.id)&&before.selection===after?.selection
@@ -336,9 +387,9 @@ export function pendingSelectionRepair(scope:TeachingRepairScope,doc:ProjectDoc)
  if(scope.groupPlayback)return scope.groups.filter((before,index)=>scope.editable.includes(before.id)
   &&before.playbackSelection===current[index]?.playbackSelection).map(group=>group.id);
  if(scope.mainArbitration){
-  const changed=current.some((group,index)=>group.selection!==scope.groups[index]?.selection||group.playback!==scope.groups[index]?.playback);
+  const changed=current.some((group,index)=>scope.editable.includes(group.id)&&mainSelectionChanged(scope.groups[index],group));
   const balance=doc.clipMentorAnalysis?.source_breakdown?.creator_quality?.balance;
-  return changed||balance!==scope.mainArbitration.balanceBefore?[]:['整片主讲'];
+  return changed||words(balance)!==words(scope.mainArbitration.balanceBefore)?[]:['整片主讲'];
  }
  const pending=scope.groups.filter((before,index)=>scope.editable.includes(before.id)
   &&current[index]?.selection===before.selection).map(group=>group.id);

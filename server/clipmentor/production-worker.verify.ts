@@ -17,15 +17,17 @@ import {checkTransitionManifest} from '../../src/clipmentor/transition-check';
 import type {TeachingPacket} from '../../src/clipmentor/production-gate';
 import {blockingAuthorBlueprintChecks,productionAuthorSelfCheckSource,checkProductionAuthorBlueprint} from './production-author-self-check';
 import { verifyAuthorSelfCheckRecovery } from './production-author-self-check.verify-suite';
+import { verifyProductionRepairCycle } from './production-repair-cycle.verify-suite';
 import {createProductionPreparation,prepareProductionBlueprint} from './production-readiness';
 import {isBoundCanvasReflow,assertCanvasReflowPreservation,prepareProductionCopyReview} from './production-worker';
 import {digestValue} from '../agent-runs/store-values';
-import type {GroupPlaybackPublication,ProductionTask,StageContext} from './production-task';
+import type {BlueprintRepairPublication,ProductionTask,StageContext} from './production-task';
 import type {ProjectDoc} from '../../src/editor/types';
-import {routeGroupPlaybackReview,routeMainTeachingReview} from './production-worker';
-import {assertTeachingRepairScope,copyTeachingRepairScope,createTeachingRepairScope,mergeTeachingRepairBreakdown,pendingSelectionRepair,rebindGroupPlaybackScope,type TeachingRepairScope} from './production-teaching-repair-scope';
+import {routeGroupPlaybackReview,routeMainTeachingReview,scopedBlueprintFollowup} from './production-worker';
+import {assertTeachingRepairProgress,assertTeachingRepairScope,copyTeachingRepairScope,createTeachingRepairScope,mergeTeachingRepairBreakdown,pendingSelectionRepair,rebindGroupPlaybackScope,type TeachingRepairScope} from './production-teaching-repair-scope';
 import {firstCopyAuthor,materializeVisualOnlyCopy} from './production-first-copy';
 import {copyReviewSubject} from '../../src/clipmentor/production-gate';
+await verifyProductionRepairCycle();
 {
  const {productionRepairContext}=await import('./production-task');
  const {default:archived}=await import('./fixtures/judydoll-teaching-baseline-r9.json');
@@ -82,6 +84,15 @@ import {copyReviewSubject} from '../../src/clipmentor/production-gate';
  const scope=playback.artifact.teaching_repair_scope as TeachingRepairScope;
  assert.deepEqual(scope.editable,[pictureOnly.unit_id]);
  assert.deepEqual(pendingSelectionRepair(scope,doc),[pictureOnly.unit_id]);
+ const malformed=structuredClone(doc);
+ const malformedGroup=malformed.clipMentorAnalysis!.blueprint.find(group=>group.unit_id===pictureOnly.unit_id) as {internal_review:Record<string,unknown>};
+ const malformedPlan=malformedGroup.internal_review[String(malformedGroup.internal_review.current_picture_plan)] as {phases:unknown[]};
+ malformedPlan.phases[0]=null;
+ const readableMalformed=migrateProjectDoc(malformed)!;
+ assert(readableMalformed,'the historical project codec accepts an unvalidated saved picture plan');
+ assert.doesNotThrow(()=>createTeachingRepairScope(readableMalformed,'candidate','requirements','copy_review',
+  playbackReview.review,'invalid-picture',[],[structuralFinding],undefined,false,false),
+ 'a malformed saved phase belongs to the picture validation gate and cannot crash scope creation');
  const prior=productionRepairContext(productionRepairContext(undefined,playback.artifact),{revision:'next'});
  assert(route(playbackReview,{...playbackTask,repairContext:JSON.parse(JSON.stringify(prior))})?.pause);
  const mixedReview=structuredClone(playbackReview);
@@ -104,18 +115,31 @@ import {copyReviewSubject} from '../../src/clipmentor/production-gate';
  const cosmeticPlan=mergeTeachingRepairBreakdown(scope,doc,{units:[cosmetic]});
  const cosmeticDoc={...doc,clipMentorAnalysis:{...analysis,source_breakdown:cosmeticPlan}};
  assert.deepEqual(pendingSelectionRepair(scope,cosmeticDoc),[pictureOnly.unit_id],'punctuation cannot satisfy a playback repair');
+ const mainScope=routing!.result!.artifact.teaching_repair_scope as TeachingRepairScope;
+ assert.deepEqual(pendingSelectionRepair(mainScope,cosmeticDoc),['整片主讲'],'punctuation cannot satisfy whole-film arbitration');
+ assert.throws(()=>assertTeachingRepairProgress(mainScope,doc,'copy_review',priorPoint),/没有改变主讲或实际讲解/u);
+ assert(pictureOnly.explanation_segment_ids.length>1);
+ const reordered={...pictureOnly,explanation_segment_ids:[...pictureOnly.explanation_segment_ids].reverse()};
+ const reorderedDoc={...doc,clipMentorAnalysis:{...analysis,source_breakdown:mergeTeachingRepairBreakdown(scope,doc,{units:[reordered]})}};
+ const groupExecution=(packet:TeachingPacket)=>packet.units.find(unit=>unit.unit_id===pictureOnly.unit_id)?.picture_plan?.execution_plan;
+ assert.deepEqual(groupExecution((await prepareProductionBlueprint(reorderedDoc)).packet),groupExecution((await prepareProductionBlueprint(doc)).packet));
+ assert.deepEqual(pendingSelectionRepair(scope,reorderedDoc),[pictureOnly.unit_id],'available evidence order does not change playback');
  const visualUnit={...pictureOnly,coverage:pictureOnly.coverage.map(point=>({...point,treatment:'visual_only',reason:'实物由原片画面交代。'}))};
  const merged=mergeTeachingRepairBreakdown(scope,doc,{units:[visualUnit]});
  const reselected={...doc,clipMentorAnalysis:{...analysis,source_breakdown:merged}} as ProjectDoc;
  assert.deepEqual(pendingSelectionRepair(scope,reselected),[]);
  const rebound=rebindGroupPlaybackScope(scope,reselected);
  assert.deepEqual(rebound.reviewUnits,[pictureOnly.unit_id]);
+ assert.throws(()=>assertTeachingRepairProgress(rebound,reselected,'copy_review'),/没有兑现到实际播放或讲解/u);
+ assert.throws(()=>assertTeachingRepairProgress(mainScope,reselected,'copy_review',nextPoint),/仍沿用改选前的口播/u);
  assert.deepEqual(copyTeachingRepairScope(rebound)?.reviewUnits,
   [pictureOnly.unit_id,second.unit_id],'the other rejected group is still pending in copy review');
  const deferred=createTeachingRepairScope(reselected,'candidate-2','requirements','copy_review',
   playbackReview.review,'independent-again',[],[localFinding],copyTeachingRepairScope(rebound),false,false);
  assert.deepEqual(deferred.editable,[second.unit_id],'an unchanged finding deferred by replan still earns its first local edit');
  const updated=materializeVisualOnlyCopy(reselected,rebound.editable);
+ assertTeachingRepairProgress(rebound,updated,'copy_review');
+ assertTeachingRepairProgress(mainScope,updated,'copy_review',nextPoint);
  assertTeachingRepairScope(rebound,updated,true);
  assert.deepEqual(updated.clipMentorAnalysis!.blueprint.slice(0,-1),doc.clipMentorAnalysis!.blueprint.slice(0,-1));
  assert.deepEqual(updated.clipMentorAnalysis!.evidence,analysis.evidence);
@@ -200,25 +224,46 @@ import {copyReviewSubject} from '../../src/clipmentor/production-gate';
   }
   console.log('PASS operator pause preserves group restructure eligibility until the transition is published');
 
-  for(const interruption of ['before-save','after-save','unrelated-save'] as const){
+  for(const interruption of ['before-save','after-save','unrelated-save','pause-after-author','whole-film-after-save','followup'] as const){
    const id='group-playback-'+interruption;
    const earlier=interruption==='unrelated-save'?{...reselected,mediaFolders:[{id:'unrelated',name:'Unrelated'}]}:reselected;
    await setStoredEntry('projects',[{id,name:'Group playback fixture',updatedAt:1}]);
-   await setStoredEntry('project:'+id,interruption==='after-save'?updated:earlier);
-   const checkpoint=await createProductionTask({...input,projectId:id});
-   const frozen={...rebound,requirements};
+   const alreadySaved=interruption==='after-save'||interruption==='whole-film-after-save';
+   await setStoredEntry('project:'+id,alreadySaved?updated:earlier);
+   const pausedAfterAuthor=interruption==='pause-after-author';
+   const checkpoint=await createProductionTask({...input,projectId:id,budget:{...input.budget,model:pausedAfterAuthor?1:0}});
    const baseRevision=revisionOf(reselected),revision=revisionOf(updated);
+   const structuralReturn={repair:'blueprint' as const,artifact:{revision:baseRevision,
+    blueprint_structure_issue:'blueprint_stage_incomplete:'+JSON.stringify([{id:pictureOnly.unit_id,code:'picture_plan_creator_still_annotation_missing'}])}};
+   const mainScope=routing!.result!.artifact.teaching_repair_scope as TeachingRepairScope;
+   const followup=scopedBlueprintFollowup(structuralReturn,{...rebound,requirements},reselected,baseRevision);
+   assert.equal(followup.repair,'blueprint');
+   assert.equal((followup.artifact.teaching_repair_scope as TeachingRepairScope).revision,baseRevision);
+   assert(scopedBlueprintFollowup(structuralReturn,mainScope,reselected,baseRevision,nextPoint).pause);
+   const changedMain=scopedBlueprintFollowup(structuralReturn,mainScope,reselected,baseRevision,nextPoint,checked);
+   const changedScope=changedMain.artifact.teaching_repair_scope as TeachingRepairScope;
+   assert.equal(changedScope.groupPlayback?.mainPointId,nextPoint);
+   assert.equal(changedScope.priorSelection?.operationId,checked.operationId);
+   assert.equal(changedScope.priorSelection?.review.whole_film?.main_point_id,nextPoint);
+   assert.equal(changedScope.mainArbitration,undefined);
+   const frozen=interruption==='whole-film-after-save'?{...mainScope,requirements}:
+    interruption==='followup'?followup.artifact.teaching_repair_scope as TeachingRepairScope:{...rebound,requirements};
    const artifact={revision,teaching_main_point:{pointId:priorPoint,operationId:'retained-selection'}};
-   const publication:GroupPlaybackPublication={baseRevision,revision,repairEpoch:1,scopeDigest:digestValue(frozen),
+   const publication:BlueprintRepairPublication={baseRevision,revision,repairEpoch:1,scopeDigest:digestValue(frozen),
     outputDigest:digestValue(updated),analysis:updated.clipMentorAnalysis!,artifact};
    Object.assign(checkpoint,{stage:'blueprint',repairs:1,projectRevision:baseRevision,
-    completed:{analysis:{at:checkpoint.createdAt,artifact:{revision:baseRevision}}},
+    completed:{analysis:{at:checkpoint.createdAt,artifact:{revision:interruption==='followup'?revisionOf(doc):baseRevision}}},
     repairContext:{teaching_repair_scope:frozen},
-    ...(interruption==='before-save'?{}:{groupPlaybackPublication:publication})});
+    ...(interruption==='before-save'||pausedAfterAuthor?{}:{blueprintRepairPublication:publication})});
    await productionTaskStore.save(checkpoint);
-   if(interruption==='before-save'){
-    await advanceProductionTask(checkpoint,async(_task,ctx)=>{
-     await ctx.checkpointGroupPlayback!(publication);
+   if(interruption==='before-save'||pausedAfterAuthor){
+    await advanceProductionTask(checkpoint,async(active,ctx)=>{
+     if(pausedAfterAuthor){
+      await ctx.effect('model','author-0',async()=>null);
+      await requestBlueprintPause(active,requirements);
+     }
+     await ctx.checkpointBlueprintRepair!(publication);
+     if(pausedAfterAuthor)await ctx.effect('model','author-1',async()=>{throw Error('pause must prevent another author call');});
      throw Error('injected interruption before project save');
     });
     assert.equal((await loadOfflineStoredProject(id))?.revision,baseRevision);
@@ -226,11 +271,17 @@ import {copyReviewSubject} from '../../src/clipmentor/production-gate';
    const cold=await productionTaskStore.load(id,checkpoint.taskId);
    const noEffect:StageContext={signal:new AbortController().signal,effect:async()=>{throw Error('a provider would have been called');}};
    if(interruption==='unrelated-save'){
-    await assert.rejects(productionStageWorker(cold,noEffect),/production_group_playback_publication_unconfirmed/);
+    await assert.rejects(productionStageWorker(cold,noEffect),/production_blueprint_repair_publication_unconfirmed/);
     assert.deepEqual((await loadOfflineStoredProject(id))?.doc,earlier);
    }else{
     let continued=cold;
-    if(interruption==='after-save'){
+    if(pausedAfterAuthor){
+     assert.equal(cold.error,'Error: '+operatorBlueprintPause);
+     assert.deepEqual(cold.blueprintRepairPublication,publication);
+     continued.operatorPauseAcknowledged=(await pendingBlueprintPause(cold))!.id;
+     continued.status='queued';
+    }
+    if(alreadySaved){
      const {createProductionPanel}=await import('./production-panel');
      const launches:ProductionTask[]=[];
      const handle=createProductionPanel(next=>launches.push(next),()=>false);
@@ -246,7 +297,7 @@ import {copyReviewSubject} from '../../src/clipmentor/production-gate';
      try{
       const url=origin+'/?view=panel';
       const response=await (await priorFetch(url)).text();
-      assert.doesNotMatch(response,/groupPlaybackPublication|scopeDigest|internal_review/u);
+      assert.doesNotMatch(response,/blueprintRepairPublication|scopeDigest|internal_review/u);
       const view=JSON.parse(response).task;
       assert.equal(view.canContinueBlueprintReview,true);
       assert.equal(view.revision,baseRevision);
@@ -261,19 +312,20 @@ import {copyReviewSubject} from '../../src/clipmentor/production-gate';
      if(active.stage==='blueprint')return productionStageWorker(active,ctx);
      assert.equal(active.stage,'copy_review');
      assert.deepEqual(active.completed.blueprint?.artifact,artifact);
-     assert.equal(active.groupPlaybackPublication,undefined);
+     assert.equal(active.blueprintRepairPublication,undefined);
      return {artifact:{},pause:'fixture done'};
     });
     const finished=await productionTaskStore.load(id,checkpoint.taskId);
     assert.equal(finished.stage,'copy_review',interruption+': '+finished.error);
     assert.deepEqual(finished.completed.blueprint?.artifact,artifact);
-    assert(Object.values(finished.attempts).every(count=>count===0));
+    assert.equal(finished.attempts.model,pausedAfterAuthor?1:0);
+    assert(Object.entries(finished.attempts).every(([kind,count])=>kind==='model'||count===0));
     assert.equal((await loadOfflineStoredProject(id))?.revision,revision);
     assert.deepEqual((await loadOfflineStoredProject(id))?.doc,updated);
    }
   }
   await prepareProductionBlueprint(updated);
-  console.log('PASS group playback restart before and after the disk write; unrelated saved revision rejected');
+  console.log('PASS shared blueprint repair restart, paused ready candidate, same-group follow-up and unrelated revision refusal');
  }finally{
   globalThis.fetch=priorFetch;
   if(priorDirectory===undefined)delete process.env.OPENCHATCUT_DATA_DIR;

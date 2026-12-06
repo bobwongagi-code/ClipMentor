@@ -422,7 +422,7 @@ try{
  old.assets=[{id:'source',kind:'video',src:'/media/uploads/judy-fixture.mp4',name:'fixture',durationInFrames:2020,width:1080,height:1920,sourceContentHash:'a'.repeat(64)}];
  old.clipMentorAnalysis={schema_version:1,analysis_id:'revision-9-fixture',revision:9,import_origin:'isolated_fixture',
   audit:[],reviews:[],...structuredClone(fixture)} as unknown as ClipMentorAnalysis;
- const {assertTeachingRepairProgress,assertTeachingRepairScope,copyTeachingRepairScope,createTeachingRepairScope,mergeTeachingRepairBreakdown,
+ const {assertTeachingRepairProgress,assertTeachingRepairScope,copyTeachingRepairScope,createTeachingRepairScope,groupPlaybackRepairScope,mergeTeachingRepairBreakdown,
   pendingSelectionRepair,repairReflectionInput,selectionRepairSchema,selectionTeachingRepairScope,teachingSelectionReviewScope,unreviewedTeachingDependencies,upgradeTeachingRepairScope,writableTeachingUnits}=await import('./production-teaching-repair-scope');
  {
   const baseline=old.clipMentorAnalysis.source_breakdown!;
@@ -540,6 +540,60 @@ try{
    confirmedDecisionId:unit.unit_id,phases:[{stage:'explanation',source_range_seconds:[0,1],picture:'Fixture picture context'}],
   }))};
   const target=reviewTargetSource(source,scope);
+  {
+   const doc=structuredClone(old);
+   const breakdown=doc.clipMentorAnalysis!.source_breakdown!;
+   for(const point of breakdown.points){
+    point.teaching_basis={evidence_ids:breakdownPointEvidence(breakdown,point.point_id),selling_point:'实物展示',
+     method:'把要看的细节留在画面',connection:'观众看清使用方式',must_capture:'完整看到对象',
+     claim_limit:'只说原片所见',exemplar:'buyer-first',difference:'通过实拍辨认产品'};
+   }
+   const input={...task,input:{...task.input,panelDelivery:{editorialPolicy:'exemplar-v1' as const}}} as ProductionTask;
+   const reviewSource=(current:typeof doc)=>teachingBaselineSource(current,input,[]);
+   const source=reviewSource(doc);
+   const eligible=source.units.flatMap(unit=>unit.points.filter(point=>point.role==='primary'
+    &&unit.coverage.some(coverage=>coverage.point_id===point.point_id&&coverage.treatment==='explain'))
+    .map(point=>({unitId:unit.unit_id,point,evidence:source.evidence.find(item=>point.teaching_basis?.evidence_ids.includes(item.id))})))
+    .filter((option):option is typeof option&{evidence:NonNullable<typeof option.evidence>}=>!!option.evidence);
+   const first=eligible[0],second=eligible.find(option=>option.unitId!==first.unitId)!;
+   const decision=({point,evidence}:typeof first)=>({status:'ok' as const,main_point_id:point.point_id,
+    focus:'指出买家实际想看清的拍法',alternative:'原片还有另一个可用角度',reason:'现行画面能回答买家的一个具体问题',
+    evidence_id:evidence.id,source_quote:evidence.text,affected_unit_ids:[]});
+   const original=decision(first),proposal=decision(second),review={...report,affected_unit_ids:[],whole_film:original};
+   const local=createTeachingRepairScope(doc,'original','policy','copy_review',review,'independent-old',[],[
+    {unitId:second.unitId,reason:'重新安排本组证据'},
+   ],undefined,false,false);
+   for(const scoped of [local,groupPlaybackRepairScope(local,doc,original.main_point_id)]){
+    const target=reviewTargetSource(source,scoped);
+    const merged=mergeTargetReview({units:[],whole_film:proposal},source,target,scoped,0,false,doc);
+    assert.deepEqual(merged.whole_film,original);
+    assert.deepEqual(merged.whole_film_alternative,proposal,'the worker receives a separate film proposal to arbitrate');
+    const deferred={...scoped,review:{...scoped.review,whole_film_alternative:proposal}};
+    assert.deepEqual(mergeTargetReview({units:[]},source,target,deferred,0,false,doc).whole_film_alternative,proposal,
+     'a later group-only review cannot silently discard an outstanding film proposal');
+    const {source_quote:_quote,...referenceProposal}=proposal;
+    assert.deepEqual(mergeTargetReview({units:[],reference_protocol:'selection-v1',whole_film_alternative:referenceProposal},
+     source,target,scoped,0,false,doc).whole_film_alternative,proposal);
+    assert.throws(()=>mergeTargetReview({units:[],whole_film_alternative:{...proposal,evidence_id:'unregistered'}},
+     source,target,scoped,0,false,doc),/teaching_whole_film_review_invalid/u);
+   }
+   const mainRepair=groupPlaybackRepairScope(createTeachingRepairScope(doc,'original','policy','copy_review',review,'independent-old',[],[
+    {unitId:first.unitId,reason:'主讲图缺少必要开头'},
+   ],undefined,false,false),doc,original.main_point_id);
+   const changed=structuredClone(doc);
+   const current=changed.clipMentorAnalysis!.blueprint.find(unit=>unit.unit_id===first.unitId)! as {internal_review:Record<string,any>};
+   const plan=current.internal_review[current.internal_review.current_picture_plan];
+   const phase=plan.phases.find((phase:{mode:string})=>phase.mode==='original');
+   phase.source_range_seconds=[phase.source_range_seconds[0],phase.source_range_seconds[1]-0.1];
+   const refreshed=reviewSource(changed),target=reviewTargetSource(refreshed,mainRepair);
+   assert.throws(()=>mergeTargetReview({units:[]},refreshed,target,mainRepair,0,false,changed),/无法定位返修范围/u,
+    'the old film approval cannot certify a changed main picture even at the same point id');
+   const alternativeOnly=mergeTargetReview({units:[],whole_film:proposal},refreshed,target,mainRepair,0,false,changed);
+   assert.equal(alternativeOnly.whole_film,undefined,'an alternate is not an effective film approval');
+   assert.deepEqual(alternativeOnly.whole_film_alternative,proposal);
+   const sameMain={...original,reason:'重新看片后确认当前窗口承载了相同的主讲意图'};
+   assert.deepEqual(mergeTargetReview({units:[],whole_film:sameMain},refreshed,target,mainRepair,0,false,changed).whole_film,sameMain);
+  }
   {
    const panel=structuredClone(old);
    const breakdown=panel.clipMentorAnalysis!.source_breakdown!;

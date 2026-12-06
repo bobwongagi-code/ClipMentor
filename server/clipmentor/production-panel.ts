@@ -1,6 +1,6 @@
 import {adoptBlueprintDirection,readBlueprintDirectionBoard,visibleBlueprintDirections} from './production-blueprint-choices';
 import {editorGroupFingerprint,blueprintEditorLines,editedGroupAwaitingReview,editorWriteUnpublished,retainedEditorDisposition,replaceEditorLine,assertEditorLocks} from './production-editor-groups';
-import {createTeachingRepairScope,restoreGroupPlayback,type TeachingRepairScope} from './production-teaching-repair-scope';
+import {createTeachingRepairScope,restoreBlueprintRepair,type TeachingRepairScope} from './production-teaching-repair-scope';
 import {candidateTeachingReview,currentGroupReviewDisposition,groupProductionHold,usesGroupReviewDisposition} from './blueprint-review-board-disposition';
 import {publicEndingSpeechFor} from './blueprint-review-board-ending';
 import {blueprintTimingFindings,withPictureTiming,type TimingFinding} from './blueprint-picture-timing';
@@ -65,7 +65,7 @@ import {
   acceptsDraftBlueprintFeedback, queueDraftBlueprintFeedback,
   isPanelBlueprintDraft, panelAuthorCheckMatches,panelAuthorCheckPending,panelAuthorNeedsHumanReview,panelBlueprintRequirementsDigest,
   latestPanelProductionTask,productionReviewRequirements,productionTeachingBrief,saveProductionControl,sharedPreviewDeliveryHeld,
-  operatorBlueprintPause,pendingBlueprintPause,publishFinalBlueprintRequest,requestBlueprintPause,
+  operatorBlueprintPause,pendingBlueprintPause,pendingBlueprintRepairPublication,publishFinalBlueprintRequest,requestBlueprintPause,
   type ProductionTask,
 } from './production-task';
 
@@ -170,9 +170,11 @@ export function combinePanelBlueprintEndings(primary:import('../../src/editor/ty
 
 /** Fixed-project local frontend adapter, using the existing task ledger and worker. */
 export function createProductionPanel(launch:(task:ProductionTask)=>void, active:(id:string,projectId:string)=>boolean, controls = new Set<string>(), renderExcerpt=renderTeachingExcerpt, reserveSlot: (projectId:string)=>()=>void = ()=>()=>{}, deferred: (taskId:string)=>boolean = ()=>false, readMetrics=readOpeningMetrics) {
-  const canContinueGroupPlayback=(task:ProductionTask,saved:Awaited<ReturnType<typeof loadOfflineStoredProject>>,policy?:HandoffPolicy|null)=>
-    !!task.groupPlaybackPublication&&!!saved&&isPanelBlueprintDraft(task)&&['blocked','running','queued'].includes(task.status)
-    &&Date.now()<productionWorkDeadline(task)&&!!restoreGroupPlayback(task,task.groupPlaybackPublication,saved.doc,saved.revision,panelBlueprintRequirementsDigest(policy));
+  const canContinueBlueprintRepair=(task:ProductionTask,saved:Awaited<ReturnType<typeof loadOfflineStoredProject>>,policy?:HandoffPolicy|null)=>{
+    const publication=pendingBlueprintRepairPublication(task);
+    return !!publication&&!!saved&&isPanelBlueprintDraft(task)&&['blocked','running','queued'].includes(task.status)
+      &&Date.now()<productionWorkDeadline(task)&&!!restoreBlueprintRepair(task,publication,saved.doc,saved.revision,panelBlueprintRequirementsDigest(policy));
+  };
   const launchQueuedOutputs=(children:ProductionTask[],origin:string)=>{
     for(const child of children)if(child.status==='queued'&&!active(child.taskId,child.projectId)){
       child.input.author.origin=origin;child.input.reviewer.origin=origin;
@@ -737,9 +739,9 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
         :canResumeUndispatchedAnalysis(task)||canResumeSavedAnalysis(task)||failedInitialBreakdownWrite(task));
       const draft=task&&!running&&['blocked','awaiting_blueprint'].includes(task.status)&&['blueprint','copy_review'].includes(task.stage)
         ?await loadOfflineStoredProject(projectId):null;
-      const playbackSnapshot=task?.groupPlaybackPublication&&!running&&!queued
+      const repairSnapshot=task&&pendingBlueprintRepairPublication(task)&&!running&&!queued
         ?draft??await loadOfflineStoredProject(projectId):null;
-      const playbackReady=!!task&&canContinueGroupPlayback(task,playbackSnapshot,policy);
+      const repairReady=!!task&&canContinueBlueprintRepair(task,repairSnapshot,policy);
       const selectionScope=task&&panelSelectionReviewScope(task,panelBlueprintRequirementsDigest(policy));
       const selectionSnapshot=selectionScope&&(draft??analysisSnapshot??await loadOfflineStoredProject(projectId));
       const selectionReview=selectionScope&&selectionSnapshot?panelSelectionReviewSummary(selectionScope,selectionSnapshot):undefined;
@@ -912,14 +914,14 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
           &&(running||queued)&&!operatorPause?{canPauseBlueprint:true}:{}),
         ...(operatorPause?{blueprintPause:running||queued?'stopping':'saved',
           canResumeBlueprint:!running&&!queued
-           &&(playbackReady||task.status==='awaiting_blueprint'||task.status==='blocked'&&task.error===`Error: ${operatorBlueprintPause}`)
-           &&(!task.groupPlaybackPublication||playbackReady)
+           &&(repairReady||task.status==='awaiting_blueprint'||task.status==='blocked'&&task.error===`Error: ${operatorBlueprintPause}`)
+           &&(!pendingBlueprintRepairPublication(task)||repairReady)
            &&operatorPause.requirements===panelBlueprintRequirementsDigest(policy)&&Date.now()<productionWorkDeadline(task)}:{}),
         ...(canContinueAnalysis?{canContinueAnalysis:true}:{}),
         ...(selectionReview?{selectionReview:running||queued?{wholeFilmPassed:selectionReview.wholeFilmPassed,
           groups:selectionReview.groups.map(group=>group.passed?group:{position:group.position,passed:false,decision:'',takeaway:''})}:selectionReview}:{}),
         ...(blueprintChoice?{blueprintChoice}:choicePending&&!operatorPause?{blueprintMessage:blueprintNotices.directionsUnavailable}:{}),
-        ...(!operatorPause&&!choicePending&&!running&&!queued&&(playbackReady||canResumeFirstGlanceReview(task))?{canContinueBlueprintReview:true}:{}),
+        ...(!operatorPause&&!choicePending&&!running&&!queued&&(repairReady||canResumeFirstGlanceReview(task))?{canContinueBlueprintReview:true}:{}),
         hasBlueprintFeedback:!!task.blueprintFeedback,
         ...(dualBlueprint&&draft&&delivery?.creatorReference
           &&draft.doc.clipMentorAnalysis?.source.sourceContentHash===delivery.creatorReference.originalSha256
@@ -1045,13 +1047,13 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
           const marker=paused;
           const policyKey=handoffKey(projectId),policyEntry=await getStoredEntry(policyKey);
           const currentPolicy=await readRequirements();
-          const playbackReady=canContinueGroupPlayback(existing,saved,currentPolicy);
+          const repairReady=canContinueBlueprintRepair(existing,saved,currentPolicy);
           if(!marker||body.taskId!==existing.taskId||body.sequence!==existing.sequence||deferred(existing.taskId)
             ||marker.requirements!==panelBlueprintRequirementsDigest(currentPolicy)
             ||(policyEntry.found&&digestValue(policyEntry.value)!==digestValue(currentPolicy))
-            ||!playbackReady&&existing.status!=='awaiting_blueprint'&&!(existing.status==='blocked'&&existing.error===`Error: ${operatorBlueprintPause}`)
+            ||!repairReady&&existing.status!=='awaiting_blueprint'&&!(existing.status==='blocked'&&existing.error===`Error: ${operatorBlueprintPause}`)
             ||Date.now()>=productionWorkDeadline(existing)||isProjectConnected(projectId)
-            ||(existing.groupPlaybackPublication?!playbackReady:existing.projectRevision!==undefined&&saved.revision!==existing.projectRevision)
+            ||(pendingBlueprintRepairPublication(existing)?!repairReady:existing.projectRevision!==undefined&&saved.revision!==existing.projectRevision)
             ||!registeredAssets(saved.doc.assets)?.find(asset=>asset.id===existing.input.sourceAssetId))
             throw new PanelReviewIssue('binding',reviewMessages.refreshBoard);
           const materials=registeredAssets(saved.doc.assets);
@@ -1072,19 +1074,19 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
             send({reason:'review_board_changed'});return;
           }
           const policyKey=handoffKey(projectId),policyEntry=await getStoredEntry(policyKey),currentPolicy=await readRequirements();
-          const playbackReady=canContinueGroupPlayback(existing,saved,currentPolicy);
-          if(existing.groupPlaybackPublication?(!playbackReady||policyEntry.found&&digestValue(policyEntry.value)!==digestValue(currentPolicy))
+          const repairReady=canContinueBlueprintRepair(existing,saved,currentPolicy);
+          if(pendingBlueprintRepairPublication(existing)?(!repairReady||policyEntry.found&&digestValue(policyEntry.value)!==digestValue(currentPolicy))
             :!canResumeFirstGlanceReview(existing)||saved.revision!==existing.projectRevision)
             throw new Error('当前蓝图检查无法接续');
           releaseSlot=reserveSlot(projectId);
           if(isProjectConnected(projectId))throw new Error('请先关闭该工程的 OpenChatCut 编辑器');
           const next=structuredClone(existing);
-          if(!playbackReady&&!await resumeFirstGlanceReview(next))throw new Error('蓝图检查回执无法核实');
+          if(!repairReady&&!await resumeFirstGlanceReview(next))throw new Error('蓝图检查回执无法核实');
           if(Date.now()>=productionWorkDeadline(existing))throw new Error('当前蓝图检查无法接续');
           next.input.author.origin=origin;next.input.reviewer.origin=origin;
           next.status='queued';
           delete next.error;
-          const guards=playbackReady?[{key:policyKey,digest:policyEntry.found?digestValue(policyEntry.value):null}]:undefined;
+          const guards=repairReady?[{key:policyKey,digest:policyEntry.found?digestValue(policyEntry.value):null}]:undefined;
           await saveProductionControl(existing,next,productionTaskStore,guards,saved.doc,existing.sequence);
           launch(next);
         } else if (body.action === 'continue_analysis' && existing.teachingAnalysisPublication) {

@@ -94,7 +94,7 @@ export interface TeachingAnalysisPublication {
  baseRevision:string;revision:string;repairEpoch:number;inputDigest:string;outputDigest:string;artifact:Record<string,unknown>;
  analysis:NonNullable<ProjectDoc['clipMentorAnalysis']>;
 }
-export interface GroupPlaybackPublication {
+export interface BlueprintRepairPublication {
  baseRevision:string;revision:string;repairEpoch:number;scopeDigest:string;outputDigest:string;artifact:Record<string,unknown>;
  analysis:NonNullable<ProjectDoc['clipMentorAnalysis']>;
 }
@@ -156,7 +156,12 @@ export interface ProductionTask {
  approvedSourceReadRecovered?:true;
  editPublication?:EditPublication;
  teachingAnalysisPublication?:TeachingAnalysisPublication;
- groupPlaybackPublication?:GroupPlaybackPublication;
+ blueprintRepairPublication?:BlueprintRepairPublication;
+ /** Read checkpoints published before both repair modes used the same journal. */
+ groupPlaybackPublication?:BlueprintRepairPublication;
+}
+export function pendingBlueprintRepairPublication(task:ProductionTask){
+ return task.blueprintRepairPublication??task.groupPlaybackPublication;
 }
 export interface TaskStore {save(task:ProductionTask,entryPreconditions?:EntryPreconditions):Promise<void>;load(projectId:string,id:string):Promise<ProductionTask>}
 
@@ -262,7 +267,10 @@ function clearProductionStagesFrom(task:ProductionTask,stage:ProductionStage){
  for(const invalidated of PRODUCTION_STAGES.slice(PRODUCTION_STAGES.indexOf(stage)))delete task.completed[invalidated];
  if(PRODUCTION_STAGES.indexOf(stage)<=PRODUCTION_STAGES.indexOf('edit'))delete task.editPublication;
  if(stage==='analysis')delete task.teachingAnalysisPublication;
- if(stage==='analysis'||stage==='blueprint')delete task.groupPlaybackPublication;
+ if(stage==='analysis'||stage==='blueprint'){
+  delete task.blueprintRepairPublication;
+  delete task.groupPlaybackPublication;
+ }
 }
 
 export function invalidateReconciledProductionStages(task:ProductionTask,before:Pick<ProductionTask,'stage'|'repairs'>){
@@ -658,7 +666,7 @@ export interface StageContext {
  hasEffect?(kind:EffectKind,key:string):boolean;
  checkpointEditPublication?(publication:EditPublication):Promise<void>;
  checkpointTeachingAnalysis?(publication:TeachingAnalysisPublication):Promise<void>;
- checkpointGroupPlayback?(publication:GroupPlaybackPublication):Promise<void>;
+ checkpointBlueprintRepair?(publication:BlueprintRepairPublication):Promise<void>;
  checkpointTeachingWriteFailure?(failures:TeachingWriteFailures):Promise<void>;
 }
 export interface StageResult {artifact:Record<string,unknown>;repair?:'analysis'|'blueprint'|'edit'|'copy_review';pause?:string;awaitBlueprintFeedback?:true}
@@ -764,13 +772,13 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
    throw Error('production_teaching_analysis_publication_binding_mismatch');
   task.teachingAnalysisPublication=structuredClone(publication);await publishStage();
  },
- async checkpointGroupPlayback(publication){
+ async checkpointBlueprintRepair(publication){
   if(task.stage!=='blueprint'||!isPanelBlueprintDraft(task)||publication.repairEpoch!==task.repairs
    ||publication.baseRevision!==task.projectRevision||!task.repairContext?.teaching_repair_scope
    ||publication.scopeDigest!==digestValue(task.repairContext.teaching_repair_scope))
-   throw Error('production_group_playback_publication_binding_mismatch');
-  await checkPause();
-  task.groupPlaybackPublication=structuredClone(publication);await publishStage();
+   throw Error('production_blueprint_repair_publication_binding_mismatch');
+  // A validated candidate belongs to this epoch even if a pause arrived during its write.
+  task.blueprintRepairPublication=structuredClone(publication);await publishStage();
  },
  hasEffect:(kind,name)=>task.effects[effectKey(name)]?.kind===budgetKind(kind),async effect<T>(kind:EffectKind,name:string,work:(operationId:string)=>Promise<T>,recover?:(operationId:string)=>Promise<T>,submission?:unknown){
   check();await checkPause();await published();check();const id=effectKey(name);
@@ -915,7 +923,7 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
      pauseGuard=[{key,digest:entry.found?digestValue(entry.value):null}];
     }
     if(selectionRestructure)task.repairContext=productionRepairContext(task.repairContext,result.artifact);
-    if(playbackReplan)clearNarrationRepair(task.repairContext);
+    if(selectionRestructure)clearNarrationRepair(task.repairContext);
     task.repairs++;task.stage=result.repair;index=PRODUCTION_STAGES.indexOf(result.repair);
     clearProductionStagesFrom(task,result.repair);
     try{await publishStage(pauseGuard);}
@@ -994,7 +1002,10 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
    }
    task.completed[task.stage]={at:now(),artifact:result.artifact};
    if(task.stage==='edit')delete task.editPublication;
-   if(task.stage==='blueprint')delete task.groupPlaybackPublication;
+   if(task.stage==='blueprint'){
+    delete task.blueprintRepairPublication;
+    delete task.groupPlaybackPublication;
+   }
    if(task.stage==='analysis'){
     delete task.teachingAnalysisPublication;
     clearNarrationRepair(task.repairContext);
