@@ -47,6 +47,7 @@ import {checkCopyProduction,copyTeachingPacketFromDoc,copyReviewSubject} from '.
 import {reviewMessages} from '../../shared/clipmentor-review-feedback';
 import {handoffDigest,openingComparisonCriterion,visualDoneCriteria} from '../../shared/clipmentor-handoff';
 import {confirmedOpeningResultsMatch,deliveryPictureBindings,newContactNarrationPurpose} from '../../src/clipmentor/delivery-sections';
+import {openingSpokenMetrics} from '../../src/clipmentor/opening-spoken-metrics';
 import {deliverySectionsFromDoc,openingMaxLineCharacters,openingPerformanceHeadlines} from '../../src/clipmentor/delivery-bindings';
 import {currentPicturePhases,picturePhaseIssueCode,picturePhaseLineIds} from '../../src/clipmentor/blueprint-picture-notices';
 import {copyPreparationReady,checkSourceBreakdown,isSourceBreakdown,prepareSourceBreakdownWrite,visualOnlyTeachingUnit} from '../../src/clipmentor/source-breakdown';
@@ -1849,7 +1850,8 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
    generatedPartnerPicture=panelPartnerPicture(current,panelScope,await currentCreatorDocument(current));
   }
   const firstCopy=writingFirstCopy&&!finishPartner?firstCopyAuthor(editor.getDoc,requiredViews,inheritedEndings,
-   scopedAuthorEvidence,usesListenerBrief(task)?task:undefined,requiresTeachingLine(task.input),selectedMainPoint,writeDelivery):undefined;
+   scopedAuthorEvidence,usesListenerBrief(task)?task:undefined,requiresTeachingLine(task.input),selectedMainPoint,writeDelivery,
+   openingComparison?.results&&openingSpokenMetrics(openingComparison.results)):undefined;
   let storyboardMenu=panelDraft&&task.stage==='blueprint'&&(!repairScope||writingFirstCopy)&&writeDelivery&&!editTargets&&!pictureOnlyRepair
    &&panelScope?.audience!=='new_contact'&&!await currentCreatorDocument(editor.getDoc())
    ?storyboardRowMenu(editor.getDoc()):undefined;
@@ -2370,6 +2372,7 @@ export async function productionAuthorTaskData(task:ProductionTask,doc:ProjectDo
  const frozenTopics=['analysis','blueprint'].includes(task.stage)?frozenTeachingTopics(doc,task):undefined;
  const doneCriteria=productionAuthorCriteria(task,policy,doc);
  const openingResults=productionOpeningComparison(task,policy,doc)?.results;
+ const openingSpeech=openingResults&&openingSpokenMetrics(openingResults);
  const creatorRubric=usesCreatorRubric(task.input);
  const phaseOwnedRevisits=task.input.blueprintGeneration?.revisitPolicy==='picture-phases-v1';
  const baseline=doc.clipMentorAnalysis?.source_breakdown;
@@ -2517,12 +2520,14 @@ export async function productionAuthorTaskData(task:ProductionTask,doc:ProjectDo
    ...(!listenerBrief?{teachingExemplars:(usesThreeTeachingLayers(task.input.blueprintGeneration?.spokenReview)?'按三问分析。选题明确要比较同类时，才登记 teaching_basis.category_comparison，绑定实际可见证据，缺参照时写明待核。每组选一个达人可复用、能帮助观众理解商品的决定。':'')+(spokenRule==='three-layers-v5'?'用法示范的 teaching_question 登记达人怎样让自己的观众学会一个能跟做的用法；拍摄和剪排是支持它的手段。其他组按原片的认品、比较或判断问题登记。':'每个 source_breakdown.points 的 teaching_question 说明为什么这个拍法帮助买家判断。')+'teaching_basis={selling_point,evidence_ids,method,connection,must_capture,claim_limit,exemplar,difference}；证据来自本点关联的原话候选或可见动作，范例资料只供思考。exemplar 登记本片证据适用的 principle ID，difference 说明本片成立条件与范例的差异，或说明为何本片不宜套用范例做法。清楚的听写候选可以支持原话转述，但注明未听审。纯画面例外须在 coverage.reason 说明为什么成立。',
    exemplarApplication:task.stage==='analysis'
     ?'在现有 difference 里写明借用的推理、本片的原片依据和它改变的具体教学取舍。无法迁移时交代本片缺少的成立条件。'
-    :'逐主讲点回读已保存的 connection 和 difference。实际马来语口播须教出改变的拍摄决定及其作用；借用范例的推理时，用本片证据来讲。同组 S1 只从现行口播引出这个决定。纯画面教学沿用它的专用承载检查。'}:{}),
-   ...(openingResults?{openingResultsInstruction:
-    `马来语口播及同文字幕按同款前提、成绩提问、一次邀请的顺序。成绩用 ${openingResults.views} tontonan、${openingResults.units} unit terjual、Revenue ${openingResults.revenue}。不上创作者人数前提。收入不写佣金或商品 GMV。`,
-    ...(task.input.panelDelivery?.blueprintQuality==='v1'?{openingPerformanceHeadline:openingPerformanceHeadlines(openingResults),
-     openingPerformanceCardRule:'成绩截图阶段用 openingPerformanceHeadline 的三行作为 layout.headline，三项各占一行。'}:{})}:{})
+    :'逐主讲点回读已保存的 connection 和 difference。实际马来语口播须教出改变的拍摄决定及其作用；借用范例的推理时，用本片证据来讲。同组 S1 只从现行口播引出这个决定。纯画面教学沿用它的专用承载检查。'}:{})
   }:{}),
+  ...(openingResults&&['analysis','blueprint'].includes(task.stage)?{openingResultsInstruction:
+    '马来语口播及同文字幕按同款前提、成绩提问、一次邀请的顺序。成绩用 '+
+    (openingSpeech?Object.values(openingSpeech).join('、'):openingPerformanceHeadlines(openingResults).join('、'))+
+    '。不上创作者人数前提。收入不写佣金或商品 GMV。',
+    ...(task.input.panelDelivery?.blueprintQuality==='v1'?{openingPerformanceHeadline:openingPerformanceHeadlines(openingResults),
+     openingPerformanceCardRule:'成绩截图阶段用 openingPerformanceHeadline 的三行作为 layout.headline，三项各占一行。'}:{})}:{}),
   ...(task.stage==='blueprint'&&task.input.panelDelivery?{deliveryRequirements:{
    ...(!task.feedbackUsed?{confirmedEndingSpeech:inheritedEndingWords(doc,task.input)}:{}),
    ...deliveryBindings,

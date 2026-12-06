@@ -22,6 +22,7 @@ import {teachingCaptionLines} from './production-teaching-edits';
 import {blueprintSourceSample} from './blueprint-review-board';
 import {contextReviewFrame, matchesRequiredReviewView, movingWindowFrameBounds, reviewFrameLabelConflicts} from './blueprint-review-board-human-context';
 import type {SourceReviewView} from '../../shared/clipmentor-handoff';
+import { containsOpeningMetric, openingSpokenMetrics } from '../../src/clipmentor/opening-spoken-metrics';
 
 const tool = 'revise_clipmentor_analysis';
 const copy = 'set_copy_candidate';
@@ -570,7 +571,9 @@ export function materializeVisualOnlyCopy(doc:ProjectDoc,writable?:readonly stri
   return {...doc,clipMentorAnalysis:{...draft,blueprint,source_breakdown,revision:analysis.revision+1}};
 }
 
-export function firstCopyAuthor(getDoc: () => ProjectDoc, required?:RequiredViews, endings:ConfirmedEndings={}, scopedWindowEvidence=false, lessonTask?:Pick<ProductionTask,'input'>,requireTeachingLine=!!lessonTask&&requiresTeachingLine(lessonTask.input),mainPoint?:string, writeDelivery=true) {
+export function firstCopyAuthor(getDoc: () => ProjectDoc, required?:RequiredViews, endings:ConfirmedEndings={}, scopedWindowEvidence=false,
+  lessonTask?:Pick<ProductionTask,'input'>, requireTeachingLine=!!lessonTask&&requiresTeachingLine(lessonTask.input),
+  mainPoint?:string, writeDelivery=true, openingMetrics?: ReturnType<typeof openingSpokenMetrics>) {
   const readView = () => spokenTeachingView(getDoc(),lessonTask);
   const view=readView(), doc=view.doc;
   const groups = structuredClone(groupChoices(view,required));
@@ -660,7 +663,8 @@ export function firstCopyAuthor(getDoc: () => ProjectDoc, required?:RequiredView
           return failure(args, groups[index].unit.unit_id, 'first_copy_choices_changed', '本组使用的原片、证据或窗口已更新，请从现行分析重新取得写稿选项。');
         }
       }
-      const resolved=resolveFirstCopy(live,current,groupId(args),applyEndingWords(args,endings,true),id,actor,voice,references,limits,requireTeachingLine);
+      const resolved=resolveFirstCopy(live,current,groupId(args),applyEndingWords(args,endings,true),
+        id,actor,voice,references,limits,requireTeachingLine,openingMetrics);
       if(args.action===copy&&mainPoint&&choices[index]?.spokenRole==='main'&&!resolved.failure&&requireTeachingLine){
         const record=resolved.args.record as {lines:Array<{id:string;point_ids:string[]}>;plan:{creator_conclusion_line_id?:string}};
         const conclusion=record.lines.find(line=>line.id===record.plan.creator_conclusion_line_id);
@@ -725,7 +729,8 @@ function listsDemonstrationLabels(sentence: string, views: readonly SourceReview
 }
 
 function resolveFirstCopy(doc: ProjectDoc, groups: ReturnType<typeof groupChoices>, unitId: string | undefined, args: Row, id: string, actor: Row,
-  voice?: {provider: string; voiceId: string}, resolve?: References, limits?:ConfirmedCopyLimit[], requireTeachingLine=false): ReturnType<References> {
+  voice?: {provider: string; voiceId: string}, resolve?: References, limits?:ConfirmedCopyLimit[], requireTeachingLine=false,
+  openingMetrics?: ReturnType<typeof openingSpokenMetrics>): ReturnType<References> {
   const fail = (code: string, error: string, fields?: string[], allowed?: string[]) => failure(args, unitId, code, error, fields, allowed);
   if (laterWrites.includes(String(args.action))) return fail('first_copy_action', '首轮请用 set_copy_candidate 保存本组口播和画面安排。');
   if (args.action !== copy) return resolve?.(tool, args, id) ?? {args};
@@ -922,7 +927,14 @@ function resolveFirstCopy(doc: ProjectDoc, groups: ReturnType<typeof groupChoice
       for (const item of draft.delivery_sections) {
         if (seen.has(item.section_id)) throw Error('同一交付段请只提交一次。');
         seen.add(item.section_id);
-        updated.set(item.section_id, deliveryPlan(doc, item, groups[0].windows, voice));
+        const section = deliveryPlan(doc, item, groups[0].windows, voice);
+        if (item.section_id === 'opening' && openingMetrics) {
+          const phrases = Object.values(openingMetrics);
+          const { narration_ms, caption_lines } = section.line;
+          if (![narration_ms, caption_lines.join(' ')].every(line => phrases.every(phrase => containsOpeningMetric(line, phrase))))
+            throw Error('片头口播和同文字幕用已确认的完整读法：' + phrases.join('、') + '。');
+        }
+        updated.set(item.section_id, section);
       }
       sections = [...updated.values()];
     } catch (error) {

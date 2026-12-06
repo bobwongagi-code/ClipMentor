@@ -5,6 +5,7 @@ import {firstCopyAuthor,firstCopyFrameSchema,firstCopyPreviewFrames,firstCopySch
 import type {ProjectDoc} from '../../src/editor/types';
 import type {AnalysisEvidence} from '../../src/clipmentor/analysis';
 import {groupedPlaybackRelations,type SourceBreakdown} from '../../src/clipmentor/source-breakdown';
+import {openingSpokenMetrics} from '../../src/clipmentor/opening-spoken-metrics';
 
 const hash='a'.repeat(64);
 const evidence=(id:string,range:[number,number],extra:Partial<AnalysisEvidence>={}):AnalysisEvidence=>({
@@ -81,8 +82,10 @@ forwardAnalysis.source_breakdown!.segments[0].visible_evidence_ids=['failed'];
 assert.equal(firstCopyAuthor(()=>forwardDoc,undefined,{},true).choices[0].after_original_choices?.length,0);
 // An explanation may follow any original, or another explanation. A sampled
 // instant is usable only if it is inside the half-open segment being played.
-const forwardAuthor = (originals:[number,number][], ids:string[], segmentEnd=10, splitEvidence=false, requireConclusion=false, frozenDelivery?:object[]) => {
+const forwardAuthor = (originals:[number,number][], ids:string[], segmentEnd=10, splitEvidence=false,
+  requireConclusion=false, frozenDelivery?:object[], openingMetrics?: ReturnType<typeof openingSpokenMetrics>) => {
   const project=structuredClone(forwardDoc);
+  if (openingMetrics) project.assets.push({id:'sales',kind:'image',src:'/media/uploads/sales.jpg',sourceContentHash:hash,name:'Sales'});
   const analysis=project.clipMentorAnalysis!;
   analysis.blueprint=[{unit_id:'group',point_ids:['name'],intent_zh:'同框示范',line_guidance:'对应句子'}];
   if(frozenDelivery)Object.assign(analysis.blueprint[0],{internal_review:{current_picture_plan:'saved',saved:{delivery_sections:frozenDelivery}}});
@@ -97,8 +100,36 @@ const forwardAuthor = (originals:[number,number][], ids:string[], segmentEnd=10,
     b.units[0].explanation_segment_ids.push('later');
     b.points[0].segment_ids.push('later');
   }
-  return firstCopyAuthor(()=>project,undefined,{},true,undefined,requireConclusion,undefined,!frozenDelivery);
+  return firstCopyAuthor(()=>project,undefined,{},true,undefined,requireConclusion,undefined,!frozenDelivery,openingMetrics);
 };
+
+{
+  const metrics=openingSpokenMetrics({views:'2.6m',units:'4.87k',revenue:'RM71.18k'});
+  assert.deepEqual(metrics,{views:'dua perpuluhan enam juta tontonan',units:'empat ribu lapan ratus tujuh puluh unit terjual',
+    revenue:'hasil jualan tujuh puluh satu ribu seratus lapan puluh ringgit'});
+  const writer=forwardAuthor([[0,0.5]],['frame-1','frame-8'],10,false,false,undefined,metrics);
+  const short='Buat video untuk produk sama, macam mana dapat 2.6m tontonan, 4.87k unit terjual dan Revenue RM71.18k? Jom tengok.';
+  const spoken='Buat video untuk produk sama, macam mana dapat '+metrics.views+', '+metrics.units+' dan '+metrics.revenue+'? Jom tengok.';
+  const submit=(narration_ms:string,caption_lines?:string[])=>writer.resolve({action:'set_copy_candidate',group:1,record:{
+    line_guidance:'保持同框',lines:[{narration_ms:'Tunjuk kedua-duanya.',zh:'同时展示两者。',point_choices:[1]}],
+    phases:[{window_choice:writer.choices[0].after_original_choices![0],sentence:1,picture:'讲解'}],
+    delivery_sections:[{section_id:'opening',line:{narration_ms,meaning_zh:'展示成绩',caption_lines},
+      evidence_ids:[1],picture:{asset_id:1,description:'成绩图'}}],
+  }},'opening',{}, {provider:'minimax',voiceId:'fixture'},(_tool,args)=>({args:{...args,record:{
+    ...args.record as object,
+    delivery_sections:(args.record as {delivery_sections:Array<{picture:object}>}).delivery_sections.map(section=>({
+      ...section,picture:{...section.picture,asset_id:'sales'},evidence_ids:['sales-evidence'],
+    })),
+  }}}));
+  assert.equal(submit(short).failure?.code,'first_copy_delivery');
+  assert.equal(submit(spoken,[short]).failure?.code,'first_copy_delivery');
+  assert.equal(submit(spoken.replace('seratus lapan puluh','seratus lapan')).failure?.code,'first_copy_delivery');
+  const result=submit(spoken);
+  assert(!result.failure,JSON.stringify(result.failure));
+  const plan=(result.args.record as {plan:{delivery_sections:Array<{line:{narration_ms:string;caption_lines:string[]}}>}}).plan;
+  assert.equal(plan.delivery_sections[0].line.narration_ms,spoken);
+  assert.equal(plan.delivery_sections[0].line.caption_lines.join(' '),spoken);
+}
 for (const {originals,split} of [
   {originals:[[0,0.5],[5,6]],split:false}, {originals:[[0,0.5]],split:false}, {originals:[[0,0.5]],split:true},
 ] as {originals:[number,number][];split:boolean}[]) {

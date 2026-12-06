@@ -6,6 +6,7 @@ import { flexCropRect, PREVIEW_CROP_MIN_SPAN } from '../editor/flexCrop';
 import { isBackgroundFillActive } from '../editor/backgroundFill';
 import { timelineTrackIds } from '../editor/timelineTypes';
 import type { OpeningComparisonCriterion } from '../../shared/clipmentor-handoff';
+import { containsOpeningMetric, openingSpokenMetrics } from './opening-spoken-metrics';
 type Row=Record<string,unknown>;
 const row=(v:unknown):v is Row=>!!v&&typeof v==='object'&&!Array.isArray(v);
 const text=(v:unknown):v is string=>typeof v==='string'&&!!v.trim();
@@ -17,14 +18,12 @@ function openingNumberForms(value:string){
  return word?[value,value.slice(0,-1)+' '+word]:[value];
 }
 function openingMetricsMatch(line:string,results:NonNullable<OpeningComparisonCriterion['results']>){
- const includes=(line:string,value:string)=>{
-  const literal=value.replace(/[.*+?^${}()|[\]\\]/g,'\\$&').replace(/\s+/g,'\\s+');
-  return new RegExp('(?:^|[^\\p{L}\\p{N}.,])'+literal+'(?![\\p{L}\\p{N}]|[.,]\\p{N})','iu').test(line);
- };
+ const spoken=openingSpokenMetrics(results);
  const views=openingNumberForms(results.views).flatMap(value=>[`${value} tontonan`,`tontonan ${value}`,`ditonton ${value} kali`]);
  const units=openingNumberForms(results.units).flatMap(value=>[`${value} unit terjual`,`${value} unit dijual`,`terjual ${value} unit`,`jualan ${value} unit`]);
  const revenue=openingNumberForms(results.revenue).map(value=>'Revenue '+value);
- return [views,units,revenue].every(metric=>metric.some(form=>includes(line,form)));
+ if(spoken){views.push(spoken.views);units.push(spoken.units);revenue.push(spoken.revenue);}
+ return [views,units,revenue].every(metric=>metric.some(form=>containsOpeningMetric(line,form)));
 }
 export function confirmedOpeningResultsMatch(section:DeliverySection,results:NonNullable<OpeningComparisonCriterion['results']>){
  return [section.line.narration_ms,section.line.caption_lines.join(' ')].every(line=>openingMetricsMatch(line,results));

@@ -3368,6 +3368,12 @@ try{
  const captionMismatch=hook(natural);
  captionMismatch.line.caption_lines=[natural.replace('8.59 ribu','8.59 juta')];
  assert.equal(confirmedOpeningResultsMatch(captionMismatch,greenResults),false);
+ const cottonResults={views:'2.6m',units:'4.87k',revenue:'RM71.18k'};
+ const cottonQuestion='Macam mana dapat dua perpuluhan enam juta tontonan, empat ribu lapan ratus tujuh puluh unit terjual dan hasil jualan tujuh puluh satu ribu seratus lapan puluh ringgit?';
+ const spokenCotton=hook(premise+'. '+cottonQuestion+' Jom tengok caranya.');
+ const spokenReceipt={...reviewRow,opening_comparison:{...reviewRow.opening_comparison,outcome_question_quote:cottonQuestion}};
+ assert.equal(deliveryReview([spokenCotton],[spokenReceipt],{...fixed,results:cottonResults}).verdict,'pass');
+ assert.equal(confirmedOpeningResultsMatch(hook(cottonQuestion.replace('seratus lapan puluh','seratus lapan')),cottonResults),false);
  const cta={...opening,section_id:'new_contact',kind:'creator_invitation',picture:{asset_id:'cta',
   layout:{kind:'recruitment_card',poster:{asset_id:'cta',src:'/media/uploads/cta.png',sha256:'a'.repeat(64)}}}} as DeliverySection;
  const ctaResult={...reviewRow,section_id:'new_contact',ending_picture:{asset_id:'cta',view:'planned_composition',both_visible:'yes',observation:'The original poster shows both the palette and commission.'}};
