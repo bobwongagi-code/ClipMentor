@@ -339,3 +339,9 @@ export function teachingPointGaps(source:BaselineSource,doc:ProjectDoc){
   ?['本任务确认了 '+source.reviewGroupCount+' 组教学，现有 '+source.units.length+' 组，请回到选题检查取舍。']:[];
  return [...points,...missing,...wrongHook,...incompleteBriefs,...groupCountIssue,...declaredClosingIssues(source)];
 }
+
+export function writingSelectionDigest(doc:ProjectDoc,creatorQuality:boolean){
+ const selection=qualifiedTeachingDigest(doc);
+ const baseline=doc.clipMentorAnalysis?.source_breakdown;
+ return creatorQuality?digestValue({selection,film:baseline?.creator_quality,groups:baseline?.units.map(unit=>unit.teaching_selection?.creator_quality)}):selection;
+}
