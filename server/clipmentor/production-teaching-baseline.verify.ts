@@ -694,6 +694,14 @@ try{
   const mergedHeld=mergeTargetReview(localPass,currentLayers,localSource,heldScope,0);
   assert.deepEqual(mergedHeld.confirmed_teaching_checks,[heldDecision]);
   assert.deepEqual(mergedHeld.whole_film,heldReport.whole_film,'a local pass cannot clear an unreviewed group’s whole-film uncertainty');
+  const heldRejection=structuredClone(heldScope);
+  heldRejection.review.whole_film!.status='fix';
+  const localWithReminder={units:[],whole_film:{status:'fix',affected_unit_ids:[]},affected_unit_ids:['U-01','U-02']};
+  const mergedReminder=mergeTargetReview(localWithReminder,currentLayers,localSource,heldRejection,0);
+  assert.deepEqual(mergedReminder.whole_film,heldRejection.review.whole_film,'keep the original film rejection outside this review');
+  assert.deepEqual(mergedReminder.affected_unit_ids,['U-02'],'an old film issue is not a new dependency of the edited group');
+  assert.throws(()=>mergeTargetReview({...localWithReminder,affected_unit_ids:['U-missing']},currentLayers,localSource,heldRejection,0),
+   /无法定位返修范围/u,'a genuine new dependency still needs a registered group');
   assert.deepEqual(heldScope.editable,['U-03']);
   assert.deepEqual(mergeTargetReview(localPass,source,{...target,confirmedDecisions:undefined},heldScope,0).whole_film,localPass.whole_film,
    'a frozen v1 receipt keeps its previous scoped merge contract');
@@ -2107,6 +2115,12 @@ try{
    layerTask.effects['copy_review:initial:0:teaching-baseline:'+digest]={kind:'model',status:'completed',operationId:digest,
     result:{digest,runId:digest,narrationSubject:subject,review:publication,visualBinding:{revision:layerTask.projectRevision,frames:paired}}};
    assert(panelNarrationPublication(doc,layerTask,digest,requirements).independentNarrationAnswers.length);
+   const approvedGroup=publication.creator_checks.groups[0];
+   const approvedConclusion=approvedGroup.conclusion_line_id;
+   delete approvedGroup.conclusion_line_id;
+   assert.throws(()=>panelNarrationPublication(doc,layerTask,digest,requirements),/human_blueprint_creator_teaching_not_passed/,
+    'missing conclusion cannot publish even when all narration answers pass');
+   approvedGroup.conclusion_line_id=approvedConclusion;
    Object.assign(publication.creator_checks.groups[0].checks[2],{source_choices:[1]});
    assert.throws(()=>panelNarrationPublication(doc,layerTask,digest,requirements),/human_blueprint_creator_teaching_not_passed/,
     'an otherwise passing review cannot publish when only one sentence has a checked source');

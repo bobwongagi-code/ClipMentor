@@ -822,7 +822,7 @@ export function readCreatorChecks(value: unknown, input: ReturnType<typeof creat
         ...(referenceOnly?{reference_only:true as const}:{}),
         ...(typeof verdict.evidence_id === 'string' ? { evidence_id: verdict.evidence_id } : {}) };
       const conclusion_line_id = item.conclusion_line_id;
-      if (copy?.narrated && (referenceOnly||analogyCheck.status === 'ok') && checks.every(check => check.status === 'ok')
+      if (input.layerVersion!=='three-layers-v2'&&copy?.narrated && (referenceOnly||analogyCheck.status === 'ok') && checks.every(check => check.status === 'ok')
         && (!copy.conclusion || conclusion_line_id !== copy.conclusion)) throw invalid();
       if (conclusion_line_id !== undefined && (typeof conclusion_line_id !== 'string'
         || !copy?.lines.some(line => line.id === conclusion_line_id && line.primary))) throw invalid();

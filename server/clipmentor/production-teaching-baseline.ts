@@ -971,8 +971,9 @@ function corroborateCreatorConclusion(checks:CreatorChecks,answers:NarrationDeci
     }
    }
    const readback=group.checks.find(item=>item.question==='teaching_readback');
-   if(readback?.status==='ok'&&(group.conclusion_line_id&&group.conclusion_line_id!==expected.conclusion
-    ||current.every(item=>item.status==='ok')&&!current.some(item=>item.line_id===expected.conclusion))){
+   if(readback?.status==='ok'&&current.every(item=>item.status==='ok')
+    &&(!expected.conclusion||group.conclusion_line_id!==expected.conclusion
+     ||!current.some(item=>item.line_id===expected.conclusion))){
     readback.status='unresolved';
     readback.answer='独审引用的口播与本组现行结论句不一致，需要核对读到的是哪一句。';
     delete readback.corrects_readback;
@@ -1383,7 +1384,7 @@ function retainedWholeFilm(source:BaselineSource,scope:TeachingRepairScope,proje
  const previous=scope.review.whole_film;
  if(scope.groupPlayback&&scope.groupPlayback.mainPointId!==previous?.main_point_id)return;
  if(scope.balance&&previous?.status!=='ok')return;
- if(previous?.status==='unresolved'&&source.creatorWorksheet?.layerVersion==='three-layers-v2'
+ if(previous&&previous.status!=='ok'&&source.creatorWorksheet?.layerVersion==='three-layers-v2'
   &&previous.affected_unit_ids.some(id=>!scope.reviewUnits.includes(id)))return previous;
  if(previous?.status!=='ok')return;
  const owner=previous.main_point_id&&mainTeachingGroup(source.units,previous.main_point_id);
@@ -1423,11 +1424,13 @@ export function mergeTargetReview(raw:unknown,source:BaselineSource,target:Basel
   try{alternative=readScopedMainProposal(scope.review.whole_film_alternative,source,retainedPoint,requireDeclaredScope);}
   catch{/* The proposal needs current source evidence to stay eligible. */}
  }
- let submitted=differentMain?{...raw,whole_film:undefined}:raw;
- const submittedWhole=submitted.whole_film;
- if(Array.isArray(raw.affected_unit_ids))assertTeachingDependencies(scope.groups.map(group=>group.id),scope.reviewUnits,raw.affected_unit_ids);
  const retainedWhole=retainedWholeFilm(source,scope,project);
- if(retainedWhole?.status==='unresolved'&&row(submittedWhole)&&submittedWhole.status!=='ok')throw Error(unlocatedTeachingRepair);
+ const heldFilm=retainedWhole&&retainedWhole.status!=='ok'?retainedWhole:undefined;
+ const affected=Array.isArray(raw.affected_unit_ids)
+  ?raw.affected_unit_ids.filter(id=>!heldFilm?.affected_unit_ids.includes(id)):undefined;
+ if(affected)assertTeachingDependencies(scope.groups.map(group=>group.id),scope.reviewUnits,affected);
+ let submitted:Row={...raw,...(differentMain||heldFilm?{whole_film:undefined}:{}),...(affected?{affected_unit_ids:affected}:{})};
+ const submittedWhole=submitted.whole_film;
  if(!retainedWhole&&source.pointReview&&!row(submittedWhole)&&!alternative)throw Error(unlocatedTeachingRepair);
  if(row(submittedWhole)&&submittedWhole.status!=='ok'&&(!Array.isArray(submittedWhole.affected_unit_ids)||!submittedWhole.affected_unit_ids.length
   ||submittedWhole.affected_unit_ids.some(id=>!scope.reviewUnits.includes(id)&&!scope.balance?.contextUnits.includes(id))))
@@ -1782,9 +1785,9 @@ export async function checkTeachingBaseline(task:ProductionTask,stage:StageConte
     question:point.teaching_question,evidence_ids:point.teaching_basis?.evidence_ids}))}))}}:{}),
   ...(balance?{balanceRecheck:{...balance,copyContext:source.creatorWorksheet?.copy}}:{}),
   ...(changedLocations.length?{changedLocations}:{}),
-  ...(wholeFilmIssue(scope.review.whole_film)&&retainedWhole?.status!=='unresolved'?{wholeFilmFinding:scope.review.whole_film}:{}),
+  ...(wholeFilmIssue(scope.review.whole_film)&&!retainedWhole?{wholeFilmFinding:scope.review.whole_film}:{}),
   ...(retainedWhole?{retainedMainPoint:retainedWhole.main_point_id,
-   ...(retainedWhole.status==='unresolved'?{retainedWholeNote:'整片还有送审范围外的组待核。本轮只审所列组，整片沿用待核原判。'}:{})}
+   ...(retainedWhole.status!=='ok'?{retainedWholeNote:'整片仍有送审范围外的问题，沿用整片原判。本轮只判所列组，已有的片级退回不计为改动牵连。'}:{})}
    :source.pointReview?{wholeFilmBindingRequired:true}:{})}:modelInput;
  const poster=!amendment&&modelSource.invitationPicture?await authorSelfCheckMessage('这是商家确认的新建联海报。只对照实际片尾口播引用的条件和任务授权。原海报的其他字样不属于口播审核。',modelSource.invitationPicture,stage.signal):undefined;
  const editingInstructions=task.input.blueprintGeneration?.spokenReview==='three-layers-v5'?groupReplayEditingInstruction:replayEditingInstruction;
