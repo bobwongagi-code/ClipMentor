@@ -1,3 +1,4 @@
+import {productionRepairRecord} from './production-repair-state';
 import {readFile} from 'node:fs/promises';
 import {activateOfflineAgentRuntimeBackend} from '../external-agent/agent-runtime-persistence';
 import {loadOfflineStoredProject} from '../external-agent/offline-project-store';
@@ -25,5 +26,5 @@ if(action==='offer'){
  console.log(JSON.stringify({projectId,taskId,checkpoint:task.sequence,revision:project?.revision,stage:task.stage,
   status:task.status,error:task.error,passed:summary?.groups.filter(group=>group.passed),
   selection:selection&&{operationId:selection.operationId,review:selection.review,frames:selection.frames},
-  independent,repair:task.repairContext},null,2));
+  independent,repair:task.repairContext&&productionRepairRecord(task.repairContext)},null,2));
 }

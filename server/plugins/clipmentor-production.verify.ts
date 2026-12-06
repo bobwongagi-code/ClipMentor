@@ -207,11 +207,18 @@ try{
  const stepsBeforePause=steps.length;
  panelTask.stage='blueprint';
  panelTask.error='Error: blueprint_repair_no_progress 同一回看缺口重复出现';
- panelTask.repairContext={last_picture_repair_issue:'blueprint_stage_incomplete:'+JSON.stringify([
+ panelTask.repairContext={history:{last_picture_repair_issue:'blueprint_stage_incomplete:'+JSON.stringify([
   {id:'U-01',code:'picture_plan_group_explanation_missing'},{id:'U-02',code:'picture_plan_revisits_mismatch'},
   {id:'U-03',code:'picture_plan_phase_board_unreadable'},
- ])};
+ ])}};
  await productionTaskStore.save(panelTask);
+ const diagnosticUrl=origin+'/api/clipmentor/production-task?'+new URLSearchParams({
+  projectId:panelTask.projectId,taskId:panelTask.taskId,
+ });
+ const diagnosticResponse=await fetch(diagnosticUrl,{headers:{Origin:origin,'Sec-Fetch-Site':'same-origin'}});
+ assert.equal(diagnosticResponse.status,200);
+ const diagnostic=await diagnosticResponse.json();
+ assert.deepEqual(diagnostic.repairContext,panelTask.repairContext.history);
  const pausedView=(await panelGet()).task;
  assert.equal(pausedView.stopReason,'maintenance');
  assert.doesNotMatch(JSON.stringify(pausedView),/缺内容|绑定错|门禁问题|blueprint_repair_no_progress/);
@@ -578,7 +585,7 @@ try{
   await assert.rejects(offerSavedBlueprintDirections(projectId,task.taskId,[{checkpointId:'unavailable',label:'A',changes:['先看开场']}]),/方案已变化/);
   task.attempts.model=task.input.budget.model;
   const arbitration={oldPointId:'hook',proposedPointId:'concern'};
-  task.repairContext={teaching_main_arbitration:arbitration};
+  task.repairContext={history:{teaching_main_arbitration:arbitration}};
   task.blueprintRequests={direction};await productionTaskStore.save(task);
   const URL=origin+'/api/clipmentor/production-task?view=panel&projectId='+projectId;
   const headers={Origin:origin,'Sec-Fetch-Site':'same-origin','Content-Type':'application/json'};
@@ -645,7 +652,7 @@ try{
   assert.deepEqual(settled.effects,task.effects);
   assert.equal(settled.blueprintRequests?.direction?.selected,'2');
   assert.equal(settled.blueprintRequests?.direction?.adopted,true);
-  assert.deepEqual(settled.repairContext?.teaching_main_arbitration,arbitration);
+  assert.deepEqual(settled.repairContext?.history?.teaching_main_arbitration,arbitration);
   assert.equal((await board('1')).status,409);
   const continuation=await createBlueprintContinuation(settled,readback,'existing_partner',null,origin);
   assert.equal(continuation.blueprintApproval?.sourceRevision,direction.options[1].revision);

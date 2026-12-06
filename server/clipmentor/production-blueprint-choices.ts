@@ -257,9 +257,9 @@ export async function adoptBlueprintDirection(task:ProductionTask,saved:Saved,re
  next.completed.blueprint=candidate.checkpoint.completed.blueprint;
  next.completed.copy_review=candidate.checkpoint.completed.copy_review;
  next.status='awaiting_blueprint';next.stage='copy_review';
- const arbitration=next.repairContext?.teaching_main_arbitration;
+ const arbitration=next.repairContext?.history?.teaching_main_arbitration;
  delete next.error;
- if(arbitration)next.repairContext={teaching_main_arbitration:arbitration};
+ if(arbitration)next.repairContext={history:{teaching_main_arbitration:arbitration}};
  else delete next.repairContext;
  await saveProductionControl(intent,next,productionTaskStore,guards,current.doc,intent.sequence);
  return current.revision;

@@ -129,7 +129,7 @@ export function blueprintRepairNotice(task:Pick<ProductionTask,'status'|'error'|
 export function pictureRepairNotice(task:Pick<ProductionTask,'status'|'error'|'repairContext'>){
  if(!pictureRepairStopped(task))return;
  if(task.error?.includes('suspected_gate_defect'))return '两份已认可的方案遇到同一门禁拒绝，待维护侧核对。';
- const categories=[...new Set(pictureRepairFindings(task.repairContext?.last_picture_repair_issue).map(({code})=>pictureRepairCategory(code)))];
+ const categories=[...new Set(pictureRepairFindings(task.repairContext?.history?.last_picture_repair_issue).map(({code})=>pictureRepairCategory(code)))];
  return categories.length?`回看方案返修已暂停。仍有${categories.join('、')}。`:'回看方案返修已暂停，同一缺口重复出现。';
 }
 

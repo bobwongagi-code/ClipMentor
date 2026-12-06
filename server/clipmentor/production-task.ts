@@ -10,7 +10,7 @@ export type {
 import {isEndingRequests} from './production-ending-copy';
 import {isCreatorConfirmedReference} from './production-creator-quality';
 import type {BlueprintReviewRecord} from './production-panel-review';
-import {compactProductionTaskHistory,newestProductionCheckpoints,orderedProductionCheckpointRecords,decodePublishedProductionCheckpoint,loadPublishedProductionCheckpoint} from './production-task-history';
+import {compactProductionTaskHistory,productionTaskRecord,newestProductionCheckpoints,orderedProductionCheckpointRecords,decodePublishedProductionCheckpoint,loadPublishedProductionCheckpoint} from './production-task-history';
 import {blueprintFindingKeys,blueprintFindings,pictureRepairCoverage,pictureRepairFindings,blueprintRepairStopped,repeatedPictureRepair,productionDecisionEvent,productionEffectDecision,productionRecoveryProgress,type ProductionDecisionDetails} from './production-decisions';
 import {loadedProductionGeneration,usesThreeTeachingLayers} from './production-generation';
 import type {ProjectDoc} from '../../src/editor/types';
@@ -40,29 +40,32 @@ import {boundPanelSalesEvidence,declaredPanelOpening,panelSalesEvidence} from '.
 import {firstSuspectedGateDefect} from './production-gate-probes';
 import type {BlueprintOpinionRecord} from './production-blueprint-opinions';
 import {stopTeachingWrite} from './production-teaching-edits';
+import {productionRepairRecord,readProductionRepairContext,type ProductionRepairContext} from './production-repair-state';
 
 function lastAttemptedPictureIssue(context:ProductionTask['repairContext']){
- return context&&Object.hasOwn(context,'last_picture_repair_issue')?context.last_picture_repair_issue:context?.blueprint_structure_issue;
+ return context?.history&&Object.hasOwn(context.history,'last_picture_repair_issue')
+  ?context.history.last_picture_repair_issue:context?.blueprint_structure_issue;
 }
 
 /** Keep independent findings through intermediate author/structure repairs, never overwrite them with a self-check. */
-export function productionRepairContext(previous:Record<string,unknown>|undefined,artifact:Record<string,unknown>){
+export function productionRepairContext(previous:ProductionRepairContext|undefined,artifact:Record<string,unknown>){
  const pending=artifact.repair??previous?.pending_review_repair??previous?.repair;
- const history=Array.isArray(previous?.picture_repair_coverage)?previous.picture_repair_coverage as string[]:[];
+ const history=previous?.history;
+ const attemptedCoverage=history?.picture_repair_coverage??[];
  const last=lastAttemptedPictureIssue(previous);
- const coverage=[...new Set([...history,...pictureRepairCoverage(last),...pictureRepairCoverage(artifact.blueprint_structure_issue)])];
+ const coverage=[...new Set([...attemptedCoverage,...pictureRepairCoverage(last),...pictureRepairCoverage(artifact.blueprint_structure_issue)])];
  const pictureIssue=pictureRepairFindings(artifact.blueprint_structure_issue).length?artifact.blueprint_structure_issue:last;
  const previewFindings=previewAlignmentFindingKeys(artifact.receipt);
- const priorPreviewFindings=previewFindings.length?previewFindings:previous?.preview_alignment_findings;
- return {...artifact,...(artifact.creator_quality_seen??previous?.creator_quality_seen?{
-  creator_quality_seen:artifact.creator_quality_seen??previous?.creator_quality_seen,
+ const priorPreviewFindings=previewFindings.length?previewFindings:history?.preview_alignment_findings;
+ return readProductionRepairContext({...artifact,...(artifact.creator_quality_seen??history?.creator_quality_seen?{
+  creator_quality_seen:artifact.creator_quality_seen??history?.creator_quality_seen,
   creator_quality_findings:artifact.creator_quality_findings??previous?.creator_quality_findings,
  }:{}),...(priorPreviewFindings?{preview_alignment_findings:priorPreviewFindings}:{}),...(coverage.length?{picture_repair_coverage:coverage}:{}),...(pictureIssue?{last_picture_repair_issue:pictureIssue}:{}),...(previous?.audio_picture_repair?{audio_picture_repair:previous.audio_picture_repair}:{}),...(pending?{pending_review_repair:pending}:{}),
-  ...(artifact.teaching_main_arbitration??previous?.teaching_main_arbitration?{
-   teaching_main_arbitration:artifact.teaching_main_arbitration??previous?.teaching_main_arbitration,
+  ...(artifact.teaching_main_arbitration??history?.teaching_main_arbitration?{
+   teaching_main_arbitration:artifact.teaching_main_arbitration??history?.teaching_main_arbitration,
   }:{}),
-  ...(artifact.teaching_playback_replan??previous?.teaching_playback_replan?{
-   teaching_playback_replan:artifact.teaching_playback_replan??previous?.teaching_playback_replan,
+  ...(artifact.teaching_playback_replan??history?.teaching_playback_replan?{
+   teaching_playback_replan:artifact.teaching_playback_replan??history?.teaching_playback_replan,
   }:{}),
   ...(artifact.teaching_rebuild??previous?.teaching_rebuild?{teaching_rebuild:artifact.teaching_rebuild??previous?.teaching_rebuild}:{}),
   ...(artifact.teaching_repair_scope??previous?.teaching_repair_scope?{teaching_repair_scope:artifact.teaching_repair_scope??previous?.teaching_repair_scope}:{}),
@@ -71,7 +74,7 @@ export function productionRepairContext(previous:Record<string,unknown>|undefine
    narration_repair_findings:artifact.narration_repair_findings??previous?.narration_repair_findings,
    narration_repair_scope:artifact.narration_repair_scope??previous?.narration_repair_scope,
   }:{}),
-  ...(artifact.final_feedback??previous?.final_feedback?{final_feedback:artifact.final_feedback??previous?.final_feedback}:{})};
+  ...(artifact.final_feedback??previous?.final_feedback?{final_feedback:artifact.final_feedback??previous?.final_feedback}:{})});
 }
 
 function clearNarrationRepair(context:ProductionTask['repairContext']){
@@ -87,9 +90,9 @@ export async function structuralRepairPause(task:ProductionTask,issue:unknown,so
   const defect=await firstSuspectedGateDefect(sourceHash,issue);
   if(defect)return 'blueprint_repair_no_progress suspected_gate_defect 待维护侧核对 '+defect;
  }
- const coverage=task.repairContext?.picture_repair_coverage;
+ const coverage=task.repairContext?.history?.picture_repair_coverage;
  return repeatedPictureRepair(lastAttemptedPictureIssue(task.repairContext),
-  issue,Array.isArray(coverage)?coverage:[]);
+  issue,coverage??[]);
 }
 
 export const PRODUCTION_STAGES=['analysis','blueprint','copy_review','audio','edit','export','self_check'] as const satisfies readonly ProductionStage[];
@@ -213,7 +216,7 @@ export const productionTaskStore:TaskStore={
  async save(task,entryPreconditions){
   await compactProductionCheckpoints(task);
   task.updatedAt=Math.max(Date.now(),task.updatedAt+1);task.sequence++;
-  const body=JSON.stringify({type:'clipmentor-production-task/v1',task});
+  const body=JSON.stringify({type:'clipmentor-production-task/v1',task:productionTaskRecord(task)});
   const ok=await storeAgentArtifact({version:1,artifactId:`p_${randomUUID().replaceAll('-','').slice(0,18)}`,projectId:task.projectId,runId:task.taskId,
    kind:'checkpoint-source',toolName:'clipmentor-production-task',body,bodySha256:createHash('sha256').update(body).digest('hex'),
    originalBytes:Buffer.byteLength(body),originalChars:body.length,createdAt:task.updatedAt,redacted:false,binaryOmitted:false},entryPreconditions);
@@ -800,7 +803,11 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
     const {teaching_repair_scope:_scope,teaching_main_arbitration:_main,teaching_playback_replan:_playback,
      creator_quality_seen:_seen,narration_repair_digest:_digest,narration_repair_scope:_narrationScope,...diagnostics}=result.artifact;
     const last=lastAttemptedPictureIssue(previous);
-    task.repairContext={...previous,...diagnostics,...(pictureRepairFindings(issue).length?{last_picture_repair_issue:last??null}:{})};
+    task.repairContext=readProductionRepairContext({
+     ...(previous&&productionRepairRecord(previous)),
+     ...diagnostics,
+     ...(pictureRepairFindings(issue).length?{last_picture_repair_issue:last??null}:{}),
+    });
     throw Error(message);
    };
    if(result.pause)rejectRepair(result.pause);
@@ -816,7 +823,7 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
      const sharedPause=sharedPreviewReviewPause(task,result.artifact.receipt);
      const scope=result.artifact.final_feedback as {authority?:string}|undefined;
      const targetedEnding=sharedPause==='preview_shared_ending_requires_local_repair'&&scope?.authority==='bound_preview_ending_review';
-     pause=(targetedEnding?undefined:sharedPause)??previewAlignmentRepairPause(task.repairContext?.preview_alignment_findings,result.artifact.receipt)
+     pause=(targetedEnding?undefined:sharedPause)??previewAlignmentRepairPause(task.repairContext?.history?.preview_alignment_findings,result.artifact.receipt)
       ??previewReviewRepairBlock(result.artifact.receipt);
     }
     const executionError=result.artifact.execution_validation_error;
@@ -1039,8 +1046,12 @@ async function saveBlueprintFeedback(task:ProductionTask,revision:string,text:st
   delete next.repairContext.teaching_repair_scope;
   delete next.repairContext.teaching_baseline_issue;
   delete next.repairContext.blueprint_structure_issue;
-  delete next.repairContext.last_picture_repair_issue;
-  delete next.repairContext.picture_repair_coverage;
+  const history=next.repairContext.history;
+  if(history){
+   const {last_picture_repair_issue:_issue,picture_repair_coverage:_coverage,...retained}=history;
+   if(Object.keys(retained).length)next.repairContext.history=retained;
+   else delete next.repairContext.history;
+  }
   clearNarrationRepair(next.repairContext);
  }
  if(dispatch){

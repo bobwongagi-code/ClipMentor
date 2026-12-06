@@ -1148,9 +1148,9 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
             assertEditorLocks(saved.doc,existing);
             next.projectRevision=saved.revision;next.stage='copy_review';next.status='queued';
             next.repairs++;delete next.error;delete next.completed.copy_review;delete decisions.change;decisions.staged={...pending,reviewSubmitted:true};
-            const arbitration=existing.repairContext?.teaching_main_arbitration;
+            const arbitration=existing.repairContext?.history?.teaching_main_arbitration;
             next.repairContext={revision:saved.revision,teaching_repair_scope:pending.scope,
-              ...(arbitration?{teaching_main_arbitration:arbitration}:{})};
+              ...(arbitration?{history:{teaching_main_arbitration:arbitration}}:{})};
             const binding=existing.completed.blueprint?.artifact.teaching_main_point;
             const selectionDigest=existing.completed.blueprint?.artifact.teaching_baseline_digest;
             next.completed.blueprint={at:Date.now(),artifact:{revision:saved.revision,analysisRevision:saved.doc.clipMentorAnalysis!.revision,

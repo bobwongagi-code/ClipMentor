@@ -1328,8 +1328,8 @@ export function teachingBaselineDigest(source:BaselineSource,legacyReceipt=false
 }
 
 function teachingSelectionQualification(task:ProductionTask,source:BaselineSource,requirementsDigest:string|undefined,selection:string){
- return digestValue({selection,...(task.repairContext?.teaching_main_arbitration?{
-  mainArbitration:task.repairContext.teaching_main_arbitration,
+ return digestValue({selection,...(task.repairContext?.history?.teaching_main_arbitration?{
+  mainArbitration:task.repairContext.history?.teaching_main_arbitration,
  }:{}),...(source.creatorWorksheet?{creatorWorksheet:source.creatorWorksheet}:{}),
   requirementsDigest,requirements:source.requirements,reference:source.referenceBinding,
   task:source.task,objective:source.objective,purpose:source.purpose,feedback:source.feedback,closing:source.sourceClosing});
@@ -1539,7 +1539,7 @@ export async function checkTeachingBaseline(task:ProductionTask,stage:StageConte
  const retainedWhole=scope?retainedWholeFilm(source,scope,project):undefined;
  const balance=balanceForRecheck(scope,retainedWhole);
  const scopeDigest=(base:string)=>scope?digestValue({base,reviewUnits:scope.reviewUnits,retainedOperation:scope.operationId,
-  ...(scope.mainArbitration?{mainArbitration:task.repairContext?.teaching_main_arbitration}:{}),...(scope.groupPlayback?{groupPlayback:scope.groupPlayback.mainPointId}:{}),
+  ...(scope.mainArbitration?{mainArbitration:task.repairContext?.history?.teaching_main_arbitration}:{}),...(scope.groupPlayback?{groupPlayback:scope.groupPlayback.mainPointId}:{}),
   ...(!scope.mainArbitration&&scope.review.whole_film?.status==='ok'&&!retainedWhole?{mainPresentationChanged:true}:{}),
   ...(balance?{balanceRecheck:balance}:{}),...(scope.balance?{currentFilmBalance:source.creatorWorksheet?.film?.balance}:{})}):base;
  const baselineDigest=scopeDigest(teachingBaselineDigest(source));
@@ -1778,7 +1778,7 @@ export async function checkTeachingBaseline(task:ProductionTask,stage:StageConte
   ...(worksheet?.threeLayers?{approvedPictures:undefined}:{})};
  const changedLocations=scope?submittedTeachingEdits(task.completed.blueprint?.artifact,visuals?.revision,scope.reviewUnits):[];
  const reviewInput=scope?{...modelInput,retainedGroupIds:scope.groups.map(group=>group.id).filter(id=>!scope.reviewUnits.includes(id)),
-  ...(scope.mainArbitration?{mainTeachingArbitration:task.repairContext?.teaching_main_arbitration,
+  ...(scope.mainArbitration?{mainTeachingArbitration:task.repairContext?.history?.teaching_main_arbitration,
    instructionForMainTeaching:'按现行实际选题重新裁定整片主讲和主次，核对短承接和仅播画面。整片通用题只返回新判 balance，其他题沿用。'}:{}),
   ...(scope.groupPlayback?{groupPlayback:{mainPointId:scope.groupPlayback.mainPointId,
    instruction:'沿用已核定主讲。核对点名组的播放取舍及其承接。发现新问题时指出实际受影响的组。'}}:{}),

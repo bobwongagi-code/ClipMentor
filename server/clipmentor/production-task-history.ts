@@ -1,12 +1,16 @@
 import {gunzipSync,brotliCompressSync,brotliDecompressSync,constants} from 'node:zlib';
 import {randomUUID,createHash} from 'node:crypto';
 import {archiveAgentArtifacts,loadAgentArtifact,loadAgentRuntimeSidecar,type AgentArtifactRecord,type AgentArtifactIndexEntry} from '../../src/persist/agentRuntimeStore';
-import type {ProductionTask} from './production-task';
+import type {ProductionTask} from './production-types';
+import {productionRepairRecord,readProductionRepairContext} from './production-repair-state';
 import {digestValue} from '../agent-runs/store-values';
 const sha=(s:string)=>createHash('sha256').update(s).digest('hex');
 /** Index order is only the fallback: generic imports can append older rows. */
 export function newestProductionCheckpoints<T extends {createdAt:number}>(records:readonly T[]):T[]{
  return [...records].reverse().sort((a,b)=>b.createdAt-a.createdAt);
+}
+export function productionTaskRecord(task:ProductionTask){
+ return task.repairContext?{...task,repairContext:productionRepairRecord(task.repairContext)}:task;
 }
 export function decodePublishedProductionCheckpoint(artifact:AgentArtifactRecord|null,index:AgentArtifactIndexEntry,projectId:string,id:string):ProductionTask{
  if(!artifact)throw new Error('production_checkpoint_unavailable');
@@ -16,7 +20,9 @@ export function decodePublishedProductionCheckpoint(artifact:AgentArtifactRecord
  try{value=JSON.parse(body);}catch{throw new Error('production_checkpoint_invalid');}
  if(value?.type!=='clipmentor-production-task/v1'||!value.task||value.task.version!==1
   ||value.task.taskId!==id||value.task.projectId!==projectId)throw new Error('production_checkpoint_invalid');
- return value.task;
+ const task:ProductionTask=value.task;
+ if(task.repairContext)task.repairContext=readProductionRepairContext(task.repairContext);
+ return task;
 }
 /** A reader may hold an index from just before lossless compaction. Reuse
  * that exact body only through a currently indexed, verified archive; a body

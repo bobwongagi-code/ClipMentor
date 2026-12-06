@@ -1,3 +1,4 @@
+import {productionRepairRecord} from './production-repair-state';
 import {assertEditorLocks} from './production-editor-groups';
 import {pendingTeachingLine} from '../../src/clipmentor/teaching-line-binding';
 import {spokenTeachingView} from './source-viewer-lesson';
@@ -309,7 +310,7 @@ export function routeMainTeachingReview(task:ProductionTask,doc:ProjectDoc,revis
  if(confirmedMain||task.blueprintApproval||task.blueprintRequests?.direction?.adopted
   ||registered.some(unit=>locked?.[unit.unit_id]&&isMainUnit(unit)))return {alternative:proposed,ownsWhole};
  const units=registered.filter(unit=>!locked?.[unit.unit_id]&&(isMainUnit(unit)||unit.coverage.some(entry=>entry.treatment==='explain')));
- if(task.repairContext?.teaching_main_arbitration||task.input?.budget?.firstPassOnly||!selected||bound&&bound.operationId!==selected.operationId)
+ if(task.repairContext?.history?.teaching_main_arbitration||task.input?.budget?.firstPassOnly||!selected||bound&&bound.operationId!==selected.operationId)
   return {result:{artifact:{revision,alternative_main_point:proposed},pause:reviewMessages.filmTeachingPending},ownsWhole,alternative:proposed};
  const scope=createTeachingRepairScope(doc,revision,requirements,'copy_review',checked.review,checked.operationId,
   checked.reviewFrames??[],units.map(unit=>({unitId:unit.unit_id,reason:proposed.reason})),undefined,false,false);
@@ -334,7 +335,7 @@ export function routeGroupPlaybackReview(task:ProductionTask,doc:ProjectDoc,revi
  if(!structural.length)return;
  const groups=structural.map(finding=>finding.unitId);
  const retainedMainPoint=selected?.review.whole_film?.main_point_id;
- const previous=task.repairContext?.teaching_playback_replan as string[]|undefined;
+ const previous=task.repairContext?.history?.teaching_playback_replan;
  if(!selected||!retainedMainPoint||checked.review.whole_film?.main_point_id!==retainedMainPoint
   ||confirmedMain||!isPanelBlueprintDraft(task)||task.blueprintRequests?.direction?.adopted
   ||task.input.blueprintGeneration?.revisitPolicy!=='picture-phases-v1'||task.input.authorPicturePairing||task.feedbackUsed
@@ -581,7 +582,7 @@ function creatorQualityRepair(task:ProductionTask,doc:ProjectDoc,revision:string
  findings:{key:string;reason:string;repeatKey?:string}[],pause?:string):StageResult{
  const scope=digestValue({gate,source:doc.clipMentorAnalysis?.source.sourceContentHash,criteria:task.input.doneCriteria,feedback:task.blueprintFeedback,feedbackEpoch:task.blueprintFeedbackEpoch,feedbackRevision:task.blueprintFeedbackRevision});
  const keys=findings.map(finding=>digestValue(finding.repeatKey??[finding.key,finding.reason.normalize('NFKC').replace(/\s+/gu,' ').trim().replace(/[。.!！]+$/u,'')]));
- const previous=task.repairContext?.creator_quality_seen as Record<string,string[]>|undefined;
+ const previous=task.repairContext?.history?.creator_quality_seen;
  const seen=previous?.[scope]??[];
  const repeated=keys.findIndex(key=>seen.includes(key));
  const artifact={revision,creator_quality_seen:{...previous,[scope]:[...new Set([...seen,...keys])]},
@@ -1877,7 +1878,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
    ...(panelDraft&&task.stage==='analysis'?{teachingFeedback:repairScope?null:task.blueprintFeedback??null,
     ...(repairScope?.groupPlayback?{groupPlayback:{mainPointId:repairScope.groupPlayback.mainPointId,
      goal:'沿用现行主讲。决定点名组的镜头取舍和先后。只需交代实物或过渡时设为 visual_only，保留已登记的原片画面。'}}:{}),
-    ...(repairScope?.mainArbitration?{mainTeachingArbitration:task.repairContext?.teaching_main_arbitration,
+    ...(repairScope?.mainArbitration?{mainTeachingArbitration:task.repairContext?.history?.teaching_main_arbitration,
      mainTeachingGoal:'先决定整片真正值得讲的买家顾虑及拍法。仅需出画面的点设为 visual_only，仍保留已登记的原片播放。短铺垫只有能承接主讲时才保留口播。'}:{}),
     ...(retainedReferenceTeaching?{editorDecisionsRetained:retainedReferenceTeaching.units.map(({unit_id,teaching_selection})=>({unit_id,decision:teaching_selection?.decision})),
      technicalContinuation:'保留编辑已确认的全部组、顺序和决定句。新发现作为原片补证或选题建议，不改已登记选材和口播。'}:{}),
@@ -2388,7 +2389,7 @@ export async function productionAuthorTaskData(task:ProductionTask,doc:ProjectDo
  const sources=listenerBrief&&analysis&&teachingEvidence&&task.input.blueprintGeneration?.authorEvidence==='scoped-source-v1'
   &&hasCurrentTeachingSource(doc,task.input.sourceAssetId)?writingSourceSegments(analysis,teachingEvidence):undefined;
  const relationships=task.stage==='blueprint'?creatorNarrationRelationships(frozenTopics&&'guidance' in frozenTopics?frozenTopics.guidance:undefined):undefined;
- const {teaching_repair_scope:_hostRepairScope,...repairContext}=task.repairContext??{};
+ const {teaching_repair_scope:_hostRepairScope,...repairContext}=task.repairContext?productionRepairRecord(task.repairContext):{};
  const localSpeech=checked?.localSpeech;
  const data={
    ...(localSpeech?{localSpeech:{...localSpeech,...(localSpeech.status==='machine_transcript_candidate'?{

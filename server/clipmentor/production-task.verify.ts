@@ -61,14 +61,14 @@ for(const budget of [0,1]){
  await advanceProductionTask(task,async current=>{
   visited.push(current.stage);
   if(current.stage==='analysis'){
-   assert.deepEqual((await store.load('test','test')).repairContext?.teaching_main_arbitration,arbitration);
+   assert.deepEqual((await store.load('test','test')).repairContext?.history?.teaching_main_arbitration,arbitration);
    return {artifact:{revision:'recovered'},pause:'fixture'};
   }
   return {repair:'analysis',artifact:{teaching_main_arbitration:arbitration,teaching_repair_scope:{mainArbitration:true}}};
  },store);
  assert.deepEqual(visited,budget?['copy_review','analysis']:['copy_review']);
  assert.equal(saved.repairs,budget);
- assert.deepEqual(saved.repairContext?.teaching_main_arbitration,budget?arbitration:undefined);
+ assert.deepEqual(saved.repairContext?.history?.teaching_main_arbitration,budget?arbitration:undefined);
  if(!budget)assert.equal(saved.repairContext?.teaching_repair_scope,undefined);
 }
 console.log('production first-pass-only: a focused picture repair and a recoverable transport error both stop with no redispatch');

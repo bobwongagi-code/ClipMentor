@@ -51,6 +51,31 @@ try{
  await check('ordinary cold load preserves the spent count and unknown reservation',async()=>{
   const {task}=await seed();assert.deepEqual(await productionTaskStore.load(task.projectId,task.taskId),task);
  });
+ await check('flat saved repair history survives a cold load and the next checkpoint',async()=>{
+  const {task}=await seed();
+  const history={
+   creator_quality_seen:{direction:['opening']},
+   preview_alignment_findings:['late-mark'],
+   picture_repair_coverage:['picture-coverage'],
+   last_picture_repair_issue:null,
+   teaching_main_arbitration:{oldPointId:'hook',proposedPointId:'concern'},
+   teaching_playback_replan:['opening'],
+  };
+  const repairContext={revision:'saved-revision',repair:{verdict:'fix'},...history};
+  const flat={...task,sequence:task.sequence+1,repairContext};
+  await publish(task,JSON.stringify({type:'clipmentor-production-task/v1',task:flat}),task.updatedAt+1);
+  const restored=await productionTaskStore.load(task.projectId,task.taskId);
+  assert.deepEqual(restored.repairContext?.history,history);
+  assert.deepEqual(restored.repairContext?.repair,repairContext.repair);
+  assert(Object.hasOwn(restored.repairContext!.history!,'last_picture_repair_issue'));
+  await productionTaskStore.save(restored);
+  const sidecar=await loadAgentRuntimeSidecar(task.projectId);
+  const index=sidecar.artifacts.at(-1)!;
+  const key=agentArtifactKey(task.projectId,index.artifactId,sidecar.sessionGeneration??'legacy');
+  const checkpoint=JSON.parse((entries.get(key) as AgentArtifactRecord).body);
+  assert.deepEqual(checkpoint.task.repairContext,repairContext);
+  assert.deepEqual(await productionTaskStore.load(task.projectId,task.taskId),restored);
+ });
  for(const fault of ['missing','corrupt'] as const)await check('current '+fault+' body cannot roll back to a cheaper checkpoint',async()=>{
   const {task,key,body}=await seed();
   if(fault==='missing')entries.delete(key);else entries.set(key,{...body,body:body.body+'!'});

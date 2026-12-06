@@ -1,3 +1,4 @@
+import {productionTaskRecord} from '../clipmentor/production-task-history';
 import {panelReviewIssue} from '../clipmentor/production-panel-review';
 import {blueprintRepairNotice} from '../clipmentor/production-decisions';
 import {createProductionPanel,currentPanelTask,panelServiceUnavailable} from '../clipmentor/production-panel';
@@ -288,7 +289,7 @@ export function clipMentorProductionPlugin(worker:StageWorker=productionStageWor
      let feedbackAnchor:unknown=null;
      if(task.status==='awaiting_review'&&snapshot)try{feedbackAnchor=await productionFeedbackAnchor(task,snapshot.doc);}catch(error){feedbackAnchor={available:false,reason:error instanceof Error?error.message:'feedback_binding_unavailable'};}
      const executionActive=isActive(id,projectId);
-     send(200,{...task,blueprintReadiness,feedbackAnchor,executionActive,recoveryRequired:task.status==='running'&&!executionActive});return;
+     send(200,{...productionTaskRecord(task),blueprintReadiness,feedbackAnchor,executionActive,recoveryRequired:task.status==='running'&&!executionActive});return;
     }
     if(req.method!=='POST'){send(405,{error:'GET or POST required'});return;}
     const body=await json(req);
