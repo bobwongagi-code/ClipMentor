@@ -31,6 +31,7 @@ import {
   recoverServerRuns as recoverServerRunsInternal,
   type StoreRecoveryDependencies,
 } from './store-recovery';
+import { runs } from './store-run-registry';
 import {
   claimToolRequest as claimToolRequestInternal,
   rejectPendingTools,
@@ -79,7 +80,7 @@ export type {
   ToolClaimOutcome,
   ToolResultOutcome,
 };
-const runs = new Map<string, ServerRun>();
+export { getRun } from './store-run-registry';
 const persistence = new Map<string, Promise<void>>();
 const projectPersistence = new Map<string, Promise<void>>();
 const recovery = new Map<string, Promise<ServerRun | undefined>>();
@@ -295,7 +296,6 @@ export function createRunWithPresentedCapability(
     capability,
   };
 }
-export function getRun(id: string): ServerRun | undefined { return runs.get(id); }
 export function replayWindow(run: ServerRun): { firstEventId: number; lastEventId: number } {
   return {
     firstEventId: run.replayStart,

@@ -15,7 +15,7 @@ import type { LockedProjectStore, StoredEntryValue } from './project-store.ts';
 import { commitProjectEditRows } from './project-store-edit-journal.ts';
 import { HANDOFF_PREFIX } from '../../shared/clipmentor-handoff';
 import { assertHandoffProjectWrite } from '../../shared/clipmentor-handoff-write';
-import { getRun } from '../agent-runs/store';
+import { getRun } from '../agent-runs/store-run-registry';
 import { assertDeliveryPicturePreservation } from '../../src/clipmentor/delivery-bindings';
 
 type ProjectDocumentWriteRequest = Extract<
