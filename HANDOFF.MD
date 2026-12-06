@@ -1,6 +1,7 @@
 # ClipMentor 当前交接
 
 - 2026-12-06，编辑最终确认 Cottonday 新建联用回商家原海报整张。S7 将已登记的原海报按原素材处理，宿主核对完整画法和文件，作者只核自己的口播、字幕和新增画面文字。对外合作信息原样保留，独审画面路径继续取真实画面。中性备选已经制作并在单独副本冷读，继续以原海报版本为准。[中性备选](</Users/wangbo5/.codex/visualizations/2026/11/27/01a21c9d-2005-7e13-a0a2-f1d755678fdf/Cottonday-合作海报/Cottonday-Snow-Lotus-合作海报.png>)
+- 加载 `98fc202c` 的原海报隔离副本，用 `v3-ce15d2a8` 沿用原成稿独审，新增一次真实作者自检。S7 由 `fix` 变为 `ok`，原图字节和片尾原句一致。检查点 55 只剩第 2 组口播里的腰胯手势未进入当句回看，S5、S6 指向同一缺口；正式配音、成片及盲评仍未开始。 [新自检原判](/Users/wangbo5/.openchatcut/cottonday-governance-live.8vzJHV/audit/original-poster-recheck/self-check-after-s7.json) · [检查点 55](/Users/wangbo5/.openchatcut/cottonday-governance-live.8vzJHV/audit/original-poster-recheck/current.json)
 
 - 2026-12-06，Cottonday 治理隔离稿 `v3-ce15d2a8` 在检查点 50 停于发布前自检。编辑决定换一张无功效宣称的新建联海报，原海报和原判保留。自检同时指出第 2 组口播提及早先手势，以及三组声画时长可能超窗。Amira 本机试读已记录，正式配音、制作及马来语成片盲评尚未开始。继续使用该隔离副本，从已保存候选接续。[检查点](/Users/wangbo5/.openchatcut/cottonday-governance-live.8vzJHV/checkpoint50-self-check.json) · [自检原判](/Users/wangbo5/.openchatcut/cottonday-governance-live.8vzJHV/acff37f7-bb9c-4f26-b121-ddb04e702038-author-self-check.json) · [本机试读](/Users/wangbo5/.openchatcut/cottonday-governance-live.8vzJHV/audit/本机试读时长.json)
 - Cottonday 存档里的新建联海报均为同一份原图，待取得替代稿。第 2 组原句的画面范围只含叠图。离线走现有写入和送审准备入口，确认同一笔登记可把 4.8–5.6 秒手势、10.2–11.8 秒叠图分别绑到原句，三组口播和片尾逐字不变。第 2 组首句可用画面增至 2.40 秒，本机试读仍为 12.44 秒。三组均有时长红灯，保存稿未改。[定点复验](/Users/wangbo5/.openchatcut/cottonday-governance-live.8vzJHV/audit/G2-回看-零调用复核.json)
