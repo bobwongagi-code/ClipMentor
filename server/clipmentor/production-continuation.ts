@@ -54,7 +54,10 @@ export function selectProductionAudience(doc:ProjectDoc,audience:ProductionAudie
  for(const unit of selected.clipMentorAnalysis!.blueprint){
   const review=(unit as unknown as {internal_review?:Record<string,unknown>}).internal_review;
   const plan=review?.[String(review.current_picture_plan)] as {delivery_sections?:DeliverySection[]}|undefined;
-  if(Array.isArray(plan?.delivery_sections))plan.delivery_sections=plan.delivery_sections.filter(s=>s.kind==='performance_opening'||s.section_id===audience);
+  if(!Array.isArray(plan?.delivery_sections))continue;
+  const retained=plan.delivery_sections.filter(section=>section.kind==='performance_opening'||section.section_id===audience);
+  if(retained.length)plan.delivery_sections=retained;
+  else delete plan.delivery_sections;
  }
  selected.clipMentorAnalysis!.revision++;
  return selected;

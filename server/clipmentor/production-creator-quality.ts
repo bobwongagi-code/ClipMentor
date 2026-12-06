@@ -8,7 +8,7 @@ import {approvedEditingReference,creatorEditingAdvisories,creatorEditingFacts,cr
 import type {OpeningComparisonCriterion,SourceTeachingGuidance} from '../../shared/clipmentor-handoff';
 import { deliverySectionsFromDoc } from '../../src/clipmentor/delivery-bindings';
 import { creatorAnswer, creatorFilmQuestions, creatorGroupQuestions, creatorQuestions } from '../../src/clipmentor/creator-teaching-quality';
-import { readBlueprint } from '../../src/clipmentor/blueprint-lint';
+import { authoredLineScreenText, readBlueprint } from '../../src/clipmentor/blueprint-lint';
 import { originalPlaybackRanges, type SourceBreakdown } from '../../src/clipmentor/source-breakdown';
 import { hasConciseFilmingChoice } from '../../src/clipmentor/teaching-selection';
 import type { ProjectDoc } from '../../src/editor/types';
@@ -402,6 +402,19 @@ export function creatorReviewWorksheet(doc: ProjectDoc, copy: boolean, evidence:
   const sections=copy?deliverySectionsFromDoc(doc):[];
   const opening=sections.find(section=>section.kind==='performance_opening');
   const endings=reviewEndingSpeech?sections.filter(section=>section.kind==='creator_invitation').map(section=>({section_id:section.section_id,narration:section.line.narration_ms})):[];
+  const blueprint=copy&&rubric?readBlueprint(doc):undefined;
+  const screenByLine=new Map(blueprint?.lines.map(line=>[line.id,{
+    line_id:line.id,
+    captions:Array.isArray(line.raw.caption_lines)?line.raw.caption_lines:[],
+    labels:authoredLineScreenText(line,blueprint),
+  }]));
+  const bookendScreenText=blueprint?sections.map(section=>{
+    const {layout}=section.picture;
+    const title=layout?.kind==='original_underlay'?[...layout.headline,...layout.transition]:[];
+    const screen=screenByLine.get(section.line.line_id);
+    return {section_id:section.section_id,narration:section.line.narration_ms,
+      captions:section.line.caption_lines,labels:[...(screen?.labels??section.line.labels),...title]};
+  }):undefined;
   return {
     version: rubric?'creator-teaching-v3':creatorQualityVersion, judgment: creatorJudgment,
     ...(threeLayers?{threeLayers:true as const}:{}),
@@ -411,6 +424,7 @@ export function creatorReviewWorksheet(doc: ProjectDoc, copy: boolean, evidence:
       ?{...teachingLayerQuestions,...Object.fromEntries([...creatorFilmQuestions,'stage_visual' as const].map(key=>[key,creatorQuestions[key]]))}
       :questionText(copy && rubric,copy,compareConfirmedTeaching),endings.length?{ending_speech:'片尾实际说了哪些条件、邀请达人做什么？对照本任务的口播要求和确认措辞。海报可见的条件仅证明事实，还需判断是否要求念出。'}:{}),
     ...(endings.length?{endings}:{}),
+    ...(bookendScreenText?.length?{bookendScreenText}:{}),
     ...(advisory.length?{editing_advisories:advisory}:{}),
     ...(editing?{picture_evidence:editing.groups}:{}),
     ...(performance ? { performance } : {}),
@@ -429,6 +443,10 @@ export function creatorReviewWorksheet(doc: ProjectDoc, copy: boolean, evidence:
     ...(copy ? { copy: facts.map(({unit_id,decision,narrated,conclusion,unambiguousConclusion,lines,original,phases}) => {
       const relationship = decision && relationships.get(decision);
       return {unit_id,narrated,conclusion:relationship&&!unambiguousConclusion?undefined:conclusion,lines,original,phases,
+        ...(blueprint?{screenText:lines.flatMap(line=>{
+          const screen=screenByLine.get(line.id);
+          return screen?[screen]:[];
+        })}:{}),
         ...(relationship ? {required_relationship:relationship} : {})};
     }) } : {}),
   };

@@ -54,8 +54,15 @@ async function fixture(label:string,activeParent:boolean){
  sections.find(s=>s.kind==='creator_invitation')!.section_id='new_contact';ending.section_id='existing_partner';sections.push(ending);
  for(const asset of partner.assets)if(!full.assets.some(a=>a.id===asset.id))full.assets.push(asset);
  for(const fact of partner.clipMentorAnalysis!.evidence){const old=full.clipMentorAnalysis!.evidence.find(e=>e.evidence_id===fact.evidence_id);if(old)old.source_ids=[...new Set([...old.source_ids,...fact.source_ids])];else full.clipMentorAnalysis!.evidence.push(fact);}
- const ir=full.clipMentorAnalysis!.blueprint[0].internal_review as Record<string,any>;ir[String(ir.current_picture_plan)].delivery_sections=sections;
+ const ir=full.clipMentorAnalysis!.blueprint[0].internal_review as Record<string,any>;
+ const otherGroup=full.clipMentorAnalysis!.blueprint[1].internal_review as Record<string,any>;
+ ir[String(ir.current_picture_plan)].delivery_sections=sections.filter(section=>section.section_id!=='existing_partner');
+ otherGroup[String(otherGroup.current_picture_plan)].delivery_sections=[ending];
+ assert.equal(deliverySectionsFromDoc(full).length,3);
  const first=selectProductionAudience(full,'existing_partner'),next=selectProductionAudience(full,'new_contact');
+ assert.deepEqual(deliverySectionsFromDoc(first),sections.filter(section=>section.section_id!=='new_contact'));
+ assert.deepEqual(deliverySectionsFromDoc(next),sections.filter(section=>section.section_id!=='existing_partner'));
+ assert.equal(deliverySectionsFromDoc(full).length,3,'audience scoping must leave the saved source intact');
  const section=deliverySectionsFromDoc(first).find(s=>s.kind==='creator_invitation')!,timeline=first.timelines[0],fps=timeline.fps;
  const audio={id:'fixture-ending',kind:'audio',name:'ending',src:'/media/uploads/never-read.mp3',durationInFrames:fps,props:{generation:{text:section.line.narration_ms,provider:section.voice.provider,voiceId:section.voice.voiceId,speed:1,durationSeconds:1}}};
  first.assets.push(audio as any);const video=first.assets.find(a=>a.kind==='video')!;

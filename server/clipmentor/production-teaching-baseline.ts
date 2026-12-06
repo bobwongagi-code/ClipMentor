@@ -1374,7 +1374,7 @@ export function reviewTargetSource(source:BaselineSource,scope:TeachingRepairSco
   revisitPlans:source.revisitPlans?.filter(belongs),selectionRationale:source.selectionRationale?.filter(belongs),
   selection:source.selection&&{...source.selection,timingRisks:source.selection.timingRisks?.filter(belongs)},
   creatorWorksheet:source.creatorWorksheet&&{...source.creatorWorksheet,
-   endings:undefined,groups:source.creatorWorksheet.groups.filter(belongs),copy:source.creatorWorksheet.copy?.filter(belongs),
+   endings:undefined,bookendScreenText:undefined,groups:source.creatorWorksheet.groups.filter(belongs),copy:source.creatorWorksheet.copy?.filter(belongs),
    picture_evidence:source.creatorWorksheet.picture_evidence?.filter(belongs)}};
 }
 
@@ -1505,6 +1505,13 @@ export function mergeTargetReview(raw:unknown,source:BaselineSource,target:Basel
   confirmed_teaching_checks:confirmed,...(creatorChecks?{creator_checks:creatorChecks}:{})};
 }
 
+function withoutScreenProjection(source:BaselineSource):BaselineSource|undefined {
+ const worksheet=source.creatorWorksheet;
+ if(!worksheet||!worksheet.bookendScreenText&&!worksheet.copy?.some(group=>group.screenText))return;
+ const {bookendScreenText:_,...rest}=worksheet;
+ return {...source,creatorWorksheet:{...rest,copy:worksheet.copy?.map(({screenText:__,...group})=>group)}};
+}
+
 export async function checkTeachingBaseline(task:ProductionTask,stage:StageContext,source:BaselineSource,requirementsDigest?:string,qualifiedSelection?:string,
  visuals?:{revision:string;frames:Awaited<ReturnType<typeof blueprintReviewPictures>>;loadUnits?:(ids:readonly string[])=>ReturnType<typeof blueprintReviewPictures>;sampleEarlier?:(frames:number[])=>ReturnType<typeof blueprintSourceSample>},repairScope?:TeachingRepairScope,project?:ProjectDoc) {
  const copyOnlyRepair=task.stage==='blueprint'&&repairScope?.stage==='copy_review';
@@ -1631,10 +1638,24 @@ export async function checkTeachingBaseline(task:ProductionTask,stage:StageConte
   if(previous&&previous.operationId!==scope?.operationId)return {...previous,reviewFrames:undefined};
  }
  if(copyOnlyRepair)throw Error('teaching_selection_review_contract_changed');
- // A saved review of the same stage and repair epoch may have used the
- // retired window gate. Keep its receipt and require a new editorial subject.
- if(!amendment&&(source.frozenTopics||visuals)&&!effects.length&&priorReviews.some(([id])=>id.startsWith(epoch)))
-  throw Error('teaching_selection_review_contract_changed');
+ const epochReviews=priorReviews.filter(([id])=>id.startsWith(epoch));
+ if(!amendment&&(source.frozenTopics||visuals)&&!effects.length&&epochReviews.length){
+  // A completed review bound to the exact preceding input can be replaced once
+  // by the current coverage. An unfinished or unrelated submission keeps its original authority.
+  const previous=task.stage==='copy_review'&&!scope&&epochReviews.length===1?withoutScreenProjection(source):undefined;
+  const [savedKey,record]=epochReviews[0];
+  const savedReview=record.result;
+  const oldBase=previous&&scopeDigest(teachingBaselineDigest(previous));
+  const oldSubject=previous?.narrationTargets?narrationReviewSubject(task,previous.narrationTargets,previous.evidenceBinding,
+   requirementsDigest,previous,previous.selection?.timingRisks,previous.creatorWorksheet,previous.revisitPlans):undefined;
+  const oldVisual=currentVisualBinding&&{...currentVisualBinding,baselineDigest:oldBase};
+  const oldDigest=oldSubject||oldVisual?digestValue({baselineDigest:oldBase,narrationSubject:oldSubject,
+   ...(oldVisual?{visualBinding:oldVisual}:{})}):oldBase;
+  if(!previous||record.status!=='completed'||!row(savedReview)||savedReview.runId!==record.operationId
+   ||savedReview.digest!==oldDigest||savedReview.narrationSubject!==oldSubject||!savedKey.endsWith(':'+oldDigest)
+   ||digestValue(savedReview.visualBinding??null)!==digestValue(oldVisual??null))
+   throw Error('teaching_selection_review_contract_changed');
+ }
  const bind=(runId:string,review:BaselineReview,executionGeneration?:NonNullable<ProductionTask['executionGenerations']>[number])=>({digest,runId,review,...(executionGeneration?{executionGeneration}:{}),...(qualification?{qualification}:{}),...(amendment?{previousReview:amendment.parent.runId,recheckItems:targets}:{}),...(narrationSubject?{narrationSubject}:{})});
  const key = 'teaching-baseline:'+digest;
  const saved = effects.find(([,effect])=>effect.status==='completed')?.[1];
@@ -1836,6 +1857,10 @@ export async function checkTeachingBaseline(task:ProductionTask,stage:StageConte
     +(modelSource.copyEvidence?earlierInstruction:'')+(modelSource.copyEvidence?.claimReview?blueprintClaimInstruction:'')
     +(lineSources?' 第三问 evidence_boundary 判 ok 时，按 lineSources 中本组的行顺序交 source_choices 二维数组，每行一个数组。逐行读 sentences，数组内每个句子对应一个整数，从 1 开始选本行 choices 中能支持该句的一项。多句可选同一项。整组证据通过时不用再写第三项的 line_id。有一处缺依据就判 fix，line_id 点名该行并说明哪句话无据；看不清可判 unresolved。这两种情况无需重复选依据。拍摄建议可引对应原片作示例，无须声称建议的动作已发生。纯画面组没有口播行。':'')
     +(!worksheet?.threeLayers&&modelSource.creatorWorksheet?.questions.teaching_readback&&!heard?' 逐组另答 teaching_readback，和关系句、事实边界分开判。先只读本版马来语和实际附图，在 answer 复述她怎么拍、哪张图中哪个可见动作或对象让观众看懂什么、达人下条具体改哪一个镜头决定。再用 approvedPictures 中本组确认稿的画面、原句和事实边界核对具体程度。分别指出现行马来语哪一句教了这个取舍、哪张附图支撑它。能从画面猜出来的拍法不能补足口播中缺掉的教学判断；遮住备注后，若口播只指挥达人做动作，读不出原作者按什么条件选镜，在 teaching_readback 指出少教的选择；若选择已讲清，仅叙述人称不合适，留在 copy_form。把斜侧构图讲成转脸过程时，核对所引连续画面。仅靠看图就能读懂的辅助细节仍可由画面交代。只提主题、泛称动作或只有关系词，漏掉具体拍法时判 fix 并指出本组实际句子或窗口及少教的判断。没有实际图可支持复述时判 unresolved。允许达到同等教学用途的不同措辞和同源画面。此项是独立读者判断，供用户抽查。':'')
+    +(worksheet?.questions.evidence_boundary&&worksheet.copy
+     ?' 逐组对照 screenText 的新增字幕和短标、播放计划的 short_label、现行口播、任务授权和原片证据。上屏文字扩写未经支持的功效、数量、收入或保证时，在现有 evidence_boundary 判 fix，有所属口播时定位 line_id，在 answer 引用新增文字。口播逐句核验照旧。':'')
+    +(!scope&&worksheet?.bookendScreenText?.length
+     ?' 在现有片级 stage_visual 对照 bookendScreenText 的新增字幕、短标和标题，扩写未经授权或无据的承诺时判 fix，在 answer 指出哪一段并引用原字。海报原图自带的字不属于本项。':'')
     +(heard&&!scope&&worksheet?.endings?.length?' film 另答 ending_speech。'+spokenEndingInstruction:'')
     +(heard?' whole_film.alternative 有备选时只填一条简短字符串，没有备选按现有约定填 null。片尾口播的授权问题在 ending_speech 核对，不改变整片教学选题。各组另答 teaching_readback。'+spokenComparisonInstruction+(task.input.blueprintGeneration?.spokenReview==='three-layers-v3'?editorialComparisonInstruction:worksheet?.replayEditing&&!pictureMessage?editingInstructions:'')+(worksheet?.threeLayers?' 只有复审明确纠正了封存复述中的某个理解，才在 teaching_readback 写 corrects_readback=true，选出依据的本组 line_id，并在 answer 用白话说明哪里理解不同和原句实际怎么说。只发现稿子比确认稿少教了一步，而首次读者也没听出这一步，属于意见一致。补充画面、措辞不同、退回稿件都不能单独算作纠正读者。 有 required_relationship 的组，关系需在本组马来语正文讲清；听到关系还须另判能否复述具体决定。':'')+' spokenReadback 是未见附图、原稿和作者问卷时封存的口播复述。以它为起点核对现行马来语和实际画面；有同源确认稿时对照具体拍摄选择。若听者只能照着用产品、没听懂达人怎样向观众示范，或只复述了拍摄命令、没讲出本组的用途，把缺口落到 teaching_readback 和本组原句。若复述有误可引本版口播原句说明；不得用后见的画面或确认稿代填听到的内容。先有可信拍摄选择，再独立判画面是否支持，尤其区分结果构图与实际运动。':'')
     +(source.confirmedDecisions?' confirmedDecisions 是本次编辑确认的教学决定。顶层 confirmed_teaching_checks 每项返回 {id:confirmedDecisionId,status:covered/missing,reason,unit_id?,point_id?,evidence_id?}。covered 要选择实际讲到该决定的现行点和本点的原片证据。只出现相关画面、属于同一商品，或者藏在备注中时标 missing。missing 说明切实漏掉的教学决定，不要求特定用词或旧窗口。':'')

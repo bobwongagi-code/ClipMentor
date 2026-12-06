@@ -32,6 +32,9 @@ const shortReference=(value:string)=>/^[\p{L}\p{N}]{2,3}$/u.test(value);
 export const blockingAuthorBlueprintChecks=(checks:readonly Check[],panelDraft:boolean,strictEditorial:boolean)=>
  checks.filter(check=>check.status!=='ok'&&(!panelDraft||
   (!strictEditorial&&check.id!=='S5'&&check.id!=='S6'&&!(check.id==='S7'&&check.status==='unresolved'))));
+export function usesProductionAuthorCheck(task:ProductionTask,panelDraft:boolean) {
+ return !!task.input.humanBlueprintReview&&(panelDraft||task.input.panelDelivery?.editorialPolicy!=='exemplar-v1');
+}
 type AuthorCheckResult = { digest:string; sourceDigest:string; runId:string; checks:Check[]; referenceIssues?:ReviewReferenceIssue[] };
 class InvalidAuthorCheckResponse extends Error {
  readonly issues:ReviewReferenceIssue[];
@@ -433,9 +436,24 @@ export async function checkProductionAuthorBlueprint(
    throw Error('blueprint_author_self_check_saved_result_invalid',{cause:error});
   }
  };
- // Even a reused diagnostic must check this copy of the local artwork.
+ const unavailable=(value:string)=>({
+  digest:reviewed.subject.digest,sourceDigest,checks:[],
+  referenceIssues:[{field:'receipt',material:'current_author_check_source',value}],
+ });
+ const readReceipt=(runId:string,readText:()=>string)=>{
+  try{return resultFrom(readText(),runId);}
+  catch(error){
+   // A damaged optional receipt supplies no opinion. Preserve pause, ownership and persistence failures.
+   if(!advisory||!(error instanceof Error)||!error.message.startsWith('blueprint_author_self_check_recovery_'))throw error;
+   stage.signal.throwIfAborted();
+   return {...unavailable(error.message),runId};
+  }
+ };
+ // Verification of the fixed artwork is necessary even when the author has no remaining slot.
  const message=await productionAuthorCheckMessage(JSON.stringify(source),invitation,stage.signal);
  if(exactEarlier)return bound(exactEarlier.result as AuthorCheckResult,exactEarlier.operationId);
+ if(advisory&&!first&&stage.remaining&&stage.remaining('model')<=1)
+  return unavailable('author_check_budget_reserved_for_production');
 
  const attempt=async(formatError?:string)=>{
   const effectName=formatError?name+':format-retry':name;
@@ -456,18 +474,24 @@ export async function checkProductionAuthorBlueprint(
      async beforeRequest(){if(requests++!==0)throw Error('作者自检单轮额度已用完');},
      async execute(){throw Error('作者自检只读，不允许调用工具');}},
    });
-   if(run.status!=='completed')throw Error(run.error??'blueprint_author_self_check_failed');
-   return resultFrom(authorSelfCheckText(run.events),run.id);
+   if(run.status!=='completed'){
+    stage.signal.throwIfAborted();
+    if(advisory)return {...unavailable('author_check_provider_unavailable'),runId:run.id};
+    throw Error(run.error??'blueprint_author_self_check_failed');
+   }
+   return readReceipt(run.id,()=>authorSelfCheckText(run.events));
   },async operationId=>{
    const blueprint=task.completed.blueprint;
    if(task.effects[prefix+effectName]?.operationId!==operationId||!blueprint||blueprint.artifact.revision!==task.projectRevision)
     throw Error('blueprint_author_self_check_recovery_binding_mismatch');
    const sidecar=await loadAgentRuntimeSidecar(task.projectId);
    const selected=selectAuthorSelfCheckReceipt(sidecar.runs,task,operationId,sourceDigest,blueprint.at,false);
-   if(!selected)throw Error('blueprint_author_self_check_recovery_run_unverified');
-   const {text,verified}=authorSelfCheckReceiptText(selected.run);
-   if(!verified)throw Error('blueprint_author_self_check_recovery_text_unverified');
-   return resultFrom(text,selected.run.runId);
+   return readReceipt(operationId,()=>{
+    if(!selected)throw Error('blueprint_author_self_check_recovery_run_unverified');
+    const {text,verified}=authorSelfCheckReceiptText(selected.run);
+    if(!verified)throw Error('blueprint_author_self_check_recovery_text_unverified');
+    return text;
+   });
   });
   return bound(result,task.effects[prefix+effectName]?.operationId);
  };

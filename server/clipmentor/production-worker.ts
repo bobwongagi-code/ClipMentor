@@ -59,7 +59,7 @@ import {setTimeout as sleep} from 'node:timers/promises';
 import {readSourceVideoReceipt,recoverSourceVideoReceipt,sourceVideoDependencies} from './source-video';
 import {productionLocalSpeech,registerProductionLocalSpeech} from './production-local-speech';
 import {recoverProductionGateway,type GatewayRecoveryDecision} from './production-recovery';
-import {blockingAuthorBlueprintChecks,checkProductionAuthorBlueprint} from './production-author-self-check';
+import {blockingAuthorBlueprintChecks,checkProductionAuthorBlueprint,usesProductionAuthorCheck} from './production-author-self-check';
 import {preparePanelStoryboardForAuthor,panelDeliveryIssues,panelStoryboardAsset,panelSalesEvidence,panelEndingEvidence,preparePanelPartnerCard,panelPartnerPicture,partnerStoryboardRequired,panelPartnerCardIssue} from './production-panel-delivery';
 import {creatorStoryboard} from './creator-storyboard';
 import {assertCreatorDocumentEdit,currentCreatorDocument} from './creator-storyboard-document';
@@ -729,7 +729,7 @@ async function runProductionCopyReview({
  const digest=prepared.reviewed.subject.digest;
  const priorAuthorCheck=task.input.humanBlueprintReview&&!panelDraft
   ?await priorAuthorCheckForOpeningAdjustment(task,doc,prepared.rawPacket,teachingBriefDigest):undefined;
- if(task.input.humanBlueprintReview&&!priorAuthorCheck){
+ if(usesProductionAuthorCheck(task,panelDraft)&&!priorAuthorCheck){
   const pictures=panelScope&&!(panelDraft&&strictEditorial)?deliveryPictureBindings(doc,prepared.rawPacket.delivery_sections):undefined;
   const hostDeliveryEvidence:Record<string,unknown>|undefined=pictures?{
    pictureBindings:pictures,

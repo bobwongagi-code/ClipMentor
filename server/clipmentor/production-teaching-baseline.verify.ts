@@ -80,6 +80,7 @@ let supplementArchiveId:string|undefined;
 let reviewAction:'repeat'|'reject-paraphrase'|undefined;
 let narrationAction:'missing'|'wrong-quote'|'missing-basis'|'same-finding'|'missing-criterion'|'new-criterion'|'partial-criterion'|'no-claim-quote'|'bare-unit'|'cited-fact'|'cited-teaching'|undefined;
 let relationshipMiss:{reason:string;paired:boolean}|undefined;
+const unauthorizedScreenLabel='Jaminan RM1000 untuk setiap pencipta';
 let wholeFilmAction:'missing'|'omission'|'selection-omission'|undefined;
 let unexpectedInitialFeedbackScope=false;
 let attachedPictureVerdict: 'fix'|'ok'|undefined;
@@ -320,10 +321,14 @@ const host=createServer(async(req,res)=>{
  const wholeEvidence=missingEvidenceId?data.evidence.find((entry:any)=>entry.id===missingEvidenceId):mainEvidence;
  const criterion=(question:string)=>({question,status:'ok',answer:'用同框关系说明刷子落点。'});
  const allowed=(keys:readonly string[])=>keys.filter(key=>Object.hasOwn(data.creatorWorksheet.questions,key));
+ const unsupportedLabel=(unitId:string)=>data.creatorWorksheet?.copy?.find((copy:any)=>copy.unit_id===unitId)
+  ?.screenText?.find((line:any)=>line.labels.includes(unauthorizedScreenLabel));
  const verdict={
   ...(data.creatorWorksheet?{creator_checks:{
    film:allowed([...creatorFilmQuestions,'stage_visual']).map(criterion),
    groups:data.creatorWorksheet.groups.map((group:any)=>({unit_id:group.unit_id,checks:allowed([...creatorGroupQuestions,'evidence_boundary','copy_form','picture_support']).map(question=>
+    question==='evidence_boundary'&&unsupportedLabel(group.unit_id)
+     ?{question,status:'fix',line_id:unsupportedLabel(group.unit_id).line_id,answer:'新增画面承诺没有任务授权：'+unauthorizedScreenLabel}:
     question==='narration_why'&&relationshipMiss?{question,status:'fix',answer:relationshipMiss.reason}:
     question==='picture_support'&&attachedPictureVerdict?{...criterion(question),status:attachedPictureVerdict,frame_index:1}:criterion(question)),
     analogy:{status:'ok',answer:'同框给出当前落点的参照。',evidence_id:group.analogy.evidence_ids[0]},
@@ -1786,7 +1791,8 @@ try{
   plan.phases.push({...picture,line_id:wrongId});
   plan.viewer_stage_cues.revisit[0].line_ids.push(wrongId);
   const requirements=panelBlueprintRequirementsDigest(null);
-  const reviewed=async(operationId:string,frames?:Parameters<typeof checkTeachingBaseline>[5])=>checkTeachingBaseline(task,{
+  const reviewed=async(operationId:string,frames?:Parameters<typeof checkTeachingBaseline>[5],
+   source=teachingBaselineSource(doc,task,[]))=>checkTeachingBaseline(task,{
    signal:new AbortController().signal,
    hasEffect(kind,key){return task.effects[`copy_review:initial:${task.repairs}:${key}`]?.kind===kind;},
    async effect<T>(kind:import('./production-task').EffectKind,key:string,work:(id:string)=>Promise<T>,recover?:(id:string)=>Promise<T>){
@@ -1796,7 +1802,7 @@ try{
     task.effects[id]={kind,status:'completed',operationId:originalId,result};
     return result;
    },
-  },teachingBaselineSource(doc,task,[]),requirements,undefined,frames);
+  },source,requirements,undefined,frames);
   plan.creator_conclusion_line_id=goodId;
   const positive=await reviewed('creator-relationship-bound-pass');
   assert.match(independentPrompts.at(-1)!,/required_relationship/);
@@ -2321,6 +2327,36 @@ try{
   plan.viewer_stage_cues.layout.original={color:'#000000',text_color:'#FFFFFF'};
   assert.throws(()=>panelNarrationPublication(doc,task,updated.digest,requirements),/human_blueprint_creator_teaching_not_passed/);
   delete plan.viewer_stage_cues.layout.original;
+  assert(!JSON.stringify(sent.copy).includes(unauthorizedScreenLabel));
+  candidate.lines[0].labels.push(unauthorizedScreenLabel);
+  plan.selected_narration=structuredClone(candidate.lines);
+  task.repairs+=3; // Reserve a distinct epoch beyond the saved scoped and picture replays.
+
+  assert.throws(()=>panelNarrationPublication(doc,task,updated.digest,requirements),/human_blueprint_narration_receipt_missing/,
+   'a screen-only change cannot spend an earlier narration approval');
+  const beforeScreenCoverage=teachingBaselineSource(doc,task,[]);
+  const {bookendScreenText:_,...oldWorksheet}=beforeScreenCoverage.creatorWorksheet!;
+  beforeScreenCoverage.creatorWorksheet={...oldWorksheet,copy:oldWorksheet.copy?.map(({screenText:__,...group})=>group)};
+  const older=await reviewed('creator-v3-before-screen-coverage',undefined,beforeScreenCoverage);
+  const preChangeKey=Object.keys(task.effects).find(key=>key.endsWith(':teaching-baseline:'+older.digest))!;
+  const completed=task.effects[preChangeKey];
+  task.effects[preChangeKey]={kind:'model',operationId:completed.operationId,status:'reserved'};
+  await assert.rejects(reviewed('creator-v3-screen-review-with-unsettled-predecessor'),/teaching_selection_review_contract_changed/);
+  task.effects[preChangeKey]=completed;
+  const labels=await reviewed('creator-v3-unsupported-authored-screen-label');
+  assert.notEqual(labels.operationId,older.operationId);
+  assert.deepEqual(task.effects[preChangeKey],completed,'the prior completed receipt stays in place');
+  assert.equal((await reviewed('creator-v3-cold-read')).operationId,labels.operationId,'cold read reuses the new contract');
+
+  const outbound=JSON.parse(independentPrompts.at(-1)!);
+  const labelInput=JSON.parse(outbound.find((message:{role:string})=>message.role==='user').content).creatorWorksheet;
+  assert(labelInput.copy[0].screenText.some((line:{line_id:string;labels:string[]})=>
+   line.line_id===goodId&&line.labels.includes(unauthorizedScreenLabel)));
+  assert.match(outbound.map((message:{content:unknown})=>message.content).join(' '),/上屏文字扩写未经支持/);
+  assert.equal(labels.review.creator_checks?.groups[0].checks.find(check=>check.question==='evidence_boundary')?.status,'fix');
+  assert.throws(()=>panelNarrationPublication(doc,task,labels.digest,requirements),/human_blueprint_creator_teaching_not_passed/,
+   'a verdict that finds an unauthorized authored label cannot publish the board');
+  console.log('PASS independent review receives a screen-only promise and rejects publication without changing the oral review');
   console.log('PASS v3 outbound review carries the selected layout and fixed questions; old receipts and wrong phase styles cannot publish');
 
  }

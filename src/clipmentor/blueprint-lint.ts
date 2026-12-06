@@ -263,6 +263,28 @@ export function repeatedRootCandidates(text: string) {
   return result;
 }
 
+export function authoredLineScreenText(l: Line, data: ReturnType<typeof readBlueprint>) {
+  const visible: string[] = [];
+  for (const label of arr(l.raw.labels)) if (typeof label === 'string') visible.push(label); else if (str(obj(label).text)) visible.push(str(obj(label).text));
+  for (const key of ['screen_text', 'on_screen_text']) walk(l.raw[key], s => visible.push(s));
+  // Only declared visible strings, never geometry, source times or author notes.
+  const screenFields = new Set(['text', 'screen_text', 'on_screen_text', 'visible_text', 'labels', 'short_labels']);
+  const pictureContainers = new Set(['picture', 'overlay', 'overlays', 'elements', 'children', 'text_layers', 'composition']);
+  const collectPicture = (v: unknown): void => {
+    if (Array.isArray(v)) { v.forEach(collectPicture); return; }
+    for (const [key, value] of Object.entries(obj(v))) {
+      if (screenFields.has(key)) {
+        if (typeof value === 'string') visible.push(value);
+        else if (Array.isArray(value)) value.forEach(part => typeof part === 'string' ? visible.push(part) : collectPicture(part));
+        else collectPicture(value);
+      } else if (pictureContainers.has(key)) collectPicture(value);
+    }
+  };
+  collectPicture(l.raw.picture);
+  for (const phase of data.phasePictures.get(l.id) ?? []) collectPicture(phase);
+  return [...new Set(visible)];
+}
+
 export function lintBlueprint(input: unknown, options: { markdown?: MarkdownCheck; samples?: SpeechSample[]; deliveryFindings?: BlueprintFinding[] } = {}) {
   const findings: BlueprintFinding[] = [...(options.deliveryFindings??[])], data = readBlueprint(input);
   const add = (rule_id: string, level: BlueprintFinding['level'], location: string, excerpt: string, message: string) => findings.push({ rule_id, level, location, excerpt, message });
@@ -309,29 +331,8 @@ export function lintBlueprint(input: unknown, options: { markdown?: MarkdownChec
   const visibleTextInventory: Array<{ line_id: string; text: string }> = [];
   for (const l of data.lines) {
     if (/[0-9%$€£]|\b(?:RM|MYR|USD)\b/u.test(l.text)) add('B02', 'warn', l.id, l.text, 'Confirm spoken number/currency/percentage pronunciation before TTS; text is unchanged.');
-    const visible: string[] = [];
-    for (const label of arr(l.raw.labels)) if (typeof label === 'string') visible.push(label); else if (str(obj(label).text)) visible.push(str(obj(label).text));
-    for (const key of ['screen_text', 'on_screen_text']) walk(l.raw[key], s => visible.push(s));
-    // Only declared visible strings, never geometry, source times or author notes.
-    const screenFields = new Set(['text', 'screen_text', 'on_screen_text', 'visible_text', 'labels', 'short_labels']);
-    const pictureContainers = new Set(['picture', 'overlay', 'overlays', 'elements', 'children', 'text_layers', 'composition']);
-    const collectPicture = (v: unknown): void => {
-      if (Array.isArray(v)) { v.forEach(collectPicture); return; }
-      for (const [key, value] of Object.entries(obj(v))) {
-        if (screenFields.has(key)) {
-          if (typeof value === 'string') visible.push(value);
-          else if (Array.isArray(value)) value.forEach(part => typeof part === 'string' ? visible.push(part) : collectPicture(part));
-          else collectPicture(value);
-        } else if (pictureContainers.has(key)) collectPicture(value);
-      }
-    };
-    collectPicture(l.raw.picture);
-    for (const phase of data.phasePictures.get(l.id) ?? []) collectPicture(phase);
-    for (const section of arr(data.root.delivery_sections ?? data.analysis.delivery_sections)) {
-      const row = obj(section);
-      if (str(obj(row.line).id) === l.id || str(obj(row.line).line_id) === l.id) collectPicture(row.picture);
-    }
-    visibleTextInventory.push(...[...new Set(visible)].map(text => ({ line_id: l.id, text })));
+    const visible = authoredLineScreenText(l, data);
+    visibleTextInventory.push(...visible.map(text => ({ line_id: l.id, text })));
     const spoken = new Set(quantityKeys(l.text));
     for (const text of visible) {
       const extra = quantityKeys(text).filter(k => !spoken.has(k));

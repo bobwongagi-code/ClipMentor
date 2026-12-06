@@ -8,7 +8,7 @@ import type { ProjectDoc } from '../../src/editor/types';
 import { createAgentRun, type AgentRunContext, type AgentRunRecord } from '../../src/persist/agentRuntimeStore';
 import { runtimeEvent } from '../agent-runs/store-values';
 import { authorInvitationPicture, authorSelfCheckMessage, blockingAuthorBlueprintChecks, checkProductionAuthorBlueprint, productionAuthorCheckMessage,
-  readAuthorCheckAttachment } from './production-author-self-check';
+  readAuthorCheckAttachment, usesProductionAuthorCheck } from './production-author-self-check';
 import { uploadDir } from '../media-dir';
 import type { createProductionPreparation } from './production-readiness';
 import type { EffectKind, ProductionTask, StageContext } from './production-task';
@@ -94,6 +94,16 @@ export async function verifyAuthorSelfCheckRecovery(
     },
   };
   const check=()=>checkProductionAuthorBlueprint(task,stage,doc,prepared,brief,[],undefined,true);
+  for(const audience of ['new_contact','existing_partner'] as const){
+    const child={...task,input:{...task.input,humanBlueprintReview:true,
+      panelDelivery:{...task.input.panelDelivery!,audience}}};
+    assert.equal(usesProductionAuthorCheck(child,false),false,`${audience} production must proceed to copy review`);
+  }
+  for(const remaining of [0,1]){
+    const deferred=await checkProductionAuthorBlueprint(task,{...stage,remaining:()=>remaining},doc,prepared,brief,[],undefined,true);
+    assert.equal(deferred.referenceIssues?.[0].value,'author_check_budget_reserved_for_production');
+  }
+  assert.deepEqual(names,[],'an optional diagnostic never consumes the last model slot');
   await assert.rejects(check(),/capture operation binding/);
   const operation=names.pop()!;
   const sourceDigest=operation.split(':')[1];
@@ -129,15 +139,18 @@ export async function verifyAuthorSelfCheckRecovery(
     const wrong=receipt('wrong-digest',JSON.stringify(checks),'e'.repeat(64));
     await createAgentRun(wrong);
     task.effects[key]={kind:'model',operationId:wrong.runId,status:'reserved'};
-    await assert.rejects(check(),/recovery_run_unverified/);
+    assert.equal((await check()).referenceIssues?.[0].value,'blueprint_author_self_check_recovery_run_unverified');
+    task.effects[key]={kind:'model',operationId:'provider-502',status:'failed',error:'Error: provider 502'};
+    assert.equal((await check()).referenceIssues?.[0].value,'blueprint_author_self_check_recovery_run_unverified');
+
     const truncated=receipt('truncated-run',JSON.stringify(checks));
     await createAgentRun({...truncated,events:truncated.events.slice(1)});
     task.effects[key]={kind:'model',operationId:truncated.runId,status:'reserved'};
-    await assert.rejects(check(),/recovery_incomplete/);
+    assert.equal((await check()).referenceIssues?.[0].value,'blueprint_author_self_check_recovery_incomplete');
     const projected=receipt('redacted-run','password: synthetic-short-value');
     await createAgentRun(projected);
     task.effects[key]={kind:'model',operationId:projected.runId,status:'reserved'};
-    await assert.rejects(check(),/recovery_text_changed/);
+    assert.equal((await check()).referenceIssues?.[0].value,'blueprint_author_self_check_recovery_text_changed');
     task.effects[key]={kind:'model',operationId:'mismatch',status:'completed',result:partial};
     await assert.rejects(check(),/recovery_binding_mismatch/);
     assert(names.every(name=>name===operation),'one operation identity, no format retries');
