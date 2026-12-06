@@ -408,12 +408,13 @@ try {
     const downloadable=await fetch(`${panelOrigin}/?view=panel_download&renderId=legacy-render`);
     assert.equal(downloadable.status,200);assert((await downloadable.arrayBuffer()).byteLength>0);
     const soundFile=join(uploadDir(),'pending-portrait.mp4');
-    execFileSync(ffmpegBin(),['-hide_banner','-loglevel','error','-f','lavfi','-i','color=s=18x32:d=0.32',
-      '-f','lavfi','-i','sine=duration=0.32','-pix_fmt','yuv420p','-c:v','libx264','-c:a','aac','-shortest',soundFile]);
+    const previewDuration=457/30;
+    execFileSync(ffmpegBin(),['-hide_banner','-loglevel','error','-f','lavfi','-i',`color=s=18x32:r=30:d=${previewDuration}`,
+      '-f','lavfi','-i',`sine=duration=${previewDuration}`,'-pix_fmt','yuv420p','-c:v','libx264','-c:a','aac','-shortest',soundFile]);
     const proof=structuredClone(legacy);
     proof.status='blocked';delete proof.completed.self_check;delete proof.finalAcceptance;
     proof.completed.export={at:1,artifact:{renderId:'pending-render',revision:wrongSaved.revision,path:'/media/uploads/pending-portrait.mp4',
-      facts_digest:'c'.repeat(64),sizeBytes:(await stat(soundFile)).size,durationSeconds:.32,width:18,height:32,fps:25,
+      facts_digest:'c'.repeat(64),sizeBytes:(await stat(soundFile)).size,durationSeconds:previewDuration,width:18,height:32,fps:30,
       videoSha256:await sha256File(soundFile)}};
     await productionTaskStore.save(proof);
     const pendingPanel=await fetch(`${panelOrigin}/?view=panel`);
@@ -423,10 +424,10 @@ try {
     assert.equal((await fetch(`${panelOrigin}/?view=panel_download&renderId=pending-render`)).status,409);
     await assert.rejects(acceptProductionTask(proof,true,{save:async()=>{acceptedWrites++;}} as never,{watched:true,renderId:'pending-render'}));
     assert.equal(acceptedWrites,1);
-    proof.completed.export.artifact.fps=30;await productionTaskStore.save(proof);
+    proof.completed.export.artifact.fps=25;await productionTaskStore.save(proof);
     assert.equal((await fetch(`${panelOrigin}/?view=panel_video&renderId=pending-render`)).status,409,
       'a valid file with a different frame rate does not match the export record');
-    proof.completed.export.artifact.fps=25;
+    proof.completed.export.artifact.fps=30;
     const originalLoad=productionTaskStore.load.bind(productionTaskStore);
     let reads=0;
     try{

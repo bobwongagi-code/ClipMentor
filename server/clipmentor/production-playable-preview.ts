@@ -74,7 +74,7 @@ export async function openPendingProductionPreview(binding:NonNullable<ReturnTyp
      ||media.width!==binding.width||media.height!==binding.height
      ||(parseFrameRate(media.sampleAspectRatio?.replace(':','/'))??1)!==1)throw Error('pending_preview_media_mismatch');
     await run(ffmpegBin(),['-nostdin','-v','error','-xerror','-threads','2','-i',file,
-     '-map','0:v:0','-map','0:a:0','-f','null','-'],{timeout:Math.max(30_000,binding.duration*2000),maxBuffer:128_000});
+     '-map','0:v:0','-map','0:a:0','-f','null','-'],{timeout:Math.ceil(Math.max(30_000,binding.duration*2000)),maxBuffer:128_000});
     if(signature(await stat(file,{bigint:true}))!==identity)throw Error('pending_preview_file_changed');
    })();
    verification.set(key,inspected);
