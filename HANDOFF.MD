@@ -1,5 +1,7 @@
 # ClipMentor 当前交接
 
+- 2026-12-06，治理隔离稿 `v3-ce15d2a8` 收到三组及 P2 整片通过的成稿独审原判。第 1 组普通帧与句首帧都在 0 秒，读回曾错拿普通帧而停在检查点 46。句首证据现在按时点及句首角色匹配。原判零调用读回全部通过，去掉句首仍待核。首次成稿独审与编辑确认、成片盲评分别验收。[独审原判](/Users/wangbo5/.openchatcut/cottonday-governance-live.8vzJHV/copy_review-2c29046b-receipt.json) · [读回复验](/Users/wangbo5/.openchatcut/cottonday-governance-live.8vzJHV/成稿独审读回修后.txt)
+
 - 2026-12-06，治理实跑检查点 39 已保存已合作片尾 `v3-ce15d2a8`，先前一次正文长度查询误伤片尾作者结果。分镜完整的片尾任务现在只给片尾写入工具。已核对成功写入回执、分镜附件、声画计划及各组正文，隔离接续进入成稿独审。[保存检查点](/Users/wangbo5/.openchatcut/cottonday-governance-live.8vzJHV/checkpoint39-partner-saved.json)
 
 - 2026-12-06，治理实跑检查点 35 已取得有效的连续原片观察。分镜完整时，续跑只向作者索取已合作片尾原句，由宿主绑定本片附件。分组冻结期间，连续观察保留原回执，延后导入以免改变冻结组的送审证据。[检查点](/Users/wangbo5/.openchatcut/cottonday-governance-live.8vzJHV/checkpoint35-partner.json)

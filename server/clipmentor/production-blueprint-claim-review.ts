@@ -49,7 +49,9 @@ export function bindBlueprintClaims(submitted:unknown,boundary:Boundary,lines:Bl
   if(!line||!source||!sentence)throw invalid();
   const cites=boundary.earlier_citations?.filter(c=>c.line_id===line.line_id&&c.sentence===item.sentence);
   const sameSource=saved&&source.sourceHash===item.sourceHash;
-  const frame=saved?source.frames.find(f=>sameSource&&f.seconds===item.seconds):source.frames.find(f=>f.frame_index===item.frame_index);
+  const frame=source.frames.find(f=>saved
+   ?sameSource&&f.seconds===item.seconds&&(basis!=='source_entry'||f.entry)
+   :f.frame_index===item.frame_index);
   // A changed menu thumbnail does not remove a reviewed source frame that still plays.
   const withinWindow=sameSource&&Number.isFinite(item.seconds)&&source.frames.some(f=>f.window&&f.window[0]<=item.seconds
    &&(item.seconds<f.window[1]||f.window[0]===f.window[1]&&item.seconds===f.window[0]));

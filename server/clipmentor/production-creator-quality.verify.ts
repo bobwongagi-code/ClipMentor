@@ -737,7 +737,13 @@ console.log('Creator quality replay passed: canonical narration, required conclu
  };
  const none={line_id:'line-a',sentence:2,kind:'none',basis:'no_claim',status:'ok'};
  const claim={line_id:'line-a',sentence:1,kind:'timing',basis:'source_entry',status:'ok',frame_index:1};
- assert.equal(bind([claim,none]).status,'ok');
+ const entryVerdict=bind([claim,none]);
+ assert.equal(entryVerdict.status,'ok');
+ const duplicateTime=structuredClone(line);
+ duplicateTime.claimSource!.frames.unshift({frame_index:3,sha256:'overview',seconds:2,entry:false,window:[2,5]});
+ assert.equal(bind(entryVerdict.claim_checks,duplicateTime,true).claim_checks![0].frame_index,1);
+ duplicateTime.claimSource!.frames.find(frame=>frame.frame_index===1)!.entry=false;
+ assert.equal(bind(entryVerdict.claim_checks,duplicateTime,true).claim_checks![0].verdictValidity,'stale');
  assert.equal(bind([{...claim,frame_index:2},none]).status,'unresolved');
  assert.equal(bind([{...claim,frame_index:2,status:'fix'},none],line,false,'fix').status,'unresolved');
  assert.equal(bind([{...claim,basis:'speech_onset'},none]).status,'unresolved');
