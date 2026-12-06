@@ -1,3 +1,4 @@
+import {focusedBlueprintRepair,focusedAuthorRepair,focusedIndependentRepair} from './production-task-transition';
 import {updateProductionRepair} from './production-repair-state';
 import {blockedProductionDecision,failedFirstGlanceReceipt,firstGlanceReceiptError,productionRecoveryProgress,repairableBlueprintIssue,type AuthorCheckpointFailure,type RecoveryRoute} from './production-decisions';
 import {authorSelfCheckReceiptText,selectAuthorSelfCheckReceipt} from './production-author-self-check';
@@ -21,7 +22,7 @@ import {upgradeContinuationBrief} from './production-continuation';
 import {recoverApprovedOutputSourceRead} from './production-approved-source';
 import {productionWorkDeadline} from './production-shared-clock';
 import {PRODUCTION_STAGES,recordProductionDecision,recordTechnicalRecovery,reconcileLegacyTechnicalRecoveries,remainingContentRepairs,productionRepairContext,structuralRepairPause,
- canRecordTechnicalRecovery,grantFocusedBlueprintRepair,grantFocusedAuthorRepair,grantFocusedIndependentRepair,invalidateReconciledProductionStages,type ProductionTask} from './production-task';
+ canRecordTechnicalRecovery,invalidateReconciledProductionStages,type ProductionTask} from './production-task';
 
 export function canResumeFirstGlanceReview(task:ProductionTask){
  if(task.stage!=='copy_review'||task.status!=='blocked'||task.error!==firstGlanceReceiptError
@@ -161,9 +162,9 @@ async function reconcileFocusedBlueprintRepair(task:ProductionTask,selected:Sele
    const contractUpgrade=task.authorCheckContractRevision===undefined&&Array.isArray(issues)
     &&issues.some(issue=>issue?.id==='S5')&&issues.some(issue=>issue?.id==='S6'||issue?.id==='S7');
    const previous=task.focusedAuthorChecks;
-   if(contractUpgrade)delete task.focusedAuthorChecks;
-   if(!grantFocusedAuthorRepair(task,issues)){
-    task.focusedAuthorChecks=previous;
+   const next=focusedAuthorRepair(contractUpgrade?{...task,focusedAuthorChecks:undefined}:task,issues);
+   task.focusedAuthorChecks=next??previous;
+   if(!next){
     // A verified author finding that cannot earn another repair ends this recovery.
     return true;
    }
@@ -176,9 +177,12 @@ async function reconcileFocusedBlueprintRepair(task:ProductionTask,selected:Sele
   const snapshot=await loadOfflineStoredProject(task.projectId);
   const checked=snapshot&&await currentReviewRepair(snapshot.doc);
   if(snapshot&&snapshot.revision===task.projectRevision&&snapshot.doc.clipMentorAnalysis?.source.asset_id===task.input.sourceAssetId
-   &&checked?.status==='bound'&&checked.subject?.digest===task.repairContext?.diagnostics?.blueprint_digest&&grantFocusedIndependentRepair(task,checked)){
-   task.stage='blueprint';task.repairs++;
-   return true;
+   &&checked?.status==='bound'&&checked.subject?.digest===task.repairContext?.diagnostics?.blueprint_digest){
+   const units=focusedIndependentRepair(task,checked);
+   if(units){
+    task.focusedIndependentUnits=units;task.stage='blueprint';task.repairs++;
+    return true;
+   }
   }
  }
  if(selected('focused_structure')){
@@ -186,8 +190,9 @@ async function reconcileFocusedBlueprintRepair(task:ProductionTask,selected:Sele
   if(typeof issue!=='string')return true;
   const saved=await loadOfflineStoredProject(task.projectId);
   if(saved&&saved.revision===task.projectRevision&&saved.doc.clipMentorAnalysis?.source.asset_id===task.input.sourceAssetId
-   &&(await productionBlueprintReadiness(saved.doc,task.input.voice)).code===issue&&grantFocusedBlueprintRepair(task,issue)){
-   task.repairs++;
+   &&(await productionBlueprintReadiness(saved.doc,task.input.voice)).code===issue){
+   const issues=focusedBlueprintRepair(task,issue);
+   if(issues){task.focusedBlueprintIssues=issues;task.repairs++;}
   }
   return true;
  }

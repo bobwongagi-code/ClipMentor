@@ -1,4 +1,4 @@
-import type {ProductionInput} from './production-types';
+import type {EffectKind,ProductionInput,ProductionTask} from './production-types';
 
 /** Estimates and hard caps are frozen once at batch creation, never expanded by retry. */
 export function panelProductionBudget(firstPassOnly=false):ProductionInput['budget'] {
@@ -13,4 +13,13 @@ export function outputProductionBudget(parent:ProductionInput['budget'],models:n
  const routine={model:Math.min(models,50),review:3,observation:1,tts:Math.min(parent.tts,25),render:1,preview_review:1};
  return {...routine,model:models,review:6,observation:2,tts:parent.tts,render:2,preview_review:2,
   routine,maxElapsedMs:parent.maxElapsedMs,maxRepairs:3};
+}
+
+export function productionBudgetKind(task:ProductionTask,kind:EffectKind):EffectKind{
+ return kind==='preview_review'&&task.input.budget.preview_review===undefined?'review':kind;
+}
+
+export function remainingProductionEffect(task:ProductionTask,kind:EffectKind){
+ const counter=productionBudgetKind(task,kind);
+ return Math.max(0,(task.input.budget[counter]??0)-(task.attempts[counter]??0));
 }

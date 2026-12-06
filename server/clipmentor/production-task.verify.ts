@@ -1,3 +1,4 @@
+import {focusedBlueprintRepair,focusedIndependentRepair,productionStageTransition} from './production-task-transition';
 import {readProductionRepairContext} from './production-repair-state';
 import assert from 'node:assert/strict';
 import * as production from './production-task';
@@ -771,24 +772,27 @@ assert.deepEqual(legacyTechnicalRecoveryEpochs([{...old,taskId:'other'},recovere
 assert.deepEqual(legacyTechnicalRecoveryEpochs([old,{...recovered,sequence:3}],{...recovered,sequence:3}),[]);
 console.log('Production content repairs: verified legacy technical recovery is separate, content limit and operation namespaces remain enforced.');
 
-const {grantFocusedBlueprintRepair}=await import('./production-task');
 const focused=fresh();focused.input.humanBlueprintReview=true;
 const missing={id:'U-01',code:'picture_plan_group_explanation_missing'};
 const mismatched={id:'U-02',code:'picture_plan_revisits_mismatch'};
 const issues=(...rows:unknown[])=>'blueprint_stage_incomplete:'+JSON.stringify(rows);
-assert.equal(grantFocusedBlueprintRepair(focused,issues(missing,mismatched)),true);
-assert.equal(grantFocusedBlueprintRepair(focused,issues(mismatched,missing)),false);
-assert.equal(grantFocusedBlueprintRepair(focused,issues({...missing,id:'U-03'})),false);
-assert.equal(grantFocusedBlueprintRepair(focused,issues(missing)),true);
+focused.focusedBlueprintIssues=focusedBlueprintRepair(focused,issues(missing,mismatched));
+assert(focused.focusedBlueprintIssues);
+assert.equal(focusedBlueprintRepair(focused,issues(mismatched,missing)),undefined);
+assert.equal(focusedBlueprintRepair(focused,issues({...missing,id:'U-03'})),undefined);
+focused.focusedBlueprintIssues=focusedBlueprintRepair(focused,issues(missing));
+assert(focused.focusedBlueprintIssues);
 focused.attempts.model=focused.input.budget.model;
-assert.equal(grantFocusedBlueprintRepair(focused,issues(missing)),false);
-assert.equal(grantFocusedBlueprintRepair(fresh(),issues(missing)),false);
-assert.equal(grantFocusedBlueprintRepair({...focused,attempts:{...focused.attempts,model:0}},issues({id:'U-01',code:'source_hash_missing_or_changed'})),false);
+assert.equal(focusedBlueprintRepair(focused,issues(missing)),undefined);
+assert.equal(focusedBlueprintRepair(fresh(),issues(missing)),undefined);
+assert.equal(focusedBlueprintRepair({...focused,attempts:{...focused.attempts,model:0}},issues({id:'U-01',code:'source_hash_missing_or_changed'})),undefined);
 const focusedTargets=fresh();
 focusedTargets.input.humanBlueprintReview=true;
-assert.equal(grantFocusedBlueprintRepair(focusedTargets,issues({...missing,targets:['L1','L2']},null)),false);
-assert.equal(grantFocusedBlueprintRepair(focusedTargets,issues({...missing,targets:['L1','L2']})),true);
-assert.equal(grantFocusedBlueprintRepair(focusedTargets,issues({...missing,targets:['L2']})),true);
+assert.equal(focusedBlueprintRepair(focusedTargets,issues({...missing,targets:['L1','L2']},null)),undefined);
+focusedTargets.focusedBlueprintIssues=focusedBlueprintRepair(focusedTargets,issues({...missing,targets:['L1','L2']}));
+assert(focusedTargets.focusedBlueprintIssues);
+focusedTargets.focusedBlueprintIssues=focusedBlueprintRepair(focusedTargets,issues({...missing,targets:['L2']}));
+assert(focusedTargets.focusedBlueprintIssues);
 console.log('Focused blueprint continuation: only new or strictly shrinking known defects under the model cap.');
 
 
@@ -885,15 +889,42 @@ await advanceProductionTask(cancellingAtReview,async()=>({artifact:{saved:true}}
 assert.equal(saved.status,'cancelled');
 console.log('Production background recovery: verified progress relaunches within one task, unchanged checkpoint stays paused.');
 
-const {grantFocusedIndependentRepair}=await import('./production-task');
 const independent=fresh();independent.input.humanBlueprintReview=true;
 const firstVerdict={status:'bound',review_approved:false,units:[{unit_id:'U1'},{unit_id:'U2'}],delivery_checks:[{verdict:'pass'}]};
-assert(grantFocusedIndependentRepair(independent,firstVerdict));
-assert(!grantFocusedIndependentRepair(independent,firstVerdict));
-assert(!grantFocusedIndependentRepair(independent,{...firstVerdict,units:[{unit_id:'U2'}],delivery_checks:[{verdict:'needs_revision'}]}));
-assert(grantFocusedIndependentRepair(independent,{...firstVerdict,units:[{unit_id:'U2'}]}));
+independent.focusedIndependentUnits=focusedIndependentRepair(independent,firstVerdict);
+assert.deepEqual(independent.focusedIndependentUnits,['U1','U2']);
+assert(!focusedIndependentRepair(independent,firstVerdict));
+assert(!focusedIndependentRepair(independent,{...firstVerdict,units:[{unit_id:'U2'}],delivery_checks:[{verdict:'needs_revision'}]}));
+independent.focusedIndependentUnits=focusedIndependentRepair(independent,{...firstVerdict,units:[{unit_id:'U2'}]});
+assert.deepEqual(independent.focusedIndependentUnits,['U2']);
 independent.attempts.review=independent.input.budget.review;
-assert(!grantFocusedIndependentRepair(independent,{...firstVerdict,units:[{unit_id:'U2'}]}));
+assert(!focusedIndependentRepair(independent,{...firstVerdict,units:[{unit_id:'U2'}]}));
+
+{
+ const original=fresh();
+ original.stage='copy_review';
+ original.completed.analysis={at:1,artifact:{revision:'analysis-revision'}};
+ original.completed.blueprint={at:2,artifact:{revision:'blueprint-revision'}};
+ original.completed.copy_review={at:3,artifact:{operationId:'old-verdict'}};
+ const before=structuredClone(original);
+ const proposal={repair:'blueprint' as const,artifact:{revision:'new-revision',blueprint_structure_issue:issues(missing)}};
+ const planned=productionStageTransition(original,proposal);
+ assert.equal(planned.kind,'repair');
+ if(planned.kind!=='repair')throw new Error('expected repair snapshot');
+ assert.equal(planned.task.projectRevision,'new-revision');
+ assert.equal(planned.task.stage,'blueprint');
+ assert.equal(planned.task.repairs,before.repairs+1);
+ assert.deepEqual(planned.task.completed,{analysis:before.completed.analysis});
+ assert.deepEqual(original,before);
+
+ const stopped=productionStageTransition(original,proposal,'operator-stopped-this-repair');
+ assert.equal(stopped.kind,'stop');
+ if(stopped.kind!=='stop')throw new Error('expected halted repair snapshot');
+ assert.equal(stopped.task.repairs,before.repairs);
+ assert.equal(stopped.task.stage,before.stage);
+ assert.deepEqual(stopped.task.completed,before.completed);
+ assert.deepEqual(original,before);
+}
 
 // Batch policy: the routine estimate is not an extra approval gate.
 const automatic=fresh();automatic.input.humanBlueprintReview=true;
