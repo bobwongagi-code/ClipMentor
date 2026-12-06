@@ -1,5 +1,8 @@
 # ClipMentor 当前交接
 
+- 2026-12-06，`17fe8cad` 删除了 S7 旧判覆盖、原海报人工裁决和编号引用补交。严格网页稿作者自检只留 S2、S3、S4、S7 的诊断，独立原判仍是工作台放行的依据。原海报由宿主核已登记的素材、完整上屏和实际文件。最终版本的 `verify:clipmentor-production` 与 `tsc -b` 均通过。
+- Cottonday 用原海报从检查点 62 接续到隔离稿 `v3-c7781b43`。只替换第 3 组一句，保存读回后定点复审一次。模型首读听出了睡前用一片和捏边展示。检查点 70 的独审仍退整片与第 3 组：新句漏掉先亮包装再切实物，睡前时点还没绑定该句回指的原声。独审也保留了第 1 组「斑痕近景为什么值得追看」的缺口。第 2 组、选题、原海报保持原样，无新增自动返修，尚未进入制作。[复审原判](/Users/wangbo5/.openchatcut/cottonday-governance-live.8vzJHV/audit/s7-lightweight-continuation/teaching-baseline.json) · [检查点 70](/Users/wangbo5/.openchatcut/cottonday-governance-live.8vzJHV/audit/s7-lightweight-continuation/current.json)
+
 - 2026-12-06，编辑最终确认 Cottonday 新建联用回商家原海报整张。S7 将已登记的原海报按原素材处理，宿主核对完整画法和文件，作者只核自己的口播、字幕和新增画面文字。对外合作信息原样保留，独审画面路径继续取真实画面。中性备选已经制作并在单独副本冷读，继续以原海报版本为准。[中性备选](</Users/wangbo5/.codex/visualizations/2026/11/27/01a21c9d-2005-7e13-a0a2-f1d755678fdf/Cottonday-合作海报/Cottonday-Snow-Lotus-合作海报.png>)
 - 加载 `98fc202c` 的原海报隔离副本，用 `v3-ce15d2a8` 沿用原成稿独审，新增一次真实作者自检。S7 由 `fix` 变为 `ok`，原图字节和片尾原句一致。检查点 55 只剩第 2 组口播里的腰胯手势未进入当句回看，S5、S6 指向同一缺口；正式配音、成片及盲评仍未开始。 [新自检原判](/Users/wangbo5/.openchatcut/cottonday-governance-live.8vzJHV/audit/original-poster-recheck/self-check-after-s7.json) · [检查点 55](/Users/wangbo5/.openchatcut/cottonday-governance-live.8vzJHV/audit/original-poster-recheck/current.json)
 
