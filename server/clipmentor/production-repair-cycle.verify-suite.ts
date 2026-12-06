@@ -1,3 +1,4 @@
+import {routeGroupPlaybackReview} from './teaching-review-router';
 import assert from 'node:assert/strict';
 import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -16,7 +17,7 @@ import {advanceProductionTask,createProductionTask,panelBlueprintRequirementsDig
  type ProductionInput,type ProductionTask,type StageResult} from './production-task';
 import {blueprintTeachingSelection,teachingBaselineSource,type BaselineReview} from './production-teaching-baseline';
 import {assertTeachingRepairScope,mergeTeachingRepairBreakdown,type TeachingRepairScope} from './production-teaching-repair-scope';
-import {productionStageWorker,routeGroupPlaybackReview} from './production-worker';
+import {productionStageWorker} from './production-worker';
 
 function savedFixture(){
  const seed=projectDoc(1080,1920);

@@ -44,6 +44,8 @@ import {updateProductionRepair,withoutNarrationRepair,withoutReviewRepair,
  withoutPendingBlueprintFeedback,resetBlueprintRepair} from './production-repair-state';
 import {productionRepairContext,lastAttemptedPictureIssue,rejectedRepairContext} from './production-task-transition';
 export {productionRepairContext} from './production-task-transition';
+export {isPanelBlueprintDraft} from './production-stage-policy';
+import {isPanelBlueprintDraft} from './production-stage-policy';
 
 export async function structuralRepairPause(task:ProductionTask,issue:unknown,sourceHash?:string|null){
  if(!pictureRepairFindings(issue).length)return;
@@ -62,9 +64,6 @@ export function pendingBlueprintRepairPublication(task:ProductionTask){
 }
 
 
-export function isPanelBlueprintDraft(task:ProductionTask){
- return !!(task.input.humanBlueprintReview&&task.input.panelDelivery&&!task.input.panelDelivery.audience&&!task.blueprintApproval);
-}
 
 export const operatorBlueprintPause='production_operator_paused';
 const pauseKey=(projectId:string)=>'clipmentor-blueprint-pause:'+projectId;

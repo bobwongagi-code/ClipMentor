@@ -1,3 +1,5 @@
+import {routeGroupPlaybackReview,routeMainTeachingReview,scopedBlueprintFollowup,teachingRepairWork,teachingReviewRouting,teachingSelectionWork,wholeFindingLocatedInCopy} from './teaching-review-router';
+import {usesFirstCopyAuthor} from './production-stage-policy';
 import {readProductionRepairContext} from './production-repair-state';
 import './native-execution.verify';
 import './production-format.verify';
@@ -9,7 +11,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
-import {spokenWritingDirection,productionPreviewFacts,productionAuthorTaskData,productionStageToolAllowed,loadProductionAuthorGuidance,executionMappingDiagnostic,productionGatewayDecisionArtifact,teachingRepairWork,wholeFindingLocatedInCopy,teachingSelectionWork,usesFirstCopyAuthor} from './production-worker';
+import {spokenWritingDirection,productionPreviewFacts,productionAuthorTaskData,productionStageToolAllowed,loadProductionAuthorGuidance,executionMappingDiagnostic,productionGatewayDecisionArtifact} from './production-worker';
 import {isValidAgentArtifactRecord} from '../../src/persist/agentRuntimeCodec';
 import {sha256Text} from '../../src/persist/agentRuntimeStore';
 import {projectDoc} from '../external-agent/offline-runtime.verify-fixtures';
@@ -24,7 +26,7 @@ import {isBoundCanvasReflow,assertCanvasReflowPreservation,prepareProductionCopy
 import {digestValue} from '../agent-runs/store-values';
 import type {BlueprintRepairPublication,ProductionTask,StageContext} from './production-task';
 import type {ProjectDoc} from '../../src/editor/types';
-import {routeGroupPlaybackReview,routeMainTeachingReview,scopedBlueprintFollowup,teachingReviewRouting} from './production-worker';
+
 import {assertTeachingRepairProgress,assertTeachingRepairScope,copyTeachingRepairScope,createTeachingRepairScope,lockPlaybackDuringSelection,mergeTeachingRepairBreakdown,pendingSelectionRepair,rebindMainTeachingScope,repairReflectionInput,selectionTeachingRepairScope,teachingSelectionReviewScope,type TeachingRepairScope} from './production-teaching-repair-scope';
 import {firstCopyAuthor,materializeVisualOnlyCopy} from './production-first-copy';
 import {copyReviewSubject} from '../../src/clipmentor/production-gate';

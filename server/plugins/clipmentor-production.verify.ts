@@ -1429,7 +1429,8 @@ try{
   assert.equal(started.input.panelDelivery?.blueprintQuality,'v1','ordinary panel start enables blueprint quality');
   assert.equal(started.input.panelDelivery?.creatorQuality,'v1','ordinary panel start enables the creator worksheet');
   assert.equal(started.input.blueprintGeneration?.creatorRules,'creator-teaching-v3');
-  const {firstCopySystemInstruction,usesFirstCopyAuthor}=await import('../clipmentor/production-worker');
+  const {firstCopySystemInstruction}=await import('../clipmentor/production-worker');
+  const {usesFirstCopyAuthor}=await import('../clipmentor/production-stage-policy');
   const draft={...started,stage:'blueprint' as const};
   assert.equal(draft.input.blueprintGeneration?.spokenReview,'three-layers-v5');
   assert.equal(draft.input.panelDelivery?.firstGlanceWriting,true);

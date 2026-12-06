@@ -42,10 +42,7 @@ export function requiresTeachingLine(input:{panelDelivery?:{creatorQuality?:'v1'
  return input.panelDelivery?.creatorQuality==='v1';
 }
 
-/** A paused task retains the contract frozen at admission. */
-export function usesCreatorRubric(input: {blueprintGeneration?: ProductionGeneration; panelDelivery?: {creatorQuality?: 'v1'}}) {
- return input.panelDelivery?.creatorQuality === 'v1' && input.blueprintGeneration?.creatorRules === 'creator-teaching-v3';
-}
+export {usesCreatorRubric} from './production-stage-policy';
 
 export function usesThreeTeachingLayers(rule:ProductionGeneration['spokenReview']){
  return rule==='three-layers-v1'||usesBoundTeachingWindows(rule);

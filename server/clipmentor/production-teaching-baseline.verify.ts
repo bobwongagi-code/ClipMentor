@@ -1940,7 +1940,7 @@ try{
    const preselection=teachingBaselineSource(doc,{...layerTask,stage:'blueprint'},[]).creatorWorksheet!;
    assert.equal(preselection.layerVersion,'three-layers-v2');
    assert.equal(preselection.copy,undefined);assert.equal(preselection.threeLayers,undefined);
-   const {teachingRepairWork}=await import('./production-worker');
+   const {teachingRepairWork}=await import('./teaching-review-router');
    const waiting=teachingRepairWork({feedback_scope:'none',units:[],creator_checks:{film:[],groups:[{
     unit_id:preselection.groups[0].unit_id,checks:[],analogy:{status:'unresolved',answer:'强范例缺少本组来源，可迁移性待核。'},
    }]}},false,[],preselection.layerVersion!);

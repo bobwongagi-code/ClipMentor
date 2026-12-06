@@ -1,4 +1,4 @@
-import type {ProductionTask} from './production-task';
+import type {ProductionTask} from './production-types';
 import {createHash} from 'node:crypto';
 import {productionReferenceStop} from './production-references';
 import {reviewMessages} from '../../shared/clipmentor-review-feedback';
