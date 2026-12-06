@@ -49,6 +49,9 @@ export function productionRepairContext(previous:Record<string,unknown>|undefine
   creator_quality_seen:artifact.creator_quality_seen??previous?.creator_quality_seen,
   creator_quality_findings:artifact.creator_quality_findings??previous?.creator_quality_findings,
  }:{}),...(priorPreviewFindings?{preview_alignment_findings:priorPreviewFindings}:{}),...(coverage.length?{picture_repair_coverage:coverage}:{}),...(pictureIssue?{last_picture_repair_issue:pictureIssue}:{}),...(previous?.audio_picture_repair?{audio_picture_repair:previous.audio_picture_repair}:{}),...(pending?{pending_review_repair:pending}:{}),
+  ...(artifact.teaching_main_arbitration??previous?.teaching_main_arbitration?{
+   teaching_main_arbitration:artifact.teaching_main_arbitration??previous?.teaching_main_arbitration,
+  }:{}),
   ...(artifact.teaching_rebuild??previous?.teaching_rebuild?{teaching_rebuild:artifact.teaching_rebuild??previous?.teaching_rebuild}:{}),
   ...(artifact.teaching_repair_scope??previous?.teaching_repair_scope?{teaching_repair_scope:artifact.teaching_repair_scope??previous?.teaching_repair_scope}:{}),
   ...(artifact.narration_repair_digest??previous?.narration_repair_digest?{
@@ -864,7 +867,8 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
     const executionError=result.artifact.execution_validation_error;
     if(task.stage==='edit'&&typeof executionError==='string'&&executionError===task.repairContext?.execution_validation_error)
      pause='execution_mapping_repair_no_progress 待维护侧核对 '+executionError;
-    task.repairContext=productionRepairContext(task.repairContext,result.artifact);
+    const {teaching_main_arbitration:mainArbitration,teaching_repair_scope:_arbitrationScope,...repairArtifact}=result.artifact;
+    task.repairContext=productionRepairContext(task.repairContext,mainArbitration?repairArtifact:result.artifact);
     if(pause)throw new Error(pause);
     if(task.editorDecisions?.staged?.reviewSubmitted)throw Error('本次编辑原句复审仍需修改。');
     if(task.input.budget.routine){
@@ -883,6 +887,7 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
      const detail=selfCheck??result.artifact.teaching_baseline_issue??result.artifact.blueprint_structure_issue??creatorIssues?.[0]?.reason;
      throw new Error(`已用完自动返修额度${typeof detail==='string'?`。未解决：${detail.slice(0,360)}`:''}`);
     }
+    if(mainArbitration)task.repairContext=productionRepairContext(task.repairContext,result.artifact);
     task.repairs++;task.stage=result.repair;index=PRODUCTION_STAGES.indexOf(result.repair);
     clearProductionStagesFrom(task,result.repair);
     await publishStage();continue;

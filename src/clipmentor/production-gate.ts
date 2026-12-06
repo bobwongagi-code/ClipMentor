@@ -13,7 +13,7 @@ import type { AgentContext } from '../agent/context';
 import type { ProjectDoc } from '../editor/types';
 import regression from './fixtures/copy-review-blind-20261019.json';
 import teachingRegression from './fixtures/copy-teaching-blind-v2-20261019.json';
-import { checkSourceBreakdown, copyLineSourceBinding, breakdownPointEvidence, originalPlaybackRanges, groupedPlaybackRelations, PicturePlanIssue, plannedRevisits, registeredRevisitRanges, type CopySourceBinding, type PlannedRevisits, type SourceBreakdown } from './source-breakdown';
+import { checkSourceBreakdown, copyLineSourceBinding, breakdownPointEvidence, originalPlaybackRanges, visualOnlyTeachingUnit, groupedPlaybackRelations, PicturePlanIssue, plannedRevisits, registeredRevisitRanges, type CopySourceBinding, type PlannedRevisits, type SourceBreakdown } from './source-breakdown';
 
 export const COPY_REVIEW_PROTOCOL = 'creator-copy-v2';
 // Included in the subject digest: old approvals cannot silently certify changed review criteria.
@@ -118,7 +118,7 @@ function groupReviewShape(v: unknown): v is GroupReview {
 function playbackGroups(unit: TeachingPacket['units'][number]) {
   const content = unit.picture_plan?.execution_plan?.content;
   const grouped = groupedPlaybackRelations(content?.phases, unit.lines.map(l => l.line_id), unit.unit_id);
-  return grouped?.groups.filter(group=>group.explanations.length>0) ?? [];
+  return grouped?.groups.filter(group=>unit.lines.length?group.explanations.length>0:group.originals.length>0) ?? [];
 }
 function playbackGroupIds(unit: TeachingPacket['units'][number]) {
   return playbackGroups(unit).map((_, i) => `G${i + 1}`);
@@ -328,7 +328,8 @@ export async function copyReviewSubject(doc: ProjectDoc) {
     if (!row(review) || !text(review.current_script_candidate)) return [];
     const id = review.current_script_candidate;
     const candidate = review[id];
-    if (!row(candidate) || !Array.isArray(candidate.lines) || !candidate.lines.length
+    const visualOnly=visualOnlyTeachingUnit(a.source_breakdown?.units.find(entry=>entry.unit_id===unit.unit_id));
+    if (!row(candidate) || !Array.isArray(candidate.lines) || (!candidate.lines.length&&!visualOnly)
       || !candidate.lines.every((l) => row(l) && text(l.id) && text(l.narration_ms) && text(l.zh)
         && Array.isArray(l.caption_lines) && l.caption_lines.length && l.caption_lines.every(text)
         && Array.isArray(l.source_seconds) && l.source_seconds.length === 2
@@ -724,6 +725,7 @@ export async function copyTeachingPacketFromDoc(doc: ProjectDoc): Promise<Teachi
       const sourceRange = (id: string) => b.segments.find((s) => s.segment_id === id)!.source_range_seconds;
       const blueprint = a.blueprint.find((v) => v.unit_id === u.unit_id) as unknown as Row;
       const internal = blueprint.internal_review as Row;
+      const visualOnly=visualOnlyTeachingUnit(unit)&&!u.lines.length;
       const candidate = internal[internal.current_script_candidate as string] as { lines: Array<Row & { id: string; source_seconds: [number, number] }> };
       const planId = internal.current_picture_plan;
       const execution = text(planId) ? internal[planId] : undefined;
@@ -744,14 +746,14 @@ export async function copyTeachingPacketFromDoc(doc: ProjectDoc): Promise<Teachi
           registered_revisits: revisits,
           ...(revisitPlan ? { revisit_plan: revisitPlan } : {}),
           ...(text(planId) && row(execution) ? { execution_plan: { plan_id: planId, script_candidate_id: String(internal.current_script_candidate), content: reviewablePlan(execution, 'root', true) as Row } } : {}) },
-        points: unit.coverage.map((c) => {
+        points: unit.coverage.filter(c=>!visualOnly||c.treatment!=='omit').map((c) => {
         const p = b.points.find((v) => v.point_id === c.point_id)!;
         if (p.teaching_basis?.evidence_ids.some(id=>!a.evidence.some(e=>e.evidence_id===id&&e.call_status!=='failed'
           &&['visible_action','original_claim'].includes(e.kind)))) throw new Error(`teaching_basis_source_invalid:${p.point_id}`);
         const visual: VisualEvidenceBinding[] = [];
         if (c.treatment === 'visual_only') {
           for (const phase of ['original', 'explanation'] as const) {
-            const ranges = phase === 'original' ? originalPlaybackRanges(b, unit) : unit.explanation_segment_ids.map(sourceRange);
+            const ranges = phase === 'original' ? originalPlaybackRanges(b, unit) : visualOnly?[]:unit.explanation_segment_ids.map(sourceRange);
             for (const segment of b.segments.filter((s) => p.segment_ids.includes(s.segment_id))) {
               for (const selected of ranges) {
                 const start = Math.max(selected[0], segment.source_range_seconds[0]), end = Math.min(selected[1], segment.source_range_seconds[1]);
@@ -813,7 +815,12 @@ function teachingPacket(v: unknown): v is TeachingPacket {
   const sourceEvidence = v.source_evidence as TeachingPacket['source_evidence'];
   const evidence = new Set(sourceEvidence.map((e) => e.evidence_id));
   return v.units.every((u) => {
-    if (!row(u) || !text(u.unit_id) || !Array.isArray(u.points) || !u.points.length || !Array.isArray(u.lines) || !u.lines.length) return false;
+    if (!row(u) || !text(u.unit_id) || !Array.isArray(u.points) || !u.points.length || !Array.isArray(u.lines)) return false;
+    if(!u.lines.length&&(!u.points.every(point=>row(point)&&point.treatment==='visual_only')
+      ||!row(u.picture_plan)||!Array.isArray(u.picture_plan.original_source_ranges)||!u.picture_plan.original_source_ranges.length
+      ||!row(u.picture_plan.execution_plan)||!row(u.picture_plan.execution_plan.content)
+      ||!Array.isArray(u.picture_plan.execution_plan.content.phases)||!u.picture_plan.execution_plan.content.phases.length
+      ||!u.picture_plan.execution_plan.content.phases.every(phase=>row(phase)&&phase.mode==='original')))return false;
     if (u.picture_plan !== undefined && !picturePlanShape(u.picture_plan)) return false;
     if (u.source_context !== undefined && (!isSourceContext(u.source_context)
       || !u.source_context.evidence_ids.every(id => sourceEvidence.some(e => e.evidence_id === id && e.time_seconds
@@ -954,7 +961,9 @@ export function assessTeachingReview(packet: unknown, review: unknown) {
       if (p.source_support === 'uncertain' || p.meaning_alignment === 'uncertain') fail(point.point_id, 'evidence_or_meaning_uncertain', true);
       if (p.source_support === 'contradicted' || p.meaning_alignment === 'misaligned') fail(point.point_id, 'evidence_or_meaning_mismatch');
       if (p.basis === 'background_only' || p.basis === 'none') fail(point.point_id, 'background_cannot_fill_copy_gap');
-      if (point.role === 'primary' && p.connection !== 'purchase_connected') fail(point.point_id, 'primary_point_value_not_explained');
+      const visualSupport=!unit.lines.length&&point.treatment==='visual_only'
+        &&['supporting_context','auxiliary_transition'].includes(p.connection);
+      if (point.role === 'primary' && p.connection !== 'purchase_connected'&&!visualSupport) fail(point.point_id, 'primary_point_value_not_explained');
       if (point.role === 'supporting' && !['supporting_context', 'purchase_connected'].includes(p.connection)) fail(point.point_id, 'supporting_context_not_explained');
       if (point.role === 'auxiliary' && !['auxiliary_transition', 'purchase_connected', 'supporting_context'].includes(p.connection)) fail(point.point_id, 'auxiliary_role_not_explained');
     }

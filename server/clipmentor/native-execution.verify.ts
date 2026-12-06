@@ -6,6 +6,7 @@ import {productionTeachingPresentation} from './production-teaching-presentation
 import {productionPreviewChapters,productionPreviewCues} from './production-preview-chapters';
 import {stageCuePalette,stageCueTopStripProps} from '../../src/clipmentor/blueprint-picture-notices';
 import {makeDraft} from '../../src/editor/store';
+import {materializeVisualOnlyCopy} from './production-first-copy';
 import type {ProjectDoc} from '../../src/editor/types';
 import bookends from '../../src/agent/tools/fixtures/barely-there-bookend-replacement-20261029.json';
 const hash='a'.repeat(64);
@@ -41,6 +42,38 @@ const project=nativeFixture;
  picture.durationInFrames=15;
  items.push({...picture,id:'second-detail',startFrame:picture.startFrame+15,srcInFrame:90});
  assert.deepEqual(nativeExecutionMapping(cut).issues,[],'the unused middle of a demonstration can be omitted at normal speed');
+}
+// A pure source insert still occupies an exact position on the production timeline.
+{
+ const cut=structuredClone(project);
+ const last=cut.clipMentorAnalysis!.source_breakdown!.units.at(-1)!;
+ cut.clipMentorAnalysis!.source.duration_seconds=5;
+ cut.assets[0].durationInFrames=150;
+ last.coverage[0]={...last.coverage[0],treatment:'visual_only',reason:'Original picture carries the visible detail'};
+ const edited=materializeVisualOnlyCopy(cut);
+ const timeline=edited.timelines[0];
+ const original=timeline.items.find(item=>item.id==='original')!;
+ original.durationInFrames=60;
+ const readback={...original,id:'second-original',srcInFrame:60,startFrame:210};
+ const staleVoice=timeline.items.find(item=>item.id==='line2')!;
+ timeline.items=timeline.items.filter(item=>!['line2','revisit2'].includes(item.id));
+ timeline.items.push(readback);
+ const mapping=nativeExecutionMapping(edited);
+ assert.deepEqual(checkSourceBreakdown(edited).issues,[]);
+ assert.deepEqual(mapping.issues,[]);
+ assert.deepEqual(mapping.placements.U2,{timeline_id:'tl',original_frames:[210,270],explanation_frames:[270,270]});
+ assert.deepEqual(mapping.teachingPhases.U2.explanation,[]);
+ timeline.items.push(staleVoice);
+ assert(nativeExecutionMapping(edited).issues.some(issue=>issue.code==='native_mapping_unplanned_visual_narration'&&issue.id==='U2'));
+ timeline.items=timeline.items.filter(item=>item.id!==staleVoice.id);
+ const extra={...original,id:'unregistered-tail',srcInFrame:120,startFrame:210,durationInFrames:15};
+ readback.startFrame=225;timeline.items.push(extra);
+ assert(nativeExecutionMapping(edited).issues.some(issue=>issue.code==='native_mapping_original_outside_selected_replay'&&issue.id==='U2'));
+ timeline.items=timeline.items.filter(item=>item.id!==extra.id);
+ readback.startFrame=60;
+ assert(nativeExecutionMapping(edited).issues.some(issue=>issue.code==='unit_output_order_invalid'&&issue.id==='U2'));
+ timeline.items=timeline.items.filter(item=>item.id!==readback.id);
+ assert(nativeExecutionMapping(edited).issues.some(issue=>issue.code==='native_mapping_original_incomplete_or_repeated'&&issue.id==='U2'));
 }
 const before=JSON.stringify(project),good=nativeExecutionMapping(project);
 assert.deepEqual(good.issues,[]);assert.deepEqual(good.placements.U1,{timeline_id:'tl',original_frames:[0,60],explanation_frames:[120,210]});

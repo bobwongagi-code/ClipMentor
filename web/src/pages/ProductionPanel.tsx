@@ -838,7 +838,8 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
   const pendingPreview = task?.previewPending === true
   const completed = task?.status === 'completed'
   const canWritePreviewOpinion=(awaitingPreview||pendingPreview)&&!task.feedbackUsed&&!task.deliveryHeld&&!task.previewNeedsChanges&&!!task.renderId
-  const stopMessage = task?.stopReason === 'materials' ? '读不到已上传的原片，请核对素材。'
+  const stopMessage = task?.blueprintMessage===blueprintNotices.directionsUnavailable ? task.blueprintMessage
+    :task?.stopReason === 'materials' ? '读不到已上传的原片，请核对素材。'
     : task?.stopReason === 'limit' || task?.stopReason === 'maintenance' ? displayReviewCopy(reviewMessages.paused)
     : task?.stopReason === 'service' ? serviceUnavailable : undefined
   const canConfirm = !!task && (!!task.canConfirmBlueprint || !task.dualBlueprint && task.canApproveBlueprint===true)

@@ -1,3 +1,5 @@
+import {visualOnlyTeachingUnit} from '../../src/clipmentor/source-breakdown';
+import type {ProjectDoc} from '../../src/editor/types';
 import {blueprintNotices} from '../../shared/clipmentor-review-feedback';
 import {digestValue} from '../agent-runs/store-values';
 import type {ProductionTask} from './production-task';
@@ -54,7 +56,7 @@ export type GroupReviewDisposition={
 
 type GroupInput={
  unitId:string; lineIds:readonly string[]; review:unknown;
- pendingPicture?:boolean; frameEvidence?:readonly unknown[];
+ pendingPicture?:boolean; frameEvidence?:readonly unknown[]; visualOnly?:boolean;
  selfCheckIssues?:unknown;
 };
 
@@ -64,7 +66,8 @@ export function humanGroupReviewDisposition(input:GroupInput):GroupReviewDisposi
  const unit=array(review.units).map(object).find(item=>item.unit_id===input.unitId);
  const groups=array(object(review.creator_checks).groups).map(object);
  const group=groups.find(item=>item.unit_id===input.unitId);
- if(!unit||!group||!input.lineIds.length)return red('本版口播和画面还待核对。');
+ const purePicture=input.visualOnly&&!input.lineIds.length;
+ if(!unit||!group||!input.lineIds.length&&!purePicture)return red('本版口播和画面还待核对。');
  const checks=array(group.checks).map(object);
  const picture=checks.find(check=>check.question==='picture_support');
  const teaching=checks.find(check=>check.question==='teaching_readback');
@@ -76,7 +79,8 @@ export function humanGroupReviewDisposition(input:GroupInput):GroupReviewDisposi
    return !locations.length||locations.some(location=>location.owner===input.unitId);
  });
  if(pendingSelfCheck)return red('本版有待修正的内容，核清对应位置后再确认。');
- if(unit.status!=='ok'||array(unit.point_checks).map(object).some(check=>check.status!=='ok'))
+ const points=array(unit.point_checks).map(object);
+ if(unit.status!=='ok'||points.some(check=>check.status!=='ok')||purePicture&&!points.length)
    return red('本组教法还需与当前口播对照。');
  if(input.pendingPicture||missing(picture))return red('请先核准讲到这一处时能看到的画面。');
  if(missing(boundary)||array(boundary?.pending_claims).length||
@@ -86,7 +90,7 @@ export function humanGroupReviewDisposition(input:GroupInput):GroupReviewDisposi
    return red('本版还需讲清达人下一条能采用的具体做法。');
  const frame=Number.isSafeInteger(picture?.frame_index)?object(input.frameEvidence?.[Number(picture!.frame_index)-1]):undefined;
  if(!frame||frame.unit!==input.unitId||frame.contextOnly||!Number.isFinite(frame.seconds)||
-    !input.lineIds.includes(string(picture?.line_id))||!array(frame.lineIds).includes(picture?.line_id))
+    !purePicture&&(!input.lineIds.includes(string(picture?.line_id))||!array(frame.lineIds).includes(picture?.line_id)))
    return red('本句对应的画面待核对。');
  if(checks.some(check=>check.status!=='ok'||(check.line_id&&!input.lineIds.includes(string(check.line_id))))||
     array(review.narration_checks).map(object).some(check=>check.unit_id===input.unitId&&check.status!=='ok')||
@@ -102,10 +106,11 @@ export function humanGroupReviewDisposition(input:GroupInput):GroupReviewDisposi
 }
 
 export function currentGroupReviewDisposition(task:ProductionTask,revision:string,unitId:string,lineIds:readonly string[],
- receipt=candidateTeachingReview(task,revision)):GroupReviewDisposition {
+ receipt=candidateTeachingReview(task,revision),doc?:ProjectDoc):GroupReviewDisposition {
  const artifact=task.completed.blueprint?.artifact;
  const feedback=task.repairContext?.revision===revision?task.repairContext:undefined;
  return humanGroupReviewDisposition({unitId,lineIds,review:receipt?.judgment,frameEvidence:receipt?.frames,
+   visualOnly:visualOnlyTeachingUnit(doc?.clipMentorAnalysis?.source_breakdown?.units.find(unit=>unit.unit_id===unitId)),
    pendingPicture:artifact?.revision===revision&&array(artifact.blueprint_picture_review_pending).includes(unitId),
    selfCheckIssues:task.status==='blocked'?feedback?.author_self_check:undefined});
 }

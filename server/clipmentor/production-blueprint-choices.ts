@@ -1,6 +1,6 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {basename,join} from 'node:path';
-import {readFile,stat} from 'node:fs/promises';
+import {readFile} from 'node:fs/promises';
 import type {ProjectDoc} from '../../src/editor/types';
 import {revisionOf} from '../../src/agent/external-edit-session';
 import {loadAgentRuntimeSidecar,type AgentArtifactIndexEntry} from '../../src/persist/agentRuntimeStore';
@@ -8,7 +8,7 @@ import {digestValue} from '../agent-runs/store-values';
 import {loadOfflineProjectVersion,loadOfflineStoredProject} from '../external-agent/offline-project-store';
 import {getStoredEntry} from '../plugins/project-store';
 import {blueprintEditorLines,assertEditorLocks} from './production-editor-groups';
-import {currentGroupMaterial} from './production-teaching-repair-scope';
+import {assertTeachingRepairScope,currentGroupMaterial,type TeachingRepairScope} from './production-teaching-repair-scope';
 import {candidateTeachingReview,currentGroupReviewDisposition,groupProductionHold} from './blueprint-review-board-disposition';
 import {blueprintReviewEndings,panelSelectionReviewScope,panelSelectionReviewSummary} from './production-panel-review';
 import {loadReviewBoardInput,renderReviewBoards} from './blueprint-review-board';
@@ -52,7 +52,7 @@ async function readOption(task:ProductionTask,index:AgentArtifactIndexEntry,base
  if(!revision||checkpoint.stage!=='copy_review'||checkpoint.status!=='awaiting_blueprint'||checkpoint.blueprintApproval
   ||checkpoint.productionChildren?.length||scopeIdentity(checkpoint)!==scopeIdentity(task)
   ||!panelAuthorCheckMatches(checkpoint,revision,requirements)||checkpoint.repairContext?.pending_blueprint_feedback
-  ||(checkpoint.completed.blueprint?.at??Infinity)>=productionWorkDeadline(task)||task.attempts.model>=task.input.budget.model)
+  ||(checkpoint.completed.blueprint?.at??Infinity)>=productionWorkDeadline(task))
   throw Error('方案尚未通过整版审核。');
  const doc=base.revision===revision?base.doc:await loadOfflineProjectVersion(task.projectId,revision);
  const scope=task.input.panelDelivery;
@@ -73,6 +73,9 @@ async function readOption(task:ProductionTask,index:AgentArtifactIndexEntry,base
 
 function assertProtected(task:ProductionTask,base:Saved,option:Awaited<ReturnType<typeof readOption>>,requirements:string) {
  assertEditorLocks(option.doc,task);
+ const scope=task.repairContext?.teaching_repair_scope as TeachingRepairScope|undefined;
+ const arbitration=scope?.mainArbitration?scope:undefined;
+ if(arbitration)assertTeachingRepairScope(arbitration,option.doc,true);
  const selection=panelSelectionReviewScope(task,requirements);
  const selectionSummary=selection&&panelSelectionReviewSummary(selection,base);
  const baseReview=candidateTeachingReview(task,base.revision)?.judgment as Parameters<typeof currentGroupMaterial>[1];
@@ -82,6 +85,7 @@ function assertProtected(task:ProductionTask,base:Saved,option:Awaited<ReturnTyp
  let previous=-1;
  for(const [position,group] of before.entries()){
   const oldVerdict=baseReview?.units.find(unit=>unit.unit_id===group.id);
+  if(arbitration?.editable.includes(group.id)&&!task.editorDecisions?.locks[group.id])continue;
   const frozen=!!task.editorDecisions?.locks[group.id]||oldVerdict?.status==='ok';
   const selectionPassed=selectionSummary?.groups[position]?.passed===true;
   if(!frozen&&!selectionPassed)continue;
@@ -106,12 +110,13 @@ export async function offerSavedBlueprintDirections(projectId:string,taskId:stri
 }[]){
  const task=await productionTaskStore.load(projectId,taskId);
  const base=await loadOfflineStoredProject(projectId);
- if(!isPanelBlueprintDraft(task)||task.status!=='blocked'||task.blueprintRequests?.direction||task.blueprintRequests?.final
+ if(!isPanelBlueprintDraft(task)||task.status!=='blocked'||task.blueprintRequests?.direction?.selected||task.blueprintRequests?.final
   ||!base?.doc.clipMentorAnalysis?.source_breakdown||task.projectRevision!==base.revision||await pendingBlueprintPause(task)
   ||specs.length<1||specs.length>8||new Set(specs.map(spec=>spec.checkpointId)).size!==specs.length)throw Error(stale);
  await publishedProductionParent(task);
  const {policy,guards}=await policyGuard(task);
  const requirements=panelBlueprintRequirementsDigest(policy);
+ if(task.blueprintRequests?.direction&&await visibleBlueprintDirections(task,base,requirements))throw Error(stale);
  const options:Option[]=[];
  const {prepareProductionCopyReview}=await import('./production-worker');
  const audition=createLineAudition();
@@ -136,7 +141,7 @@ export async function offerSavedBlueprintDirections(projectId:string,taskId:stri
   const timing=await blueprintTimingFindings(doc,audition,task.input.voice);
   const dispositions=units.map(unit=>{
    const lines=blueprintEditorLines(doc,unit.unit_id);
-   const disposition=currentGroupReviewDisposition(checkpoint,revision,unit.unit_id,lines.map(line=>line.id),receipt);
+   const disposition=currentGroupReviewDisposition(checkpoint,revision,unit.unit_id,lines.map(line=>line.id),receipt,doc);
    return {level:withPictureTiming(disposition,timing.get(unit.unit_id)).level,locked:!!task.editorDecisions?.locks[unit.unit_id]};
   });
   if(groupProductionHold(dispositions))throw Error('蓝图片段尚不能确认。');
@@ -174,7 +179,7 @@ export async function visibleBlueprintDirections(task:ProductionTask,saved:Saved
  // History is bounded. Never present an action after its exact revision has fallen out of storage.
  for(const option of options){
   const doc=option.revision===saved.revision?saved.doc:await loadOfflineProjectVersion(task.projectId,option.revision);
-  if(!doc||digestValue(doc)!==option.digest||!await stat(optionBoardPath(task,option)).then(row=>row.isFile(),()=>false))return;
+  if(!doc||digestValue(doc)!==option.digest||!await verifiedDirectionBoard(task,option).catch(()=>undefined))return;
  }
  return {id:batch.id,selected:batch.selected,questions:batch.selected?undefined:independentQuestions(options),
   options:options.map(({id,label,changes,decisions})=>({id,label,changes,answers:decisions?.map(item=>item.answer)}))};
@@ -195,13 +200,17 @@ function optionBoardPath(task:ProductionTask,option:Option){
  return join(reviewBoardArtifactRoot(task.projectId),'direction-check',option.digest,option.board.name);
 }
 
+async function verifiedDirectionBoard(task:ProductionTask,option:Option){
+ const bytes=await readFile(optionBoardPath(task,option));
+ if(createHash('sha256').update(bytes).digest('hex')!==option.board.sha256||!canServeHumanBoard(bytes))throw Error(stale);
+ return bytes;
+}
+
 export async function readBlueprintDirectionBoard(task:ProductionTask,saved:Saved,requirements:string,requestId:string,optionId:string){
  const visible=await visibleBlueprintDirections(task,saved,requirements);
  if(visible?.id!==requestId||!visible.options.some(option=>option.id===optionId))throw Error(stale);
  const option=task.blueprintRequests!.direction!.options.find(option=>option.id===optionId)!;
- const bytes=await readFile(optionBoardPath(task,option));
- if(createHash('sha256').update(bytes).digest('hex')!==option.board.sha256||!canServeHumanBoard(bytes))throw Error(stale);
- return bytes;
+ return verifiedDirectionBoard(task,option);
 }
 
 /** Persist one immutable intent before changing the project. A retry can finish that intent. */
@@ -248,7 +257,10 @@ export async function adoptBlueprintDirection(task:ProductionTask,saved:Saved,re
  next.completed.blueprint=candidate.checkpoint.completed.blueprint;
  next.completed.copy_review=candidate.checkpoint.completed.copy_review;
  next.status='awaiting_blueprint';next.stage='copy_review';
- delete next.error;delete next.repairContext;
+ const arbitration=next.repairContext?.teaching_main_arbitration;
+ delete next.error;
+ if(arbitration)next.repairContext={teaching_main_arbitration:arbitration};
+ else delete next.repairContext;
  await saveProductionControl(intent,next,productionTaskStore,guards,current.doc,intent.sequence);
  return current.revision;
 }

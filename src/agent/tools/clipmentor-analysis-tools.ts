@@ -19,7 +19,7 @@ import { requestPreviewReview } from '../../clipmentor/request-preview-review';
 import { requestClipMentorCopyReview } from '../../clipmentor/request-copy-review';
 import { AnalysisEvidenceInputError, appendAnalysisFindings } from '../../clipmentor/append-findings';
 import { checkCopyProduction, copyReviewSubject, isCopyProductionReview, validatePicturePlanProjection } from '../../clipmentor/production-gate';
-import { checkSourceBreakdown, copyPreparationReady, prepareSourceBreakdownWrite, isSourceBreakdown, breakdownRevisionError, blueprintRevisionError, selectedPointChanges, copyLineKeys, currentUnitPointIds, picturePlanCopyError, PicturePlanIssue, registerGroupedPlayback } from '../../clipmentor/source-breakdown';
+import { checkSourceBreakdown, visualOnlyTeachingUnit, copyPreparationReady, prepareSourceBreakdownWrite, isSourceBreakdown, breakdownRevisionError, blueprintRevisionError, selectedPointChanges, copyLineKeys, currentUnitPointIds, picturePlanCopyError, PicturePlanIssue, registerGroupedPlayback } from '../../clipmentor/source-breakdown';
 import { deliveryPictureBindings } from '../../clipmentor/delivery-sections';
 import {deliveryOpeningTextIssue,deliverySectionFieldIssues,deliverySectionsFromDoc,missingDeliverySectionKinds}from'../../clipmentor/delivery-bindings';
 import {readClipMentorStoryboard} from '../../clipmentor/read-storyboard';
@@ -306,6 +306,9 @@ export async function execClipMentorAnalysisTool(name: string, args: Args, ctx: 
           || !copyPreparationReady(doc)) return { error: 'Resolve source identity and breakdown before registering copy' };
         const registered = a.source_breakdown!.units.find((entry) => entry.unit_id === unit.unit_id);
         if (!registered) return { error: 'Register this unit in source_breakdown before writing copy' };
+        const selectedCandidate = text(current) ? internal[current] : undefined;
+        if(visualOnlyTeachingUnit(registered)&&object(selectedCandidate)&&Array.isArray(selectedCandidate.lines)&&!selectedCandidate.lines.length)
+          return { error: '本组由宿主按已核定的原片画面播放，无需新增口播。' };
         const pointIds = new Set(registered.coverage.map((entry) => entry.point_id));
         const normalize = (value: string) => value.trim().replace(/\s+/g, ' ');
         const lines = input.lines;

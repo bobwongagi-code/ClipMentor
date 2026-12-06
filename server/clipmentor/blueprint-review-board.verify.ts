@@ -46,6 +46,14 @@ try{
   assert.equal(groupProductionHold([{level:'green',locked:false},{level:'yellow',locked:false}]),blueprintNotices.groupChoice);
   assert.equal(groupProductionHold([{level:'green',locked:false},{level:'yellow',locked:true}]),undefined);
   assert.equal(groupProductionHold([]),blueprintNotices.groupCorrection);
+  const still={...current,visualOnly:true,lineIds:[],frameEvidence:[{unit:id,lineIds:[],seconds:50.133}],
+   review:{units:[{...verdict.units[0],point_checks:[{status:'ok'}]}],
+    creator_checks:{groups:[{...group,checks:checks.map(({line_id:_,...check})=>check)}]}}};
+  const pictureOnly=humanGroupReviewDisposition(still);
+  assert.equal(pictureOnly.level,'green');
+  assert.equal(groupProductionHold([{level:pictureOnly.level,locked:false}]),undefined);
+  assert.equal(humanGroupReviewDisposition({...still,frameEvidence:[{unit:'other',lineIds:[],seconds:50.133}]}).level,'red');
+  assert.equal(humanGroupReviewDisposition({...still,visualOnly:false}).level,'red');
   const changed={...line,zh:'本句中文大意待核对。',ms:'Pastikan tepi gelas boleh nampak.'};
   const awaiting=humanReviewBoardPage({...plan,rows:[{...row,lines:[changed]}]},data,lint,[],[],true);
   assert.match(awaiting,/教什么<\/span>口播已改，请对照画面确认本组教法。<\/h2>/);

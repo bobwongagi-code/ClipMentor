@@ -51,6 +51,26 @@ for(const failure of ['repairable_picture','recoverable_transport'] as const){
  assert.equal(saved.stage,'analysis');
  if(failure==='repairable_picture')assert.equal(saved.repairContext?.blueprint_structure_issue,issue);
 }
+for(const budget of [0,1]){
+ const task=fresh();
+ task.stage='copy_review';
+ task.input.budget.maxRepairs=budget;
+ saved=structuredClone(task);
+ const visited:string[]=[];
+ const arbitration={oldPointId:'hook',proposedPointId:'concern'};
+ await advanceProductionTask(task,async current=>{
+  visited.push(current.stage);
+  if(current.stage==='analysis'){
+   assert.deepEqual((await store.load('test','test')).repairContext?.teaching_main_arbitration,arbitration);
+   return {artifact:{revision:'recovered'},pause:'fixture'};
+  }
+  return {repair:'analysis',artifact:{teaching_main_arbitration:arbitration,teaching_repair_scope:{mainArbitration:true}}};
+ },store);
+ assert.deepEqual(visited,budget?['copy_review','analysis']:['copy_review']);
+ assert.equal(saved.repairs,budget);
+ assert.deepEqual(saved.repairContext?.teaching_main_arbitration,budget?arbitration:undefined);
+ if(!budget)assert.equal(saved.repairContext?.teaching_repair_scope,undefined);
+}
 console.log('production first-pass-only: a focused picture repair and a recoverable transport error both stop with no redispatch');
 for(const mode of ['new-export','saved-export','running-review'] as const){
  const task=fresh();task.stage=mode==='running-review'?'self_check':'export';

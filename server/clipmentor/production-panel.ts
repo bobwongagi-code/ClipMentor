@@ -632,7 +632,7 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
                 return {level:'red',message:'本组的画面暂时无法完整显示。'};
               }
               const teaching=retainedEditorDisposition(task,saved.doc,revision,unitId)
-                ??currentGroupReviewDisposition(task,revision,unitId,lines,subject.independentReview);
+                ??currentGroupReviewDisposition(task,revision,unitId,lines,subject.independentReview,saved.doc);
               return withPictureTiming(teaching,timing.get(unitId));
             };
             input.qualityRules=task.input.panelDelivery?.blueprintQuality;
@@ -754,7 +754,7 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
         const lines=blueprintEditorLines(draft.doc,group.id);
         const needsReview=pendingEdit?.unitId===group.id;
         const teaching=(retainedEditorDisposition(task,draft.doc,blueprintRevision,group.id)
-          ??currentGroupReviewDisposition(task,blueprintRevision,group.id,lines.map(line=>line.id),subject?.independentReview));
+          ??currentGroupReviewDisposition(task,blueprintRevision,group.id,lines.map(line=>line.id),subject?.independentReview,draft.doc));
         const cachedBoard=boards.get(projectId);
         const timing=cachedBoard?.artifactIdentity===subject?.artifactIdentity?cachedBoard?.timing.get(group.id):undefined;
         const level=withPictureTiming(teaching,timing).level;
@@ -911,7 +911,7 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
         ...(canContinueAnalysis?{canContinueAnalysis:true}:{}),
         ...(selectionReview?{selectionReview:running||queued?{wholeFilmPassed:selectionReview.wholeFilmPassed,
           groups:selectionReview.groups.map(group=>group.passed?group:{position:group.position,passed:false,decision:'',takeaway:''})}:selectionReview}:{}),
-        ...(blueprintChoice?{blueprintChoice}:{}),
+        ...(blueprintChoice?{blueprintChoice}:choicePending&&!operatorPause?{blueprintMessage:blueprintNotices.directionsUnavailable}:{}),
         ...(!operatorPause&&!choicePending&&!running&&canResumeFirstGlanceReview(task)?{canContinueBlueprintReview:true}:{}),
         hasBlueprintFeedback:!!task.blueprintFeedback,
         ...(dualBlueprint&&draft&&delivery?.creatorReference
@@ -1116,7 +1116,7 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
           if(body.operation==='lock'||body.operation==='unlock'){
             if(body.operation==='lock'){
               if(pending?.unitId===unitId||board.unreadableGroups.has(unitId)||board.timing.get(unitId)?.level==='red'||(retainedEditorDisposition(existing,saved.doc,saved.revision,unitId)
-                ??currentGroupReviewDisposition(existing,saved.revision,unitId,lines.map(l=>l.id),subject.independentReview)).level==='red')
+                ??currentGroupReviewDisposition(existing,saved.revision,unitId,lines.map(l=>l.id),subject.independentReview,saved.doc)).level==='red')
                 throw new PanelReviewIssue('content',reviewMessages.groupCorrection);
               decisions.locks[unitId]=editorGroupFingerprint(saved.doc,unitId)!;
             }else delete decisions.locks[unitId];
@@ -1138,8 +1138,13 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
             assertEditorLocks(saved.doc,existing);
             next.projectRevision=saved.revision;next.stage='copy_review';next.status='queued';
             next.repairs++;delete next.error;delete next.completed.copy_review;delete decisions.change;decisions.staged={...pending,reviewSubmitted:true};
-            next.repairContext={revision:saved.revision,teaching_repair_scope:pending.scope};
+            const arbitration=existing.repairContext?.teaching_main_arbitration;
+            next.repairContext={revision:saved.revision,teaching_repair_scope:pending.scope,
+              ...(arbitration?{teaching_main_arbitration:arbitration}:{})};
+            const binding=existing.completed.blueprint?.artifact.teaching_main_point;
+            const selectionDigest=existing.completed.blueprint?.artifact.teaching_baseline_digest;
             next.completed.blueprint={at:Date.now(),artifact:{revision:saved.revision,analysisRevision:saved.doc.clipMentorAnalysis!.revision,
+              ...(binding?{teaching_main_point:binding,teaching_baseline_digest:selectionDigest}:{}),
               teaching_edit:{baseRevision:pending.baseRevision,changes:[{unit_id:unitId,line_id:pending.lineId}]}}};
             await saveProductionControl(existing,next,productionTaskStore,guards,saved.doc,existing.sequence);
             launch(next);
@@ -1223,7 +1228,7 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
             const hold=groupProductionHold(blueprintReviewGroups(latest.doc).map(group=>{
               const lines=blueprintEditorLines(latest.doc,group.id);
               const disposition=retainedEditorDisposition(existing,latest.doc,latest.revision,group.id)
-                ??currentGroupReviewDisposition(existing,latest.revision,group.id,lines.map(line=>line.id),subject.independentReview);
+                ??currentGroupReviewDisposition(existing,latest.revision,group.id,lines.map(line=>line.id),subject.independentReview,latest.doc);
               return {level:withPictureTiming(disposition,board.timing.get(group.id)).level,locked:!!existing.editorDecisions?.locks[group.id]};
             }));
             if(hold)throw new PanelReviewIssue('content',hold);

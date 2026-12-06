@@ -94,7 +94,7 @@ export async function replaceEditorLine(task:ProductionTask,doc:ProjectDoc,unitI
    const fingerprint=editorGroupFingerprint(doc,unit.unit_id);
    if(!fingerprint)return [];
    const lineIds=blueprintEditorLines(doc,unit.unit_id).map(line=>line.id);
-   return [{id:unit.unit_id,fingerprint,disposition:currentGroupReviewDisposition(task,base,unit.unit_id,lineIds,receipt)}];
+   return [{id:unit.unit_id,fingerprint,disposition:currentGroupReviewDisposition(task,base,unit.unit_id,lineIds,receipt,doc)}];
   });
   next.editorDecisions={locks:next.editorDecisions?.locks??{},change:previous,staged:{
    baseRevision:previous?.baseRevision??base,beforeRevision:base,revision,unitId,lineId,text,scope,retained}};

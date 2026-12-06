@@ -17,7 +17,7 @@ import type {ClipMentorAnalysis} from '../../src/clipmentor/analysis';
 import {teachingWindowIntersection} from '../../src/clipmentor/teaching-layers';
 import {hasCurrentTeachingSource,teachingVisualWindows} from '../../src/clipmentor/teaching-source-evidence';
 import {labelTranslationsShape} from '../../src/clipmentor/author-translations';
-import {isBackwardPlaybackCut, originalPlaybackRanges, rangesCover} from '../../src/clipmentor/source-breakdown';
+import {isBackwardPlaybackCut, originalPlaybackRanges, rangesCover, registerGroupedPlayback, visualOnlyTeachingUnit} from '../../src/clipmentor/source-breakdown';
 import {teachingCaptionLines} from './production-teaching-edits';
 import {blueprintSourceSample} from './blueprint-review-board';
 import {contextReviewFrame, matchesRequiredReviewView, movingWindowFrameBounds, reviewFrameLabelConflicts} from './blueprint-review-board-human-context';
@@ -394,16 +394,24 @@ function scopedWindowFacts(window:Window,points:Group['points'],source:ReturnTyp
   return {point_choices,...(!window.still?{visible}:{}),...(surrounding.length?{surrounding_observations:surrounding}:{})};
 }
 
-function firstCopyChoices(doc: ProjectDoc, groups: ReturnType<typeof groupChoices>, scopedWindowEvidence:boolean) {
+function firstCopyChoices(doc: ProjectDoc, groups: ReturnType<typeof groupChoices>, scopedWindowEvidence:boolean, mainPoint?:string) {
   const evidence = new Map(doc.clipMentorAnalysis?.evidence.map(item => [item.evidence_id, item.text]));
   const source=doc.clipMentorAnalysis?.source;
   const windowEvidence=scopedWindowEvidence&&doc.clipMentorAnalysis&&hasCurrentTeachingSource(doc)?windowEvidenceIndex(doc.clipMentorAnalysis):undefined;
   return groups.map(({unit, group, windows, points, views, originalChoices}) => ({
     group, unit_id: unit.unit_id, original_playback_choices: originalChoices,
+    spokenRole:visualOnlyTeachingUnit(unit)?'visual_only' as const
+      :mainPoint?(unit.coverage.some(point=>point.point_id===mainPoint&&point.treatment==='explain')?'main' as const:'bridge' as const):undefined,
     ...(unit.revisit_purpose === null && originalChoices.length ? {after_original_choices:
       nextExplanationChoices(windows,windows[originalChoices.at(-1)!-1].seconds[1])} : {}),
     points: points.map(({choice, point_id, treatment, point}) =>
       ({choice, point_id, treatment, source_buyer_question: point?.buying_concern})),
+    ...(mainPoint&&points.some(point=>point.point_id===mainPoint&&point.treatment==='explain')?{
+      mainTeaching:points.filter(point=>point.point_id===mainPoint&&point.treatment==='explain').map(({choice,point})=>({
+        choice,buyerConcern:point?.buying_concern,filmingDecision:unit.teaching_selection?.decision??point?.teaching_question,
+        viewerCanJudge:point?.teaching_basis?.connection,
+      }))[0],
+    }:{}),
     ...(source&&views.length?{required_views:views.map(({labelZh,labelMs,...view})=>({
       label_zh:labelZh,label_ms:labelMs,kind:view.kind,
       detail_choices:windows.flatMap((window,index)=>{
@@ -454,12 +462,12 @@ const lengthView = 'draft_length';
 const lengthRequest = shape({view:{const:lengthView}, group:choice, narration_ms:list(nonempty,1)});
 const validLengthRequest = windowValidator.compile(lengthRequest);
 
-function draftLength(lines:string[], limit?:ConfirmedCopyLimit) {
+function draftLength(lines:string[], limit?:ConfirmedCopyLimit,maxSentences=sentencesPerDecision) {
   const sentences = lines.flatMap(firstCopySpokenSentences);
   const words = wordCount(lines.join(' '));
-  return {sentences, sentenceCount:sentences.length, maxSentences:sentencesPerDecision, words,
+  return {sentences, sentenceCount:sentences.length, maxSentences, words,
     ...(limit ? {maxWords:limit.maxWords} : {}),
-    withinLength:sentences.length>0 && sentences.length<=sentencesPerDecision && (!limit || words<=limit.maxWords)};
+    withinLength:sentences.length>0 && sentences.length<=maxSentences && (!limit || words<=limit.maxWords)};
 }
 
 function confirmedCopyLimits(approved:ReturnType<typeof approvedSourcePictures>, groups:Group[], task:Pick<ProductionTask,'input'>, duration:number): ConfirmedCopyLimit[] {
@@ -518,7 +526,49 @@ export function firstCopySchemaForModel(schema: AgentToolSchema, endings:Confirm
       ]}};
 }
 
-export function firstCopyAuthor(getDoc: () => ProjectDoc, required?:RequiredViews, endings:ConfirmedEndings={}, scopedWindowEvidence=false, lessonTask?:Pick<ProductionTask,'input'>,requireTeachingLine=!!lessonTask&&requiresTeachingLine(lessonTask.input)) {
+/** Materialize approved original playback without giving the writer a narration slot. */
+export function materializeVisualOnlyCopy(doc:ProjectDoc,writable?:readonly string[]){
+  const analysis=doc.clipMentorAnalysis;
+  const breakdown=analysis?.source_breakdown;
+  if(!analysis||!breakdown)return doc;
+  const updatedUnits=new Map<string,typeof breakdown.units[number]>();
+  const blueprint=analysis.blueprint.map(entry=>{
+    const unit=breakdown.units.find(group=>group.unit_id===entry.unit_id);
+    if(!unit||!visualOnlyTeachingUnit(unit)||writable&&!writable.includes(entry.unit_id))return entry;
+    const ranges=originalPlaybackRanges(breakdown,unit);
+    if(!ranges.length)throw Error('仅播画面的段落需要已核定的原片窗。');
+    const phases=ranges.map(range=>{
+      const segments=breakdown.segments.filter(segment=>unit.original_segment_ids.includes(segment.segment_id));
+      if(!rangesCover(segments.map(segment=>segment.source_range_seconds),range,1e-6)||range[1]<=range[0])
+        throw Error('仅播画面的窗口超出已登记原片。');
+      return {mode:'original',source_range_seconds:range,picture:originalPhaseLabel.text,
+        segment_ids:segments.filter(segment=>segment.source_range_seconds[0]<range[1]&&segment.source_range_seconds[1]>range[0])
+          .map(segment=>segment.segment_id)};
+    });
+    const prior=(entry as {internal_review?:Row}).internal_review??{};
+    const old=prior[String(prior.current_script_candidate)] as Row|undefined;
+    const oldPlan=prior[String(prior.current_picture_plan)] as Row|undefined;
+    if(Array.isArray(old?.lines)&&!old.lines.length&&!unit.revisits.length&&isDeepStrictEqual(oldPlan?.phases,phases))return entry;
+    const id=randomUUID(),candidateId='script_candidate_'+id,planId='picture_plan_'+id;
+    const pending={status:'candidate',review_status:'pending',production_allowed:false};
+    const candidate={...pending,lines:[],base_revision:analysis.revision,source_candidate_id:prior.current_script_candidate??null};
+    const plan={...pending,phases,selected_narration:[],script_candidate_id:candidateId,source_binding:analysis.source,
+      base_analysis_revision:analysis.revision,viewer_stage_cues:{
+        original:{...originalPhaseLabel,enter:'原片开始',exit:'原片结束'},revisit:[],layout:{placement:'top_strip'}},
+      ...(oldPlan?.delivery_sections?{delivery_sections:oldPlan.delivery_sections}:{})};
+    const playback={...unit};
+    registerGroupedPlayback(playback,plan,candidate);
+    updatedUnits.set(unit.unit_id,playback);
+    return {...entry,internal_review:{...prior,current_script_candidate:candidateId,current_picture_plan:planId,
+      [candidateId]:candidate,[planId]:plan}};
+  });
+  if(!updatedUnits.size)return doc;
+  const {production_copy_review:_oldApproval,...draft}=analysis;
+  const source_breakdown={...breakdown,units:breakdown.units.map(unit=>updatedUnits.get(unit.unit_id)??unit)};
+  return {...doc,clipMentorAnalysis:{...draft,blueprint,source_breakdown,revision:analysis.revision+1}};
+}
+
+export function firstCopyAuthor(getDoc: () => ProjectDoc, required?:RequiredViews, endings:ConfirmedEndings={}, scopedWindowEvidence=false, lessonTask?:Pick<ProductionTask,'input'>,requireTeachingLine=!!lessonTask&&requiresTeachingLine(lessonTask.input),mainPoint?:string) {
   const readView = () => spokenTeachingView(getDoc(),lessonTask);
   const view=readView(), doc=view.doc;
   const groups = structuredClone(groupChoices(view,required));
@@ -530,15 +580,17 @@ export function firstCopyAuthor(getDoc: () => ProjectDoc, required?:RequiredView
   const pendingLengths = new Map<string,ReturnType<typeof draftLength>>();
   const groupId = (args: Row) => groups[Number(args.group) - 1]?.unit.unit_id
     ?? groups.find(({unit}) => unit.unit_id === args.id)?.unit.unit_id;
+  const choices=firstCopyChoices(doc,groups,scopedWindowEvidence,mainPoint);
   return {
     limits,
-    choices: firstCopyChoices(doc, groups,scopedWindowEvidence),
+    choices,
     groupId,
     prepareLengthRead(args:Row,id:string) {
       const group=groups.find(item=>item.group===args.group);
-      if (!validLengthRequest(args) || !group)
+      const role=choices.find(item=>item.group===args.group)?.spokenRole;
+      if (!validLengthRequest(args) || !group||role==='visual_only')
         return {args,failure:{error:'请选择现行组号，并按行传入马来语正文。'}};
-      pendingLengths.set(id,draftLength(args.narration_ms as string[],limits?.find(item=>item.group===args.group)));
+      pendingLengths.set(id,draftLength(args.narration_ms as string[],limits?.find(item=>item.group===args.group),role==='bridge'?1:undefined));
       return {args:{view:'current_copy',copyPart:'summary',unitId:group.unit.unit_id}};
     },
     takeLengthRead(id:string) {
@@ -575,6 +627,12 @@ export function firstCopyAuthor(getDoc: () => ProjectDoc, required?:RequiredView
       const view=readView(), live=view.doc;
       const index = Number(args.group) - 1;
       if (args.action === copy && groups[index]) {
+        const role=choices[index]?.spokenRole;
+        if(role==='visual_only')return failure(args,groups[index].unit.unit_id,'first_copy_visual_only','本组按已核定的原片画面播放，无需口播。');
+        const lines=(args.record as Partial<Draft>|undefined)?.lines;
+        if(role==='bridge'&&Array.isArray(lines)&&lines.every(line=>typeof line?.narration_ms==='string')
+           &&draftLength(lines.map(line=>line.narration_ms),undefined,1).sentenceCount>1)
+          return failure(args,groups[index].unit.unit_id,'first_copy_bridge_length','承接只用一句，保留它与整片主讲的关系。');
         const current = groupChoices(view,required);
         if (lessonTask && current[index]) {
           const unit = current[index].unit;
@@ -595,7 +653,14 @@ export function firstCopyAuthor(getDoc: () => ProjectDoc, required?:RequiredView
           return failure(args, groups[index].unit.unit_id, 'first_copy_choices_changed', '本组使用的原片、证据或窗口已更新，请从现行分析重新取得写稿选项。');
         }
       }
-      return resolveFirstCopy(live, groups, groupId(args), applyEndingWords(args,endings,true), id, actor, voice, references,limits,requireTeachingLine);
+      const resolved=resolveFirstCopy(live,groups,groupId(args),applyEndingWords(args,endings,true),id,actor,voice,references,limits,requireTeachingLine);
+      if(args.action===copy&&mainPoint&&choices[index]?.spokenRole==='main'&&!resolved.failure&&requireTeachingLine){
+        const record=resolved.args.record as {lines:Array<{id:string;point_ids:string[]}>;plan:{creator_conclusion_line_id?:string}};
+        const conclusion=record.lines.find(line=>line.id===record.plan.creator_conclusion_line_id);
+        if(!conclusion?.point_ids.includes(mainPoint))return failure(args,groups[index].unit.unit_id,
+          'first_copy_main_teaching_line','请选择实际讲到整片主讲的那句口播。');
+      }
+      return resolved;
     },
   };
 }

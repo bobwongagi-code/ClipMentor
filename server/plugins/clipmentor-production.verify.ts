@@ -576,6 +576,9 @@ try{
   task.status='blocked';task.projectRevision=stored.revision;task.error='fixture awaits editorial direction';delete task.completed.blueprint;
   await productionTaskStore.save(task);
   await assert.rejects(offerSavedBlueprintDirections(projectId,task.taskId,[{checkpointId:'unavailable',label:'A',changes:['先看开场']}]),/方案已变化/);
+  task.attempts.model=task.input.budget.model;
+  const arbitration={oldPointId:'hook',proposedPointId:'concern'};
+  task.repairContext={teaching_main_arbitration:arbitration};
   task.blueprintRequests={direction};await productionTaskStore.save(task);
   const URL=origin+'/api/clipmentor/production-task?view=panel&projectId='+projectId;
   const headers={Origin:origin,'Sec-Fetch-Site':'same-origin','Content-Type':'application/json'};
@@ -601,6 +604,7 @@ try{
   try{
    await writeFile(boardPath,'different board bytes');
    assert.equal((await board('2')).status,409);
+   assert.equal((await ask()).blueprintChoice,undefined,'the panel does not offer corrupted preview bytes');
    assert.equal((await choose('2')).status,409,'changed preview cannot be adopted even with the expected option token');
    assert.equal((await productionTaskStore.load(projectId,task.taskId)).sequence,visible.sequence);
   }finally{await writeFile(boardPath,validBoard);}
@@ -618,8 +622,13 @@ try{
   assert.equal((await choose('1')).status,409);
   const selected=await choose('2');
   assert.equal(selected.status,200,selected.ok?'':await selected.text());
+  const settledWithoutBudget=await productionTaskStore.load(projectId,task.taskId);
+  const adoptedWithoutBudget=await ask();
+  assert.equal(adoptedWithoutBudget.blueprintRevision,direction.options[1].revision);
+  assert(!adoptedWithoutBudget.canConfirmBlueprint,'adoption is free, but production still requires its authorized budget');
+  settledWithoutBudget.input.budget.model++;
+  await productionTaskStore.save(settledWithoutBudget);
   const final=await ask();
-  assert.equal(final.blueprintRevision,direction.options[1].revision);
   assert.equal(final.finalBlueprintReview,true);
   assert.equal((await ask()).sequence,final.sequence,'reopening the final review consumes no additional request');
   assert.equal((await choose('2')).status,200);
@@ -636,6 +645,7 @@ try{
   assert.deepEqual(settled.effects,task.effects);
   assert.equal(settled.blueprintRequests?.direction?.selected,'2');
   assert.equal(settled.blueprintRequests?.direction?.adopted,true);
+  assert.deepEqual(settled.repairContext?.teaching_main_arbitration,arbitration);
   assert.equal((await board('1')).status,409);
   const continuation=await createBlueprintContinuation(settled,readback,'existing_partner',null,origin);
   assert.equal(continuation.blueprintApproval?.sourceRevision,direction.options[1].revision);

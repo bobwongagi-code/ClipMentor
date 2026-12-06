@@ -20,6 +20,51 @@ import {isBoundCanvasReflow,assertCanvasReflowPreservation,prepareProductionCopy
 import {digestValue} from '../agent-runs/store-values';
 import type {ProductionTask,StageContext} from './production-task';
 import type {ProjectDoc} from '../../src/editor/types';
+import {routeMainTeachingReview} from './production-worker';
+import {firstCopyAuthor,materializeVisualOnlyCopy} from './production-first-copy';
+import {copyReviewSubject} from '../../src/clipmentor/production-gate';
+{
+ const {productionRepairContext}=await import('./production-task');
+ const {default:archived}=await import('./fixtures/judydoll-teaching-baseline-r9.json');
+ const doc=projectDoc(1080,1920);
+ doc.clipMentorAnalysis=structuredClone(archived) as unknown as NonNullable<ProjectDoc['clipMentorAnalysis']>;
+ const analysis=doc.clipMentorAnalysis,baseline=analysis.source_breakdown!;
+ const [first,second]=baseline.units;
+ const priorPoint=first.coverage[0].point_id,nextPoint=second.coverage[0].point_id;
+ const decision=(main_point_id:string)=>({status:'ok' as const,main_point_id,focus:'教达人具体的拍法',
+  alternative:'保留在画面的另一条拍法',reason:'这个对照片回答了更具体的买家问题。',evidence_id:null,source_quote:null,affected_unit_ids:[]});
+ const selected={digest:'baseline',operationId:'selection',review:{feedback_scope:'none' as const,units:[],whole_film:decision(priorPoint)}};
+ const checked={operationId:'independent',review:{...selected.review,whole_film:decision(nextPoint)}};
+ const task={stage:'copy_review',completed:{},repairContext:undefined} as unknown as ProductionTask;
+ const routing=routeMainTeachingReview(task,doc,'candidate','requirements',selected,checked);
+ assert.equal(routing?.result?.repair,'analysis');
+ assert.equal(routeMainTeachingReview(task,doc,'candidate','requirements',selected,checked,true)?.alternative?.main_point_id,nextPoint);
+ assert.equal(routeMainTeachingReview(task,doc,'candidate','requirements',selected,{...checked,review:selected.review}),undefined);
+ const repairContext=JSON.parse(JSON.stringify(productionRepairContext(
+  productionRepairContext(undefined,routing!.result!.artifact),{revision:'next-checkpoint'})));
+ const zeroBudget={...task,input:{budget:{firstPassOnly:true}}} as unknown as ProductionTask;
+ assert(routeMainTeachingReview(zeroBudget,doc,'candidate','requirements',selected,checked)?.result?.pause);
+ const resumed={...task,repairContext};
+ assert(routeMainTeachingReview(resumed,doc,'next-checkpoint','requirements',selected,checked)?.result?.pause);
+ const adopted={...resumed,blueprintRequests:{direction:{adopted:true}}} as ProductionTask;
+ assert.equal(routeMainTeachingReview(adopted,doc,'next-checkpoint','requirements',selected,checked)?.alternative?.main_point_id,nextPoint);
+
+ const pictureOnly=baseline.units.at(-1)!;
+ pictureOnly.coverage=pictureOnly.coverage.map(point=>({...point,treatment:'visual_only',reason:'实物由原片画面交代。'}));
+ const updated=materializeVisualOnlyCopy(doc,[pictureOnly.unit_id]);
+ assert.notEqual(updated,doc);
+ assert.equal(materializeVisualOnlyCopy(updated,[pictureOnly.unit_id]),updated);
+ const author=firstCopyAuthor(()=>updated,undefined,{},false,undefined,false,nextPoint);
+ const option=author.choices.find(group=>group.unit_id===pictureOnly.unit_id)!;
+ assert.equal(option.spokenRole,'visual_only');
+ assert.equal(author.resolve({action:'set_copy_candidate',group:option.group},'picture-only',{}).failure?.code,'first_copy_visual_only');
+ assert.deepEqual((await copyReviewSubject(updated)).units.find(unit=>unit.unit_id===pictureOnly.unit_id)?.lines,[]);
+ const invalid=structuredClone(updated);
+ invalid.clipMentorAnalysis!.source_breakdown!.units.at(-1)!.coverage[0].treatment='explain';
+ await assert.rejects(copyReviewSubject(invalid));
+ console.log('PASS whole-film conflict routes once, editor lock keeps the alternative, and visual-only copy is host-owned');
+}
+
 {
  const task={stage:'blueprint',repairs:0,feedbackUsed:0,input:{
   humanBlueprintReview:true,panelDelivery:{},blueprintGeneration:{revisitPolicy:'picture-phases-v1'},

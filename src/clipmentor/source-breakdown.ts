@@ -74,6 +74,11 @@ export interface SourceBreakdown {
 
 type Row = Record<string, unknown>;
 
+export function visualOnlyTeachingUnit(unit:Pick<SourceBreakdown['units'][number],'coverage'>|undefined){
+  const coverage=unit?.coverage.filter(point=>point.treatment!=='omit')??[];
+  return coverage.length>0&&coverage.every(point=>point.treatment==='visual_only');
+}
+
 /** Author preparation can repair picture/copy issues; source/reference errors still block it. */
 export function copyPreparationReady(doc: ProjectDoc): boolean {
   return checkSourceBreakdown(doc).issues.every((i) => [
@@ -205,7 +210,10 @@ export function isSourceBreakdown(v: unknown): v is SourceBreakdown {
       && rows(u.revisits, (r) => text(r.from_segment_id) && text(r.to_segment_id) && text(r.reason))
       && (u.revisit_purpose === undefined || u.revisit_purpose === null || text(u.revisit_purpose))
       && (u.placement === undefined || (row(u.placement) && text(u.placement.timeline_id)
-        && range(u.placement.original_frames) && range(u.placement.explanation_frames)
+        && range(u.placement.original_frames) && (range(u.placement.explanation_frames)
+          || (visualOnlyTeachingUnit(u as unknown as SourceBreakdown['units'][number])
+            && Array.isArray(u.placement.explanation_frames) && u.placement.explanation_frames.length===2
+            && u.placement.explanation_frames.every(value=>value===(u.placement as {original_frames:unknown[]}).original_frames[1])))
         && [...u.placement.original_frames, ...u.placement.explanation_frames].every(Number.isSafeInteger))))) return false;
   const b = v as unknown as SourceBreakdown;
   return b.segments.length > 0 && b.points.length > 0 && b.units.length > 0
@@ -364,7 +372,7 @@ export function groupedPlaybackRelations(phases: unknown, lineIds: string[], uni
     previous = source;
   }
   const missingLines = lineIds.filter(id => !explanationLines.includes(id)).sort();
-  if (!explanationLines.length) missingLines.push('original_run_has_no_explanation');
+  if (lineIds.length&&!explanationLines.length) missingLines.push('original_run_has_no_explanation');
   if (missingLines.length) throw new PicturePlanIssue('picture_plan_group_explanation_missing',unitId,missingLines);
   return { originals, revisits, backwardCuts, explanationLines, groups };
 }
@@ -604,7 +612,7 @@ function checkPlannedRows(
     issue('timeline_plan_rows_invalid',u.unit_id); return;
   }
   const originals = accepted.filter(r=>r.row.kind==='original'), explanations=accepted.filter(r=>r.row.kind==='explanation');
-  if (!originals.length || !explanations.length || lines.some(l=>!explanations.some(r=>(r.row.line_ids as string[]).includes(String(l.id))))) issue('timeline_plan_scope_incomplete',u.unit_id);
+  if (!originals.length || (!visualOnlyTeachingUnit(u)&&!explanations.length) || lines.some(l=>!explanations.some(r=>(r.row.line_ids as string[]).includes(String(l.id))))) issue('timeline_plan_scope_incomplete',u.unit_id);
   const originalSources=originals.map(r=>r.source);
   if (originalPlaybackRanges(b,u).some(r=>!rangesCover(originalSources,r,1/tl.fps+1e-6))) issue('timeline_plan_original_incomplete',u.unit_id);
   const sorted=[...accepted].sort((x,y)=>x.output[0]-y.output[0]);
@@ -655,11 +663,15 @@ function checkPlannedRows(
     } else orderValid = !originals.some(o=>explanations.some(e=>o.output[1]>e.output[0]));
   } catch { orderValid = false; }
   if (!orderValid) issue('unit_output_order_invalid',u.unit_id);
+  const originalEnd=Math.max(...originals.map(r=>r.output[1]));
+  const explanationFrames=explanations.length
+    ?[Math.min(...explanations.map(r=>r.output[0])),Math.max(...explanations.map(r=>r.output[1]))]
+    :[originalEnd,originalEnd];
   if(u.placement && (u.placement.timeline_id!==tl.id
     || u.placement.original_frames[0]!==Math.min(...originals.map(r=>r.output[0]))
-    || u.placement.original_frames[1]!==Math.max(...originals.map(r=>r.output[1]))
-    || u.placement.explanation_frames[0]!==Math.min(...explanations.map(r=>r.output[0]))
-    || u.placement.explanation_frames[1]!==Math.max(...explanations.map(r=>r.output[1])))) issue('unit_placement_plan_mismatch',u.unit_id);
+    || u.placement.original_frames[1]!==originalEnd
+    || u.placement.explanation_frames[0]!==explanationFrames[0]
+    || u.placement.explanation_frames[1]!==explanationFrames[1])) issue('unit_placement_plan_mismatch',u.unit_id);
   const sourceAsset=doc.assets.find(v=>v.id===a.source.asset_id);
   const items=tl.items.filter(item=>item.kind==='video' && trackKind(tl,item.track)==='video' && !tl.tracks?.[item.track]?.hidden && item.transform?.opacity!==0
     && (item.sourceAssetId ? item.sourceAssetId===a.source.asset_id : item.src===sourceAsset?.src));
@@ -702,6 +714,10 @@ export function nativeExecutionMapping(doc:ProjectDoc){
   if(!a||!b||!Array.isArray(a.blueprint)||!isSourceBreakdown(b)||!t||t.fps!==a.source.fps)return {issues,bindings,placements,teachingPhases};
   const visible=(i:typeof t.items[number])=>!t.tracks?.[i.track]?.hidden&&i.transform?.opacity!==0;
   const source=doc.assets.find(v=>v.id===a.source.asset_id);
+  const voiceAssets=b.units.some(visualOnlyTeachingUnit)
+    ?new Set(doc.assets.filter(asset=>asset.kind==='audio'&&row(asset.props?.generation)&&text(asset.props.generation.text))
+      .map(asset=>asset.id))
+    :undefined;
   let offset=0;
   try{const opening=deliverySectionsFromDoc(doc).find(s=>s.kind==='performance_opening');if(opening)offset=deliveryAudio(doc,opening).frames;}catch{fail('native_mapping_delivery_audio_invalid','delivery');}
   const unitLines=new Map<string,Array<{id:string;text:string;item:typeof t.items[number]}>>();
@@ -711,8 +727,9 @@ export function nativeExecutionMapping(doc:ProjectDoc){
     if(registered?.placement)continue;
     const ir=(unit as unknown as Row).internal_review;if(!row(ir))continue;
     const plan=ir[String(ir.current_picture_plan)],candidate=ir[String(ir.current_script_candidate)];
-    if(executableRows(plan)!==undefined||!row(plan)||!Array.isArray(plan.phases)||!plan.phases.some(p=>row(p)&&p.mode==='explanation'))continue;
-    if(registered?.revisit_purpose!==undefined||selectedOriginalReplay(plan))shortReplays.add(unit.unit_id);
+    if(executableRows(plan)!==undefined||!row(plan)||!Array.isArray(plan.phases)
+      ||!visualOnlyTeachingUnit(registered)&&!plan.phases.some(p=>row(p)&&p.mode==='explanation'))continue;
+    if(visualOnlyTeachingUnit(registered)||registered?.revisit_purpose!==undefined||selectedOriginalReplay(plan))shortReplays.add(unit.unit_id);
     const selected:Array<{id:string;text:string;item:typeof t.items[number]}>=[];
     for(const line of row(candidate)&&Array.isArray(candidate.lines)?candidate.lines.filter(row):[]){
       const assets=doc.assets.filter(v=>v.kind==='audio'&&row(v.props?.generation)&&v.props.generation.text===line.narration_ms);
@@ -805,11 +822,25 @@ export function nativeExecutionMapping(doc:ProjectDoc){
       }catch{return false;}
     };
     if(!groupOrderValid())fail('unit_output_order_invalid',u.unit_id);
-    if(originals.length&&lines.length){
-      placements[u.unit_id]={timeline_id:t.id,original_frames:[originals[0][0],originals.at(-1)![1]],explanation_frames:[lines[0].item.startFrame,lines.at(-1)!.item.startFrame+lines.at(-1)!.item.durationInFrames]};
-      teachingPhases[u.unit_id]={original:contiguousPlaybackRuns(originals,0),
-        explanation:contiguousPlaybackRuns(lines.map(({item})=>[item.startFrame,item.startFrame+item.durationInFrames]),0)};
+    if(visualOnlyTeachingUnit(u)&&t.items.some(item=>item.kind==='audio'&&voiceAssets?.has(item.sourceAssetId??'')&&visible(item)
+      &&!t.tracks?.[item.track]?.muted&&(item.volume??1)>0
+      &&originals.some(original=>overlaps(original,[item.startFrame,item.startFrame+item.durationInFrames]))))
+      fail('native_mapping_unplanned_visual_narration',u.unit_id);
+    if(originals.length&&(lines.length||visualOnlyTeachingUnit(u))){
+      const end=originals.at(-1)![1];
+      const explanation=contiguousPlaybackRuns(lines.map(({item})=>[item.startFrame,item.startFrame+item.durationInFrames]),0);
+      placements[u.unit_id]={timeline_id:t.id,original_frames:[originals[0][0],end],
+        explanation_frames:explanation.length?[explanation[0][0],explanation.at(-1)![1]]:[end,end]};
+      teachingPhases[u.unit_id]={original:contiguousPlaybackRuns(originals,0),explanation};
     }
+  }
+  for(const [index,unit] of b.units.entries()){
+    const prior=b.units[index-1];
+    if(!prior||!visualOnlyTeachingUnit(unit)&&!visualOnlyTeachingUnit(prior))continue;
+    const before=placements[prior.unit_id]??prior.placement,after=placements[unit.unit_id]??unit.placement;
+    if(before?.timeline_id===t.id&&after?.timeline_id===t.id
+      &&Math.max(...before.original_frames,...before.explanation_frames)>after.original_frames[0])
+      fail('unit_output_order_invalid',unit.unit_id);
   }
   if(shortReplays.size){
     const originalItems=new Map<string,Array<[number,number]>>();
@@ -826,12 +857,12 @@ export function nativeExecutionMapping(doc:ProjectDoc){
     const legacyWindows=b.units.flatMap(unit=>unit.placement?.timeline_id===t.id?[unit.placement.original_frames]:[]);
     for(const [index,unit] of b.units.entries()){
       const phases=teachingPhases[unit.unit_id];
-      if(!shortReplays.has(unit.unit_id)||!phases?.original.length||!phases.explanation.length)continue;
+      if(!shortReplays.has(unit.unit_id)||!phases?.original.length)continue;
       const prior=b.units[index-1];
       const previous=prior&&(placements[prior.unit_id]??prior.placement);
       if(prior&&(!previous||previous.timeline_id!==t.id))continue;
       const start=Math.min(previous?.explanation_frames[1]??offset,phases.original[0][0]);
-      const end=phases.explanation.at(-1)![1];
+      const end=(phases.explanation.at(-1)??phases.original.at(-1)!)[1];
       for(const item of t.items){
         if(item.kind!=='video'||item.src!==source?.src||!visible(item)
           ||t.tracks?.[item.track]?.muted||(item.volume??1)<=0)continue;
@@ -939,7 +970,7 @@ export function checkSourceBreakdown(doc: ProjectDoc, checkTimeline = false, che
       const segment=segments.get(id);
       return segment?[segment.source_range_seconds]:[];
     });
-    if(playback||phaseOwned){
+    if(playback||phaseOwned||visualOnlyTeachingUnit(u)){
       if(playback){
         if(!text(playback.purpose)||!Array.isArray(playback.ranges))
           issue('picture_plan_original_selection_invalid',u.unit_id,['original_playback']);
@@ -1038,6 +1069,7 @@ export function checkSourceBreakdown(doc: ProjectDoc, checkTimeline = false, che
     for (const [phase, window, planned] of [
       ['original', placement.original_frames, u.original_segment_ids], ['explanation', placement.explanation_frames, u.explanation_segment_ids],
     ] as const) {
+      if(phase==='explanation'&&visualOnlyTeachingUnit(u))continue;
       const actual: Array<[number, number]> = [];
       const expected = phase === 'original' ? originalRanges : planned.flatMap((id) => segments.has(id) ? [segments.get(id)!.source_range_seconds] : []);
       for (const item of tl.items) {

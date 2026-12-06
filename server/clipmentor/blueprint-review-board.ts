@@ -11,7 +11,7 @@ import {readBlueprint,lintBlueprint} from '../../src/clipmentor/blueprint-lint';
 import {currentPicturePhases,blueprintPictureNotices,pictureNoticeRows,stageCueColors,picturePhaseLineIds} from '../../src/clipmentor/blueprint-picture-notices';
 import {deliverySectionsFromDoc,deliveryPictureBindings,type DeliverySection} from '../../src/clipmentor/delivery-sections';
 import {labelTranslationsConflict} from '../../src/clipmentor/author-translations';
-import {copyLineSourceBinding} from '../../src/clipmentor/source-breakdown';
+import {copyLineSourceBinding,visualOnlyTeachingUnit} from '../../src/clipmentor/source-breakdown';
 import type {ProjectDoc,MediaAsset} from '../../src/editor/types';
 import {isSafeUploadName,resolveUploadFile} from '../media-dir';
 import {sha256File} from '../../shared/node-content-hash';
@@ -374,7 +374,9 @@ export function requiredReviewViewIssues(plans:ReviewBoardPlan[],views:SourceRev
 /** Review the same selected images, plus the edges of motion windows whose cut can change the lesson. */
 export async function blueprintReviewPictures(doc:ProjectDoc,signal?:AbortSignal,unitIds?:readonly string[],claimReview?:'source-claims-v1'){
  const {plans,assets}=planReviewBoards({value:doc,sha256:hash(JSON.stringify(doc)),hashMode:'project',assertUnchanged:async()=>{},claimReview});
- const rows=humanBoardRows(plans).filter(row=>row.stage==='explanation'&&(!unitIds||unitIds.includes(row.unit_id)));
+ const visualUnits=new Set(doc.clipMentorAnalysis?.source_breakdown?.units.filter(visualOnlyTeachingUnit).map(unit=>unit.unit_id));
+ const rows=humanBoardRows(plans).filter(row=>(row.stage==='explanation'||row.stage==='original'&&visualUnits.has(row.unit_id))
+  &&(!unitIds||unitIds.includes(row.unit_id)));
  const temp=await mkdtemp(join(tmpdir(),'blueprint-review-pictures-'));
  try{
   const source=plans[0].source;
