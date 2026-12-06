@@ -1045,7 +1045,9 @@ export function validateTeachingBaselineReview(input: unknown, source: BaselineS
   if(requireNarrationCriterion&&source.narrationTargets?.length&&status!=='ok'&&!issue)
    throw Error('teaching_final_narration_unit_finding_unbound');
   return {unit_id,status:issue?.status==='fix'?'fix':status==='ok'?issue?.status??'ok':status,source_role,takeaway,evidence_ids,
-   reason:issue?`${issue.point_id} ${issue.connection}`:reason,
+   // The point connection explains what the source shows. For a selection
+   // rejection the group reason explains what the current choice got wrong.
+   reason:issue&&(source.narrationTargets?.length||status==='ok')?`${issue.point_id} ${issue.connection}`:reason,
    ...(points?{point_checks:points}:{})} as Decision;
  });
  const hasBaselineIssue=wholeFilmIssue(whole_film)||confirmedTeachingIssue(legacyChecks)
@@ -1280,7 +1282,9 @@ export function baselineInstructions(source:BaselineSource,legacyReceipt=false,r
  :source.frozenTopics?' whole_film.frozen_topic_checks 填 {closing_status:"pass"|"fail"}。按 sourceClosing 核对实际收尾、证据和处置。总评在 reason 中说明具体问题。'
  :source.sourceClosingRegistration?' whole_film 必须含 frozen_topic_checks:{main_scope:"pass",closing_status:"pass"|"fail"}。main_scope 由原有整片评审负责。closing_status 复核 sourceClosing 的档位、原片依据和实际处置。':'')
  +(source.selection?`${declaredScope?' 按确认范围核对买家为何想试、比较或跟着操作。':' 先从全片证据独立判断哪里支持想试、比较或跟着操作，再核对教学选点。'}盘点和选组文字是待核陈述。selection.gaps、角色和备选都是审阅提示，依据是实际选点、原片和稿件。仅有一层、缺备选或资料填写不全时，沿用现行判据。${declaredScope?'若漏了本轮教学确实依赖的判断':'若确实漏掉会改变买家判断的内容'}，或两组实质重复，引用原片并说明损失。合组核对真实先后，每句引用本句供给的一个或多个实际窗口。把推断的动机、观众反应或功效当事实时，基线写进 point_checks 的 fix，口播写进 narration_checks 的 fix 并引用该句。编辑实看时点是回看线索。仅在当前结论依赖无法核实的证据时判 unresolved。selection.timingRisks 是逐句估计。若缺处置，引用相关句并指出待实测的声画风险。估算、单纯短窗或处置字段缺失不决定通过状态。`:'')
- +(source.selectionQuestions?' 按 selectionQuestions 检验选题。在既有 point_checks 中指出与品类做法不同的地方、产品特性和原片位置，再说一项达人自己能做且值得先改的决定。缺少品类参照时按现有证据写出限度，逐句马来语和播放时的画面留给成稿三问。':'')
+ +(source.selectionQuestions?(selection&&!source.narrationTargets?.length
+  ?' 按 selectionQuestions 核对买家关心的事、原片给出的依据和达人下一条能借用的决定。只有本组选题明确要比较同类时才核对同类参照。原作者的字幕或原话按所说内容归属，区分原作者陈述、它留下的好奇和画面能支持的结论。退回时在组的 reason 写明现行选题具体哪里错或漏、改哪一处以及原片依据；point_checks.connection 写原片实际让观众多判断什么。若可用拍法和事实边界均成立，另一种表达或讲法放建议，逐句措辞和实配画面留给成稿。'
+  :' 按 selectionQuestions 检验选题。在既有 point_checks 中指出与品类做法不同的地方、产品特性和原片位置，再说一项达人自己能做且值得先改的决定。缺少品类参照时按现有证据写出限度，逐句马来语和播放时的画面留给成稿三问。'):'')
  +(source.firstGlanceWriting?.length
   ?source.narrationTargets?.length
    ?'first_glance 是整组的写作目标。对每条 narration_checks，只按当前点承担的部分检查它的口播，不要求一句或一点重复整组。另填 first_glance_checks:{explanation:"ok"|"fix"|"unresolved"}。目标有 hook_curiosity 时另填 hook，同样三档，单独检查具体好奇及其原片依据。hook 为 ok 时在 first_glance_checks 内选择本点的 hook_line_id。它可与讲解的 line_id 不同。当前点只承担钩子时，讲解核对这个开场安排怎样让人想继续看。逐个报部位或动作却漏掉效果时，指出这个点少了的结论。画面能交代的细节留给画面。已兑现的选择只按有证据的事实边界退回。'

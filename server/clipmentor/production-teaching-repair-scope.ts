@@ -1,4 +1,5 @@
 import type {ProjectDoc} from '../../src/editor/types';
+import type {AgentToolSchema} from '../../src/agent/tool-schema';
 import {deliverySectionsFromDoc} from '../../src/clipmentor/delivery-bindings';
 import {digestValue} from '../agent-runs/store-values';
 import type {BaselineReview} from './production-teaching-baseline';
@@ -6,7 +7,8 @@ import {creatorReviewIssues} from './production-creator-quality';
 import {reviewMessages,supplementalWholeFilmFinding} from '../../shared/clipmentor-review-feedback';
 
 export const unlocatedTeachingRepair=reviewMessages.repairScopeUnlocated;
-type Finding={unitId:string;reason:string;spokenEditKey?:string};
+export type TeachingRepairFinding={unitId:string;reason:string;spokenEditKey?:string;selectionChecks?:string[]};
+type Finding=TeachingRepairFinding;
 type Frame={unit:string;index?:number};
 type ReviewFrame=Omit<Awaited<ReturnType<typeof import('./blueprint-review-board').blueprintReviewPictures>>[number],'base64'>&{index:number};
 
@@ -129,9 +131,17 @@ export function createTeachingRepairScope(doc:ProjectDoc,revision:string,require
   throw Error(unlocatedTeachingRepair);
  const reason=(text:string)=>text.normalize('NFKC').trim().replace(/\s+/gu,' ').replace(/[。.!！]+$/u,'');
  const seen=previous?.seen??[];
- const repeated=findings.find(finding=>seen.some(old=>old.unitId===finding.unitId
-  &&old.spokenEditKey===finding.spokenEditKey&&reason(old.reason)===reason(finding.reason)));
- if(repeated)throw Error('teaching_final_narration_repair_no_progress: 同一讲解缺口重复出现，已保留候选和回执，待维护侧核对。'+repeated.unitId+' '+repeated.reason);
+ const repeated=findings.find(finding=>{
+  if(stage==='blueprint'&&finding.selectionChecks?.length&&previous?.stage==='blueprint'){
+   const last=previous.findings.find(old=>old.unitId===finding.unitId)?.selectionChecks;
+   if(last?.length)return last.every(check=>finding.selectionChecks!.includes(check));
+  }
+  return seen.some(old=>old.unitId===finding.unitId&&old.spokenEditKey===finding.spokenEditKey
+   &&reason(old.reason)===reason(finding.reason));
+ });
+ if(repeated)throw Error(stage==='blueprint'
+  ?'teaching_baseline_repair_no_progress: '+repeated.unitId+' '+repeated.reason
+  :'teaching_final_narration_repair_no_progress: 同一讲解缺口重复出现，已保留候选和回执，待维护侧核对。'+repeated.unitId+' '+repeated.reason);
  const editable=ids.filter(id=>findings.some(finding=>finding.unitId===id));
  assertTeachingDependencies(ids,reviewOnly?previous?.reviewUnits??[]:editable,affected);
  const delivery=deliverySectionsFromDoc(doc);
@@ -225,10 +235,55 @@ export function assertTeachingRepairProgress(scope:TeachingRepairScope,doc:Proje
  if(unchanged)throw Error('teaching_final_narration_repair_no_progress: 第 '+(scope.groups.indexOf(unchanged)+1)+' 组 '+unchanged.id+' 的返修内容未改变，已停止复审。');
 }
 
+export function pendingSelectionRepair(scope:TeachingRepairScope,doc:ProjectDoc){
+ const current=currentGroupMaterial(doc,scope.review);
+ const pending=scope.groups.filter((before,index)=>scope.editable.includes(before.id)
+  &&current[index]?.selection===before.selection).map(group=>group.id);
+ if(scope.balance&&doc.clipMentorAnalysis?.source_breakdown?.creator_quality?.balance.trim()===scope.balance.before.trim())
+  pending.push('整片主次');
+ return pending;
+}
+
+function selectionRepairFields(scope:TeachingRepairScope){
+ return [...(scope.editable.length?['units','points','segments']:[]),...(scope.balance?['creator_quality']:[])];
+}
+
+function selectionRepairInstruction(scope:TeachingRepairScope){
+ return '用 set_source_breakdown 提交 record 中的局部改动。允许字段为 '+selectionRepairFields(scope).join('、')+'。'
+  +(scope.editable.length?'units 只交待修组 '+scope.editable.join('、')+'；points 和 segments 只交改动的行，未改可省。改动现行教学点时填 change_reason。':'')
+  +(scope.balance?'整片只改 creator_quality.balance。':'')
+  +'其余内容由宿主继承。回执仍列有待改项时，完成这些项再结束。';
+}
+
+export function selectionRepairSchema(schema:AgentToolSchema,scope:TeachingRepairScope):AgentToolSchema{
+ const input=schema.input_schema;
+ const fields=input.properties??{};
+ const original=fields.record as {properties?:Record<string,unknown>}|undefined;
+ const properties:Record<string,unknown>={};
+ for(const name of selectionRepairFields(scope)){
+  properties[name]=name==='creator_quality'
+   ?{type:'object',properties:{balance:{type:'string',minLength:1}},required:['balance'],additionalProperties:false}
+   :original?.properties?.[name]??{type:'array',items:{type:'object'}};
+ }
+ const repairRecord={type:'object',properties,minProperties:1,additionalProperties:false};
+ const description=selectionRepairInstruction(scope);
+ if(!scope.editable.length)return {...schema,description,input_schema:{...input,properties:{
+  ...fields,action:{type:'string',enum:['set_source_breakdown']},record:repairRecord,
+ }}};
+ return {...schema,description,input_schema:{...input,properties:{...fields,record:{...original,description}},
+  allOf:[...(Array.isArray(input.allOf)?input.allOf:[]),{
+   if:{required:['action'],properties:{action:{const:'set_source_breakdown'}}},
+   then:{required:['record'],properties:{record:repairRecord}},
+  }]}};
+}
+
 /** The analysis tool still publishes one complete source breakdown. An author
  * repairing one group supplies only that group's rows; the host keeps the rest. */
 export function mergeTeachingRepairBreakdown(scope:TeachingRepairScope,doc:ProjectDoc,record:Record<string,unknown>){
  const prior=doc.clipMentorAnalysis!.source_breakdown!;
+ const allowed=selectionRepairFields(scope);
+ const invalid=Object.keys(record).find(field=>!allowed.includes(field));
+ if(invalid)throw Error('本轮不能写入 record.'+invalid+'。'+selectionRepairInstruction(scope));
  let film=prior.creator_quality;
  if(scope.balance&&Object.hasOwn(record,'creator_quality')){
   const patch=record.creator_quality;
@@ -239,9 +294,9 @@ export function mergeTeachingRepairBreakdown(scope:TeachingRepairScope,doc:Proje
   film={...film,balance:fields.balance.trim()};
  }
  const rows=(name:string,id:string)=>{
-  const value=scope.balance&&!Object.hasOwn(record,name)?[]:record[name];
+  const value=Object.hasOwn(record,name)?record[name]:[];
   if(!Array.isArray(value)||value.some(item=>!item||typeof item!=='object'||typeof item[id]!=='string')
-   ||new Set(value.map(item=>item[id])).size!==value.length)throw Error(unlocatedTeachingRepair);
+   ||new Set(value.map(item=>item[id])).size!==value.length)throw Error('请核对 record.'+name+'，每行须包含唯一的 '+id+'。');
   return value as Record<string,unknown>[];
  };
  const units=rows('units','unit_id'),points=rows('points','point_id'),segments=rows('segments','segment_id');
@@ -257,9 +312,6 @@ export function mergeTeachingRepairBreakdown(scope:TeachingRepairScope,doc:Proje
   ...points.flatMap(point=>Array.isArray(point.segment_ids)?point.segment_ids:[])]);
  if(points.some(point=>!pointIds.has(point.point_id))||segments.some(segment=>!segmentIds.has(segment.segment_id)))
   throw Error('分组返修只可登记本次待修组实际引用的教学点与证据窗。');
- if(Object.entries(record).some(([name,value])=>!(scope.balance&&name==='creator_quality')&&!['units','points','segments'].includes(name)
-  &&digestValue(value)!==digestValue((prior as unknown as Record<string,unknown>)[name])))
-  throw Error('分组返修不可改动整片选题或共同证据。');
  const merge=(existing:object[],changed:Record<string,unknown>[],id:string)=>{
   const changes=new Map(changed.map(item=>[item[id],item]));
   const original=existing.map(item=>{
@@ -285,12 +337,14 @@ export function repairReflectionInput(scope:TeachingRepairScope,doc:ProjectDoc,d
  const example=scope.groups.find(group=>group.id===exampleReview?.unit_id);
  return {
   groups:editable.map(id=>({unitId:id,findings:scope.findings.filter(item=>item.unitId===id).map(item=>item.reason),
+   ...(!drafting&&scope.stage==='blueprint'?{failedChecks:scope.review.creator_checks?.groups.find(group=>group.unit_id===id)?.checks
+    .filter(check=>check.status==='fix').map(({question,answer})=>({question,answer}))}:{}),
    lines:scope.groups.find(group=>group.id===id)?.lines,
    decision:decisionFor?.(id)??doc.clipMentorAnalysis?.source_breakdown?.units.find(unit=>unit.unit_id===id)?.teaching_selection?.decision})),
   ...(example&&exampleReview?{passedExample:{unitId:example.id,lines:example.lines,reason:exampleReview.reason,
    decision:decisionFor?.(example.id)??doc.clipMentorAnalysis?.source_breakdown?.units.find(unit=>unit.unit_id===example.id)?.teaching_selection?.decision}}:{}),
   ...(scope.balance&&!drafting?{filmBalance:{current:scope.balance.before,reason:scope.balance.reason,contextUnits:scope.balance.contextUnits}}:{}),
-  instruction:scope.balance&&!drafting?'用 set_source_breakdown 提交 record.creator_quality.balance。只调整本片主讲和简讲的取舍。仅当 groups 另有待修项才提交那些组的行。其余选题、证据、开场及结尾由工作台沿用。':'逐组对照一处通过和一处退回，先用一两句话说明证据、口播或画面为什么产生差异，再修本组。把反思写在现有工具调用的 reason 或最终说明。反思不参与放行。已通过的组及片头片尾锁定。返修分析时，set_source_breakdown 只提交待修组的 units 和本轮新增或修改的 points、segments，其他项由宿主保留。若通过组尚无首稿，按冻结的选题首次写稿。'
+  instruction:scope.stage==='blueprint'&&!drafting?selectionRepairInstruction(scope):'逐组对照一处通过和一处退回，先用一两句话说明证据、口播或画面为什么产生差异，再修本组。把反思写在现有工具调用的 reason 或最终说明。反思不参与放行。已通过的组及片头片尾锁定。若通过组尚无首稿，按冻结的选题首次写稿。'
  };
 }
 

@@ -16,6 +16,12 @@
 
 同一原片的确认稿对照需要能读回选镜理由、口播句与对应画面、事实边界。独立读者先看现行稿和实际附图，答出拍法、可见画面给了什么判断、达人下条会改什么，再核对确认稿的具体程度。用户可抽查读者复述。
 
+## 选题暂停时的交付
+
+已通过的组选题可以先看。整片主次和组间承接仍需各自成立，选题进度不能作为蓝图确认或制作凭据。待处理组只说明现行哪里需要改、原片支持什么。遇到有证据的两种拍法会改变后续结构时，把分歧缩小到一个编辑能回答的问题。事实边界由原片证据决定。
+
+判断这项设计是否有效时，给两位编辑同一份成品蓝图，各自逐组写愿意保留的拍法、画面依据和会退回的理由。按组记录确认轮次。把分歧追到事实、教学用途或编辑取舍，再决定改哪一处。通过率和等待时间用于衡量流程成本，编辑的原话用于判断教学是否成立。
+
 Use the saved blueprint as the source of truth. The human view places source speech, planner Chinese translations, narration, caption cards, labels and bound delivery pictures together. The planner view retains technical diagnostics. Neither is the Storyboard sent to creators.
 
 ```sh

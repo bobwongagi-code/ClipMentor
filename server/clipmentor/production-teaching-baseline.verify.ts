@@ -423,7 +423,7 @@ try{
  old.clipMentorAnalysis={schema_version:1,analysis_id:'revision-9-fixture',revision:9,import_origin:'isolated_fixture',
   audit:[],reviews:[],...structuredClone(fixture)} as unknown as ClipMentorAnalysis;
  const {assertTeachingRepairProgress,assertTeachingRepairScope,copyTeachingRepairScope,createTeachingRepairScope,mergeTeachingRepairBreakdown,
-  repairReflectionInput,selectionTeachingRepairScope,teachingSelectionReviewScope,unreviewedTeachingDependencies,upgradeTeachingRepairScope,writableTeachingUnits}=await import('./production-teaching-repair-scope');
+  pendingSelectionRepair,repairReflectionInput,selectionRepairSchema,selectionTeachingRepairScope,teachingSelectionReviewScope,unreviewedTeachingDependencies,upgradeTeachingRepairScope,writableTeachingUnits}=await import('./production-teaching-repair-scope');
  {
   const baseline=old.clipMentorAnalysis.source_breakdown!;
   const report:import('./production-teaching-baseline').BaselineReview={feedback_scope:'none',
@@ -472,6 +472,60 @@ try{
   const beforeFirstCopy=structuredClone(old);
   for(const group of beforeFirstCopy.clipMentorAnalysis!.blueprint)delete (group as {internal_review?:unknown}).internal_review;
   const selectionScope=createTeachingRepairScope(beforeFirstCopy,'early','policy','blueprint',report,'selection-review',[],findings);
+  const initialFinding={unitId:'U-03',reason:'选题用途和证据边界待修。',selectionChecks:['first_glance','narration_why']};
+  const initialScope=createTeachingRepairScope(beforeFirstCopy,'early','policy','blueprint',report,'selection-review',[],[initialFinding]);
+  const narrowed={...initialFinding,reason:'只剩开场用途待修。',selectionChecks:['first_glance']};
+  const narrowedScope=createTeachingRepairScope(beforeFirstCopy,'next','policy','blueprint',report,'selection-review-2',[],[narrowed],initialScope);
+  assert.throws(()=>createTeachingRepairScope(beforeFirstCopy,'latest','policy','blueprint',report,'selection-review-3',[],
+   [{...narrowed,reason:'开场展示的实际用途依然没有解释。'}],narrowedScope),/teaching_baseline_repair_no_progress/);
+  const {panelReviewIssue}=await import('./production-panel-review');
+  const {blueprintRepairStopped}=await import('./production-decisions');
+  const blocked={status:'blocked' as const,error:'Error: teaching_baseline_repair_no_progress: U-03 P-hook 原判内容'};
+  assert(blueprintRepairStopped(blocked));
+  assert.deepEqual(panelReviewIssue(blocked.error),{kind:'content',message:'选题复核已暂停。已通过的组保留，仅需处理仍未通过的选题。'});
+  assert.doesNotThrow(()=>createTeachingRepairScope(beforeFirstCopy,'latest','policy','blueprint',report,'selection-review-3',[],
+   [{...narrowed,reason:'开场已通过，另有证据边界问题。',selectionChecks:['evidence_boundary']}],narrowedScope));
+  assert.deepEqual(pendingSelectionRepair(selectionScope,beforeFirstCopy),['U-03']);
+  const partial=structuredClone(beforeFirstCopy);
+  partial.clipMentorAnalysis!.source_breakdown=mergeTeachingRepairBreakdown(selectionScope,beforeFirstCopy,{units:[selected]});
+  assert.deepEqual(pendingSelectionRepair(selectionScope,partial),[]);
+  assertTeachingRepairScope(selectionScope,partial);
+  const schema=selectionRepairSchema({name:'revise_clipmentor_analysis',description:'Submit complete breakdown.',
+   input_schema:{type:'object',properties:{record:{type:'object'}}}},selectionScope);
+  assert.match(schema.description!,/只交待修组 U-03/);
+  assert.doesNotMatch(schema.description!,/complete breakdown/);
+  assert.deepEqual(Object.keys((schema.input_schema.allOf as any[]).at(-1).then.properties.record.properties),['units','points','segments']);
+  {
+   const {panelSelectionReviewScope,panelSelectionReviewSummary}=await import('./production-panel-review');
+   const doc=structuredClone(beforeFirstCopy);
+   doc.clipMentorAnalysis!.source_breakdown!.units[2].teaching_selection={
+    decision:'让标注与画面同框',omission_loss:'看不清指的是哪处。',buyer_roles:['interest'],basis:'observed',
+   };
+   const finding={...report.units[2],reason:'移到 .phases[1] 仍能看清部位。',point_checks:[{
+    status:'fix' as const,point_id:'P-003',connection:'原片能看清部位。',learner_takeaway:'对着原片看部位。',
+    question_quote:'教学问题',source_quote:'原片可见刷头。',source_evidence_id:'author-evidence-secret',
+   }]};
+   const review={...report,units:[...report.units.slice(0,2),finding]};
+   const scope={...selectionScope,review};
+   const task={status:'blocked',stage:'blueprint',projectRevision:'early',input:{humanBlueprintReview:true,panelDelivery:{}},
+    repairContext:{teaching_repair_scope:scope},effects:{'blueprint:initial:2:teaching-baseline:receipt':{
+     kind:'model',status:'completed',operationId:scope.operationId,result:{runId:scope.operationId,review},
+    }}} as unknown as ProductionTask;
+   assert.equal(panelSelectionReviewScope(task,'policy'),scope);
+   const result=panelSelectionReviewSummary(scope,{doc,revision:'early'});
+   assert.deepEqual(result?.groups.map(group=>group.passed),[true,true,false]);
+   assert.equal(result?.groups[2].issue,'移到 第 2 段画面 仍能看清部位。');
+   assert.equal(result?.groups[2].evidence,'原片可见刷头。');
+   assert.doesNotMatch(JSON.stringify(result),/author-evidence|P-003|\.phases/);
+   assert.equal(panelSelectionReviewSummary(scope,{doc,revision:'new-draft'}),undefined);
+   assert.equal(panelSelectionReviewScope(task,'new-policy'),undefined);
+   assert.equal(panelSelectionReviewScope({...task,effects:{}},'policy'),undefined);
+   assert.equal(panelSelectionReviewScope({...task,status:'awaiting_blueprint',stage:'copy_review'},'policy'),undefined);
+   const missing={...scope,review:{...review,confirmed_teaching_checks:[{
+    id:'confirmed-first',status:'missing' as const,unit_id:'U-01',reason:'第一组还缺比较依据。',
+   }]}};
+   assert.equal(panelSelectionReviewSummary(missing,{doc,revision:'early'})?.groups[0].passed,false);
+  }
   const firstCopy=structuredClone(beforeFirstCopy);
   (firstCopy.clipMentorAnalysis!.blueprint[0] as {internal_review?:unknown}).internal_review=
    (old.clipMentorAnalysis.blueprint[0] as {internal_review?:unknown}).internal_review;
@@ -505,8 +559,18 @@ try{
    assert.deepEqual(repair.editable,[]);assert.deepEqual(repair.reviewUnits,[]);
    assert.throws(()=>assertTeachingRepairProgress(repair,panel,'blueprint'),/主次未改变/);
    const patch={creator_quality:{balance:'以穿衣顾虑为重'}};
-   assert.throws(()=>mergeTeachingRepairBreakdown(repair,panel,{...patch,units:[breakdown.units[0]]}),/只能提交待修组/);
+   assert.throws(()=>mergeTeachingRepairBreakdown(repair,panel,{...patch,units:[breakdown.units[0]]}),/不能写入 record\.units.*creator_quality/);
    const merged=mergeTeachingRepairBreakdown(repair,panel,patch);
+   const mixedReview={...original,affected_unit_ids:[],units:original.units.map(unit=>unit.unit_id==='U-03'
+    ?{...unit,status:'fix' as const}:unit)};
+   const mixed=createTeachingRepairScope(panel,'old','criteria','blueprint',mixedReview,'selection',[],findings);
+   assert.deepEqual(pendingSelectionRepair(mixed,panel),['U-03','整片主次']);
+   const onlyFilm=structuredClone(panel);
+   onlyFilm.clipMentorAnalysis!.source_breakdown=mergeTeachingRepairBreakdown(mixed,panel,patch);
+   assert.deepEqual(pendingSelectionRepair(mixed,onlyFilm),['U-03'],'a partial film write cannot publish as a complete selection repair');
+   onlyFilm.clipMentorAnalysis!.source_breakdown=mergeTeachingRepairBreakdown(mixed,onlyFilm,{units:[selected]});
+   assert.deepEqual(pendingSelectionRepair(mixed,onlyFilm),[]);
+   assertTeachingRepairScope(mixed,onlyFilm);
    assert.deepEqual(merged,{...breakdown,creator_quality:{...breakdown.creator_quality,...patch.creator_quality}});
    const fixed=structuredClone(panel);fixed.clipMentorAnalysis!.source_breakdown!.creator_quality!.balance=patch.creator_quality.balance;
    assertTeachingRepairScope(repair,fixed);assertTeachingRepairProgress(repair,fixed,'blueprint');

@@ -205,12 +205,17 @@ export function productionReferenceSelection(getDoc:()=>ProjectDoc,sourceId:stri
      ?'Choose evidence already listed on the segments named in this point’s segment_ids.'
      :'Choose registered evidence for this point.'},
    };
-   const point={type:'object',properties:{...references,teaching_basis:{type:'object',properties:{...basisProperties,category_comparison:{...basisText,description:'本片相对有依据的同品类常见拍法的具体差别。缺少品类参照时写明待核。'}},
+   const point={type:'object',properties:{...references,teaching_basis:{type:'object',properties:{...basisProperties,category_comparison:{...basisText,description:'仅当本点确实要比较同类时填写。引用实际同类参照；比较有必要但缺参照时，写明待核。'}},
     required:Object.keys(basisProperties),additionalProperties:false}}};
    const unitFields=sourceBreakdownUnitFields.filter(field=>!requireRevisitPurpose||field!=='revisits');
    const unit={type:'object',description:'Fields for a registered unit: '+unitFields.join(', ')
     +(requireRevisitPurpose?'. The host derives playback cuts from the saved picture plan.':''),properties:{...(requireRevisitPurpose?{revisit_purpose:{type:['string','null']}}:{}),teaching_selection:{type:'object',required:['decision','omission_loss','buyer_roles','basis'],properties:{
     decision:{type:'string',description:'本组要教的拍摄取舍。'},
+    first_glance:{type:'string',description:'这个拍法让观众多看懂或多判断什么，分别归属原片说法和画面依据。'},
+    hook_curiosity:{type:'object',properties:{
+     point_id:{type:'string',description:'本组实际承载钩子的教学点。'},
+     question:{type:'string',description:'观众看完钩子会追问的具体问题。原片可以用陈述或画面引起好奇，无需把原声或屏字改说成问句。'},
+    },required:['point_id','question'],additionalProperties:false},
     omission_loss:{type:'string',description:'删掉本组会少学什么。'},
     buyer_roles:{type:'array',minItems:1,uniqueItems:true,items:{type:'string',enum:buyerRoles},description:'选择本组怎样影响买家：reassurance 打消顾虑，interest 引起兴趣。可多选。'},
     basis:{type:'string',enum:selectionBases,description:'选择这项判断的依据：observed 原片直接可见或可听，inferred 根据原片推断。'},

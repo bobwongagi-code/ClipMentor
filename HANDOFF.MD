@@ -1,5 +1,11 @@
 # ClipMentor 当前交接
 
+- 2026-12-06，选题结果接进蓝图页。同版有效原判通过的组可先看，待处理组显示问题和原片依据。隔离复制 Cottonday 检查点 34 实测，第 2、3 组可展开、第 1 组待处理；桌面和手机实页均无制作入口，配置隔离测试凭据后直接提交制作仍被阶段校验拒绝。下一份完整蓝图由两位编辑独立逐组记取舍原话。[验收口径](docs/clipmentor-blueprint-review.md#选题暂停时的交付) · [隔离复验](</Users/wangbo5/.openchatcut/cottonday-selection-view.K53OuI1Y/制作权限复验.json>)。
+
+- 2026-12-06，Cottonday 从四份素材新开任务，工作台实际加载 `3beb829e`。第 2、3 组选题和整片主次通过，第 1 组仍待核结果式红字与棕斑同框的教学用途。两次定点保存均保护通过组；最后用完三轮自动返修，停在选题复核检查点 34、修订 `v3-a7ab4654`。口播、配音、剪辑和导出均未开始。[检查点](</Users/wangbo5/.openchatcut/cottonday-end-to-end.5bXIflIp/checkpoint34.json>) · [原判](</Users/wangbo5/.openchatcut/cottonday-end-to-end.5bXIflIp/选题预审原文-c059bd13-6c29-413e-bfb4-374be4acd6a7.txt>)。
+
+- 同日选题收敛修复。预审将本版缺口和原片能支持的关系分别保存；只有实际比较才要求同类参照。写入说明按待修范围生成，未改完的组选题或主次不发布。按组、点和判定项看复审有没有关闭缺口，允许逐项缩小，停住重复未改善的轮次。三笔 Cottonday 原判离线回放，第二轮收窄、第三轮停，其他两组沿用原判，正式任务仍停在原检查点。[复验](</Users/wangbo5/.openchatcut/cottonday-end-to-end.5bXIflIp/收敛修复零调用复验.json>)。
+
 - 清理 ClipMentor 时一并盘点 Git 分支、worktree、仓库内实验产物和 `~/.openchatcut` 中已结束的隔离实验。先查运行进程、共享依赖及跨目录引用，保留正式数据、原片、审核原判、当前候选和回归所需材料。删除重复副本前核对哈希，对需保留恢复能力的内容实际试恢复。清完核对当前候选，报告目录净减少量、剩余分支和 worktree，并附[本次恢复清单](</Users/wangbo5/.openchatcut/clipmentor-cold-cleanup.LSsfyu0V/manifest.json>)。
 
 - 无安排缺口新增 3.5 秒绝对上限，原有“超过 2 秒且超过半段读音”保留。重读音频，Frosty 原句缺 3.69 秒判红，同事稿缺 1.02 秒、Green Makes 缺 1.69 秒通过时长检查。[复验](</Users/wangbo5/.openchatcut/cottonday-cut-handoff.q1rBL40j/时长复验.json>)。Cottonday 隔离候选 `v3-cc1d30e2` 已将编辑认可的 G2 原句与读图卡写入同一工程并冷读；G1、G3 逐项一致。6.20 秒卡与触发词见[编辑交接](</Users/wangbo5/.openchatcut/cottonday-cut-handoff.q1rBL40j/交接核对.json>)。该修订尚无整版制作确认，原检查点执行窗口已到期。

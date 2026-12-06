@@ -1,6 +1,10 @@
 import type {ProjectDoc} from '../../src/editor/types';
 import {deliverySectionsFromDoc,endingCardLayout,endingCardSources} from '../../src/clipmentor/delivery-bindings';
-import {opinionScopeText,readReviewIssue,reviewMessages as copy} from '../../shared/clipmentor-review-feedback';
+import {opinionScopeText,readReviewIssue,reviewMessages as copy,type SelectionReviewSummary} from '../../shared/clipmentor-review-feedback';
+import {displayCopy,reviewPositionLabels} from './blueprint-review-board-controls';
+import {digestValue} from '../agent-runs/store-values';
+import {isPanelBlueprintDraft,type ProductionTask} from './production-task';
+import type {TeachingRepairScope} from './production-teaching-repair-scope';
 
 export type BlueprintReviewGroup = {id:string;label:string};
 type GroupReview = {id:string;decision:string;stance:'accepted'|'changes'|'pending'};
@@ -54,7 +58,9 @@ export function panelReviewIssue(error:unknown){
  if(message==='feedback_range_targets_required')return {kind:'binding',message:copy.feedbackRangeEmpty} as const;
  if(/binding|_scope_|_stale|_schema_|_format|review_reference_invalid|author_self_check_invalid|execution_mapping_repair_no_progress|feedback_(target_missing|unit_placement_missing|execution_targets_required|changed_)|绑定错|版本.*变化|预览.*变化|版本记录不匹配|片尾.*齐备|片尾.*变化|证据.*缺失/i.test(message))
   return {kind:'binding',message:copy.updated} as const;
- if(/(?:teaching_baseline_repair|teaching_final_narration_repair|preview_blueprint_alignment|blueprint_repair)_no_progress/.test(message))
+ if(/(?:^|Error: )teaching_baseline_repair_no_progress:/u.test(message))
+  return {kind:'content',message:copy.selectionRepairPaused} as const;
+ if(/(?:teaching_final_narration_repair|preview_blueprint_alignment|blueprint_repair)_no_progress/.test(message))
   return {kind:'content',message:copy.sameIssue} as const;
  if(/需补充事实|当前蓝图待独立审核|尚未完成教学自检|needs_revision/.test(message))
   return {kind:'content',message:copy.checkBoard} as const;
@@ -63,6 +69,55 @@ export function panelReviewIssue(error:unknown){
 export function blueprintReviewGroups(doc:ProjectDoc):BlueprintReviewGroup[]{
  // Delivery sections and original-source notes are not teaching groups.
  return (doc.clipMentorAnalysis?.source_breakdown?.units??[]).map(({unit_id},index)=>({id:unit_id,label:`第 ${index+1} 组`}));
+}
+
+export function panelSelectionReviewScope(task:ProductionTask,requirements:string){
+ if(!isPanelBlueprintDraft(task)||task.blueprintApproval||task.productionChildren?.length
+  ||!['analysis','blueprint'].includes(task.stage)||!['blocked','running','queued'].includes(task.status))return;
+ const scope=task.repairContext?.teaching_repair_scope as TeachingRepairScope|undefined;
+ if(!scope||scope.stage!=='blueprint'||scope.priorCopy||scope.priorSelection||scope.requirements!==requirements
+  ||scope.revision!==task.projectRevision)return;
+ const effect=Object.entries(task.effects).find(([key,value])=>key.startsWith('blueprint:')
+  &&key.includes(':teaching-baseline:')&&value.operationId===scope.operationId)?.[1];
+ if(effect?.kind!=='model'||effect.status!=='completed'||!row(effect.result)||effect.result.runId!==scope.operationId
+  ||digestValue(effect.result.review)!==digestValue(scope.review))return;
+ return scope;
+}
+
+export function panelSelectionReviewSummary(scope:TeachingRepairScope,saved:{doc:ProjectDoc;revision:string}):SelectionReviewSummary|undefined{
+ if(scope.revision!==saved.revision)return;
+ const analysis=saved.doc.clipMentorAnalysis;
+ const units=analysis?.source_breakdown?.units;
+ if(!units?.length||units.length!==scope.review.units.length)return;
+ const labels=reviewPositionLabels([],units.map(unit=>unit.unit_id));
+ const clean=(value:unknown)=>displayCopy(value,labels);
+ const missing=scope.review.confirmed_teaching_checks?.filter(check=>check.status==='missing')??[];
+ const balance=scope.review.creator_checks?.film.find(check=>check.question==='balance'&&check.status!=='ok');
+ const wholeFilmPassed=scope.review.whole_film?.status==='ok'&&!balance&&!missing.length;
+ const wholeFilmIssue=wholeFilmPassed?'':clean(missing.find(check=>!check.unit_id)?.reason)
+  ||clean(balance?.answer)||clean(scope.review.whole_film?.status!=='ok'?scope.review.whole_film?.reason:undefined);
+ const groups:SelectionReviewSummary['groups']=[];
+ for(const [index,unit] of units.entries()){
+  const result=scope.review.units.find(verdict=>verdict.unit_id===unit.unit_id);
+  if(!result)return;
+  const missingDecision=missing.find(check=>check.unit_id===unit.unit_id
+   ||check.id===unit.teaching_selection?.creator_quality?.confirmed_decision_id);
+  const worksheet=scope.review.creator_checks?.groups.find(group=>group.unit_id===unit.unit_id);
+  const passed=result.status==='ok'&&!missingDecision&&!worksheet?.checks.some(check=>check.status!=='ok')
+   &&(!worksheet||worksheet.analogy.status==='ok'||worksheet.analogy.reference_only===true);
+  const decision=clean(unit.teaching_selection?.decision);
+  const takeaway=passed?(clean(unit.teaching_selection?.first_glance)||clean(result.takeaway)):'';
+  const group={position:index+1,decision,takeaway,passed};
+  if(passed){groups.push(group);continue;}
+  const point=result.point_checks?.find(check=>check.status!=='ok');
+  const legacyReason=point&&result.reason===point.point_id+' '+point.connection;
+  const issue=clean(missingDecision?.reason)||(result.status!=='ok'&&!legacyReason&&clean(result.reason))
+   ||clean(worksheet?.checks.find(check=>check.question==='narration_why'&&check.status==='fix')?.answer)
+   ||clean(worksheet?.checks.find(check=>check.status==='fix')?.answer);
+  const evidence=clean(point?.source_quote);
+  groups.push({...group,...(issue?{issue}:{}),...(evidence?{evidence}:{})});
+ }
+ return {wholeFilmPassed,...(wholeFilmIssue?{wholeFilmIssue}:{}),groups};
 }
 
 export function blueprintReviewEndings(doc:ProjectDoc):ReviewEnding[]{

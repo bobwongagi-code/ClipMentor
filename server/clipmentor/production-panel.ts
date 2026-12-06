@@ -57,7 +57,7 @@ import {canResumeFirstGlanceReview,resumeFirstGlanceReview} from './production-b
 import {readableSourceObservationDraft} from './production-observation-continuation';
 import {openingMetricImageLimit,readOpeningMetrics,type OpeningMetricsRead} from './production-opening-metrics';
 import type {PublishedNarrationDecision} from './production-teaching-baseline';
-import {assertWholeBlueprintConfirmation,bindBlueprintReview,blueprintReviewEndings,blueprintReviewGroups,panelFeedbackTarget,panelReviewIssue,PanelReviewIssue} from './production-panel-review';
+import {assertWholeBlueprintConfirmation,bindBlueprintReview,blueprintReviewEndings,blueprintReviewGroups,panelFeedbackTarget,panelReviewIssue,panelSelectionReviewScope,panelSelectionReviewSummary,PanelReviewIssue} from './production-panel-review';
 import {prepareBlueprintOpinions,type BlueprintOpinionRecord} from './production-blueprint-opinions';
 import {
   acceptProductionTask, createProductionTask, productionFeedback, productionTaskStore, resolveHumanBlueprint, recordTechnicalRecovery,productionOpeningComparison,
@@ -714,6 +714,9 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
         :canResumeUndispatchedAnalysis(task)||canResumeSavedAnalysis(task)||failedInitialBreakdownWrite(task));
       const draft=task&&!running&&['blocked','awaiting_blueprint'].includes(task.status)&&['blueprint','copy_review'].includes(task.stage)
         ?await loadOfflineStoredProject(projectId):null;
+      const selectionScope=task&&panelSelectionReviewScope(task,panelBlueprintRequirementsDigest(policy));
+      const selectionSnapshot=selectionScope&&(draft??analysisSnapshot??await loadOfflineStoredProject(projectId));
+      const selectionReview=selectionScope&&selectionSnapshot?panelSelectionReviewSummary(selectionScope,selectionSnapshot):undefined;
       const draftRevision=draft?.doc.clipMentorAnalysis?.blueprint.length?draft.revision:undefined;
       const access=task&&draft&&draftRevision?await draftAccess(task,draft,policy):undefined;
       const uncheckedDraft=!!draftRevision&&!access;
@@ -858,6 +861,7 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
         stage: task.stage, revision: task.projectRevision, sequence: task.sequence,
         active: running,stopReason:outputUnavailable?'service':stopReason,feedbackUsed: task.feedbackUsed,
         ...(canContinueAnalysis?{canContinueAnalysis:true}:{}),
+        ...(selectionReview?{selectionReview}:{}),
         ...(!running&&canResumeFirstGlanceReview(task)?{canContinueBlueprintReview:true}:{}),
         hasBlueprintFeedback:!!task.blueprintFeedback,
         ...(dualBlueprint&&draft&&delivery?.creatorReference

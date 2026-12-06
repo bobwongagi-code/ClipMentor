@@ -331,6 +331,13 @@
 .cm-overall-opinion textarea { display: block; margin-top: 8px; }
 .cm-overall-opinion summary, .cm-stop-reason summary { cursor: pointer; }
 .cm-stop-reason { margin-top: 12px; }
+.cm-selection-review ul { list-style: none; padding: 0; margin: 12px 0; }
+.cm-selection-review li { border-bottom: 1px solid #eae6e0; padding: 10px 0; }
+.cm-selection-review summary { cursor: pointer; overflow-wrap: anywhere; }
+.cm-selection-review summary span { margin-inline-start: 10px; color: #5c5c5c; font-size: 13px; }
+.cm-selection-review dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 12px 24px; margin: 10px 0 0; }
+.cm-selection-review dt { font-weight: 600; }
+.cm-selection-review dd { margin: 4px 0 0; overflow-wrap: anywhere; }
 .cm-workspace-v2 .cm-blueprint-opinion-nav { justify-content: flex-start; gap: 8px; padding: 10px 14px; margin-bottom: 18px; border: 1px solid var(--cm-line); border-radius: 12px; line-height: 1.65; }
 .cm-blueprint-opinion-nav :is(.cm-opinion-filled,button:not(.cm-button)) { color: var(--cm-brown); font-weight: 700; text-decoration: none; }
 .cm-blueprint-opinion-nav .cm-opinion-write { margin-inline-start: auto; padding: 3px 12px; border: 1px solid var(--cm-brown); border-radius: 8px; color: var(--cm-brown); text-decoration: none; }

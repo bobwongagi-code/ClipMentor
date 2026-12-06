@@ -105,6 +105,8 @@ export function pictureRepairStopped(task:Pick<ProductionTask,'status'|'error'>)
 }
 const narrationRepairStopped=(task:Pick<ProductionTask,'status'|'error'>)=>
  task.status==='blocked'&&task.error?.startsWith('Error: teaching_final_narration_repair_no_progress:');
+const selectionRepairStopped=(task:Pick<ProductionTask,'status'|'error'>)=>
+ task.status==='blocked'&&task.error?.startsWith('Error: teaching_baseline_repair_no_progress:');
 const sourceAnalysisStopped=(task:Pick<ProductionTask,'status'|'error'>)=>
  task.status==='blocked'&&(task.error==='Error: production_source_breakdown_no_progress'||task.error==='Error: '+productionReferenceStop);
 
@@ -112,7 +114,7 @@ const creatorQualityStopped=(task:Pick<ProductionTask,'status'|'error'>)=>
  task.status==='blocked'&&/^Error: (?:creator_quality_repair_no_progress |creator_opening_metrics_unconfirmed:|creator_incomplete_review_with_rejection$)/u.test(task.error??'');
 
 export function blueprintRepairStopped(task:Pick<ProductionTask,'status'|'error'>){
- return pictureRepairStopped(task)||narrationRepairStopped(task)||sourceAnalysisStopped(task)||creatorQualityStopped(task)
+ return pictureRepairStopped(task)||narrationRepairStopped(task)||selectionRepairStopped(task)||sourceAnalysisStopped(task)||creatorQualityStopped(task)
   ||task.status==='blocked'&&teachingWriteStopped(task.error)
   ||task.status==='blocked'&&task.error?.endsWith(reviewMessages.repairScopeUnlocated)===true;
 }
@@ -121,6 +123,7 @@ export function blueprintRepairNotice(task:Pick<ProductionTask,'status'|'error'|
  if(creatorQualityStopped(task))return task.error?.includes('creator_opening_metrics_unconfirmed')
   ?'片头成绩待维护侧核实。进度已保存。':'同一教学缺口再次出现。已保留候选和审核记录，待维护侧核对。';
  if(sourceAnalysisStopped(task))return '制作已暂停，同一个引用或填写问题再次出现。已保留素材和回执，待维护侧核对。';
+ if(selectionRepairStopped(task))return reviewMessages.selectionRepairPaused;
  return narrationRepairStopped(task)?'讲解返修已暂停。候选与审核记录已保存，待核对同一缺口。':pictureRepairNotice(task);
 }
 export function pictureRepairNotice(task:Pick<ProductionTask,'status'|'error'|'repairContext'>){

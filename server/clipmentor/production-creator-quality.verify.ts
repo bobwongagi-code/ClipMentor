@@ -561,6 +561,12 @@ if(snapshot&&reusablePath){
  assert.equal(controller.signal.aborted,false);
  track('revise_clipmentor_analysis',attempt,rejected);
  assert.equal(controller.signal.aborted,true);
+ const scopeController=new AbortController(),trackScope=sourceBreakdownFailures(scopeController);
+ const overfull={code:'teaching_selection_scope_invalid',error:'本轮不能写入 record.version。'};
+ trackScope('revise_clipmentor_analysis',attempt,overfull);
+ assert.equal(scopeController.signal.aborted,false);
+ trackScope('revise_clipmentor_analysis',attempt,overfull);
+ assert.equal(scopeController.signal.aborted,true,'the same scoped write rejection should stop within this turn');
  analogy.evidence_ids=priorEvidence;
  assert.equal(checkAnalogy(crossed),undefined);
  const oldView=requiredReviewViewIssues(planReviewBoards(shape(doc)).plans,teaching.reviewViews);

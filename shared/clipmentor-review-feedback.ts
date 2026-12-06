@@ -17,6 +17,19 @@ const groupReviewNotices={
   groupPicturesUnavailable:'有一组画面暂时无法完整显示。',
 } as const;
 
+export type SelectionReviewSummary = {
+  wholeFilmPassed: boolean
+  wholeFilmIssue?: string
+  groups: Array<{
+    position: number
+    decision: string
+    takeaway: string
+    passed: boolean
+    issue?: string
+    evidence?: string
+  }>
+}
+
 export const reviewMessages={
   ...groupReviewNotices,
   unlockGroup:'请先解除本组锁定，再修改口播。',
@@ -31,6 +44,7 @@ export const reviewMessages={
   reviewPaused:'成片复核暂未完成。',
   updated:'请刷新后查看当前版本。',
   sameIssue:'本次修改已暂停，当前版本仍可查看。',
+  selectionRepairPaused:'选题复核已暂停。已通过的组保留，仅需处理仍未通过的选题。',
   repairScopeUnlocated:'无法定位返修范围，已保留审核回执，待维护侧核对。',
   categoryComparisonPending:'同类视频的参照还不足，请查看本版蓝图中待核的比较。',
   teachingEvidencePending:'有一处讲解的依据还需核对，请查看本版蓝图的审核意见。',

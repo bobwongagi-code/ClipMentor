@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { Check, Download, Play } from 'lucide-react'
 import { BLUEPRINT_OPINION_MAX_LENGTH, BLUEPRINT_OPINION_TOTAL_MAX_LENGTH, type BlueprintOpinion, type BlueprintOpinionConfirmation, type BlueprintOpinionDifference, type BlueprintOpinionPlacement } from '../../../shared/clipmentor-blueprint-opinions'
-import { blueprintNotices, confirmedPicturesIncomplete, readReviewIssue, reviewMessages, type ConfirmedBlueprintUse, type IntakeBlueprintConfirmation, type ReviewIssue } from '../../../shared/clipmentor-review-feedback'
+import { blueprintNotices, confirmedPicturesIncomplete, readReviewIssue, reviewMessages, type ConfirmedBlueprintUse, type IntakeBlueprintConfirmation, type ReviewIssue, type SelectionReviewSummary } from '../../../shared/clipmentor-review-feedback'
 
 import { ProgressNode } from '../components/processing/ProgressNode'
 import { hasPlayablePreview, previewActions, previewStatus, previewSummary, productionProgress, productionActivity, productionPageTitle, reviewableBlueprintRevision, showSharedBlueprint } from './productionPanelState'
@@ -40,8 +40,34 @@ export type Task = {
   canConfirmBlueprint?: boolean; audience?: 'new_contact' | 'existing_partner';blueprintConfirmed?:boolean
   confirmedAt?: number; materialAttachment?: {assetId:string;label:string}; materialAttachmentUnavailable?:boolean
   canContinueAnalysis?: boolean; canContinueBlueprintReview?: boolean
+  selectionReview?: SelectionReviewSummary
 }
 export type Audience = 'new_contact' | 'existing_partner'
+
+function SelectionReview({review,paused}:{review:SelectionReviewSummary;paused:boolean}) {
+  const passed=review.groups.filter(group=>group.passed).length
+  return <section className="cm-selection-review" aria-label="选题进度">
+    <p role="status">
+      {review.wholeFilmPassed?'整片主次已通过':'整片主次待核'} · {passed}/{review.groups.length} 组选题已通过
+    </p>
+    {review.wholeFilmIssue&&<p>{review.wholeFilmIssue}</p>}
+    <ul>
+      {review.groups.map(({position,decision,takeaway,passed,issue,evidence})=><li key={position}>
+        <details open={!passed}>
+          <summary><strong>第 {position} 组{decision&&<> · {decision}</>}</strong><span>{passed?'选题通过':'待处理'}</span></summary>
+          {takeaway&&<p>{takeaway}</p>}
+          {!passed&&<dl>
+            <div><dt>待解决的问题</dt><dd>{issue||'这组选题还需核对。'}</dd></div>
+            <div><dt>原片依据</dt><dd>{evidence||'请回看这组对应的原片片段。'}</dd></div>
+          </dl>}
+        </details>
+      </li>)}
+    </ul>
+    <p className="cm-caption">{paused
+      ?'已通过的组选题可先查看。待处理项由维护人员核对，通过后再继续写讲解稿。'
+      :'这轮仍有选题无法确认时会暂停，你可以先查看已通过的部分。'}</p>
+  </section>
+}
 export const audienceTitleFor=(audience:Audience)=>audience==='new_contact'?'新建联达人版':'已合作达人版'
 const playbackTime=(seconds:number)=>`${Math.floor(seconds/60)}:${String(Math.floor(seconds%60)).padStart(2,'0')}`
 const openingMetricLabels={views:'播放量',units:'销量',revenue:'成交额'} as const
@@ -197,7 +223,15 @@ export async function readPanelState(response: Response): Promise<State | undefi
         &&group.lines.every(line=>line&&typeof line.id==='string'&&typeof line.narration==='string'&&time(line.seconds)
           &&Number.isFinite(line.end)&&line.end>line.seconds&&(duration===undefined||line.end<=duration)
           &&Array.isArray(line.cues)&&line.cues.every(cue=>cue&&typeof cue.text==='string'&&time(cue.seconds))))?cues:undefined
-    data.task={...data.task,previewDuration:duration,previewChapters:chapters,previewCues,reviewIssue:readReviewIssue(data.task.reviewIssue),
+    const selection=data.task.selectionReview
+    const selectionReview=selection&&typeof selection.wholeFilmPassed==='boolean'
+      &&(selection.wholeFilmIssue===undefined||typeof selection.wholeFilmIssue==='string')
+      &&Array.isArray(selection.groups)&&selection.groups.length
+      &&selection.groups.every((group,index)=>group?.position===index+1&&typeof group.passed==='boolean'
+        &&typeof group.decision==='string'&&typeof group.takeaway==='string'
+        &&(group.issue===undefined||typeof group.issue==='string')&&(group.evidence===undefined||typeof group.evidence==='string'))
+      ?selection:undefined
+    data.task={...data.task,selectionReview,previewDuration:duration,previewChapters:chapters,previewCues,reviewIssue:readReviewIssue(data.task.reviewIssue),
       blueprintMessage:typeof notice==='string'?(publicBlueprintNotices.has(notice)?notice:blueprintNotices.checking):undefined}
   }
   return data
@@ -859,6 +893,7 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
     </div>
   }
   const summary=task&&previewSummary(task,videoFailure===videoKey,canWritePreviewOpinion)
+  const selectionReview=showBoard&&!boardRevision?task?.selectionReview:undefined
   return <>
     {!task ? outputAudience?<p role="status" className="cm-panel">这个版本的制作状态暂时无法获取。</p>:intakeReady&&<>
       <div className="cm-heading"><Title>素材已上传</Title><p>四份素材都已保存。</p></div>
@@ -1172,22 +1207,22 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
       </>}
     </> : <>
       <section className="cm-panel cm-production-progress" aria-label={outputAudience?audienceTitle:'制作进度'}>
-        <div className="cm-output-heading"><h2>{unifiedBlueprint?'蓝图进度':outputAudience?audienceTitle:productionPageTitle(task)}</h2>
+        <div className="cm-output-heading"><h2>{selectionReview?'选题复核':unifiedBlueprint?'蓝图进度':outputAudience?audienceTitle:productionPageTitle(task)}</h2>
           <span role="status">{stopMessage || (task.status==='cancelled'?'制作已取消':task.status==='waiting'?'等另一版剪完':productionActivity(task))}</span>
         </div>
-        <div className="cm-production-track" aria-label="制作阶段">
+        {selectionReview?<SelectionReview review={selectionReview} paused={task.status==='blocked'} />:<div className="cm-production-track" aria-label="制作阶段">
           {productionProgress(task,sharedTask).map(({label,state})=><ProgressNode key={label} label={label} state={state} />)}
-        </div>
+        </div>}
         {task.canContinueAnalysis&&<div className="cm-footer cm-action-bar"><button className="cm-button" disabled={pending||slotsFull} onClick={()=>void action('continue_analysis')}>{slotsFull?'等待空位':'继续分析'}</button></div>}
         {task.canContinueBlueprintReview&&<div className="cm-footer cm-action-bar"><button className="cm-button" disabled={pending||slotsFull} onClick={()=>void action('continue_blueprint_review')}>{slotsFull?'等待空位':'继续检查蓝图'}</button></div>}
-        {task.status==='blocked'&&!task.canContinueAnalysis&&!task.canContinueBlueprintReview&&<details className="cm-stop-reason">
+        {task.status==='blocked'&&!selectionReview&&!task.canContinueAnalysis&&!task.canContinueBlueprintReview&&<details className="cm-stop-reason">
           <summary>查看原因</summary><p>{displayReviewCopy((actionIssue?.key===actionKey?reviewIssue?.message:task.reviewIssue?.message)??'暂时不能继续，请联系维护人员。')}</p>
         </details>}
         {task.feedbackUsed&&<p className="cm-caption">意见已提交。</p>}
         {task.productionDifferences&&<ProductionChanges differences={task.productionDifferences} />}
       </section>
     </>}
-    {reviewIssue&&<p className="cm-caption cm-upload-error" data-issue={reviewIssue.kind} role="alert">
+    {reviewIssue&&(!selectionReview||actionIssue?.key===actionKey)&&<p className="cm-caption cm-upload-error" data-issue={reviewIssue.kind} role="alert">
       {pendingPreview&&task.renderId&&videoFailure!==videoKey&&reviewIssue.message===reviewMessages.reviewPaused
         ?'成片已保存，可以先看。':displayReviewCopy(reviewIssue.message)}</p>}
     {((!boardRevision&&error) || readError) && <p className="cm-caption cm-upload-error" role="alert">{(!boardRevision&&error) || readError}</p>}

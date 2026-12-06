@@ -5,6 +5,7 @@ import { checkSourceBreakdown, copyLineSourceBinding, isSourceBreakdown, type So
 import { teachingReplayRisks } from '../../src/clipmentor/blueprint-lint';
 import { validatePicturePlanProjection } from '../../src/clipmentor/production-gate';
 import { teachingSelectionGaps } from '../../src/clipmentor/teaching-selection';
+import { teachingLayerQuestions } from '../../src/clipmentor/teaching-layers';
 import { baselineInstructions, confirmedTeachingDigest, qualifiedTeachingDigest, teachingBaselineSource, teachingPointGaps, validateTeachingBaselineReview } from './production-teaching-baseline';
 import { blockedProductionDecision, firstGlanceReceiptError } from './production-decisions';
 import { canResumeFirstGlanceReview } from './production-blueprint-recovery';
@@ -158,6 +159,19 @@ export function verifyTeachingSelections(template: ProjectDoc, templateTask: Pro
  });
  const positive=validateTeachingBaselineReview(receipt(source,false),source);
  assert(positive.units.every(unit=>unit.status==='ok')&&positive.narration_checks!.every(check=>check.status==='ok'));
+ {
+  const selection={...source,narrationTargets:undefined};
+  const pending=receipt(source,false);
+  const group=pending.units[0];
+  group.status='fix';
+  group.reason='红字在陈述结果，教学问题却把它当成字幕发问。';
+  const point=group.point_checks[0];
+  point.status='fix';
+  point.connection='白底近景让人看清红字所指的斑痕。缺同类样本，不能断言品类差异。';
+  const verdict=validateTeachingBaselineReview(pending,selection);
+  assert.equal(verdict.units[0].reason,group.reason,'the saved selection must retain why the current choice was rejected');
+  assert.equal(verdict.units[0].point_checks![0].connection,point.connection,'retain the separate source judgment');
+ }
  const inference=structuredClone(doc);
  installDraft(inference,[line('hook',fixture.inferenceDraft,[0,2.067]),...captionLines.slice(1)],true);
  const inferred=taSource(inference), negative=validateTeachingBaselineReview(receipt(inferred,true),inferred);
@@ -200,6 +214,10 @@ export function verifyTeachingSelections(template: ProjectDoc, templateTask: Pro
  const preCopyInstructions=baselineInstructions(selectionSource,false,true,true);
  assert.match(preCopyInstructions,/比较对象如何建立.*可比参照.*首次应用.*后续结果/u);
  assert.match(preCopyInstructions,/在同一份 whole_film 回执集中列出/u);
+ const comparisonPolicy=baselineInstructions({...selectionSource,selectionQuestions:teachingLayerQuestions},false,true,true);
+ assert.match(comparisonPolicy,/只有本组选题明确要比较同类时才核对同类参照/u);
+ assert.match(comparisonPolicy,/组的 reason 写明现行选题具体哪里错或漏/u);
+ assert.doesNotMatch(comparisonPolicy,/在既有 point_checks 中指出与品类做法不同/u);
  assert.doesNotMatch(instructions,/在同一份 whole_film 回执集中列出/u);
  assert.doesNotMatch(baselineInstructions(selectionSource),/在同一份 whole_film 回执集中列出/u,
   'the early selection prompt does not change stored review digests');

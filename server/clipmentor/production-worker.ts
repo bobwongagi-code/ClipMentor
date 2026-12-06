@@ -28,7 +28,7 @@ import {frozenParameterEdits} from '../../src/clipmentor/execution-parameters';
 import {productionTeachingPresentation} from './production-teaching-presentation';
 import {assertLocalFeedbackPreservation,feedbackProjectDigest,captureBlueprintFeedbackSummary} from './production-feedback';
 import {guardBlueprintOpinionWrite} from './production-blueprint-opinions';
-import {assertTeachingRepairProgress,assertTeachingRepairScope,copyTeachingRepairScope,createTeachingRepairScope,mergeTeachingRepairBreakdown,repairReflectionInput,selectionTeachingRepairScope,teachingSelectionReviewScope,unlocatedTeachingRepair,unreviewedTeachingDependencies,upgradeTeachingRepairScope,writableTeachingUnits,type TeachingRepairScope} from './production-teaching-repair-scope';
+import {assertTeachingRepairProgress,assertTeachingRepairScope,copyTeachingRepairScope,createTeachingRepairScope,mergeTeachingRepairBreakdown,pendingSelectionRepair,repairReflectionInput,selectionRepairSchema,selectionTeachingRepairScope,teachingSelectionReviewScope,unlocatedTeachingRepair,unreviewedTeachingDependencies,upgradeTeachingRepairScope,writableTeachingUnits,type TeachingRepairFinding,type TeachingRepairScope} from './production-teaching-repair-scope';
 import {confirmedCopyReviewScopeConflict,currentExecutionPreparation,currentReviewRepair,needsVisualReviewCompletion} from './execution-view';
 import {createHash,randomUUID} from 'node:crypto';
 import {digestValue} from '../agent-runs/store-values';
@@ -1254,7 +1254,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
      throw Error('teaching_final_narration_unit_finding_unbound');
    const currentLayers=source.creatorWorksheet?.layerVersion==='three-layers-v2';
    const selectionWork=teachingSelectionWork(checked.review,currentLayers);
-   const scopedRepair=(result:StageResult,findings:{unitId:string;reason:string;spokenEditKey?:string}[],reviewOnly=false):StageResult=>{
+   const scopedRepair=(result:StageResult,findings:TeachingRepairFinding[],reviewOnly=false):StageResult=>{
     if(task.input.blueprintGeneration?.visualReview!=='candidate-frames-v1'||result.pause)return result;
     const artifact={...result.artifact,teaching_baseline_digest:checked.digest};
     try{
@@ -1277,7 +1277,16 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
    const issues=[...topicIssues,...selectionWork.units.map(unit=>unit.unit_id+' '+unit.reason)];
    if(issues.length){
     const result=repairBaseline(issues.join('；'),teachingRebuild(source,doc,checked.review,rebuild,selectionWork));
-    return scopedRepair(result,selectionWork.units.map(unit=>({unitId:unit.unit_id,reason:unit.reason})));
+    return scopedRepair(result,selectionWork.units.map(unit=>{
+     const checks=task.stage==='blueprint'
+      ?checked.review.creator_checks?.groups.find(group=>group.unit_id===unit.unit_id)?.checks
+       .filter(check=>check.status==='fix').map(check=>check.question)
+      :undefined;
+     const rejectedPoints=unit.point_checks?.filter(point=>point.status==='fix').map(point=>point.point_id)??[];
+     const selectionChecks=checks?.flatMap(check=>rejectedPoints.length
+      ?rejectedPoints.map(point=>point+':'+check):[check]);
+     return {unitId:unit.unit_id,reason:unit.reason,...(selectionChecks?.length?{selectionChecks}:{})};
+    }));
    }
    const picture=creatorDecisions&&visuals?creatorPictureReview(source.units,checked.review.creator_checks,checked.reviewFrames):undefined;
    const unresolvedPictures=picture?.pending??[];
@@ -1665,6 +1674,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
   const editPictures=presentation?.groups.filter(group=>editTargets
    ?editTargets.some(target=>target.unitId===group.unit_id):writableUnits?.includes(group.unit_id));
   const repairDoc=editor.getDoc();
+  const selectionRepair=task.stage==='analysis'&&repairScope?.stage==='blueprint'?repairScope:undefined;
   const decisionFor=repairScope&&task.stage==='blueprint'?spokenTeachingView(repairDoc,task).decisionFor:undefined;
   const scopedAuthorData=editTargets&&repairScope?{
    goal:'按整组证据和播放顺序，只提交点名句的新马来语和中文大意，或点名窗口的新起止秒数。'
@@ -1677,7 +1687,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
    ...(editPictures?{teachingPresentation:{groups:editPictures}}:{}),
    narrationBrief:editPictures?{instruction:taskData.narrationBrief!.instruction,groups:editBrief}:editBrief,
   }:repairScope?{...taskData,feedback:null,teachingRepair:repairReflectionInput(repairScope,repairDoc,task.stage==='blueprint',decisionFor),
-   goal:task.stage==='analysis'&&repairScope.balance?repairReflectionInput(repairScope,repairDoc).instruction:task.stage==='analysis'?'只修 teachingRepair 中的待修组选题和证据。保留其余组的已核选题。'
+   goal:task.stage==='analysis'?'按 teachingRepair 的退回原因和当前拍法完成点名改动，按该工具的局部格式写入。'
     :firstCopy?firstCopyGoal(task):'只修 teachingRepair 中的待修组口播、字幕及画面。按已核选题保留其他组，尚无首稿的组可首次写稿。',
    ...(taskData.narrationBrief?{narrationBrief:{...taskData.narrationBrief,groups:taskData.narrationBrief.groups.filter(group=>writableUnits?.includes(group.unit_id))}}:{}),
    ...(editPictures?{teachingPresentation:{...presentation,groups:editPictures}}:{}),
@@ -1749,18 +1759,10 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
      catch(error){breakdownStop.abort(error);throw error;}
      task.teachingWriteFailures=failures;
     }}:{}),
-    ...(referenceSelection||editTargets||authorPictures||firstCopy||storyboardRows?{modelSchema:schema=>{
+    ...(referenceSelection||editTargets||authorPictures||firstCopy||storyboardRows||selectionRepair?{modelSchema:schema=>{
      if(editTargets&&schema.name==='revise_clipmentor_analysis')return teachingEditSchema(schema,editTargets,authorPictures?.localChoices);
      const selected=referenceSelection?.modelSchema(schema)??schema;
-     if(task.stage==='analysis'&&repairScope?.balance&&schema.name==='revise_clipmentor_analysis'){
-      const fields=selected.input_schema.properties??{};
-      const creator_quality={type:'object',properties:{balance:{type:'string',minLength:1}},required:['balance'],additionalProperties:false};
-      const original=fields.record as {properties?:Record<string,unknown>};
-      const record=repairScope.editable.length?{...original,properties:{...original.properties,creator_quality}}
-       :{type:'object',properties:{creator_quality},required:['creator_quality'],additionalProperties:false};
-      return {...selected,description:'选择 set_source_breakdown，提交 creator_quality.balance。只有另行点名待修组时才提交该组的行。',input_schema:{...selected.input_schema,
-       properties:{...fields,action:{type:'string',enum:['set_source_breakdown']},record}}};
-     }
+     if(selectionRepair&&schema.name==='revise_clipmentor_analysis')return selectionRepairSchema(selected,selectionRepair);
      if(storyboardRows&&schema.name==='edit_asset')return storyboardRowSchema(selected);
      if(storyboardRows&&schema.name==='read_clipmentor_analysis'){
       const fields=selected.input_schema.properties;
@@ -1866,9 +1868,10 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
       if(copyWrites.includes(String(args.action))&&!writableUnits?.includes(String(args.id)))return {error:'此组已冻结，不能写入。'};
       if(args.action==='set_source_breakdown'){
        if(task.stage!=='analysis')return {error:'口播返修只能沿用已核选题。'};
-       if(!args.record||typeof args.record!=='object'||Array.isArray(args.record))return {error:unlocatedTeachingRepair};
+       if(!args.record||typeof args.record!=='object'||Array.isArray(args.record))
+        return {code:'teaching_selection_scope_invalid',error:'请把待修组的局部改动放在 record 对象中。'};
        try{args={...args,record:mergeTeachingRepairBreakdown(repairScope,editor.getDoc(),args.record as Record<string,unknown>)};}
-       catch(error){return {error:error instanceof Error?error.message:unlocatedTeachingRepair};}
+       catch(error){return {code:'teaching_selection_scope_invalid',error:error instanceof Error?error.message:unlocatedTeachingRepair};}
       }
      }
      const result=await executeTool(name,args,id);
@@ -1877,6 +1880,8 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
        &&args.action==='set_source_breakdown'&&(result as {ok?:boolean}|undefined)?.ok===true){
       const draft=editor.getDoc();
       const analysis=draft.clipMentorAnalysis;
+      const pending=selectionRepair?pendingSelectionRepair(selectionRepair,draft):[];
+      if(pending.length)return {...result as object,pendingSelectionTargets:pending};
       if(isClipMentorAnalysis(analysis)&&analysis.source.asset_id===task.input.sourceAssetId
         &&analysis.points.length&&analysis.blueprint.length&&analysis.evidence.length
         &&analysis.source_breakdown?.review_scope?.kind==='full_source'&&copyPreparationReady(draft)
@@ -1959,6 +1964,8 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
   }
   if(task.stage==='audio')await verifyProductionNarrationFiles(next,task.input.voice);
   if(teachingAnalysis){
+   const pending=selectionRepair?pendingSelectionRepair(selectionRepair,next):[];
+   if(pending.length)throw Error('teaching_baseline_repair_no_progress: 尚未改动 '+pending.join('、'));
    if(!await analysisPolicyCurrent())
     return {artifact:{revision:editor.revision,reason:'review_requirements_changed'},repair:'analysis'};
    const {publicationDoc,revision,artifact}=await checkpointAnalysis(next,recoveredWrite);
@@ -2217,7 +2224,7 @@ export async function productionAuthorTaskData(task:ProductionTask,doc:ProjectDo
     :task.stage==='analysis'
     ?'先按证据盘点完整原片的表达选择和对应的买家顾虑，再从有出处的卖点里选值得达人学的单元。比较最强的另一个讲法：如果选它，达人会少学或多学哪个决定？选中这条主线后，他拍同类内容时具体会改哪一步？各组怎样一起解释这个决定，哪些只作支持？根据选中的单元概括本片可学的价值，把决定、可回读的取舍及放弃备选的损失写进现有主讲点 coverage.reason，买家多得到的具体判断依据写进 teaching_basis.connection。区分创作者给出结论和让买家根据演示判断；按 sourceClosing 处理收尾。动作观察只为判定证据能否成立；本阶段只存选题基线，不写口播、字幕或逐句选材。'
     :'先按核验通过的选题说明每组需要保住的证据：静态细节、完整动作及结果、共同参照或套装与价格。先估保留这些信息所需的最短完整时段，再找逐句窗口。设想换成最接近的另一段会少哪一项判断；实际解释画面保住这个关系。原声给事实和反应，讲解说明拍法为什么有用，短标指向判断对象。优先合理回看。画面能交代的细节让画面承担，压缩口播时保留拍法成立的条件和具体效果。仍无法承载就说明缺口。普通做法与她的差异、声画配合、同框比较、先后承接可按实际证据组织。',
-   ...(!listenerBrief?{teachingExemplars:(usesThreeTeachingLayers(task.input.blueprintGeneration?.spokenReview)?'按三问分析。在 teaching_basis.category_comparison 写明与同类做法的差别或缺少参照。不同点须绑定本点实际可见窗，联系产品；不能把高销量当作因果证明。每组选一个在达人片场可复用的决定。':'')+(spokenRule==='three-layers-v5'?'用法示范的 teaching_question 登记达人怎样让自己的观众学会一个能跟做的用法；拍摄和剪排是支持它的手段。其他组按原片的认品、比较或判断问题登记。':'每个 source_breakdown.points 的 teaching_question 说明为什么这个拍法帮助买家判断。')+'teaching_basis={selling_point,evidence_ids,method,connection,must_capture,claim_limit,exemplar,difference}；证据来自本点关联的原话候选或可见动作，范例资料只供思考。exemplar 登记本片证据适用的 principle ID，difference 说明本片成立条件与范例的差异，或说明为何本片不宜套用范例做法。清楚的听写候选可以支持原话转述，但注明未听审。纯画面例外须在 coverage.reason 说明为什么成立。',
+   ...(!listenerBrief?{teachingExemplars:(usesThreeTeachingLayers(task.input.blueprintGeneration?.spokenReview)?'按三问分析。选题明确要比较同类时，才登记 teaching_basis.category_comparison，绑定实际可见证据，缺参照时写明待核。每组选一个达人可复用、能帮助观众理解商品的决定。':'')+(spokenRule==='three-layers-v5'?'用法示范的 teaching_question 登记达人怎样让自己的观众学会一个能跟做的用法；拍摄和剪排是支持它的手段。其他组按原片的认品、比较或判断问题登记。':'每个 source_breakdown.points 的 teaching_question 说明为什么这个拍法帮助买家判断。')+'teaching_basis={selling_point,evidence_ids,method,connection,must_capture,claim_limit,exemplar,difference}；证据来自本点关联的原话候选或可见动作，范例资料只供思考。exemplar 登记本片证据适用的 principle ID，difference 说明本片成立条件与范例的差异，或说明为何本片不宜套用范例做法。清楚的听写候选可以支持原话转述，但注明未听审。纯画面例外须在 coverage.reason 说明为什么成立。',
    exemplarApplication:task.stage==='analysis'
     ?'在现有 difference 里写明借用的推理、本片的原片依据和它改变的具体教学取舍。无法迁移时交代本片缺少的成立条件。'
     :'逐主讲点回读已保存的 connection 和 difference。实际马来语口播须教出改变的拍摄决定及其作用；借用范例的推理时，用本片证据来讲。同组 S1 只从现行口播引出这个决定。纯画面教学沿用它的专用承载检查。'}:{}),

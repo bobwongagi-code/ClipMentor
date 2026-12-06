@@ -103,7 +103,8 @@ export function sourceBreakdownFailures(stop: AbortController) {
         break;
       }
       default:
-        return;
+        if (failure.code !== 'teaching_selection_scope_invalid') return;
+        failedFields = failure.code;
     }
     const identities=(Array.isArray(failedFields)?failedFields:[failedFields])
       .map(field=>digestValue([args.expectedRevision,failure.error,field]));
