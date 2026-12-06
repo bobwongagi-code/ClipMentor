@@ -11,7 +11,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
-import {spokenWritingDirection,productionPreviewFacts,productionAuthorTaskData,productionStageToolAllowed,loadProductionAuthorGuidance,executionMappingDiagnostic,productionGatewayDecisionArtifact} from './production-worker';
+import {spokenWritingDirection,productionPreviewFacts,productionAuthorTaskData,productionStageToolAllowed,loadProductionAuthorGuidance,productionGatewayDecisionArtifact} from './production-worker';
 import {isValidAgentArtifactRecord} from '../../src/persist/agentRuntimeCodec';
 import {sha256Text} from '../../src/persist/agentRuntimeStore';
 import {projectDoc} from '../external-agent/offline-runtime.verify-fixtures';
@@ -22,7 +22,8 @@ import {blockingAuthorBlueprintChecks,productionAuthorSelfCheckSource,checkProdu
 import { verifyAuthorSelfCheckRecovery, verifyRegisteredRecruitmentPoster } from './production-author-self-check.verify-suite';
 import { verifyProductionRepairCycle } from './production-repair-cycle.verify-suite';
 import {createProductionPreparation,prepareProductionBlueprint} from './production-readiness';
-import {isBoundCanvasReflow,assertCanvasReflowPreservation,prepareProductionCopyReview} from './production-worker';
+import {prepareProductionCopyReview} from './production-worker';
+import {isBoundCanvasReflow,assertCanvasReflowPreservation,executionMappingDiagnostic} from './stage-audio-edit-export';
 import {digestValue} from '../agent-runs/store-values';
 import type {BlueprintRepairPublication,ProductionTask,StageContext} from './production-task';
 import type {ProjectDoc} from '../../src/editor/types';

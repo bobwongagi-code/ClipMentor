@@ -1,3 +1,8 @@
+import {
+ assertCanvasReflowPreservation,assertProductionEditAudio,checkProductionOutputApproval,isBoundCanvasReflow,
+ prepareProductionEditParameters,prepareProductionEditPublication,runProductionExport,
+ runProductionPreviewReview,runSavedProductionAudio,
+} from './stage-audio-edit-export';
 import {usesFirstCopyAuthor,usesListenerBrief} from './production-stage-policy';
 import {creatorQualityRepair,scopedBlueprintFollowup,teachingReviewRouting} from './teaching-review-router';
 import {productionRepairRecord,readProductionRepairContext} from './production-repair-state';
@@ -21,15 +26,15 @@ import {productionReferenceSelection,productionReferenceTool,productionReference
 import {approvedSourcePictures,assertReferenceRepairTeaching,frozenTeachingTopics,retainedReferenceRepairTeaching,sourceClosingPolicy,sourceTeachingAdvice} from './production-source-policy';
 import {compactProductionTaskHistory,findArchivedProductionGatewayDecision} from './production-task-history';
 import {blueprintFindingKeys,blueprintFindings,pictureRepairFindings,productionAuthorDecision,repairableBlueprintIssue} from './production-decisions';
-import {usesGroupReviewDisposition} from './blueprint-review-board-disposition';
-import {openingUnderlayShortfall,pictureRepairWriteError} from './production-capacity-repair';
+
+import {pictureRepairWriteError} from './production-capacity-repair';
 import {teachingReplayRisks} from '../../src/clipmentor/blueprint-lint';
 import {stageCuePalette} from '../../src/clipmentor/blueprint-picture-notices';
 import {comparisonSelectionReview,firstGlanceWritingUnits,primarySpokenPoints,spokenRegistrationGaps,teachingSelectionGaps} from '../../src/clipmentor/teaching-selection';
 import {BlueprintReviewSourceError,blueprintSourceSample,blueprintReviewPictures,planReviewBoards,requiredReviewViewIssues} from './blueprint-review-board';
-import {frozenParameterEdits} from '../../src/clipmentor/execution-parameters';
+
 import {productionTeachingPresentation} from './production-teaching-presentation';
-import {assertLocalFeedbackPreservation,feedbackProjectDigest,captureBlueprintFeedbackSummary} from './production-feedback';
+import {feedbackProjectDigest,captureBlueprintFeedbackSummary} from './production-feedback';
 import {guardBlueprintOpinionWrite} from './production-blueprint-opinions';
 import {assertTeachingRepairProgress,assertTeachingRepairScope,copyTeachingRepairScope,mergeTeachingRepairBreakdown,pendingSelectionRepair,repairReflectionInput,restoreBlueprintRepair,selectionRepairSchema,selectionTeachingRepairScope,teachingSelectionReviewScope,teachingRepairScopeNeedsUpgrade,unlocatedTeachingRepair,upgradeTeachingRepairScope,writableTeachingUnits,type TeachingRepairScope} from './production-teaching-repair-scope';
 import {confirmedCopyReviewScopeConflict,currentExecutionPreparation,currentReviewRepair,needsVisualReviewCompletion} from './execution-view';
@@ -66,22 +71,17 @@ import {preparePanelStoryboardForAuthor,panelDeliveryIssues,panelStoryboardAsset
 import {creatorStoryboard} from './creator-storyboard';
 import {assertCreatorDocumentEdit,currentCreatorDocument} from './creator-storyboard-document';
 import {storyboardRowFrameInstruction,storyboardRowInputFailure,storyboardRowMenu,storyboardRowSchema} from './production-storyboard-rows';
-import {createProductionPreparation,productionBoardPhaseIssues,verifyProductionNarrationFiles,prepareProductionBlueprint,retainedBlueprintAfterRejectedCopy,productionBlueprintReadiness,productionExecutionReport} from './production-readiness';
-import {openHeadlessEditor,type RenderSnapshotBinding} from './headless-editor';
+import {createProductionPreparation,productionBoardPhaseIssues,verifyProductionNarrationFiles,prepareProductionBlueprint,retainedBlueprintAfterRejectedCopy,productionBlueprintReadiness} from './production-readiness';
+import {openHeadlessEditor} from './headless-editor';
 import {loadOfflineProjectVersion,loadOfflineStoredProject} from '../external-agent/offline-project-store';
 import type {ProjectDoc} from '../../src/editor/types';
-import {productionPreviewFacts,previewFactsDigest,assertPreviewExportBinding,productionPreviewReviewInput} from './production-preview-facts';
-import {previewBlueprintAlignmentDigest,previewReviewRepairBlock} from './preview-review';
-import {previewRetryReadback,unavailablePreviewReceiptReason} from './production-preview-retry';
-import {localSharedEndingRepair,sharedPreviewReviewPause} from './production-shared-review';
-import {productionDeliverables} from './production-deliverables';
-import {collectSavedPreviewVisualEvidence} from './preview-visual-evidence';
+
 import {productionOpeningComparison,productionReviewRequirements,productionTeachingBrief,assertConfirmedReviewGroups} from './production-task';
-import {assertSharedProduction,priorAuthorCheckForOpeningAdjustment,publishedProductionParent,selectProductionAudience} from './production-continuation';
+import {priorAuthorCheckForOpeningAdjustment,publishedProductionParent,selectProductionAudience} from './production-continuation';
 import {confirmedOutputCopyLocks,productionBlueprintDifferences} from './production-blueprint-opinions';
 import {readApprovedOutputSource} from './production-approved-source';
-import {assertVisualCriteriaPlan,visualCriteriaPlanReceiptMatches,boundVisualCriteria,visualCriteriaPlanApproved,teachingReferenceInputs} from './visual-done-criteria';
-import {assertProductionCanvas,verifyProductionOutput} from './production-format';
+import {assertVisualCriteriaPlan,visualCriteriaPlanReceiptMatches,boundVisualCriteria,teachingReferenceInputs} from './visual-done-criteria';
+import {assertProductionCanvas} from './production-format';
 export {productionPreviewFacts} from './production-preview-facts';
 export {reconcileBlockedBlueprint} from './production-blueprint-recovery';
 export {productionBoardPhaseIssues} from './production-readiness';
@@ -455,39 +455,6 @@ async function runProductionCopyReview({
   ...(priorAuthorCheck?{priorAuthorCheck}:{}),
   ...(productionDifferences?{productionDifferences}:{}),
   ...(task.input.panelDelivery?{panelDeliveryVerified:true}:{})}};
-}
-
-function approvedClaimContract(task:ProductionTask, scenes:ReturnType<typeof productionPreviewFacts>['executionManifest']['scenes']) {
- const version=task.input.blueprintGeneration?.claimReview;
- return version && {version,scenes,groups:task.completed.blueprint?.artifact.approved_claims ?? task.completed.copy_review?.artifact.approved_claims};
-}
-
-async function runProductionExport(task:ProductionTask,editor:Awaited<ReturnType<typeof openHeadlessEditor>>,doc:ProjectDoc,signal:AbortSignal):Promise<StageResult>{
- await verifyProductionNarrationFiles(doc,task.input.voice);
- const packet=await copyTeachingPacketFromDoc(doc);
- const facts=productionPreviewFacts(doc,editor.context.getState(),packet,{claimReview:task.input.blueprintGeneration?.claimReview});
- const alignmentDigest=previewBlueprintAlignmentDigest(productionPreviewReviewInput(doc,facts.input,packet,approvedClaimContract(task,facts.executionManifest.scenes)));
- const exportedRevision=editor.revision,factsDigest=previewFactsDigest(facts);
- const result=await editor.execute('submit_render_job',{format:'video',codec:'h264',resolution:'720p',videoBitrate:3000000,name:'ClipMentor-review-preview.mp4'},'export') as RenderSnapshotBinding;
- if(!result.renderId)throw new Error('Missing render ID');
- await editor.close(); // The queued export owns its snapshot, not the editable project.
- for(;;){
-  signal.throwIfAborted();const snapshot=await editor.readExport(result.renderId,result) as {status:string;result?:Record<string,unknown>;error?:string};
-  if(['succeeded','completed'].includes(snapshot.status)&&snapshot.result){
-   let outputDimensions:{width:number;height:number}|undefined;
-   let videoSha256:string|undefined;
-   if(task.input.panelDelivery){
-    const src=snapshot.result.path??snapshot.result.downloadUrl;
-    const file=typeof src==='string'?resolveUploadFile(src.replace(/^\/media\/uploads\//,'')):null;
-    if(!file)throw Error('Preview missing');
-    outputDimensions=await verifyProductionOutput(file,signal);
-    videoSha256=await sha256File(file);
-   }
-   return {artifact:{renderId:result.renderId,...snapshot.result,...(outputDimensions?{outputDimensions,videoSha256}:{}),revision:exportedRevision,facts_digest:factsDigest,blueprint_alignment_input_sha256:alignmentDigest,feedback_project_digest:feedbackProjectDigest(doc)}};
-  }
-  if(['failed','cancelled'].includes(snapshot.status))throw new Error(snapshot.error??'Render failed; committed editing retained');
-  await new Promise<void>((resolve,reject)=>{const stop=()=>{clearTimeout(timer);reject(signal.reason);};const timer=setTimeout(()=>{signal.removeEventListener('abort',stop);resolve();},1000);signal.addEventListener('abort',stop,{once:true});});
- }
 }
 
 export function productionAuthorToolExecutor({
@@ -1295,88 +1262,23 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
    return copyStructureReturn(result);
   }
   if(['audio','edit','export','self_check'].includes(task.stage)){
-   assertSharedProduction(task,doc);
-   if(openingComparison||strictEditorial||teachingBriefDigest){
-    const gate=await checkCopyProduction(doc,'clipmentor',undefined,openingComparison,strictEditorial,teachingBriefDigest);
-    if(gate.code==='copy_teaching_brief_review_stale')return {artifact:{revision:editor.revision,review_contract_recheck:true,reason:gate.code},repair:'copy_review'};
-    if(!gate.allowed)throw Error('handoff_opening_comparison_review_missing_or_stale');
-   }
-   if(policy&&task.input.humanBlueprintReview&&task.completed.copy_review?.artifact.requirementsDigest!==digestValue(policy.brief.doneCriteria))
-    throw Error('handoff_original_requirements_review_missing_or_stale');
-   if(criteria){
-    const packet=await copyTeachingPacketFromDoc(doc);
-    assertVisualCriteriaPlan(criteria,packet.delivery_sections,packet.units.map(u=>u.unit_id),doc.activeTimelineId);
-    if(!visualCriteriaPlanApproved(criteria,a.production_copy_review))
-     throw Error('handoff_visual_criteria_review_missing_or_stale');
-   }
-  }
-  if(task.stage==='audio'){
-   // A recovered stage may already have durably saved every voice file.
-   // Reuse the same verifier used after author execution; never infer completion
-   // from a tool receipt or a successful provider request alone.
-   const ready=await savedProductionAudioReady(doc,task.input.voice);
-   if(ready){
-    const saved=await loadOfflineStoredProject(task.projectId);
-    if(!saved||saved.revision!==editor.revision)throw new Error('production_saved_readback_mismatch');
-    await verifyProductionNarrationFiles(saved.doc,task.input.voice);
-    return {artifact:{revision:saved.revision,analysisRevision:a.revision,reusedSavedAudio:true,
-     blueprintReadiness:await productionBlueprintReadiness(saved.doc,task.input.voice),semantic_quality:'not_certified_by_structure'}};
-   }
-  }
-  if(task.stage==='edit'){
-   const shortfall=openingUnderlayShortfall(doc);
-   if(shortfall)throw Error(`production_opening_underlay_shortfall:${shortfall.sectionId}:${shortfall.measured}:${shortfall.available}`);
-   if(task.input.humanBlueprintReview&&usesGroupReviewDisposition(task)){
-    await verifyProductionNarrationFiles(doc,task.input.voice);
-   }
-  }
-  if(task.stage==='export')return await runProductionExport(task,editor,doc,stage.signal);
-  if(task.stage==='self_check'){
-   const exported=task.completed.export?.artifact,src=exported?.path??exported?.downloadUrl;
-   if(typeof src!=='string')throw new Error('Exported preview path missing');
-   const file=resolveUploadFile(src.replace(/^\/media\/uploads\//,''));if(!file)throw new Error('Preview missing');
-   if(task.input.panelDelivery)await verifyProductionOutput(file,stage.signal);
-   const packet=await copyTeachingPacketFromDoc(doc),t=editor.context.getState();
-   const alignmentDigest=exported?.blueprint_alignment_input_sha256;
-   const facts=productionPreviewFacts(doc,t,packet,alignmentDigest===undefined?{legacyExport:true}:{claimReview:task.input.blueprintGeneration?.claimReview});
-   assertPreviewExportBinding(exported,editor.revision,facts);
-   const deliverables=(await productionDeliverables(doc,undefined,task.completed.export?.at,task.input.panelDelivery)).map(({bytes:_bytes,...output})=>output);
-   const {executionManifest}=facts;
-   const alignedInput=alignmentDigest===undefined?undefined:productionPreviewReviewInput(doc,facts.input,packet,approvedClaimContract(task,facts.executionManifest.scenes));
-   if(alignedInput&&previewBlueprintAlignmentDigest(alignedInput)!==alignmentDigest)throw Error('preview_blueprint_alignment_binding_stale');
-   const input=alignedInput??facts.input;
-   const videoSha256=await sha256File(file);
-   if(exported?.videoSha256!==undefined&&exported.videoSha256!==videoSha256)throw Error('preview_export_file_changed');
-   const retry=task.previewReviewRetry?.renderId===exported?.renderId?task.previewReviewRetry:undefined;
-   const reviewOperation=retry?.operationId??operation('independent-review');
-   let reviewed:Record<string,unknown>|undefined;
-   if(retry){
-    if(retry.videoSha256!==videoSha256)throw Error('preview_retry_export_changed');
-    if(!stage.hasEffect?.('preview_review',reviewOperation)){
-     const saved=await editor.execute('review_clipmentor_preview',{action:'read',operationId:retry.priorOperationId,videoSha256},'preview-retry-read') as Record<string,unknown>;
-     const readback=previewRetryReadback(task,saved);
-     if(readback==='stop')
-      return {artifact:{receipt:saved,revision:editor.revision},pause:'preview_retry_original_outcome_unavailable'};
-     if(readback==='reuse')reviewed=saved;
+   const recheck=await checkProductionOutputApproval({task,doc,revision:editor.revision,policy,criteria,
+    openingComparison,strictEditorial,teachingBriefDigest});
+   if(recheck)return recheck;
+   switch(task.stage){
+    case 'audio': {
+     const reusedAudio=await runSavedProductionAudio(task,editor,doc,a.revision);
+     if(reusedAudio)return reusedAudio;
+     break;
     }
+    case 'edit':
+     await assertProductionEditAudio(task,doc);
+     break;
+    case 'export':
+     return await runProductionExport(task,editor,doc,stage.signal);
+    case 'self_check':
+     return await runProductionPreviewReview({task,editor,doc,stage,policy,criteria,operation,executeWithRecovery});
    }
-   reviewed??=await executeWithRecovery('review_clipmentor_preview',{action:'request',operationId:reviewOperation,maxRequests:1,src,videoSha256,input,
-    executionManifest},'preview-review') as Record<string,unknown>;
-   if(reviewed.error||reviewed.status!=='completed')return {artifact:{receipt:reviewed,revision:editor.revision},pause:unavailablePreviewReceiptReason(reviewed)};
-   if(criteria&&reviewed.visualCriteriaDigest!==criteria.digest)throw Error('handoff_visual_criteria_preview_missing_or_stale');
-   const result=await collectSavedPreviewVisualEvidence(reviewed,args=>editor.execute('review_clipmentor_preview',args,'preview-visual-evidence'));
-   const gate=result.effective_review as {can_use_as_pass?:boolean;blueprint_alignment_input_sha256?:string}|undefined;
-   if(alignmentDigest!==undefined&&gate?.blueprint_alignment_input_sha256!==alignmentDigest)throw Error('preview_blueprint_alignment_receipt_missing_or_stale');
-   if(!gate?.can_use_as_pass){
-    const artifact={receipt:result,revision:editor.revision};
-    const reason=previewReviewRepairBlock(result)??sharedPreviewReviewPause(task,result);
-    if(reason==='preview_shared_ending_requires_local_repair'&&!retry){
-     const scope=await localSharedEndingRepair(task,doc,result);
-     if(scope)return {artifact:{...artifact,final_feedback:scope},repair:'edit'};
-    }
-    return reason||retry?{artifact,pause:reason??'preview_retry_content_review_required'}:{artifact,repair:'edit'};
-   }
-   return {artifact:{receipt:result,preview:src,deliverables,requirementsDigest:digestValue(policy?.brief.doneCriteria??[]),...(criteria?{visualCriteriaDigest:criteria.digest}:{}),executionReport:task.completed.edit?.artifact.executionReport??null,language_review:'final_operator_required',complete_film_accepted:false}};
   }
   // Only these author stages may call the API model; review/export have separate host paths.
   const prefix=`${task.stage}:${task.feedbackUsed?'feedback':'initial'}:${task.repairs}:`;
@@ -1399,14 +1301,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
    : authorStageGoal(task));
   const beforeExecution=task.stage==='edit'?structuredClone(doc):undefined;
 
-  if(task.stage==='edit'){
-   const readiness=await productionBlueprintReadiness(doc,task.input.voice);
-   if(!readiness.ready)throw new Error(`production_edit_not_ready:${readiness.code}`);
-   const fixed=reflowBaseline?{updates:[]}:frozenParameterEdits(doc);
-   const feedback=task.repairContext?.activeRepair?.final_feedback;
-   if(feedback?.kind==='execution')fixed.updates=(fixed.updates as Array<Record<string,unknown>>).filter(e=>feedback.item_ids?.includes(String(e.itemId)));
-   if((fixed.updates as unknown[]).length){const applied=await editor.execute('edit_item',fixed,'frozen-native-parameters') as Record<string,unknown>;if(applied.error)throw new Error(`frozen_native_parameters_conflict:${applied.error}`);}
-  }
+  if(task.stage==='edit')await prepareProductionEditParameters(task,editor,doc,!!reflowBaseline);
   const evidenceTask=productionReviewObservation(doc,task);
   let priorSourceOperation:string|undefined;
   let currentSourceOperation:string|undefined;
@@ -1908,23 +1803,12 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
   }
   let editArtifact:Record<string,unknown>|undefined;
   if(task.stage==='edit'){
-   const normalized=migrateProjectDoc(next);if(!normalized)throw Error('Invalid saved project');next=normalized;
-   const presentation=task.input.panelDelivery?productionTeachingPresentation(next,{apply:styleTeaching()}):{doc:next,units:[]};
-   if(presentation.doc!==next){next=presentation.doc;editor.context.commands.applyDoc(next);}
-   if(task.input.panelDelivery)assertProductionCanvas(next);
-   let executionReport:Awaited<ReturnType<typeof productionExecutionReport>>;
-   try{executionReport=await productionExecutionReport(beforeExecution!,next,task.input.voice);}catch(error){
-    const diagnostic=executionMappingDiagnostic(error);
-    if(!diagnostic)throw error;
-    return {artifact:{revision:editor.revision,runId:run.id,execution_validation_error:diagnostic,
-     instruction:'上轮草稿未发布。先读现存工程，再针对实际摆放校验指出的差异完成本轮。保留已审计划、稿件或音频。整张已审片尾卡须原样完整显示，按实际组合帧自查。宿主验证并保存后才导出。'},repair:'edit'};
-   }
-   assertSharedProduction(task,next);assertLocalFeedbackPreservation(beforeExecution!,next,task.repairContext?.activeRepair?.final_feedback);
-   editArtifact={revision:revisionOf(next),analysisRevision:analysis.revision,runId:run.id,
-    blueprintReadiness:await productionBlueprintReadiness(next,task.input.voice),executionReport,semantic_quality:'not_certified_by_structure',
-    ...(presentation.units.length?{teachingPresentation:presentation.units}:{})};
-   await stage.checkpointEditPublication?.({baseRevision:editor.revision,repairEpoch:task.repairs,feedbackUsed:task.feedbackUsed,
-    outputDigest:feedbackProjectDigest(next),requirementsDigest:digestValue(policy?.brief.doneCriteria??[]),artifact:editArtifact});
+   const publication=await prepareProductionEditPublication({
+    task,editor,stage,next,beforeExecution:beforeExecution!,analysisRevision:analysis.revision,runId:run.id,policy,styleTeaching,
+   });
+   if(publication.kind==='repair')return publication.result;
+   next=publication.doc;
+   editArtifact=publication.artifact;
   }
   await editor.commit();
   const saved=await loadOfflineStoredProject(task.projectId);
@@ -1958,35 +1842,10 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
 
 /** Only a host's located native-mapping failure is an execution repair. Review,
  * protected-media and general tool failures cannot be recast as permission. */
-export function executionMappingDiagnostic(error:unknown):string|undefined{
- return error instanceof Error&&error.message.startsWith('Actual sequence mapping incomplete: ')?error.message:undefined;
-}
 
 /** A host-recorded recovery may READ one exact legacy snapshot. Every write and
  * render still uses the normal portrait guard; this is not a format exemption. */
-export function isBoundCanvasReflow(task:ProductionTask,doc:ProjectDoc):boolean{
- const recovery=task.repairContext?.activeRepair?.canvas_reflow;
- return task.stage==='edit'&&!!task.input.panelDelivery&&!!recovery
-  &&recovery.project_revision===task.projectRevision&&recovery.project_digest===digestValue(doc)
-  &&recovery.target_width===720&&recovery.target_height===1280;
-}
 
-export function assertCanvasReflowPreservation(before:ProjectDoc,after:ProjectDoc){
- const project=(doc:ProjectDoc)=>{const {timelines:_timelines,...rest}=doc;return rest;};
- if(digestValue(project(before))!==digestValue(project(after)))throw Error('canvas_reflow_changed_content_or_assets');
- const strip=(doc:ProjectDoc)=>doc.timelines.map(t=>{
-  if(t.id!==before.activeTimelineId)return t;
-  const {width:_width,height:_height,fit:_fit,selectedId:_selection,selectedIds:_selections,items,...rest}=t;
-  return {...rest,items:items.map(i=>{
-   if(i.kind==='audio')return i;
-   const {width:_w,height:_h,transform:_transform,props,...fixed}=i;
-   const layout=new Set(['fontSize','lineHeight','letterSpacing','textAlign','verticalAlign','width','height','maxWidth','maxHeight',
-    'paddingLeft','paddingRight','paddingTop','paddingBottom','padding','paddingX','paddingY','x','y']);
-   return {...fixed,...(props?{props:Object.fromEntries(Object.entries(props).filter(([key])=>!layout.has(key)))}:{})};
-  })};
- });
- if(digestValue(strip(before))!==digestValue(strip(after)))throw Error('canvas_reflow_changed_timing_copy_or_audio');
-}
 
 /** The actual model message is generated from the saved plan, never from a path-only handoff. */
 function productionAuthorCriteria(task:ProductionTask,policy:Awaited<ReturnType<typeof productionReviewRequirements>>,doc:ProjectDoc){
@@ -2210,8 +2069,3 @@ export async function productionAuthorTaskData(task:ProductionTask,doc:ProjectDo
 }
 
 /** Completion probe, not an approval: missing audio falls through to normal authoring. */
-export async function savedProductionAudioReady(doc:ProjectDoc,voice?:{provider:string;voiceId:string}){
- const gate=await checkCopyProduction(doc,'clipmentor');
- if(!gate.allowed)throw new Error('Current review no longer authorizes audio');
- try{return (await verifyProductionNarrationFiles(doc,voice)).length>0;}catch{return false;}
-}
