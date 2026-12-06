@@ -74,8 +74,8 @@ async function readOption(task:ProductionTask,index:AgentArtifactIndexEntry,base
 function assertProtected(task:ProductionTask,base:Saved,option:Awaited<ReturnType<typeof readOption>>,requirements:string) {
  assertEditorLocks(option.doc,task);
  const scope=task.repairContext?.teaching_repair_scope as TeachingRepairScope|undefined;
- const arbitration=scope?.mainArbitration?scope:undefined;
- if(arbitration)assertTeachingRepairScope(arbitration,option.doc,true);
+ const restructure=scope?.mainArbitration||scope?.groupPlayback?scope:undefined;
+ if(restructure)assertTeachingRepairScope(restructure,option.doc,true);
  const selection=panelSelectionReviewScope(task,requirements);
  const selectionSummary=selection&&panelSelectionReviewSummary(selection,base);
  const baseReview=candidateTeachingReview(task,base.revision)?.judgment as Parameters<typeof currentGroupMaterial>[1];
@@ -85,7 +85,7 @@ function assertProtected(task:ProductionTask,base:Saved,option:Awaited<ReturnTyp
  let previous=-1;
  for(const [position,group] of before.entries()){
   const oldVerdict=baseReview?.units.find(unit=>unit.unit_id===group.id);
-  if(arbitration?.editable.includes(group.id)&&!task.editorDecisions?.locks[group.id])continue;
+  if(restructure?.mainArbitration&&restructure.editable.includes(group.id)&&!task.editorDecisions?.locks[group.id])continue;
   const frozen=!!task.editorDecisions?.locks[group.id]||oldVerdict?.status==='ok';
   const selectionPassed=selectionSummary?.groups[position]?.passed===true;
   if(!frozen&&!selectionPassed)continue;

@@ -52,6 +52,9 @@ export function productionRepairContext(previous:Record<string,unknown>|undefine
   ...(artifact.teaching_main_arbitration??previous?.teaching_main_arbitration?{
    teaching_main_arbitration:artifact.teaching_main_arbitration??previous?.teaching_main_arbitration,
   }:{}),
+  ...(artifact.teaching_playback_replan??previous?.teaching_playback_replan?{
+   teaching_playback_replan:artifact.teaching_playback_replan??previous?.teaching_playback_replan,
+  }:{}),
   ...(artifact.teaching_rebuild??previous?.teaching_rebuild?{teaching_rebuild:artifact.teaching_rebuild??previous?.teaching_rebuild}:{}),
   ...(artifact.teaching_repair_scope??previous?.teaching_repair_scope?{teaching_repair_scope:artifact.teaching_repair_scope??previous?.teaching_repair_scope}:{}),
   ...(artifact.narration_repair_digest??previous?.narration_repair_digest?{
@@ -89,6 +92,10 @@ export interface EditPublication {
 }
 export interface TeachingAnalysisPublication {
  baseRevision:string;revision:string;repairEpoch:number;inputDigest:string;outputDigest:string;artifact:Record<string,unknown>;
+ analysis:NonNullable<ProjectDoc['clipMentorAnalysis']>;
+}
+export interface GroupPlaybackPublication {
+ baseRevision:string;revision:string;repairEpoch:number;scopeDigest:string;outputDigest:string;artifact:Record<string,unknown>;
  analysis:NonNullable<ProjectDoc['clipMentorAnalysis']>;
 }
 export type FrozenTeachingBrief={instruction:string;objective?:string;feedback?:string;doneCriteria?:string[];sourceAdviceSeparated?:true;
@@ -149,6 +156,7 @@ export interface ProductionTask {
  approvedSourceReadRecovered?:true;
  editPublication?:EditPublication;
  teachingAnalysisPublication?:TeachingAnalysisPublication;
+ groupPlaybackPublication?:GroupPlaybackPublication;
 }
 export interface TaskStore {save(task:ProductionTask,entryPreconditions?:EntryPreconditions):Promise<void>;load(projectId:string,id:string):Promise<ProductionTask>}
 
@@ -254,6 +262,7 @@ function clearProductionStagesFrom(task:ProductionTask,stage:ProductionStage){
  for(const invalidated of PRODUCTION_STAGES.slice(PRODUCTION_STAGES.indexOf(stage)))delete task.completed[invalidated];
  if(PRODUCTION_STAGES.indexOf(stage)<=PRODUCTION_STAGES.indexOf('edit'))delete task.editPublication;
  if(stage==='analysis')delete task.teachingAnalysisPublication;
+ if(stage==='analysis'||stage==='blueprint')delete task.groupPlaybackPublication;
 }
 
 export function invalidateReconciledProductionStages(task:ProductionTask,before:Pick<ProductionTask,'stage'|'repairs'>){
@@ -649,6 +658,7 @@ export interface StageContext {
  hasEffect?(kind:EffectKind,key:string):boolean;
  checkpointEditPublication?(publication:EditPublication):Promise<void>;
  checkpointTeachingAnalysis?(publication:TeachingAnalysisPublication):Promise<void>;
+ checkpointGroupPlayback?(publication:GroupPlaybackPublication):Promise<void>;
  checkpointTeachingWriteFailure?(failures:TeachingWriteFailures):Promise<void>;
 }
 export interface StageResult {artifact:Record<string,unknown>;repair?:'analysis'|'blueprint'|'edit'|'copy_review';pause?:string;awaitBlueprintFeedback?:true}
@@ -754,6 +764,14 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
    throw Error('production_teaching_analysis_publication_binding_mismatch');
   task.teachingAnalysisPublication=structuredClone(publication);await publishStage();
  },
+ async checkpointGroupPlayback(publication){
+  if(task.stage!=='blueprint'||!isPanelBlueprintDraft(task)||publication.repairEpoch!==task.repairs
+   ||publication.baseRevision!==task.projectRevision||!task.repairContext?.teaching_repair_scope
+   ||publication.scopeDigest!==digestValue(task.repairContext.teaching_repair_scope))
+   throw Error('production_group_playback_publication_binding_mismatch');
+  await checkPause();
+  task.groupPlaybackPublication=structuredClone(publication);await publishStage();
+ },
  hasEffect:(kind,name)=>task.effects[effectKey(name)]?.kind===budgetKind(kind),async effect<T>(kind:EffectKind,name:string,work:(operationId:string)=>Promise<T>,recover?:(operationId:string)=>Promise<T>,submission?:unknown){
   check();await checkPause();await published();check();const id=effectKey(name);
   const old=task.effects[id];
@@ -843,8 +861,12 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
    if(task.completed[task.stage]){index++;continue;}
    const result=await worker(task,ctx);check();await published();check();
    if(typeof result.artifact?.revision==='string')task.projectRevision=result.artifact.revision;
+   const {teaching_main_arbitration:mainArbitration,teaching_playback_replan:playbackReplan,
+    teaching_repair_scope:_selectionScope,...repairArtifact}=result.artifact;
+   const selectionRestructure=result.repair==='analysis'&&(mainArbitration||playbackReplan);
+   const diagnostics=selectionRestructure?repairArtifact:result.artifact;
    if((result.pause||result.repair)&&store===productionTaskStore&&await pendingBlueprintPause(task)){
-    task.repairContext=productionRepairContext(task.repairContext,result.artifact);
+    task.repairContext=productionRepairContext(task.repairContext,diagnostics);
     throw Error(operatorBlueprintPause);
    }
    if(result.pause){task.repairContext=productionRepairContext(task.repairContext,result.artifact);throw new Error(result.pause);}
@@ -867,8 +889,7 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
     const executionError=result.artifact.execution_validation_error;
     if(task.stage==='edit'&&typeof executionError==='string'&&executionError===task.repairContext?.execution_validation_error)
      pause='execution_mapping_repair_no_progress 待维护侧核对 '+executionError;
-    const {teaching_main_arbitration:mainArbitration,teaching_repair_scope:_arbitrationScope,...repairArtifact}=result.artifact;
-    task.repairContext=productionRepairContext(task.repairContext,mainArbitration?repairArtifact:result.artifact);
+    task.repairContext=productionRepairContext(task.repairContext,diagnostics);
     if(pause)throw new Error(pause);
     if(task.editorDecisions?.staged?.reviewSubmitted)throw Error('本次编辑原句复审仍需修改。');
     if(task.input.budget.routine){
@@ -887,10 +908,22 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
      const detail=selfCheck??result.artifact.teaching_baseline_issue??result.artifact.blueprint_structure_issue??creatorIssues?.[0]?.reason;
      throw new Error(`已用完自动返修额度${typeof detail==='string'?`。未解决：${detail.slice(0,360)}`:''}`);
     }
-    if(mainArbitration)task.repairContext=productionRepairContext(task.repairContext,result.artifact);
+    let pauseGuard:EntryPreconditions|undefined;
+    if(selectionRestructure&&store===productionTaskStore&&isPanelBlueprintDraft(task)){
+     const key=pauseKey(task.projectId),entry=await getStoredEntry(key);
+     if(pauseMarker(task,entry.value))throw Error(operatorBlueprintPause);
+     pauseGuard=[{key,digest:entry.found?digestValue(entry.value):null}];
+    }
+    if(selectionRestructure)task.repairContext=productionRepairContext(task.repairContext,result.artifact);
+    if(playbackReplan)clearNarrationRepair(task.repairContext);
     task.repairs++;task.stage=result.repair;index=PRODUCTION_STAGES.indexOf(result.repair);
     clearProductionStagesFrom(task,result.repair);
-    await publishStage();continue;
+    try{await publishStage(pauseGuard);}
+    catch(error){
+     if(pauseGuard&&await pendingBlueprintPause(task))throw Error(operatorBlueprintPause);
+     throw error;
+    }
+    continue;
    }
    if(!result.artifact||Object.keys(result.artifact).length===0)throw new Error('Stage has no verified artifact');
    if(result.awaitBlueprintFeedback){
@@ -961,6 +994,7 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
    }
    task.completed[task.stage]={at:now(),artifact:result.artifact};
    if(task.stage==='edit')delete task.editPublication;
+   if(task.stage==='blueprint')delete task.groupPlaybackPublication;
    if(task.stage==='analysis'){
     delete task.teachingAnalysisPublication;
     clearNarrationRepair(task.repairContext);

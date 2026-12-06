@@ -479,6 +479,11 @@ assert(blueprintRepairStopped({status:'blocked',error:'Error: creator_opening_me
  const broken=structuredClone(verdict);
  broken.groups[0].checks.at(-1)!.status='fix';
  assert.deepEqual(creatorReviewIssues(readCreatorChecks(broken,worksheet)).map(item=>item.key),[unit.unit_id+':picture_support']);
+ const playback=structuredClone(broken);
+ Object.assign(playback.groups[0].checks.at(-1)!,{picture_repair:'group_playback'});
+ assert.equal(readCreatorChecks(playback,worksheet).groups[0].checks.at(-1)?.picture_repair,'group_playback');
+ playback.groups[0].checks.at(-1)!.status='ok';
+ assert.equal(readCreatorChecks(playback,worksheet).groups[0].checks.at(-1)?.picture_repair,undefined);
  const unknown=structuredClone(verdict);
  unknown.groups[0].checks.at(-1)!.question='new_threshold_invented_by_reviewer';
  assert.throws(()=>readCreatorChecks(unknown,worksheet),/creator_review_criteria_invalid/);

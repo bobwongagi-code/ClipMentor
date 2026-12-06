@@ -435,7 +435,7 @@ export function creatorReviewWorksheet(doc: ProjectDoc, copy: boolean, evidence:
 
 export type BoundarySourceLocation={kind:'picture'|'original_claim';range:readonly [number,number]};
 export type BoundarySourceOption=BoundarySourceLocation&({evidence_id:string}|{frame_index:number});
-type Criterion<Q> = { question: Q; status: 'ok' | 'fix' | 'unresolved'; answer: string; comparison_quote?:string; claim_checks?:BlueprintClaim[]; pending_claims?:Array<{line_id:string;sentence:number;quote:string}>; earlier_citations?:Array<{line_id:string;sentence:number;quote:string;choice:number;frame:number;source_unit?:string;only_earlier?:true}>; source_choices?:Array<number|null>; source_locations?:Array<BoundarySourceLocation&{line_id:string;sentence:string}>; frame_index?:number; line_id?:string; corrects_readback?:true; pending_for?:'category_comparison'|'picture' };
+type Criterion<Q> = { question: Q; status: 'ok' | 'fix' | 'unresolved'; answer: string; comparison_quote?:string; claim_checks?:BlueprintClaim[]; pending_claims?:Array<{line_id:string;sentence:number;quote:string}>; earlier_citations?:Array<{line_id:string;sentence:number;quote:string;choice:number;frame:number;source_unit?:string;only_earlier?:true}>; source_choices?:Array<number|null>; source_locations?:Array<BoundarySourceLocation&{line_id:string;sentence:string}>; frame_index?:number; line_id?:string; corrects_readback?:true; pending_for?:'category_comparison'|'picture'; picture_repair?:'group_playback' };
 type SpokenEdit = {
   line:number; sentence:number; part?:number; words?:[number,number]; kind:'notice'|'repeat'|'listen'; reason:string; line_id:string; quote:string;
 };
@@ -561,7 +561,9 @@ function readCriteria<Q extends string>(value: unknown, questions: readonly Q[],
     const pendingFor=lines!==undefined&&item.status!=='fix'
       &&(question==='picture_support'&&item.pending_for==='category_comparison'||question==='teaching_readback'&&item.pending_for==='picture')
       ?item.pending_for as 'category_comparison'|'picture':undefined;
+    const groupPlayback=question==='picture_support'&&item.status==='fix'&&item.picture_repair==='group_playback';
     return { question, status: pendingFor?'unresolved':item.status, answer: item.answer,
+      ...(groupPlayback?{picture_repair:'group_playback' as const}:{}),
       ...(pendingFor?{pending_for:pendingFor}:{}),
       ...(pendingFor==='category_comparison'&&typeof item.comparison_quote==='string'?{comparison_quote:item.comparison_quote}:{}),
       ...(lines?.length&&question==='teaching_readback'&&pendingFor!=='picture'&&item.corrects_readback===true?{corrects_readback:true as const}:{}),

@@ -6,6 +6,8 @@ import assert from 'node:assert/strict';
 import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {createServer} from 'node:http';
+import {once} from 'node:events';
 import {spokenWritingDirection,productionPreviewFacts,productionAuthorTaskData,productionStageToolAllowed,loadProductionAuthorGuidance,executionMappingDiagnostic,productionGatewayDecisionArtifact,teachingRepairWork,wholeFindingLocatedInCopy,teachingSelectionWork,usesFirstCopyAuthor} from './production-worker';
 import {isValidAgentArtifactRecord} from '../../src/persist/agentRuntimeCodec';
 import {sha256Text} from '../../src/persist/agentRuntimeStore';
@@ -15,20 +17,33 @@ import {checkTransitionManifest} from '../../src/clipmentor/transition-check';
 import type {TeachingPacket} from '../../src/clipmentor/production-gate';
 import {blockingAuthorBlueprintChecks,productionAuthorSelfCheckSource,checkProductionAuthorBlueprint} from './production-author-self-check';
 import { verifyAuthorSelfCheckRecovery } from './production-author-self-check.verify-suite';
-import {createProductionPreparation} from './production-readiness';
+import {createProductionPreparation,prepareProductionBlueprint} from './production-readiness';
 import {isBoundCanvasReflow,assertCanvasReflowPreservation,prepareProductionCopyReview} from './production-worker';
 import {digestValue} from '../agent-runs/store-values';
-import type {ProductionTask,StageContext} from './production-task';
+import type {GroupPlaybackPublication,ProductionTask,StageContext} from './production-task';
 import type {ProjectDoc} from '../../src/editor/types';
-import {routeMainTeachingReview} from './production-worker';
+import {routeGroupPlaybackReview,routeMainTeachingReview} from './production-worker';
+import {assertTeachingRepairScope,copyTeachingRepairScope,createTeachingRepairScope,mergeTeachingRepairBreakdown,pendingSelectionRepair,rebindGroupPlaybackScope,type TeachingRepairScope} from './production-teaching-repair-scope';
 import {firstCopyAuthor,materializeVisualOnlyCopy} from './production-first-copy';
 import {copyReviewSubject} from '../../src/clipmentor/production-gate';
 {
  const {productionRepairContext}=await import('./production-task');
  const {default:archived}=await import('./fixtures/judydoll-teaching-baseline-r9.json');
- const doc=projectDoc(1080,1920);
- doc.clipMentorAnalysis=structuredClone(archived) as unknown as NonNullable<ProjectDoc['clipMentorAnalysis']>;
- const analysis=doc.clipMentorAnalysis,baseline=analysis.source_breakdown!;
+ const seed=projectDoc(1080,1920);
+ seed.clipMentorAnalysis={...structuredClone(archived),schema_version:1,analysis_id:'group-playback-fixture',revision:1,
+  import_origin:'fixture',reviews:[],audit:[]} as unknown as NonNullable<ProjectDoc['clipMentorAnalysis']>;
+ for(const unit of seed.clipMentorAnalysis.blueprint){
+  const review=(unit as {internal_review:Record<string,unknown>}).internal_review;
+  const copy=review[String(review.current_script_candidate)] as {lines:Array<{id:string}>};
+  const plan=review[String(review.current_picture_plan)] as Record<string,unknown>;
+  plan.viewer_stage_cues={original:{text:'Video asal',enter:'原片开始',exit:'原片结束'},
+   revisit:copy.lines.map(line=>({line_ids:[line.id],text:'Ulang tayang',enter:'回看开始',exit:'回看结束'}))};
+ }
+ seed.assets=[{id:seed.clipMentorAnalysis.source.asset_id,kind:'video',name:'Fixture source',src:'/media/uploads/group-playback-fixture.mp4',
+  sourceContentHash:seed.clipMentorAnalysis.source.sourceContentHash,width:1080,height:1920,durationInFrames:2020}];
+ const {migrateProjectDoc}=await import('../../src/persist/projectStore');
+ const doc=migrateProjectDoc(seed)!;
+ const analysis=doc.clipMentorAnalysis!,baseline=analysis.source_breakdown!;
  const [first,second]=baseline.units;
  const priorPoint=first.coverage[0].point_id,nextPoint=second.coverage[0].point_id;
  const decision=(main_point_id:string)=>({status:'ok' as const,main_point_id,focus:'教达人具体的拍法',
@@ -50,8 +65,60 @@ import {copyReviewSubject} from '../../src/clipmentor/production-gate';
  assert.equal(routeMainTeachingReview(adopted,doc,'next-checkpoint','requirements',selected,checked)?.alternative?.main_point_id,nextPoint);
 
  const pictureOnly=baseline.units.at(-1)!;
- pictureOnly.coverage=pictureOnly.coverage.map(point=>({...point,treatment:'visual_only',reason:'实物由原片画面交代。'}));
- const updated=materializeVisualOnlyCopy(doc,[pictureOnly.unit_id]);
+ const structuralFinding={unitId:pictureOnly.unit_id,reason:'这句要求拍出两个连续对象，现行回看只有其中一个。'};
+ const localFinding={unitId:second.unit_id,reason:'同一句的实际入点太早。'};
+ const playbackCheck={question:'picture_support' as const,status:'fix' as const,answer:structuralFinding.reason};
+ const playbackReview={...checked,review:{...selected.review,creator_checks:{film:[],groups:[
+  {unit_id:pictureOnly.unit_id,checks:[{...playbackCheck,picture_repair:'group_playback' as const}],analogy:{status:'ok' as const,answer:'已核'}},
+ ]}}};
+ const playbackTask={...task,input:{humanBlueprintReview:true,panelDelivery:{},
+  blueprintGeneration:{revisitPolicy:'picture-phases-v1'},budget:{}}} as ProductionTask;
+ const findings=[localFinding,structuralFinding];
+ const route=(candidate=playbackReview,source=playbackTask)=>
+  routeGroupPlaybackReview(source,doc,'candidate','requirements',selected,candidate,findings);
+ const playback=route()!;
+ assert.equal(playback.repair,'analysis');
+ assert.deepEqual(playback.artifact.teaching_playback_replan,[pictureOnly.unit_id]);
+ const scope=playback.artifact.teaching_repair_scope as TeachingRepairScope;
+ assert.deepEqual(scope.editable,[pictureOnly.unit_id]);
+ assert.deepEqual(pendingSelectionRepair(scope,doc),[pictureOnly.unit_id]);
+ const prior=productionRepairContext(productionRepairContext(undefined,playback.artifact),{revision:'next'});
+ assert(route(playbackReview,{...playbackTask,repairContext:JSON.parse(JSON.stringify(prior))})?.pause);
+ const mixedReview=structuredClone(playbackReview);
+ mixedReview.review.creator_checks.groups.push({
+  ...mixedReview.review.creator_checks.groups[0],unit_id:second.unit_id,
+  checks:[{...playbackCheck,picture_repair:'group_playback',answer:localFinding.reason}],
+ });
+ const mixed=route(mixedReview,{...playbackTask,repairContext:prior});
+ assert.equal(mixed?.repair,'analysis','an exhausted group cannot consume another group’s first restructure');
+ const mixedScope=mixed!.artifact.teaching_repair_scope as TeachingRepairScope;
+ assert.deepEqual(mixedScope.editable,[second.unit_id]);
+ assert.deepEqual(mixedScope.priorCopy?.reviewUnits,[second.unit_id,pictureOnly.unit_id]);
+ assert(route(playbackReview,{...playbackTask,input:{...playbackTask.input,budget:{...playbackTask.input.budget,firstPassOnly:true}}})?.pause);
+ const localReview=structuredClone(playbackReview);
+ delete (localReview.review.creator_checks.groups[0].checks[0] as {picture_repair?:string}).picture_repair;
+ assert.equal(route(localReview),undefined,'an ordinary window defect stays in local repair');
+ assert.throws(()=>mergeTeachingRepairBreakdown(scope,doc,{segments:[]}),/不能写入/u);
+ assert.throws(()=>mergeTeachingRepairBreakdown(scope,doc,{units:[second]}),/待修组/u);
+ const cosmetic={...pictureOnly,revisit_purpose:(pictureOnly.revisit_purpose??'画面回看')+'。'};
+ const cosmeticPlan=mergeTeachingRepairBreakdown(scope,doc,{units:[cosmetic]});
+ const cosmeticDoc={...doc,clipMentorAnalysis:{...analysis,source_breakdown:cosmeticPlan}};
+ assert.deepEqual(pendingSelectionRepair(scope,cosmeticDoc),[pictureOnly.unit_id],'punctuation cannot satisfy a playback repair');
+ const visualUnit={...pictureOnly,coverage:pictureOnly.coverage.map(point=>({...point,treatment:'visual_only',reason:'实物由原片画面交代。'}))};
+ const merged=mergeTeachingRepairBreakdown(scope,doc,{units:[visualUnit]});
+ const reselected={...doc,clipMentorAnalysis:{...analysis,source_breakdown:merged}} as ProjectDoc;
+ assert.deepEqual(pendingSelectionRepair(scope,reselected),[]);
+ const rebound=rebindGroupPlaybackScope(scope,reselected);
+ assert.deepEqual(rebound.reviewUnits,[pictureOnly.unit_id]);
+ assert.deepEqual(copyTeachingRepairScope(rebound)?.reviewUnits,
+  [pictureOnly.unit_id,second.unit_id],'the other rejected group is still pending in copy review');
+ const deferred=createTeachingRepairScope(reselected,'candidate-2','requirements','copy_review',
+  playbackReview.review,'independent-again',[],[localFinding],copyTeachingRepairScope(rebound),false,false);
+ assert.deepEqual(deferred.editable,[second.unit_id],'an unchanged finding deferred by replan still earns its first local edit');
+ const updated=materializeVisualOnlyCopy(reselected,rebound.editable);
+ assertTeachingRepairScope(rebound,updated,true);
+ assert.deepEqual(updated.clipMentorAnalysis!.blueprint.slice(0,-1),doc.clipMentorAnalysis!.blueprint.slice(0,-1));
+ assert.deepEqual(updated.clipMentorAnalysis!.evidence,analysis.evidence);
  assert.notEqual(updated,doc);
  assert.equal(materializeVisualOnlyCopy(updated,[pictureOnly.unit_id]),updated);
  const author=firstCopyAuthor(()=>updated,undefined,{},false,undefined,false,nextPoint);
@@ -62,6 +129,157 @@ import {copyReviewSubject} from '../../src/clipmentor/production-gate';
  const invalid=structuredClone(updated);
  invalid.clipMentorAnalysis!.source_breakdown!.units.at(-1)!.coverage[0].treatment='explain';
  await assert.rejects(copyReviewSubject(invalid));
+ assert(scope.groupPlayback&&!scope.mainArbitration);
+ assert((routing!.result!.artifact.teaching_repair_scope as TeachingRepairScope).mainArbitration);
+ const movedMain=structuredClone(doc);
+ movedMain.clipMentorAnalysis!.source_breakdown!.units[0].coverage[0].treatment='visual_only';
+ assert.throws(()=>assertTeachingRepairScope({...scope,editable:[first.unit_id]},movedMain),/保留已核定的主讲组/u);
+ assert(productionStageToolAllowed('blueprint','view_asset_frames',true));
+ assert(!productionStageToolAllowed('blueprint','save_clipmentor_source_frame',true),'a frame write can bypass the staged editor');
+ assert(!productionStageToolAllowed('blueprint','edit_asset',true),'delivery and storyboard are frozen');
+ assert.throws(()=>mergeTeachingRepairBreakdown(scope,doc,{units:[visualUnit],creator_quality:{balance:'尝试改全片'}}),/不能写入/u);
+ const {advanceProductionTask,createProductionTask,operatorBlueprintPause,panelBlueprintRequirementsDigest,pendingBlueprintPause,
+  productionTaskStore,requestBlueprintPause}=await import('./production-task');
+ const {productionStageWorker}=await import('./production-worker');
+ const {revisionOf}=await import('../../src/agent/external-edit-session');
+ const {setStoredEntry}=await import('../plugins/project-store');
+ const {loadOfflineStoredProject}=await import('../external-agent/offline-project-store');
+ const {activateOfflineAgentRuntimeBackend}=await import('../external-agent/agent-runtime-persistence');
+ const root=await mkdtemp(join(tmpdir(),'group-playback-restart-'));
+ const priorDirectory=process.env.OPENCHATCUT_DATA_DIR,priorFetch=globalThis.fetch;
+ process.env.OPENCHATCUT_DATA_DIR=root;
+ globalThis.fetch=async()=>{throw Error('group playback replay must not use network');};
+ activateOfflineAgentRuntimeBackend();
+ try{
+  const requirements=panelBlueprintRequirementsDigest(undefined);
+  const projectId='group-playback-pause-fixture';
+  const input={projectId,sourceAssetId:analysis.source.asset_id,brief:'Group playback fixture',
+   product:{name:'Fixture',category:'Fixture'},humanBlueprintReview:true as const,
+   panelDelivery:{productAssetId:'product',productAssetHash:'a'.repeat(64),salesAssetId:'sales',ctaAssetId:'cta',ctaAssetHash:'b'.repeat(64),
+    editorialPolicy:'exemplar-v1' as const,selectionPolicy:'v1' as const,firstGlanceWriting:true as const,blueprintQuality:'v1' as const},
+   author:{provider:'openai' as const,model:'fixture',origin:'http://127.0.0.1:5199',apiMode:'responses' as const},
+   reviewer:{provider:'openai' as const,model:'fixture',origin:'http://127.0.0.1:5199',apiMode:'responses' as const},
+   blueprintGeneration:{qualityRules:'v1' as const,revisitPolicy:'picture-phases-v1' as const},
+   budget:{model:0,observation:0,review:0,tts:0,render:0,preview_review:0,maxElapsedMs:60_000,maxRepairs:2}};
+  for(const pauseAt of ['worker-result','checkpoint-admission'] as const){
+   const pauseTask=await createProductionTask({...input,projectId:projectId+'-'+pauseAt});
+   pauseTask.stage='copy_review';
+   pauseTask.projectRevision=revisionOf(doc);
+   const originalSave=productionTaskStore.save;
+   if(pauseAt==='checkpoint-admission')productionTaskStore.save=async(task,guards)=>{
+    if(task.taskId===pauseTask.taskId&&task.stage==='analysis'&&task.repairs===1)
+     await requestBlueprintPause({...task,stage:'copy_review'},requirements);
+    return originalSave(task,guards);
+   };
+   try{
+    await advanceProductionTask(pauseTask,async active=>{
+     const proposed=routeGroupPlaybackReview(active,doc,pauseTask.projectRevision!,requirements,selected,playbackReview,findings)!;
+     assert.equal(proposed.repair,'analysis');
+     if(pauseAt==='worker-result')await requestBlueprintPause(active,requirements);
+     return proposed;
+    });
+   }finally{productionTaskStore.save=originalSave;}
+   const paused=await productionTaskStore.load(pauseTask.projectId,pauseTask.taskId);
+   assert.equal(paused.error,'Error: '+operatorBlueprintPause);
+   assert.equal(paused.stage,'copy_review');
+   assert.equal(paused.repairs,0);
+   assert.equal(paused.repairContext?.teaching_playback_replan,undefined);
+   assert.equal(paused.repairContext?.teaching_repair_scope,undefined);
+   const marker=(await pendingBlueprintPause(paused))!;
+   paused.operatorPauseAcknowledged=marker.id;
+   paused.status='queued';
+   await advanceProductionTask(paused,async active=>{
+    if(active.stage==='copy_review')return routeGroupPlaybackReview(active,doc,pauseTask.projectRevision!,requirements,selected,playbackReview,findings)!;
+    assert.equal(active.stage,'analysis');
+    assert.deepEqual(active.repairContext?.teaching_playback_replan,[pictureOnly.unit_id]);
+    return {artifact:{},pause:'fixture done'};
+   });
+   const resumed=await productionTaskStore.load(pauseTask.projectId,pauseTask.taskId);
+   assert.equal(resumed.stage,'analysis');
+   assert.equal(resumed.repairs,1);
+  }
+  console.log('PASS operator pause preserves group restructure eligibility until the transition is published');
+
+  for(const interruption of ['before-save','after-save','unrelated-save'] as const){
+   const id='group-playback-'+interruption;
+   const earlier=interruption==='unrelated-save'?{...reselected,mediaFolders:[{id:'unrelated',name:'Unrelated'}]}:reselected;
+   await setStoredEntry('projects',[{id,name:'Group playback fixture',updatedAt:1}]);
+   await setStoredEntry('project:'+id,interruption==='after-save'?updated:earlier);
+   const checkpoint=await createProductionTask({...input,projectId:id});
+   const frozen={...rebound,requirements};
+   const baseRevision=revisionOf(reselected),revision=revisionOf(updated);
+   const artifact={revision,teaching_main_point:{pointId:priorPoint,operationId:'retained-selection'}};
+   const publication:GroupPlaybackPublication={baseRevision,revision,repairEpoch:1,scopeDigest:digestValue(frozen),
+    outputDigest:digestValue(updated),analysis:updated.clipMentorAnalysis!,artifact};
+   Object.assign(checkpoint,{stage:'blueprint',repairs:1,projectRevision:baseRevision,
+    completed:{analysis:{at:checkpoint.createdAt,artifact:{revision:baseRevision}}},
+    repairContext:{teaching_repair_scope:frozen},
+    ...(interruption==='before-save'?{}:{groupPlaybackPublication:publication})});
+   await productionTaskStore.save(checkpoint);
+   if(interruption==='before-save'){
+    await advanceProductionTask(checkpoint,async(_task,ctx)=>{
+     await ctx.checkpointGroupPlayback!(publication);
+     throw Error('injected interruption before project save');
+    });
+    assert.equal((await loadOfflineStoredProject(id))?.revision,baseRevision);
+   }
+   const cold=await productionTaskStore.load(id,checkpoint.taskId);
+   const noEffect:StageContext={signal:new AbortController().signal,effect:async()=>{throw Error('a provider would have been called');}};
+   if(interruption==='unrelated-save'){
+    await assert.rejects(productionStageWorker(cold,noEffect),/production_group_playback_publication_unconfirmed/);
+    assert.deepEqual((await loadOfflineStoredProject(id))?.doc,earlier);
+   }else{
+    let continued=cold;
+    if(interruption==='after-save'){
+     const {createProductionPanel}=await import('./production-panel');
+     const launches:ProductionTask[]=[];
+     const handle=createProductionPanel(next=>launches.push(next),()=>false);
+     const panel=createServer(async(req,res)=>{
+      try{await handle(id,origin,new URL(req.url!,origin).searchParams,req,res,async()=>{
+       const body:Buffer[]=[];
+       for await(const chunk of req)body.push(Buffer.from(chunk));
+       return JSON.parse(Buffer.concat(body).toString());
+      });}catch(error){res.writeHead(409).end(String(error));}
+     });
+     panel.listen(0,'127.0.0.1');await once(panel,'listening');
+     const origin='http://127.0.0.1:'+(panel.address() as {port:number}).port;
+     try{
+      const url=origin+'/?view=panel';
+      const response=await (await priorFetch(url)).text();
+      assert.doesNotMatch(response,/groupPlaybackPublication|scopeDigest|internal_review/u);
+      const view=JSON.parse(response).task;
+      assert.equal(view.canContinueBlueprintReview,true);
+      assert.equal(view.revision,baseRevision);
+      const posted=await priorFetch(url,{method:'POST',headers:{'Content-Type':'application/json'},
+       body:JSON.stringify({action:'continue_blueprint_review',taskId:cold.taskId,sequence:view.sequence})});
+      assert.equal(posted.status,200,await posted.text());
+      assert.equal(launches.length,1);
+      continued=launches[0];
+     }finally{await new Promise<void>(resolve=>panel.close(()=>resolve()));}
+    }
+    await advanceProductionTask(continued,async(active,ctx)=>{
+     if(active.stage==='blueprint')return productionStageWorker(active,ctx);
+     assert.equal(active.stage,'copy_review');
+     assert.deepEqual(active.completed.blueprint?.artifact,artifact);
+     assert.equal(active.groupPlaybackPublication,undefined);
+     return {artifact:{},pause:'fixture done'};
+    });
+    const finished=await productionTaskStore.load(id,checkpoint.taskId);
+    assert.equal(finished.stage,'copy_review',interruption+': '+finished.error);
+    assert.deepEqual(finished.completed.blueprint?.artifact,artifact);
+    assert(Object.values(finished.attempts).every(count=>count===0));
+    assert.equal((await loadOfflineStoredProject(id))?.revision,revision);
+    assert.deepEqual((await loadOfflineStoredProject(id))?.doc,updated);
+   }
+  }
+  await prepareProductionBlueprint(updated);
+  console.log('PASS group playback restart before and after the disk write; unrelated saved revision rejected');
+ }finally{
+  globalThis.fetch=priorFetch;
+  if(priorDirectory===undefined)delete process.env.OPENCHATCUT_DATA_DIR;
+  else process.env.OPENCHATCUT_DATA_DIR=priorDirectory;
+  await rm(root,{recursive:true,force:true});
+ }
  console.log('PASS whole-film conflict routes once, editor lock keeps the alternative, and visual-only copy is host-owned');
 }
 
