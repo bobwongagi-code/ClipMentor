@@ -3,7 +3,7 @@ import { test, expect, type Page } from '@playwright/test'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { mkdtemp, mkdir, readFile, writeFile, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { createHash } from 'node:crypto'
 
 const deferred = () => { let release!: () => void; const promise = new Promise<void>(r => { release = r }); return { promise, release } }
@@ -36,8 +36,9 @@ for (const timing of ['request', 'response'] as const) for (const replacement of
     const released=Promise.withResolvers<number>()
     const downloads: string[] = [], blocked: string[] = [], posts: unknown[] = []
     try {
-      let serverPath = join(source, 'server/clipmentor/production-web-loop.test-server.ts')
+      let serverPath = join(source, 'server/clipmentor/testing/production-web-loop.test-server.ts')
       if (replacement === 'parent') {
+        const serverDirectory = dirname(serverPath)
         let code = await readFile(serverPath, 'utf8')
         const marker = " if(url.pathname==='/audit'){"
         expect(code.split(marker)).toHaveLength(2)
@@ -55,7 +56,7 @@ for (const timing of ['request', 'response'] as const) for (const replacement of
     await readyPreview(child);children.push({projectId:childProject,taskId:child.taskId,audience});
    }
    parent.productionChildren=children;parent.status='awaiting_review';await productionTaskStore.save(parent);
-   const {productionOutputsMatch}=await import('./production-decisions');
+   const {productionOutputsMatch}=await import('../production-decisions');
    assert.equal(productionOutputsMatch(parent,await Promise.all(children.map(c=>productionTaskStore.load(c.projectId,c.taskId)))),true,'fixture replacement must satisfy real parent binding');
    res.setHeader('content-type','application/json');res.end(JSON.stringify({fixtureOnly:true,parent:parent.taskId,children}));return;
   }
@@ -64,8 +65,10 @@ for (const timing of ['request', 'response'] as const) for (const replacement of
         expect(code.split("url.pathname!=='/audit'")).toHaveLength(2)
         code = code.replace("url.pathname!=='/audit'", "url.pathname!=='/audit'&&url.pathname!=='/fixture-replace-parent'")
         code = code.replace(marker, hook + marker)
-        code = code.replace(/import\('([^']+)'\)/g, (match, path: string) => path.startsWith('.') ? `import(${JSON.stringify(resolve(source, 'server/clipmentor', path))})` : match)
-        code = code.replace("new URL('../../src/clipmentor/fixtures/production-saved-projects-20261028.json',import.meta.url)", JSON.stringify(join(source, 'src/clipmentor/fixtures/production-saved-projects-20261028.json')))
+        code = code.replace(/import\('(\.[^']+)'\)/g, (_, path: string) =>
+          `import(${JSON.stringify(resolve(serverDirectory, path))})`)
+        code = code.replace(/new URL\('(\.[^']+)',import\.meta\.url\)/g, (_, path: string) =>
+          JSON.stringify(resolve(serverDirectory, path)))
         serverPath = join(proof, 'private-state-server.mts')
         await writeFile(serverPath, code)
       }

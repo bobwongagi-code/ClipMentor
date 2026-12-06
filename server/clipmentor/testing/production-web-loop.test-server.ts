@@ -17,23 +17,23 @@ if(!root||dirname(resolve(root))!==resolve(tmpdir())||!basename(root).startsWith
 process.env.OPENCHATCUT_DATA_DIR=root;
 process.env.OPENCHATCUT_DEV_PROFILE_ID='11111111-1111-4111-8111-111111111111';
 // No runtime/profile-dependent module may be statically imported above this line.
-const {runtimeProfile}=await import('../runtime-profile');assert.equal(runtimeProfile().rootDir,root);
-const {setKeys}=await import('../keystore');
+const {runtimeProfile}=await import('../../runtime-profile');assert.equal(runtimeProfile().rootDir,root);
+const {setKeys}=await import('../../keystore');
 await setKeys({ROOTIFY_GATEWAY_API_KEY:'local-fixture-only'});
-const {setStoredEntry}=await import('../plugins/project-store');
-const {loadOfflineStoredProject}=await import('../external-agent/offline-project-store');
-const {activateOfflineAgentRuntimeBackend}=await import('../external-agent/agent-runtime-persistence');activateOfflineAgentRuntimeBackend();
-const {createProductionTask,advanceProductionTask,cancelProductionTask}=await import('./production-task');
-const {productionTaskStore,latestPanelProductionTask}=await import('./production-task-store');
-const {createProductionPanel}=await import('./production-panel');
-const {createMaterialIntakeHandler}=await import('./material-intake');
-const {copyReviewSubject,copyTeachingPacketFromDoc,bindCopyProductionReview,checkCopyProduction}=await import('../../src/clipmentor/production-gate');
-const {reviewClipMentorCopy}=await import('./copy-review');
-const {feedbackProjectDigest}=await import('./production-feedback');
-const {ffmpegBin}=await import('../media-binaries');
-const {extractOneFrame}=await import('../plugins/extract-frames');
-const {uploadDir}=await import('../media-dir');
-const fixture=JSON.parse(await readFile(new URL('../../src/clipmentor/fixtures/production-saved-projects-20261028.json',import.meta.url),'utf8'));
+const {setStoredEntry}=await import('../../plugins/project-store');
+const {loadOfflineStoredProject}=await import('../../external-agent/offline-project-store');
+const {activateOfflineAgentRuntimeBackend}=await import('../../external-agent/agent-runtime-persistence');activateOfflineAgentRuntimeBackend();
+const {createProductionTask,advanceProductionTask,cancelProductionTask}=await import('../production-task');
+const {productionTaskStore,latestPanelProductionTask}=await import('../production-task-store');
+const {createProductionPanel}=await import('../production-panel');
+const {createMaterialIntakeHandler}=await import('../material-intake');
+const {copyReviewSubject,copyTeachingPacketFromDoc,bindCopyProductionReview,checkCopyProduction}=await import('../../../src/clipmentor/production-gate');
+const {reviewClipMentorCopy}=await import('../copy-review');
+const {feedbackProjectDigest}=await import('../production-feedback');
+const {ffmpegBin}=await import('../../media-binaries');
+const {extractOneFrame}=await import('../../plugins/extract-frames');
+const {uploadDir}=await import('../../media-dir');
+const fixture=JSON.parse(await readFile(new URL('../../../src/clipmentor/fixtures/production-saved-projects-20261028.json',import.meta.url),'utf8'));
 const hash=(bytes:Buffer|string)=>createHash('sha256').update(bytes).digest('hex');
 let doc=structuredClone(fixture.cases[0].doc);
 const frozen=structuredClone(doc.clipMentorAnalysis.production_copy_review);
@@ -172,14 +172,14 @@ const server=createServer(async(req,res)=>{try{
  }
  if(url.pathname==='/api/clipmentor/fixture-requirements'){
   assert.equal(req.method,'POST');let text='';for await(const chunk of req)text+=chunk;
-  const {enabled}=JSON.parse(text),{registerHandoff,handoffKey}=await import('./handoff');
+  const {enabled}=JSON.parse(text),{registerHandoff,handoffKey}=await import('../handoff');
   if(enabled){
    const saved=(await loadOfflineStoredProject(project))!;
    await registerHandoff({projectId:project,expectedProjectRevision:saved.revision,previousDigest:null,brief:{version:1,briefId:'board-identity-fixture',revision:1,
     mode:'autonomous',phase:'planning',planner:'builtin_agent',executor:'builtin_agent',projectId:project,timelineId:saved.doc.activeTimelineId,
     objective:'Local HTTP board identity test',doneCriteria:['Changed fixture requirement'],blueprint:null,
     budget:{maxModelTurns:0,maxToolCalls:0,maxElapsedMs:10000,paidToolCalls:{}}}});
-  }else{const {withSerializedProjectStore}=await import('../plugins/project-store');await withSerializedProjectStore(store=>store.removeEntry(handoffKey(project)));}
+  }else{const {withSerializedProjectStore}=await import('../../plugins/project-store');await withSerializedProjectStore(store=>store.removeEntry(handoffKey(project)));}
   res.setHeader('content-type','application/json');res.end(JSON.stringify({fixtureOnly:true}));return;
  }
  if(url.pathname==='/api/clipmentor/fixture-release-previews'&&holdPreviews){

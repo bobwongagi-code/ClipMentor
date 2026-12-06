@@ -33,7 +33,7 @@ test('web feedback, new board, guarded confirmation, two outputs and bound downl
   const praiseReadback = Promise.withResolvers<void>()
   const blocked: string[] = [], forwarded: string[] = []
   try {
-    child = spawn(process.execPath, ['--import', 'tsx', join(sourceRoot, 'server/clipmentor/production-web-loop.test-server.ts')], {
+    child = spawn(process.execPath, ['--import', 'tsx', join(sourceRoot, 'server/clipmentor/testing/production-web-loop.test-server.ts')], {
       cwd: sourceRoot, env: { ...process.env, CLIPMENTOR_WEB_TEST_DATA: root, CLIPMENTOR_WEB_TEST_HOLD_PREVIEWS:'1' }, stdio: ['ignore', 'pipe', 'pipe'],
     })
     child.stdout!.on('data', bytes => { logs += String(bytes) })
