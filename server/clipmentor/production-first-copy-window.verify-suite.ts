@@ -81,10 +81,11 @@ forwardAnalysis.source_breakdown!.segments[0].visible_evidence_ids=['failed'];
 assert.equal(firstCopyAuthor(()=>forwardDoc,undefined,{},true).choices[0].after_original_choices?.length,0);
 // An explanation may follow any original, or another explanation. A sampled
 // instant is usable only if it is inside the half-open segment being played.
-const forwardAuthor = (originals:[number,number][], ids:string[], segmentEnd=10, splitEvidence=false, requireConclusion=false) => {
+const forwardAuthor = (originals:[number,number][], ids:string[], segmentEnd=10, splitEvidence=false, requireConclusion=false, frozenDelivery?:object[]) => {
   const project=structuredClone(forwardDoc);
   const analysis=project.clipMentorAnalysis!;
   analysis.blueprint=[{unit_id:'group',point_ids:['name'],intent_zh:'同框示范',line_guidance:'对应句子'}];
+  if(frozenDelivery)Object.assign(analysis.blueprint[0],{internal_review:{current_picture_plan:'saved',saved:{delivery_sections:frozenDelivery}}});
   const b=analysis.source_breakdown!;
   b.units[0].original_source_ranges=originals;
   b.segments[0].visible_evidence_ids=ids;
@@ -96,7 +97,7 @@ const forwardAuthor = (originals:[number,number][], ids:string[], segmentEnd=10,
     b.units[0].explanation_segment_ids.push('later');
     b.points[0].segment_ids.push('later');
   }
-  return firstCopyAuthor(()=>project,undefined,{},true,undefined,requireConclusion);
+  return firstCopyAuthor(()=>project,undefined,{},true,undefined,requireConclusion,undefined,!frozenDelivery);
 };
 for (const {originals,split} of [
   {originals:[[0,0.5],[5,6]],split:false}, {originals:[[0,0.5]],split:false}, {originals:[[0,0.5]],split:true},
@@ -142,6 +143,27 @@ for (const {originals,split} of [
     const wrong=structuredClone(record);
     wrong.phases.at(-1)!.window_choice=invalid;
     assert.equal(save(wrong).failure?.error?.toString().split('可选编号：').at(-1),alternatives.join('、'));
+  }
+}
+{
+  const delivery=['opening','new_contact','existing_partner'].map(section_id=>({section_id,line:{narration_ms:section_id}}));
+  const writer=forwardAuthor([[0,0.5]],['frame-1','frame-8'],10,false,true,delivery);
+  const window=writer.choices[0].after_original_choices![0];
+  const body={action:'set_copy_candidate',group:1,record:{line_guidance:'保持同框',
+    lines:[{narration_ms:'Tunjuk kedua-duanya.',zh:'同时展示两者。',point_choices:[1]}],
+    phases:[{window_choice:window,sentence:1,picture:'讲解'}]}};
+  const submitted={...body,record:{...body.record,delivery_sections:[{section_id:'opening',line:{narration_ms:'Rewritten'}}]}};
+  const schema=firstCopySchemaForModel({name:'revise_clipmentor_analysis',input_schema:{type:'object'}}, {}, true, true, [], false);
+  const validateBody=new Ajv({strict:false}).compile(schema.input_schema);
+  assert(validateBody(body));
+  assert(!validateBody(submitted));
+  assert(!schema.description?.includes('delivery_sections'));
+  for(const input of [body,submitted]){
+    const resolved=writer.resolve(input,'repair',{});
+    assert(!resolved.failure,JSON.stringify(resolved.failure));
+    const {lines,plan}=resolved.args.record as {lines:{narration_ms:string}[];plan:{delivery_sections:object[]}};
+    assert.equal(lines[0].narration_ms,body.record.lines[0].narration_ms);
+    assert.deepEqual(plan.delivery_sections,delivery);
   }
 }
 {

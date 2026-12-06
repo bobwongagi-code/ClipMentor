@@ -1,5 +1,8 @@
 # ClipMentor 当前交接
 
+- 2026-12-06，Cottonday 隔离实跑在 `1b52ea87` 首次成稿独审，两组通过，主讲建议从 P2 改到 P1。系统退回重裁，保存 `v3-72416144`。检查点 40 第 1 组写入因同时重写片头和两种片尾被拒。组内重排及整片重裁的写稿入口现只交正文，已存交付段由代码继承。原提交零调用冷读通过，第 1 组口播和画面照原提交，第 2 组、片头片尾及原海报一致。[成稿独审](/Users/wangbo5/.openchatcut/cottonday-governance-resume.d2a1Pd/reference-fix-首轮成稿独审-a93a7441.json) · [检查点 40](/Users/wangbo5/.openchatcut/cottonday-governance-resume.d2a1Pd/reference-fix-checkpoint-40.json) · [冷读](/Users/wangbo5/.openchatcut/cottonday-governance-resume.d2a1Pd/主讲重裁交付段冷读-40.json)
+- 这次实跑还欠产品基准。初次原片采样跳过 8.4–11.2 秒裤背湿痕，选题与重裁都未登记它。连续观察在选题之后发出，八个实际请求窗也都不覆盖这段。同哈希旧原判确曾在相应窗口读到叠图。应先补回这一段原片依据并重核整片选题。成片和马来语盲评尚未取得，正式项目未动，零行为结构治理仍在其后。[证据覆盖对照](/Users/wangbo5/.openchatcut/cottonday-governance-resume.d2a1Pd/裤背湿痕-证据覆盖对照.json)
+
 - 2026-12-06，《治理.md》Cottonday 隔离续跑。检查点 78 第 3 组真实复审通过拍法、画面和事实，整片待核，随后第 1 组可独立保存。在检查点 86，第 1 组首次复述听懂了用斑迹引出追问，成稿原判仍指出缺少红字的作用；整片保留第 3 组的使用情境缺口。原始独审回执修后冷读，模型调用 0。原片 20–34 秒另取机器听写，精确原话和时间仍供后续核听。老副本已到执行时限。[原判冷读](/Users/wangbo5/.openchatcut/cottonday-governance-resume.d2a1Pd/回执冷读-86.log) · [原声听写](/Users/wangbo5/.openchatcut/cottonday-governance-resume.d2a1Pd/原片20至34秒-机器听写.json)
 - 隔离新实跑四份素材哈希与原版一致，检查点 5 停于观察帧引用。原补交在隔离复原中写入 12 条画面观察和三张上传图证据，仍拒绝跨观察错帧。原海报、正式 Cottonday 均保留。成片及盲评尚未完成，结构治理待真实基准通过。[首次提交回执](/Users/wangbo5/.openchatcut/cottonday-governance-resume.d2a1Pd/new-author-tools-5.json) · [补交冷读](/Users/wangbo5/.openchatcut/cottonday-governance-resume.d2a1Pd/首次证据补交冷读.log)
 

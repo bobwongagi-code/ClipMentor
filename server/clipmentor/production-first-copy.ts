@@ -394,7 +394,7 @@ function scopedWindowFacts(window:Window,points:Group['points'],source:ReturnTyp
   return {point_choices,...(!window.still?{visible}:{}),...(surrounding.length?{surrounding_observations:surrounding}:{})};
 }
 
-function firstCopyChoices(doc: ProjectDoc, groups: ReturnType<typeof groupChoices>, scopedWindowEvidence:boolean, mainPoint?:string) {
+function firstCopyChoices(doc: ProjectDoc, groups: ReturnType<typeof groupChoices>, scopedWindowEvidence:boolean, mainPoint?:string, writeDelivery=true) {
   const evidence = new Map(doc.clipMentorAnalysis?.evidence.map(item => [item.evidence_id, item.text]));
   const source=doc.clipMentorAnalysis?.source;
   const windowEvidence=scopedWindowEvidence&&doc.clipMentorAnalysis&&hasCurrentTeachingSource(doc)?windowEvidenceIndex(doc.clipMentorAnalysis):undefined;
@@ -420,7 +420,7 @@ function firstCopyChoices(doc: ProjectDoc, groups: ReturnType<typeof groupChoice
       }),
     }))}:{}),
     windows: windows.map(({segments, seconds, original, explanation, points: related, still, openingUnderlay}, index) => ({
-      choice: index + 1, seconds, original, ...(openingUnderlay ? {opening_underlay:true} : {}), explanation:explanation&&!still,
+      choice: index + 1, seconds, original, ...(writeDelivery&&openingUnderlay ? {opening_underlay:true} : {}), explanation:explanation&&!still,
       ...(still?{detail_only:'still'}:explanation?{detail_choices:detailChoices(groups[group-1],windows[index])}:{}),
       ...(scopedWindowEvidence?scopedWindowFacts(windows[index],points,windowEvidence):{
         point_choices: points.filter(p => related.some(entry => entry.point_id === p.point_id)).map(p => p.choice),
@@ -488,7 +488,7 @@ function confirmedCopyLimits(approved:ReturnType<typeof approvedSourcePictures>,
   });
 }
 
-export function firstCopySchemaForModel(schema: AgentToolSchema, endings:ConfirmedEndings={}, listenerDraft=false, scopedWindowEvidence=false, limits:ConfirmedCopyLimit[]=[]): AgentToolSchema {
+export function firstCopySchemaForModel(schema: AgentToolSchema, endings:ConfirmedEndings={}, listenerDraft=false, scopedWindowEvidence=false, limits:ConfirmedCopyLimit[]=[], writeDelivery=true): AgentToolSchema {
   if (listenerDraft && schema.name==='read_clipmentor_analysis') {
     const input=schema.input_schema, fields=input.properties??{};
     const view=fields.view as {enum:string[]};
@@ -504,14 +504,16 @@ export function firstCopySchemaForModel(schema: AgentToolSchema, endings:Confirm
     allOf:[{if:{properties:{section_id:{not:{enum:audiences}}}},then:{required:['line']}}]}:delivery;
   const detailUse='Only an explanation phase with a sentence may use detail_choices. On original playback omit detail or send an empty array, including when that window is also available for explanation.';
   const scopedPhase={...phase,description:detailUse,anyOf:[{required:['sentence']},{properties:{detail:{maxItems:0}}}]};
-  const copyRecord={...record,properties:{...record.properties,
+  const {delivery_sections:_delivery,...bodyFields}=record.properties;
+  const copyRecord={...record,properties:{...bodyFields,
     ...(listenerDraft?{lines:{...record.properties.lines as Row,maxItems:sentencesPerDecision,
       description:[`1–${sentencesPerDecision} Malay sentences in total for this group's teaching decision.`,
-        ...limits.map(item=>`Group ${item.group}: up to ${item.maxWords} words (confirmed copy: ${item.referenceWords}).`)].join(' ')}}:{}),...(audiences.length?{delivery_sections:list(item,1)}:{}),
+        ...limits.map(item=>`Group ${item.group}: up to ${item.maxWords} words (confirmed copy: ${item.referenceWords}).`)].join(' ')}}:{}),
+    ...(writeDelivery?{delivery_sections:list(item,1)}:{}),
     ...(scopedWindowEvidence?{phases:{...record.properties.phases as Row,items:scopedPhase}}:{})}};
   const contract={...firstCopySchema,properties:{...firstCopySchema.properties,record:copyRecord}};
-  const description=audiences.length?firstCopyModelDescription.replace(describeFirstCopyFields(firstCopySchema),describeFirstCopyFields(contract))
-    +'\n'+audiences.join('、')+' 的 line 由宿主从确认稿填入。其他交付段仍须提交 line。':firstCopyModelDescription;
+  const description=firstCopyModelDescription.replace(describeFirstCopyFields(firstCopySchema),describeFirstCopyFields(contract))
+    +(writeDelivery&&audiences.length?'\n'+audiences.join('、')+' 的 line 由宿主从确认稿填入。其他交付段仍须提交 line。':'');
   return {...schema, description: description+(scopedWindowEvidence?'\n'+scopedPhase.description+
     '\nSurrounding observations describe their registered interval; sampled_in_window marks only the instants seen. Choose a registered still for a single moment, or use view_asset_frames with group, window_choice and sample="boundaries" to check both ends before describing a moving shot.':'')+(listenerDraft
     ?'\nWrite what the creator hears in lines[].narration_ms. Put directions for the editor in phases[].picture. Before submitting, read draft_length with these exact lines. If over length, retain what the buyer learns and how the creator demonstrates it.':''),
@@ -568,7 +570,7 @@ export function materializeVisualOnlyCopy(doc:ProjectDoc,writable?:readonly stri
   return {...doc,clipMentorAnalysis:{...draft,blueprint,source_breakdown,revision:analysis.revision+1}};
 }
 
-export function firstCopyAuthor(getDoc: () => ProjectDoc, required?:RequiredViews, endings:ConfirmedEndings={}, scopedWindowEvidence=false, lessonTask?:Pick<ProductionTask,'input'>,requireTeachingLine=!!lessonTask&&requiresTeachingLine(lessonTask.input),mainPoint?:string) {
+export function firstCopyAuthor(getDoc: () => ProjectDoc, required?:RequiredViews, endings:ConfirmedEndings={}, scopedWindowEvidence=false, lessonTask?:Pick<ProductionTask,'input'>,requireTeachingLine=!!lessonTask&&requiresTeachingLine(lessonTask.input),mainPoint?:string, writeDelivery=true) {
   const readView = () => spokenTeachingView(getDoc(),lessonTask);
   const view=readView(), doc=view.doc;
   const groups = structuredClone(groupChoices(view,required));
@@ -580,7 +582,7 @@ export function firstCopyAuthor(getDoc: () => ProjectDoc, required?:RequiredView
   const pendingLengths = new Map<string,ReturnType<typeof draftLength>>();
   const groupId = (args: Row) => groups[Number(args.group) - 1]?.unit.unit_id
     ?? groups.find(({unit}) => unit.unit_id === args.id)?.unit.unit_id;
-  const choices=firstCopyChoices(doc,groups,scopedWindowEvidence,mainPoint);
+  const choices=firstCopyChoices(doc,groups,scopedWindowEvidence,mainPoint,writeDelivery);
   return {
     limits,
     choices,
@@ -625,6 +627,10 @@ export function firstCopyAuthor(getDoc: () => ProjectDoc, required?:RequiredView
     },
     resolve(args: Row, id: string, actor: Row, voice?: {provider: string; voiceId: string}, references?: References, deliveredLesson?: Row) {
       const view=readView(), live=view.doc;
+      if(!writeDelivery&&args.action===copy&&args.record&&typeof args.record==='object'&&!Array.isArray(args.record)){
+        const {delivery_sections:_delivery,...body}=args.record as Row;
+        args={...args,record:body};
+      }
       const index = Number(args.group) - 1;
       let current=groups;
       if (args.action === copy && groups[index]) {

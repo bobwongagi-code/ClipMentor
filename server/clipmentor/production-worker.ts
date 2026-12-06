@@ -160,7 +160,7 @@ export function usesFirstCopyAuthor(task:ProductionTask,repairScope?:TeachingRep
   return !review?.current_script_candidate&&!review?.current_picture_plan;
  });
 }
-export function firstCopySystemInstruction(task:ProductionTask){
+export function firstCopySystemInstruction(task:ProductionTask, writeDelivery=true){
  const rule=task.input.blueprintGeneration?.spokenReview;
  // Only previously admitted contracts use the legacy direction. Future editions start with listener copy.
  const legacy=rule===undefined||rule==='blind-v1'||rule==='three-layers-v1'||rule==='three-layers-v2'
@@ -176,7 +176,8 @@ export function firstCopySystemInstruction(task:ProductionTask){
   ?'先用本组买家疑问读原声和备选窗，把口播与画面放在同一组里取舍。现窗不足以分清先后时，回看相邻的已登记窗口；只换镜头仍要教会同一个决定。证据改变了达人要学的决定时，说明原因，交回选题修订。'
   :'';
  const lineChoice=requiresTeachingLine(task.input)?'本组有多行承载主讲点时，选出真正讲教学决定的一行；唯一合格行由宿主绑定。':'';
- return direction+teaching+storyboard+lineChoice+'按 revise_clipmentor_analysis 当前工具说明逐组保存首稿。证据和画面从 firstCopyGroups 选择，片头铺底从第一组标为 opening_underlay 的窗口选择。本组只登记一个可用原声窗时，可只交讲解画面，宿主会在前面接上原声。有多个原声窗时，从 original_playback_choices 按登记顺序安排原声，讲解阶段选 explanation。顺接组在最后一段原声后可选 after_original_choices；交错播放或连续讲解时，查看上一窗可从 next_explanation_choices 选下一段讲解。画面要承担口播的判断时，先用 view_asset_frames 的 group 和 window_choice 看该窗实际入点。细节窗从主窗对应的 detail_choices 里选。口播和画面按实际播放顺序安排，交付段按所附交付要求登记。';
+ return direction+teaching+storyboard+lineChoice+'按 revise_clipmentor_analysis 当前工具说明逐组保存首稿。证据和画面从 firstCopyGroups 选择。本组只登记一个可用原声窗时，可只交讲解画面，宿主会在前面接上原声。有多个原声窗时，从 original_playback_choices 按登记顺序安排原声，讲解阶段选 explanation。顺接组在最后一段原声后可选 after_original_choices；交错播放或连续讲解时，查看上一窗可从 next_explanation_choices 选下一段讲解。画面要承担口播的判断时，先用 view_asset_frames 的 group 和 window_choice 看该窗实际入点。细节窗从主窗对应的 detail_choices 里选。口播和画面按实际播放顺序安排。'
+  +(writeDelivery?'片头铺底从第一组标为 opening_underlay 的窗口选择，交付段按所附交付要求登记。':'');
 }
 function usesListenerBrief(task:ProductionTask){
  return task.stage==='blueprint'&&task.input.blueprintGeneration?.visualReview==='candidate-frames-v1'
@@ -218,7 +219,7 @@ export async function productionFirstCopyRequest<T extends object>(task:Producti
  const roleInstructions=choices.some(group=>group.spokenRole==='main')
    ?' 整片围绕标为 main 的选题。bridge 只用一句交代该处与主讲的承接。visualOnlyGroups 由宿主保存画面，供核对播放承接。'
    :'';
- const instructions=guidance+'\n'+firstCopySystemInstruction(task)+roleInstructions+sourceVisualGuidance+' 按已核选题完成本轮口播和画面，保存后回读各组现行稿。只使用可用工具，不自行换服务、送审或批准。'+spokenWritingDirection(task,false);
+ const instructions=guidance+'\n'+firstCopySystemInstruction(task,!!delivery)+roleInstructions+sourceVisualGuidance+' 按已核选题完成本轮口播和画面，保存后回读各组现行稿。只使用可用工具，不自行换服务、送审或批准。'+spokenWritingDirection(task,false);
  return {input,instructions,message:{role:'user' as const,content:JSON.stringify(input)}};
 }
 
@@ -1845,7 +1846,8 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
    const current=editor.getDoc();
    generatedPartnerPicture=panelPartnerPicture(current,panelScope,await currentCreatorDocument(current));
   }
-  const firstCopy=writingFirstCopy&&!finishPartner?firstCopyAuthor(editor.getDoc,requiredViews,inheritedEndings,scopedAuthorEvidence,usesListenerBrief(task)?task:undefined,requiresTeachingLine(task.input),selectedMainPoint):undefined;
+  const firstCopy=writingFirstCopy&&!finishPartner?firstCopyAuthor(editor.getDoc,requiredViews,inheritedEndings,
+   scopedAuthorEvidence,usesListenerBrief(task)?task:undefined,requiresTeachingLine(task.input),selectedMainPoint,!restructure):undefined;
   let storyboardMenu=panelDraft&&task.stage==='blueprint'&&(!repairScope||writingFirstCopy)&&!restructure&&!editTargets&&!pictureOnlyRepair
    &&panelScope?.audience!=='new_contact'&&!await currentCreatorDocument(editor.getDoc())
    ?storyboardRowMenu(editor.getDoc()):undefined;
@@ -1859,8 +1861,10 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
     :'本片 Storyboard 已完成，宿主会绑定同源附件。')
    +' 用 set_picture_plan 只交 narration_ms 和 meaning_zh，邀请已合作达人收到本品后参考分镜、按自己的风格拍。保存后结束。';
   const storyboardReads=new Set<string>();
-  const baseAuthorData=await productionAuthorTaskData(task,editor.getDoc(),{policy,references,firstCopy:!!firstCopy,storyboardRows,localSpeech});
+  const {deliveryRequirements,...baseAuthorData}=await productionAuthorTaskData(task,editor.getDoc(),{
+   policy,references,firstCopy:!!firstCopy,storyboardRows,localSpeech});
   const taskData={...baseAuthorData,goal:firstCopy?firstCopyGoal(task):goal,
+   ...(!restructure&&deliveryRequirements?{deliveryRequirements}:{}),
    ...(opinions?{blueprintOpinions:{
     entries:opinions.opinions.filter(entry=>entry.edits&&(!repairScope||entry.unitId&&repairScope.editable.includes(entry.unitId)))
      .map(({unitId,label,text,keep,change})=>({unitId,label,text,keep,change})),
@@ -2050,7 +2054,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
        narration_ms:{type:'string',minLength:1},meaning_zh:{type:'string',minLength:1}},required,additionalProperties:false}};
      }
      if(firstCopy&&schema.name==='view_asset_frames')return firstCopyFrameSchema(selected,scopedAuthorEvidence);
-     if(firstCopy)return firstCopySchemaForModel(selected,inheritedEndings,usesListenerBrief(task),scopedAuthorEvidence,firstCopy.limits);
+     if(firstCopy)return firstCopySchemaForModel(selected,inheritedEndings,usesListenerBrief(task),scopedAuthorEvidence,firstCopy.limits,!restructure);
      if(!writableUnits||schema.name!=='revise_clipmentor_analysis')return selected;
      const prior=selected.input_schema.allOf;
      return {...selected,input_schema:{...selected.input_schema,allOf:[...(Array.isArray(prior)?prior:[]),{
