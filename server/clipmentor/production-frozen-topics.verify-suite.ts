@@ -3,7 +3,7 @@ import {createHash} from 'node:crypto';
 import type {ProjectDoc} from '../../src/editor/types';
 import {checkTeachingBaseline,frozenTeachingTopics,interruptedClosingPlanUnit,teachingBaselineDigest,teachingBaselineSource,teachingRebuild,
  teachingPointGaps,unchangedWholeFilmTeaching,validateTeachingBaselineReview,wholeFilmIssue} from './production-teaching-baseline';
-import {productionAuthorTaskData} from './production-worker';
+import {productionAuthorTaskData} from './stage-author-brief';
 import {productionOpeningComparison,productionTeachingBrief,type ProductionTask} from './production-task';
 import {panelSalesEvidence} from './production-panel-delivery';
 import {parseProductionSourceCriteria,type SourceTeachingCriterion,type SourcePerformanceCriterion} from '../../shared/clipmentor-handoff';

@@ -5,7 +5,7 @@ import {MemoryPersistence, projectDoc, projectId} from '../external-agent/offlin
 import type {ProjectDoc} from '../../src/editor/types';
 import type {ClipMentorAnalysis} from '../../src/clipmentor/analysis';
 import {openHeadlessEditor} from './headless-editor';
-import {productionAuthorToolExecutor} from './production-worker';
+import {productionAuthorToolExecutor} from './stage-author-tools';
 import {analogyEvidenceWriteFailure} from './production-teaching-baseline';
 import type {ProductionTask} from './production-task';
 import baseline from './fixtures/judydoll-teaching-baseline-r9.json';

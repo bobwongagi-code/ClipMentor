@@ -5,7 +5,7 @@ import saved from '../../src/clipmentor/fixtures/production-saved-projects-20261
 import type {ProjectDoc} from '../../src/editor/types';
 import {confirmedCopyReviewScopeConflict,currentExecutionView,currentReviewRepair,replayConfirmedCopySuggestion} from './execution-view';
 import {matchMeasuredNarration,registeredAudioBindings} from './production-readiness';
-import {productionAuthorTaskData} from './production-worker';
+import {productionAuthorTaskData} from './stage-author-brief';
 import phased from '../../src/agent/tools/fixtures/barely-there-mg-replacement-20261030.json';
 import {deliveryAudio,deliverySectionsFromDoc,deliveryPictureBindings} from '../../src/clipmentor/delivery-sections';
 import {resolveFrozenEditParameters,frozenParameterEdits} from '../../src/clipmentor/execution-parameters';

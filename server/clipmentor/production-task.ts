@@ -25,7 +25,7 @@ import {currentAgentSessionGeneration} from '../../src/persist/agentSessionGener
 import {LLM_PROVIDER_PRESETS} from '../../shared/llm-providers';
 import {confirmedUnsubmittedGateway} from './production-recovery';
 import {loadOfflineStoredProject} from '../external-agent/offline-project-store';
-import {openingComparisonCriterion,openingComparisonShape,parseProductionSourceCriteria,sourcePerformanceCriterion,visualDoneCriteria,type HandoffPolicy} from '../../shared/clipmentor-handoff';
+import {openingComparisonShape,parseProductionSourceCriteria,visualDoneCriteria,type HandoffPolicy} from '../../shared/clipmentor-handoff';
 import {frozenTeachingTopics} from './production-source-policy';
 import {assertFinalPreviewEvidence} from './production-preview-facts';
 import {productionDeadline} from './production-preview-retry';
@@ -35,7 +35,8 @@ import {feedbackProjectDigest,matchesExportedPreviewProject} from './production-
 import {sha256File} from '../../shared/node-content-hash';
 import {verifyProductionOutput} from './production-format';
 import {resolveUploadFile,isSafeUploadName} from '../media-dir';
-import {boundPanelSalesEvidence,declaredPanelOpening,panelSalesEvidence} from './production-panel-delivery';
+import {productionOpeningComparison} from './production-opening-policy';
+export {productionOpeningComparison} from './production-opening-policy';
 import {firstSuspectedGateDefect} from './production-gate-probes';
 import type {BlueprintOpinionRecord} from './production-blueprint-opinions';
 import {stopTeachingWrite} from './production-teaching-edits';
@@ -284,32 +285,6 @@ export function productionTeachingBrief(task:ProductionTask|undefined,policy:Han
   ...(confirmedGroups?.length?{confirmedGroups}:{})};
 }
 
-export function productionOpeningComparison(task:ProductionTask|null|undefined,policy:HandoffPolicy|null|undefined,doc:ProjectDoc|undefined){
- const criteria=policy?.brief.doneCriteria??[],scope=task?.input.panelDelivery;
- const opening=task?.input.openingComparison,operator=openingComparisonCriterion(criteria);
- const performance=sourcePerformanceCriterion(task?.input.doneCriteria??[]);
- if(performance){
-  if(!doc)throw Error('source_performance_binding_changed');
-  const approved=declaredPanelOpening(doc,performance,task?.input.sourceAssetId??performance.source.assetId,
-   scope?.salesAssetId??performance.evidence.assetId);
-  if(scope){
-   const expected=panelSalesEvidence(performance.source.assetId,performance.evidence.assetId,approved.results);
-   const generic=panelSalesEvidence(performance.source.assetId,performance.evidence.assetId);
-   // An earlier generic intake froze the image attribution. Its sealed receipt
-   // remains intact when an editor explicitly declares results for the same bytes.
-   const receipt=[expected,generic].find(candidate=>
-    scope.salesEvidenceSha256===createHash('sha256').update(candidate.text).digest('hex'));
-   const registered=doc.clipMentorAnalysis&&boundPanelSalesEvidence(doc,scope);
-   if(scope.salesAssetHash!==performance.evidence.sha256||scope.salesEvidenceId!==expected.evidence_id
-    ||!receipt||opening?.results&&panelSalesEvidence(performance.source.assetId,performance.evidence.assetId,opening.results).text!==expected.text
-    ||doc.clipMentorAnalysis&&(!registered||registered.text!==receipt.text))
-    throw Error('source_performance_evidence_changed');
-  }
-  return approved;
- }
- if(scope&&(opening?.results||operator?.results))throw Error('source_performance_declaration_required');
- return operator??opening;
-}
 function isInterruptedReviewCheckpoint(task:ProductionTask){
  return task.status==='blocked'&&task.stage==='copy_review'
   &&task.error==='Error: production_project_changed; reconcile the saved project before resuming';

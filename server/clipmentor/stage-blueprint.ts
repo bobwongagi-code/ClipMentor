@@ -5,7 +5,7 @@ import type {BlueprintRepairPublication,ProductionTask,StageResult,StageContext}
 import type {ProjectDoc} from '../../src/editor/types';
 import {boundVisualCriteria,assertVisualCriteriaPlan,visualCriteriaPlanReceiptMatches} from './visual-done-criteria';
 import {
- panelBlueprintRequirementsDigest,pendingBlueprintRepairPublication,productionOpeningComparison,productionReviewRequirements,
+ panelBlueprintRequirementsDigest,pendingBlueprintRepairPublication,productionReviewRequirements,
 } from './production-task';
 import {createProductionPreparation,productionBoardPhaseIssues,prepareProductionBlueprint,productionBlueprintReadiness} from './production-readiness';
 import {blueprintFindings,pictureRepairFindings} from './production-decisions';
@@ -28,7 +28,7 @@ import {loadOfflineStoredProject} from '../external-agent/offline-project-store'
 import {checkCopyProduction} from '../../src/clipmentor/production-gate';
 import {confirmedCopyReviewScopeConflict,currentReviewRepair,needsVisualReviewCompletion} from './execution-view';
 import {productionBlueprintDifferences} from './production-blueprint-opinions';
-import {openingComparisonCriterion} from '../../shared/clipmentor-handoff';
+import {productionAuthorCriteria,productionOpeningComparison} from './production-opening-policy';
 
 /** Check delivery and picture input together before self-check or copy production review. */
 export async function prepareProductionCopyReview(
@@ -260,13 +260,6 @@ export async function runProductionCopyReview({
 /** Only a host's located native-mapping failure is an execution repair. Review,
  * protected-media and general tool failures cannot be recast as permission. */
 
-/** The actual model message is generated from the saved plan, never from a path-only handoff. */
-export function productionAuthorCriteria(task:ProductionTask,policy:Awaited<ReturnType<typeof productionReviewRequirements>>,doc:ProjectDoc){
- const criteria=policy?.brief.doneCriteria??[];
- const opening=productionOpeningComparison(task,policy,doc);
- const registered=openingComparisonCriterion(criteria);
- return opening&&opening!==registered?[...criteria.filter(entry=>entry!==registered),opening]:criteria;
-}
 
 export function createBlueprintPublication({
  task,stage,editor,restructure,getScope,

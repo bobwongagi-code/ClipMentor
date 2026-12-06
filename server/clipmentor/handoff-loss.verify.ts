@@ -16,7 +16,7 @@ import type {HeadlessOptions} from './headless-editor';
 import type {MemoryPersistence as Persistence} from '../external-agent/offline-runtime.verify-fixtures';
 const root=await mkdtemp(join(tmpdir(),'handoff-loss-')),prior=process.env.OPENCHATCUT_DATA_DIR,priorFetch=globalThis.fetch;
 process.env.OPENCHATCUT_DATA_DIR=root;let network=0;globalThis.fetch=async()=>{network++;throw Error('Network forbidden');};
-const {productionAuthorTaskData}=await import('./production-worker');
+const {productionAuthorTaskData}=await import('./stage-author-brief');
 const {productionFeedback}=await import('./production-task');
 const {openHeadlessEditor}=await import('./headless-editor');
 const {materializeHandoffVoice}=await import('./handoff-voice.verify-fixture');

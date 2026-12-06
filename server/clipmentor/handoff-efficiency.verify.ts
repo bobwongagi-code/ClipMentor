@@ -46,7 +46,7 @@ if(!scope.handoffEfficiencyTest){
   const {default:phased}=await import('../../src/agent/tools/fixtures/barely-there-mg-replacement-20261030.json');
   const {currentExecutionView}=await import('./execution-view');
   const {currentExecutionView:legacyViewRaw,productionAuthorTaskData:oldTaskRaw}=await import('./fixtures/execution-view-before-20261031');
-  const {productionAuthorTaskData}=await import('./production-worker');
+  const {productionAuthorTaskData}=await import('./stage-author-brief');
   const assertTaskUnchanged=(actual:any,previous:any)=>{
    if(actual.stage==='edit'){
     // Preserve the original protections while allowing the current task to

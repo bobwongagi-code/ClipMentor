@@ -416,7 +416,8 @@ try{
  const {panelOpeningComparison}=await import('./production-panel-delivery');
  const {setStoredEntry}=await import('../plugins/project-store');
  const {loadOfflineStoredProject}=await import('../external-agent/offline-project-store');
- const {productionStageWorker,productionAuthorTaskData}=await import('./production-worker');
+ const {productionAuthorTaskData}=await import('./stage-author-brief');
+ const {productionStageWorker}=await import('./production-worker');
  const {advanceProductionTask,createProductionTask,queueDraftBlueprintFeedback,productionTaskStore,panelBlueprintRequirementsDigest}=await import('./production-task');
  const {revisionOf}=await import('../../src/agent/external-edit-session');
  const {digestValue}=await import('../agent-runs/store-values');
