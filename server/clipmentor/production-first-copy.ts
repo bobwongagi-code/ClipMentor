@@ -287,7 +287,7 @@ function groupChoices(view:ReturnType<typeof spokenTeachingView>, required?: Req
       const index = windows.findIndex(w => w.original && w.seconds[0] === start && w.seconds[1] === end);
       return index < 0 ? [] : [index + 1];
     });
-    return {unit, group: index + 1, windows, views, originalChoices,
+    return {unit, group: index + 1, windows, views, originalChoices, originalWindows,
       points: unit.coverage.map((coverage, index) => {
         const point = pointsById.get(coverage.point_id);
         return {...coverage, choice:index + 1, point:point && view.pointFor(unit,point)};
@@ -322,7 +322,7 @@ function nextExplanationChoices(windows: Window[], previousEnd?: number) {
 function sameFirstCopyChoices(sent:Group,current:Group|undefined) {
   return current?.unit.unit_id === sent.unit.unit_id
     && sent.unit.revisit_purpose===current.unit.revisit_purpose
-    && isDeepStrictEqual(sent.unit.original_source_ranges,current.unit.original_source_ranges)
+    && isDeepStrictEqual(sent.originalWindows,current.originalWindows)
     && isDeepStrictEqual(sent.originalChoices,current.originalChoices)
     && isDeepStrictEqual(sent.points,current.points)
     && isDeepStrictEqual(sent.windows,current.windows);
@@ -626,6 +626,7 @@ export function firstCopyAuthor(getDoc: () => ProjectDoc, required?:RequiredView
     resolve(args: Row, id: string, actor: Row, voice?: {provider: string; voiceId: string}, references?: References, deliveredLesson?: Row) {
       const view=readView(), live=view.doc;
       const index = Number(args.group) - 1;
+      let current=groups;
       if (args.action === copy && groups[index]) {
         const role=choices[index]?.spokenRole;
         if(role==='visual_only')return failure(args,groups[index].unit.unit_id,'first_copy_visual_only','本组按已核定的原片画面播放，无需口播。');
@@ -633,7 +634,7 @@ export function firstCopyAuthor(getDoc: () => ProjectDoc, required?:RequiredView
         if(role==='bridge'&&Array.isArray(lines)&&lines.every(line=>typeof line?.narration_ms==='string')
            &&draftLength(lines.map(line=>line.narration_ms)).sentenceCount>bridgeCopyMaxSentences)
           return failure(args,groups[index].unit.unit_id,'first_copy_bridge_length','承接只用一句，保留它与整片主讲的关系。');
-        const current = groupChoices(view,required);
+        current = groupChoices(view,required);
         if (lessonTask && current[index]) {
           const unit = current[index].unit;
           const decision = unit.teaching_selection?.creator_quality?.confirmed_decision_id;
@@ -653,7 +654,7 @@ export function firstCopyAuthor(getDoc: () => ProjectDoc, required?:RequiredView
           return failure(args, groups[index].unit.unit_id, 'first_copy_choices_changed', '本组使用的原片、证据或窗口已更新，请从现行分析重新取得写稿选项。');
         }
       }
-      const resolved=resolveFirstCopy(live,groups,groupId(args),applyEndingWords(args,endings,true),id,actor,voice,references,limits,requireTeachingLine);
+      const resolved=resolveFirstCopy(live,current,groupId(args),applyEndingWords(args,endings,true),id,actor,voice,references,limits,requireTeachingLine);
       if(args.action===copy&&mainPoint&&choices[index]?.spokenRole==='main'&&!resolved.failure&&requireTeachingLine){
         const record=resolved.args.record as {lines:Array<{id:string;point_ids:string[]}>;plan:{creator_conclusion_line_id?:string}};
         const conclusion=record.lines.find(line=>line.id===record.plan.creator_conclusion_line_id);

@@ -1,5 +1,7 @@
 # ClipMentor 当前交接
 
+- 2026-12-06，治理基准第二次隔离实跑保存三组及分镜，检查点 19 补已合作片尾时被首稿菜单误拦。组内原声原本由段落推导，首次写入后由宿主显式保存了完全相同的窗口。首稿改为按实际菜单与原声窗核对是否过期，写入按现行登记。原提交离线复验通过，同时回归仍拦真正换窗。续跑应从原任务的片尾完成路径接续。[菜单与原提交复验](/Users/wangbo5/.openchatcut/cottonday-governance-live.8vzJHV/首稿菜单修后复验.json)
+
 - 2026-12-06，《治理.md》要求先跑通真实 Cottonday 和马来语盲评，再单独做零行为治理。片尾分镜校验接受同一已绑定原片帧合法舍入后的时间。检查点 22 原提交不改一字即通过该校验，错误近邻时点仍被拒；原任务此前因同缺口重复退回停机，保留检查点并另开隔离实跑，不手改状态或代替人审。
 
 - 2026-12-06，仓库只保留 `main` 检出，已移除旧 Cottonday 检查点 34 的隔离 worktree。旧服务在运行任务为 0 后关闭，当前检查点 22 的隔离工作台继续可读。旧检出的四份实验改动逐字等同于存档补丁，并已从 `d4683a2e` 用隔离 Git 索引验证恢复。需要恢复时，在该提交新建隔离 worktree 后应用补丁。正式任务、原片和原判留存。[恢复补丁](/Users/wangbo5/.openchatcut/cottonday-live-main.CXy9iKaZ/recovery.patch) · [旧检查点](/Users/wangbo5/.openchatcut/cottonday-live-main.CXy9iKaZ/checkpoint34.json)

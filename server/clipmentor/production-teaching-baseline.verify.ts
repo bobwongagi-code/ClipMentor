@@ -1105,7 +1105,13 @@ try{
   assert.equal(wrongOriginal?.code,'first_copy_window');
   assert.match(String(wrongOriginal?.error),new RegExp('可选编号：'+full.choice+'$'));
   delete unit.original_source_ranges;
+  const implicitOriginalMenu=firstCopyAuthor(()=>doc);
   assert.equal(derive().failure?.code,'first_copy_original');
+  const unchangedChoices=implicitOriginalMenu.choices[0].original_playback_choices;
+  unit.original_source_ranges=unchangedChoices.map(choice=>implicitOriginalMenu.choices[0].windows[choice-1].seconds);
+  const explicitOriginals=unchangedChoices.map(window_choice=>({window_choice,picture:'原片示范'}));
+  assert.equal(implicitOriginalMenu.resolve({...input,record:{...input.record,phases:[...explicitOriginals,
+   ...narrationOnly.record.phases]}},'same-original-materialized',{}).failure,undefined);
   unit.original_source_ranges=[[0,3.5],[3.5,4.5]];
   // The second window fits the last segment and is offered before the combined window.
   const ordered=firstCopyAuthor(()=>doc).choices[0];
