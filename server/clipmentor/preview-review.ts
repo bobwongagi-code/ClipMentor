@@ -419,10 +419,14 @@ export function evaluatePreviewTeachingJudgment(value: unknown, input: PreviewRe
             issues.push(`${row.unit_id}:earlier_playback_unverified`);
         }
         if(claim.kind!=='timing')continue;
+        const timingEvidence = claim.evidence === undefined ? row.teaching.evidence : claim.evidence;
+        const visualTimingEvidence = receipts(timingEvidence)
+          ? timingEvidence.filter(e => e.channel === 'visual_organization')
+          : [];
         if(claim.anchor==='source_entry'){
           if(!input.source_entries?.some(e=>e.unit_id===row.unit_id&&e.quote===claim.quote&&e.output_seconds===claim.start_seconds)
             ||!window||claim.start_seconds<window[0]||!range(claim,input.duration_seconds)||claim.end_seconds>window[1]
-            ||!text(claim.at_entry)||!row.teaching.evidence.some(e=>e.channel==='visual_organization'&&e.start_seconds===claim.start_seconds
+            ||!text(claim.at_entry)||!visualTimingEvidence.some(e=>e.start_seconds===claim.start_seconds
               &&e.end_seconds<=claim.end_seconds))issues.push(`${row.unit_id}:source_entry_evidence_unverified`);
           continue;
         }
@@ -447,7 +451,7 @@ export function evaluatePreviewTeachingJudgment(value: unknown, input: PreviewRe
           ||!range(claim,input.duration_seconds)||claim.start_seconds<Math.max(window[0],ref.start_seconds)
           ||claim.start_seconds>anchor.onset_seconds||(anchor.start_seconds<anchor.onset_seconds&&claim.start_seconds===anchor.onset_seconds)
           ||claim.end_seconds<=anchor.onset_seconds||claim.end_seconds>Math.min(window[1],ref.end_seconds)
-          ||!row.teaching.evidence.some(e=>e.channel==='visual_organization'&&e.start_seconds<=anchor.onset_seconds&&e.end_seconds>anchor.onset_seconds)) {
+          ||!visualTimingEvidence.some(e=>e.start_seconds<=anchor.onset_seconds&&e.end_seconds>anchor.onset_seconds)) {
           issues.push(`${row.unit_id}:speech_onset_evidence_unverified`);
         }
       }

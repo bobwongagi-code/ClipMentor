@@ -230,8 +230,9 @@ console.log('Film origin: exact first-unit scope, empty/zero boundary markers, r
   const finding={status:'supported',reasoning:'指向目标出现的时间',evidence:[receipt]};
   const claim={point_id:'P',kind:'timing',anchor:'speech_onset',quote,reference_index:0,onset_seconds:at,heard_quote:'Gelas jernih',
     start_seconds:.9,end_seconds:2,at_onset:'目标可见',later:'仍在画面'};
-  const judge=(input:PreviewReviewInput,claims:unknown[])=>evaluatePreviewTeachingJudgment({coverage:[{point_id:'P',depiction:[receipt],teaching:finding}],
-    continuity:[{unit_id:'U',point_ids:['P'],previous:[],current:[receipt],narrative:finding,teaching:finding,relation:'new_information',claims}]},input);
+  const judge=(input:PreviewReviewInput,claims:unknown[],teaching=finding)=>evaluatePreviewTeachingJudgment({
+    coverage:[{point_id:'P',depiction:[receipt],teaching:finding}],
+    continuity:[{unit_id:'U',point_ids:['P'],previous:[],current:[receipt],narrative:finding,teaching,relation:'new_information',claims}]},input);
   assert.equal(judge(reviewed,[claim]).status,'pass');
   const discovered={...reviewed,units:[{unit_id:'U',point_ids:['P'],output_range_seconds:[0,3] as [number,number]}]};
   const heardOnly={...claim,quote:undefined,heard_quote:'Gelas jernih.'};
@@ -248,6 +249,15 @@ console.log('Film origin: exact first-unit scope, empty/zero boundary markers, r
   assert.equal(judge(discovered,[{...heardOnly,quote:'Gelas lama.'}]).status,'review_required','a conflicting explicit quote cannot use the fallback');
   assert.equal(judge(reviewed,[heardOnly]).status,'review_required','exact approved quotes still have to be bound');
   assert.equal(judge({...discovered,speech_windows:[]},[heardOnly]).status,'review_required','words alone cannot supply a missing clock');
+
+  const afterOnset={...receipt,start_seconds:at+.02};
+  const laterTeaching={...finding,evidence:[afterOnset]};
+  assert.equal(judge(discovered,[{...heardOnly,evidence:[receipt]}],laterTeaching).status,'pass',
+    'Cottonday: claim-local visual evidence can cover onset while the group teaching example starts later');
+  for(const invalid of [[afterOnset],[],[{...receipt,observed:''}]]){
+    assert.equal(judge(discovered,[{...heardOnly,evidence:invalid}]).status,'review_required',
+      'an explicit late or unusable claim observation cannot borrow a broader group example');
+  }
 
   const midWord={...discovered,reference_text:[{...reviewed.reference_text[0],text:'Selepas cut-off, gelas jernih.'}]};
   assert.equal(judge(midWord,[{...claim,quote:'gelas jernih',heard_quote:'gelas jernih'}]).status,'pass',
