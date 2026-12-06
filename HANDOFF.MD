@@ -1,5 +1,7 @@
 # ClipMentor 当前交接
 
+- 2026-12-06，[蓝图人工介入方案](CLIPMENTOR_BLUEPRINT_REVIEW_FREEZE.md)已接入工作台。自动处理时可先看通过的选题，可停在已保存内容并核对后续跑。经过整版核验的保存候选可一次集中选择，确认制作前仍需通过原有技术和内容检查。Cottonday 检查点 34 隔离页面可复制第 2、3 组选题，缺第 1 组关键前提时制作和候选发布均被拒。候选采用、断点恢复和制作来源的正向验证使用测试版本。新素材上两位编辑对完整蓝图的独立确认待做。
+
 - 2026-12-06，选题结果接进蓝图页。同版有效原判通过的组可先看，待处理组显示问题和原片依据。隔离复制 Cottonday 检查点 34 实测，第 2、3 组可展开、第 1 组待处理；桌面和手机实页均无制作入口，配置隔离测试凭据后直接提交制作仍被阶段校验拒绝。下一份完整蓝图由两位编辑独立逐组记取舍原话。[验收口径](docs/clipmentor-blueprint-review.md#选题暂停时的交付) · [隔离复验](</Users/wangbo5/.openchatcut/cottonday-selection-view.K53OuI1Y/制作权限复验.json>)。
 
 - 2026-12-06，Cottonday 从四份素材新开任务，工作台实际加载 `3beb829e`。第 2、3 组选题和整片主次通过，第 1 组仍待核结果式红字与棕斑同框的教学用途。两次定点保存均保护通过组；最后用完三轮自动返修，停在选题复核检查点 34、修订 `v3-a7ab4654`。口播、配音、剪辑和导出均未开始。[检查点](</Users/wangbo5/.openchatcut/cottonday-end-to-end.5bXIflIp/checkpoint34.json>) · [原判](</Users/wangbo5/.openchatcut/cottonday-end-to-end.5bXIflIp/选题预审原文-c059bd13-6c29-413e-bfb4-374be4acd6a7.txt>)。

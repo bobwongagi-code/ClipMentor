@@ -9,7 +9,7 @@ import {productionFeedbackAnchor} from '../clipmentor/production-feedback';
 import type {Plugin} from 'vite';
 import type {IncomingMessage,ServerResponse} from 'node:http';
 import {editorCredentialAuthorized} from '../editor-auth';
-import {createProductionTask,productionTaskStore,runProductionWithRecovery,productionFeedback,acceptProductionTask,cancelProductionTask,productionExecutionActive,saveProductionControl,requeuePanelAuthorCheck,ProductionCheckpointSuperseded,type ProductionInput,type ProductionTask,type StageWorker} from '../clipmentor/production-task';
+import {createProductionTask,productionTaskStore,runProductionWithRecovery,productionFeedback,acceptProductionTask,cancelProductionTask,productionExecutionActive,saveProductionControl,requeuePanelAuthorCheck,pendingBlueprintPause,ProductionCheckpointSuperseded,type ProductionInput,type ProductionTask,type StageWorker} from '../clipmentor/production-task';
 import {productionStageWorker,reconcileBlockedBlueprint} from '../clipmentor/production-worker';
 import {productionBlueprintReadiness} from '../clipmentor/production-readiness';
 import {loadOfflineStoredProject} from '../external-agent/offline-project-store';
@@ -115,7 +115,8 @@ export function clipMentorProductionPlugin(worker:StageWorker=productionStageWor
       // terminal states and saved effects win over a late dispatch snapshot.
       task.input.author.origin=localAuthorOrigin;task.input.reviewer.origin=localReviewerOrigin;
       signal.throwIfAborted();
-      if(['completed','cancelled','awaiting_blueprint','awaiting_review'].includes(task.status))return false;
+      if(['completed','cancelled','awaiting_blueprint','awaiting_review'].includes(task.status)
+       ||task.blueprintRequests?.direction&&!task.blueprintRequests.direction.adopted)return false;
       if(task.blueprintApproval){
        // A separately indexed child is not an independent production request.
        await publishedProductionParent(task);
@@ -217,6 +218,8 @@ export function clipMentorProductionPlugin(worker:StageWorker=productionStageWor
        continue;
       }
       if(!task||active.has(task.taskId)||productionExecutionActive(task.projectId,task.taskId))continue;
+      if(task.blueprintRequests?.direction&&!task.blueprintRequests.direction.adopted)continue;
+      if(task.status==='blocked'&&await pendingBlueprintPause(task))continue;
       if(task.input.budget.firstPassOnly&&task.status==='running')continue;
       if(!['queued','running'].includes(task.status)&&!await requeuePanelAuthorCheck(task))continue;
       // Rebind only the local service address. The saved provider, budget,
@@ -299,6 +302,8 @@ export function clipMentorProductionPlugin(worker:StageWorker=productionStageWor
     if(controls.has(controlId)){controlId=undefined;throw new Error('Task control request already pending');}
     controls.add(controlId);
     const task=await productionTaskStore.load(String(body.projectId),String(body.taskId));
+    if(body.action!=='cancel'&&((task.blueprintRequests?.direction&&!task.blueprintRequests.direction.adopted)
+      ||await pendingBlueprintPause(task)))throw new Error('请在蓝图工作台继续。');
     if(body.action==='cancel'){send(202,await cancelProductionTask(task));return;}
     if(isActive(task.taskId,task.projectId))throw new Error('Production task already running');
     if(['resume','feedback','accept'].includes(String(body.action)))await publishedProductionParent(task);

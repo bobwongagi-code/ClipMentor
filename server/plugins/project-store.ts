@@ -338,7 +338,7 @@ async function writeLegacyMergedEntries(
 export async function setStoredEntry(key: string, value: unknown): Promise<void> {
   if (!isProjectStoreKey(key)) throw new Error('invalid project store entry key');
   if (isHandoffStoreKey(key) || key.startsWith(PROJECT_EDIT_OWNERSHIP_PREFIX)
-    || key.startsWith('agent-session-generation:')) {
+    || key.startsWith('agent-session-generation:') || key.startsWith('clipmentor-blueprint-pause:')) {
     throw new Error('project store entry is server-managed');
   }
   await serializeProjectStore(async () => {
@@ -421,7 +421,7 @@ export async function deleteStoredEntry(key: string): Promise<void> {
   if (isHandoffStoreKey(key)) throw new Error('handoff entry is server-managed');
   if (!isProjectStoreKey(key)) throw new Error('invalid project store entry key');
   if (isHandoffStoreKey(key) || key.startsWith(PROJECT_EDIT_OWNERSHIP_PREFIX)
-    || key.startsWith('agent-session-generation:')) {
+    || key.startsWith('agent-session-generation:') || key.startsWith('clipmentor-blueprint-pause:')) {
     throw new Error('project store entry is server-managed');
   }
   await serializeProjectStore(async () => {

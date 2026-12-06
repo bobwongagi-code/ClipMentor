@@ -28,9 +28,19 @@ resetSharedKvMemory();resetAgentRuntimeStoreMemory();resetServerRunStoreForTest(
 let release!:()=>void,started!:()=>void;
 const blocked=new Promise<void>(r=>{release=r;}),entered=new Promise<void>(r=>{started=r;});
 const steps:string[]=[],batchSteps:string[]=[];
+const pausedEffectStarted=Promise.withResolvers<void>(),finishPausedEffect=Promise.withResolvers<void>();
+const pauseCalls:string[]=[];
 let previewRetryRequests=0;
 let previewReadbacks=0;
 const plugin=clipMentorProductionPlugin(async(t,ctx)=>{
+ if(t.projectId==='panel-operator-pause'){
+  if(t.stage==='analysis'){
+   await ctx.effect('model','first',async()=>{pauseCalls.push('first');pausedEffectStarted.resolve();await finishPausedEffect.promise;return 'saved receipt';});
+   await ctx.effect('model','second',async()=>{pauseCalls.push('second');return 'new receipt';});
+   return {artifact:{resumed:true}};
+  }
+  return {artifact:{verifiedFixture:true},pause:'fixture_completed_pause_probe'};
+ }
  if(t.previewReviewRetry){
   assert.equal(t.stage,'self_check');
   assert.equal(t.completed.export?.artifact.renderId,t.previewReviewRetry.renderId);
@@ -504,6 +514,140 @@ try{
  const sourceSnapshot=(await loadOfflineStoredProject(panelTask.projectId))!;
  const suppliedScope={productAssetId:independentProduct.id,productAssetHash:independentProduct.sourceContentHash,
   salesAssetId:allSections[0].picture.asset_id,ctaAssetId:allSections[1].picture.asset_id,ctaAssetHash:allSections[1].picture.sha256};
+ {
+  const projectId='panel-blueprint-directions';
+  const {humanBoardDocumentStart,reviewBoardArtifactRoot}=await import('../clipmentor/blueprint-review-board-artifacts');
+  const {loadAgentRuntimeSidecar}=await import('../../src/persist/agentRuntimeStore');
+  const {digestValue}=await import('../agent-runs/store-values');
+  const {revisionOf}=await import('../../src/agent/external-edit-session');
+  const {panelBlueprintRequirementsDigest}=await import('../clipmentor/production-task');
+  const {offerSavedBlueprintDirections}=await import('../clipmentor/production-blueprint-choices');
+  const {editorGroupFingerprint,blueprintEditorLines}=await import('../clipmentor/production-editor-groups');
+  const base=structuredClone(full);
+  const source=base.assets.find(asset=>asset.id===base.clipMentorAnalysis!.source.asset_id)!;
+  Object.assign(source,{src:original.src,sourceContentHash:original.sourceContentHash});
+  base.clipMentorAnalysis!.source.sourceContentHash=source.sourceContentHash;
+  for(const asset of deliveryDoc.assets.filter(asset=>['fixture-product','fixture-board','fixture-attachment'].includes(asset.id))){
+   if(!base.assets.some(entry=>entry.id===asset.id))base.assets.push(asset);
+  }
+  const productBytes=await sharp({create:{width:4,height:4,channels:3,background:'#eeeeaa'}}).png().toBuffer();
+  await writeFile(join(media,'choice-product.png'),productBytes);
+  await writeFile(join(media,'fixture-board.png'),png);
+  const productHash=createHash('sha256').update(productBytes).digest('hex');
+  base.assets.push({...base.assets.find(asset=>asset.id==='fixture-product')!,id:'choice-product',
+   src:'/media/uploads/choice-product.png',sourceContentHash:productHash});
+  await setStoredEntry('project:'+projectId,base);
+  const stored=(await loadOfflineStoredProject(projectId))!;
+  const task=await createProductionTask({...input,projectId,sourceAssetId:source.id,humanBlueprintReview:true,
+   panelDelivery:{productAssetId:'choice-product',productAssetHash:productHash,salesAssetId:'fixture-board',
+    ctaAssetId:'fixture-attachment',ctaAssetHash:pngHash},
+   voice:{provider:'minimax',voiceId:'Malay_female_1_v1'},author:{...input.author,origin},reviewer:{...input.reviewer,origin},budget:{...input.budget,model:5,maxElapsedMs:60_000}} as Parameters<typeof createProductionTask>[0]);
+  const requirements=panelBlueprintRequirementsDigest(null);
+  const frozen=stored.doc.clipMentorAnalysis!.blueprint[1].unit_id;
+  task.editorDecisions={locks:{[frozen]:editorGroupFingerprint(stored.doc,frozen)!}};
+  const direction={id:'fixture-direction-batch',baseRevision:stored.revision,baseDigest:digestValue(stored.doc),requirements,
+   options:[] as NonNullable<NonNullable<typeof task.blueprintRequests>['direction']>['options']};
+  const variants=[];
+  for(const [index,spoken] of ['Lihat produk ini dulu.','Lihat tanda ini dulu.','Ingat produk ini.','Ingat tanda ini.'].entries()){
+   const doc=structuredClone(stored.doc);
+   const active=doc.clipMentorAnalysis!.blueprint[0].internal_review as Record<string,any>;
+   Object.assign(active[active.current_script_candidate].lines[0],{narration_ms:spoken,caption_lines:[spoken]});
+   const revision=revisionOf(doc),digest=digestValue(doc);
+   const operationId='reviewed-option-'+index,review={whole_film:{status:'ok'},units:[]};
+   const visualBinding={revision,baselineDigest:'fixture-selection',frames:[{source_seconds:1}]};
+   const reviewDigest=digestValue({baselineDigest:visualBinding.baselineDigest,visualBinding});
+   task.effects['copy_review:initial:0:teaching-baseline:'+reviewDigest]={kind:'model',operationId,status:'completed',
+    result:{runId:operationId,digest:reviewDigest,review,visualBinding}};
+   task.status='awaiting_blueprint';task.stage='copy_review';task.projectRevision=revision;
+   task.completed.blueprint={at:Date.now(),artifact:{revision,authorSelfCheck:'passed',requirementsDigest:requirements,
+    author_self_check_source_digest:'f'.repeat(64),teaching_baseline_digest:reviewDigest}};
+   await productionTaskStore.save(task);
+   const {artifacts}=await loadAgentRuntimeSidecar(projectId);
+   const checkpoint=artifacts.filter(entry=>entry.runId===task.taskId&&entry.toolName==='clipmentor-production-task').at(-1)!;
+   const folder=join(reviewBoardArtifactRoot(projectId),'direction-check',digest),name='审片板-选择.html';
+   const html=humanBoardDocumentStart+'<title>蓝图</title><main>'+spoken+'</main></html>';
+   await mkdir(folder,{recursive:true});await writeFile(join(folder,name),html);
+   direction.options.push({id:String(index+1),label:'方案 '+(index+1),changes:['先看这一处'],revision,digest,checkpoint,
+    decisions:[{question:'开场强调什么',answer:index%2?'痕迹':'商品'},{question:'怎么提醒观众',answer:index<2?'请看':'请记住'}],
+    board:{name,sha256:createHash('sha256').update(html).digest('hex')}});
+   variants.push(doc);
+  }
+  await setStoredEntry('versions:'+projectId,variants.map((doc,index)=>({doc,id:'choice-'+index,createdAt:Date.now()})));
+  task.status='blocked';task.projectRevision=stored.revision;task.error='fixture awaits editorial direction';delete task.completed.blueprint;
+  await productionTaskStore.save(task);
+  await assert.rejects(offerSavedBlueprintDirections(projectId,task.taskId,[{checkpointId:'unavailable',label:'A',changes:['先看开场']}]),/方案已变化/);
+  task.blueprintRequests={direction};await productionTaskStore.save(task);
+  const URL=origin+'/api/clipmentor/production-task?view=panel&projectId='+projectId;
+  const headers={Origin:origin,'Sec-Fetch-Site':'same-origin','Content-Type':'application/json'};
+  const board=(option:string)=>fetch(origin+'/api/clipmentor/production-task?'+new URLSearchParams({
+   view:'panel_board',projectId,revision:option,boardIdentity:direction.id,
+  }),{headers});
+  const ask=async()=>(await (await fetch(URL,{headers})).json()).task;
+  const visible=await ask();
+  assert.deepEqual(visible.blueprintChoice.options.map((option:{id:string})=>option.id),['1','2','3','4']);
+  assert.deepEqual(visible.blueprintChoice.questions,[
+   {question:'开场强调什么',answers:['商品','痕迹']},{question:'怎么提醒观众',answers:['请看','请记住']},
+  ]);
+  assert.deepEqual(visible.blueprintChoice.options[1].answers,['痕迹','请看']);
+  assert.equal(visible.canConfirmBlueprint,undefined);
+  assert(!JSON.stringify(visible.blueprintChoice).includes('checkpoint'));
+  assert.match(await (await board('2')).text(),/Lihat tanda ini dulu/);
+  const choose=(id:string)=>fetch(URL,{headers,method:'POST',body:JSON.stringify({
+   action:'choose_blueprint',requestId:direction.id,taskId:task.taskId,choice:id,sequence:visible.sequence,
+  })});
+  const optionB=direction.options[1];
+  const boardPath=join(reviewBoardArtifactRoot(projectId),'direction-check',optionB.digest,optionB.board.name);
+  const validBoard=await readFile(boardPath);
+  try{
+   await writeFile(boardPath,'different board bytes');
+   assert.equal((await board('2')).status,409);
+   assert.equal((await choose('2')).status,409,'changed preview cannot be adopted even with the expected option token');
+   assert.equal((await productionTaskStore.load(projectId,task.taskId)).sequence,visible.sequence);
+  }finally{await writeFile(boardPath,validBoard);}
+  const storeSave=productionTaskStore.save;
+  try{
+   productionTaskStore.save=async(next,guards)=>{
+    if(next.projectId===projectId&&next.blueprintRequests?.direction?.adopted)throw Error('fixture: lost connection after project save');
+    await storeSave(next,guards);
+   };
+   assert.equal((await choose('2')).status,409);
+  }finally{productionTaskStore.save=storeSave;}
+  assert.equal((await loadOfflineStoredProject(projectId))!.revision,direction.options[1].revision);
+  resetAgentRuntimeStoreMemory();activateOfflineAgentRuntimeBackend();
+  assert.equal((await ask()).blueprintChoice.selected,'2');
+  assert.equal((await choose('1')).status,409);
+  const selected=await choose('2');
+  assert.equal(selected.status,200,selected.ok?'':await selected.text());
+  const final=await ask();
+  assert.equal(final.blueprintRevision,direction.options[1].revision);
+  assert.equal(final.finalBlueprintReview,true);
+  assert.equal((await ask()).sequence,final.sequence,'reopening the final review consumes no additional request');
+  assert.equal((await choose('2')).status,200);
+  const readback=(await loadOfflineStoredProject(projectId))!;
+  assert.deepEqual(readback.doc,variants[1]);
+  assert.equal(editorGroupFingerprint(readback.doc,frozen),task.editorDecisions.locks[frozen]);
+  assert.match(blueprintEditorLines(readback.doc,readback.doc.clipMentorAnalysis!.blueprint[0].unit_id)[0].text,/Lihat tanda ini dulu/);
+  const settled=await productionTaskStore.load(projectId,task.taskId);
+  const thirdRequest=await fetch(URL,{headers,method:'POST',body:JSON.stringify({
+   action:'revise_blueprint',revision:readback.revision,boardIdentity:final.boardIdentity,text:'再问一次方向。',
+  })});
+  assert.equal(thirdRequest.status,409);
+  assert.deepEqual(await productionTaskStore.load(projectId,task.taskId),settled);
+  assert.deepEqual(settled.effects,task.effects);
+  assert.equal(settled.blueprintRequests?.direction?.selected,'2');
+  assert.equal(settled.blueprintRequests?.direction?.adopted,true);
+  assert.equal((await board('1')).status,409);
+  const continuation=await createBlueprintContinuation(settled,readback,'existing_partner',null,origin);
+  assert.equal(continuation.blueprintApproval?.sourceRevision,direction.options[1].revision);
+  const production=(await loadOfflineStoredProject(continuation.projectId))!;
+  assert.match(blueprintEditorLines(production.doc,readback.doc.clipMentorAnalysis!.blueprint[0].unit_id)[0].text,/Lihat tanda ini dulu/);
+  const {recoverServerRun,setRunStatus}=await import('../agent-runs/store');
+  for(const fixture of [task,continuation]){
+   const run=await recoverServerRun(fixture.projectId,fixture.taskId);
+   if(run)await setRunStatus(run,'cancelled');
+  }
+  console.log('panel HTTP: prepared options stay read-only; exact B survives an interrupted publication, keeps frozen content and binds the final request and production snapshot');
+ }
  const confirmationParent={...structuredClone(panelTask),status:'blocked' as const,error:'original HTTP 502',attempts:{...panelTask.attempts,model:7,review:8},
   input:{...panelTask.input,brief:'只补指定句，禁止新增配音、剪辑或渲染。',sourceAssetId:full.clipMentorAnalysis!.source.asset_id,panelDelivery:suppliedScope,voice:{provider:'minimax',voiceId:'Malay_female_1_v1'},budget:{...panelTask.input.budget,model:20,review:8}}};
  const frozenClaims={'U-3':[{kind:'reference',quote:'yang dipakai semalam',line_id:'U3-L1'}]};
@@ -1153,6 +1297,52 @@ try{
   assert.equal((await stale.json()).reason,'materials');
   assert.equal(await latestPanelProductionTask(projectId),undefined);
   await writeFile(ctaPath,originalCta);
+  {
+   const projectId='panel-operator-pause';
+   await setStoredEntry('project:'+projectId,panelDoc);
+   const panelUrl=origin+'/api/clipmentor/production-task?view=panel&projectId='+projectId;
+   const sendPanel=(body:unknown)=>fetch(panelUrl,{method:'POST',
+    headers:{Origin:origin,'Sec-Fetch-Site':'same-origin','Content-Type':'application/json'},body:JSON.stringify(body)});
+   const readPanel=async()=>(await (await fetch(panelUrl,{headers:{Origin:origin,'Sec-Fetch-Site':'same-origin'}})).json()).task;
+   await registerPanelSourceCriteria(projectId,criteria,assets[0],assets[2]);
+   const created=await sendPanel({action:'start'});
+   assert.equal(created.status,200,created.ok?'':await created.text());
+   const taskId=(await latestPanelProductionTask(projectId))!.taskId;
+   await pausedEffectStarted.promise;
+   assert.equal((await readPanel()).canPauseBlueprint,true);
+   try{
+    const stop={action:'pause_blueprint',taskId};
+    assert.equal((await sendPanel(stop)).status,200);
+    assert.equal((await sendPanel(stop)).status,200,'repeating stop uses the saved request');
+    const stopping=await readPanel();
+    assert.equal(stopping.blueprintPause,'stopping');
+    assert.equal(stopping.canResumeBlueprint,false);
+   }finally{finishPausedEffect.resolve();}
+   const wait=async(predicate:()=>Promise<boolean>)=>{
+    for(let i=0;i<200;i++){if(await predicate())return;await new Promise(resolve=>setTimeout(resolve,10));}
+    assert.fail('operator pause fixture did not settle');
+   };
+   await wait(async()=>!(await readPanel()).active);
+   const paused=await productionTaskStore.load(projectId,taskId);
+   assert.equal(paused.error,'Error: production_operator_paused');
+   assert.equal(paused.attempts.model,1);
+   assert.equal(Object.values(paused.effects)[0].result,'saved receipt');
+   assert.deepEqual(pauseCalls,['first']);
+   assert.equal(paused.blueprintRequests,undefined);
+   resetAgentRuntimeStoreMemory();activateOfflineAgentRuntimeBackend();
+   const reopened=await readPanel();
+   assert.equal(reopened.blueprintPause,'saved');
+   assert.equal(reopened.canResumeBlueprint,true);
+   assert.equal((await post({action:'resume',projectId,taskId})).status,409,'legacy resume cannot bypass the operator pause');
+   assert.equal((await sendPanel({action:'resume_blueprint',taskId,sequence:reopened.sequence-1})).status,409);
+   assert.equal((await sendPanel({action:'resume_blueprint',taskId,sequence:reopened.sequence})).status,200);
+   await wait(async()=>pauseCalls.length===2&&!(await readPanel()).active);
+   const resumed=await productionTaskStore.load(projectId,taskId);
+   assert.deepEqual(pauseCalls,['first','second'],'resume reuses the saved first call');
+   assert.equal(resumed.blueprintRequests,undefined);
+   assert.equal(resumed.completed.analysis?.artifact.resumed,true);
+   console.log('panel HTTP: stop settles one in-flight receipt, prevents another, and resumes exactly from cold storage');
+  }
   const response=await intake({action:'start',blueprintGeneration:{spokenReview:'three-layers-v4'}});
   assert(response.ok,await response.text());
   const started=await latestPanelProductionTask(projectId);

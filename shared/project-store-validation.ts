@@ -7,8 +7,8 @@ const SEMANTIC_EMBEDDING_DIMENSION = 512;
 const VALID_AGENT_ARTIFACT_ID = /^[a-zA-Z0-9_-]{1,20}$/;
 const VALID_SESSION_GENERATION = /^[a-zA-Z0-9_-]{1,80}$/;
 const VALID_UPLOAD_FINALIZE_HASH = /^[a-f0-9]{64}$/;
-const STRICT_PROJECT_SCOPED_KEY = /^(?:agent-runtime|agent-session-generation|external-proposal|offline-edit-session|project-edit-ownership|review):([a-zA-Z0-9_-]{1,160})$/;
-const STRICT_PROJECT_SCOPED_PREFIX = /^(?:agent-runtime|agent-artifact|agent-session-generation|agent-session-chat|agent-session-proposal|agent-session-runtime|agent-session-artifact|external-proposal|offline-edit-session|project-edit-ownership|review|upload-finalize):/;
+const STRICT_PROJECT_SCOPED_KEY = /^(?:agent-runtime|agent-session-generation|external-proposal|offline-edit-session|project-edit-ownership|clipmentor-blueprint-pause|review):([a-zA-Z0-9_-]{1,160})$/;
+const STRICT_PROJECT_SCOPED_PREFIX = /^(?:agent-runtime|agent-artifact|agent-session-generation|agent-session-chat|agent-session-proposal|agent-session-runtime|agent-session-artifact|external-proposal|offline-edit-session|project-edit-ownership|clipmentor-blueprint-pause|review|upload-finalize):/;
 const LEGACY_PROJECT_SCOPED_KEY = /^(?:project|chat|creative-mode|thumb|proposal|versions|jobs):(.+)$/;
 
 function sessionProjectId(key: string, namespace: string, trailingParts: number): string | undefined {

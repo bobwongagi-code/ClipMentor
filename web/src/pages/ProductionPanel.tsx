@@ -41,18 +41,25 @@ export type Task = {
   confirmedAt?: number; materialAttachment?: {assetId:string;label:string}; materialAttachmentUnavailable?:boolean
   canContinueAnalysis?: boolean; canContinueBlueprintReview?: boolean
   selectionReview?: SelectionReviewSummary
+  finalBlueprintReview?:boolean; canPauseBlueprint?:boolean; canResumeBlueprint?:boolean
+  blueprintPause?:'stopping'|'saved'
+  blueprintChoice?:BlueprintChoice
 }
 export type Audience = 'new_contact' | 'existing_partner'
 
 function SelectionReview({review,paused}:{review:SelectionReviewSummary;paused:boolean}) {
-  const passed=review.groups.filter(group=>group.passed).length
+  const passed=review.groups.filter(group=>group.passed)
+  const [copyResult,setCopyResult]=useState('')
+  const copy=async()=>{
+    const text=passed.map(group=>[`第 ${group.position} 组选题`,group.decision,group.takeaway].filter(Boolean).join('\n')).join('\n\n')
+    try{await navigator.clipboard.writeText(text);setCopyResult('已复制通过的选题。')}
+    catch{setCopyResult('未能复制，可以展开选题后选中文字复制。')}
+  }
   return <section className="cm-selection-review" aria-label="选题进度">
-    <p role="status">
-      {review.wholeFilmPassed?'整片主次已通过':'整片主次待核'} · {passed}/{review.groups.length} 组选题已通过
-    </p>
-    {review.wholeFilmIssue&&<p>{review.wholeFilmIssue}</p>}
+    {!paused&&<p role="status">{passed.length?'可以先看已通过的选题，其余还在完善。':'正在核对选题。'}</p>}
+    {paused&&review.wholeFilmIssue&&<p>{review.wholeFilmIssue}</p>}
     <ul>
-      {review.groups.map(({position,decision,takeaway,passed,issue,evidence})=><li key={position}>
+      {(paused?review.groups:passed).map(({position,decision,takeaway,passed,issue,evidence})=><li key={position}>
         <details open={!passed}>
           <summary><strong>第 {position} 组{decision&&<> · {decision}</>}</strong><span>{passed?'选题通过':'待处理'}</span></summary>
           {takeaway&&<p>{takeaway}</p>}
@@ -63,11 +70,44 @@ function SelectionReview({review,paused}:{review:SelectionReviewSummary;paused:b
         </details>
       </li>)}
     </ul>
-    <p className="cm-caption">{paused
-      ?'已通过的组选题可先查看。待处理项由维护人员核对，通过后再继续写讲解稿。'
-      :'这轮仍有选题无法确认时会暂停，你可以先查看已通过的部分。'}</p>
+    {paused&&<p>进度已保存。通过的选题可以先带走，完整蓝图还没准备好。</p>}
+    {paused&&passed.length>0&&<button className="cm-button secondary" type="button" onClick={()=>void copy()}>复制已通过的选题</button>}
+    {copyResult&&<p role="status">{copyResult}</p>}
   </section>
 }
+type BlueprintChoice = {
+  id:string;selected?:string;questions?:Array<{question:string;answers:string[]}>
+  options:Array<{id:string;label:string;changes:string[];answers?:string[]}>
+}
+
+function BlueprintDirectionReview({batch,pending,preview,onSelect}:{
+  batch:BlueprintChoice;pending:boolean;preview:(id:string)=>string;onSelect:(id:string)=>void
+}){
+  const [answers,setAnswers]=useState<Record<number,string>>({})
+  const matched=batch.questions&&batch.options.find(option=>option.answers?.every((answer,index)=>answers[index]===answer))
+  const options=batch.questions?(matched?[matched]:[]):batch.options.filter(option=>!batch.selected||option.id===batch.selected)
+  return <section className="cm-selection-review" aria-label="选择蓝图方向">
+    <h3>选择这支蓝图的讲法</h3>
+    {batch.questions?.map((item,index)=><fieldset key={item.question} disabled={pending}>
+      <legend>{item.question}</legend>
+      {item.answers.map(answer=><label key={answer}>
+        <input type="radio" name={batch.id+'-'+index} checked={answers[index]===answer}
+          onChange={()=>setAnswers(current=>({...current,[index]:answer}))} /> {answer}
+      </label>)}
+    </fieldset>)}
+    {options.map(option=><article key={option.id}>
+      <strong>{option.label}</strong>
+      <ul>{option.changes.map((change,index)=><li key={index}>{change}</li>)}</ul>
+      <div className="cm-task-actions">
+        <a className="cm-button secondary" href={preview(option.id)} target="_blank" rel="noopener">查看这版的口播和画面</a>
+        <button className="cm-button secondary" disabled={pending} onClick={()=>onSelect(option.id)}>
+          {batch.selected?'继续采用此版':batch.options.length===1?'采用简洁版，打开蓝图':'采用此版，打开蓝图'}
+        </button>
+      </div>
+    </article>)}
+  </section>
+}
+
 export const audienceTitleFor=(audience:Audience)=>audience==='new_contact'?'新建联达人版':'已合作达人版'
 const playbackTime=(seconds:number)=>`${Math.floor(seconds/60)}:${String(Math.floor(seconds%60)).padStart(2,'0')}`
 const openingMetricLabels={views:'播放量',units:'销量',revenue:'成交额'} as const
@@ -365,7 +405,7 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
   useEffect(()=>{
     if(pendingOpinion)opinionPrompt.current?.focus()
   },[pendingOpinion])
-  const hasOpinionDraft=opinionEntries?.some(entry=>entry.text.trim())===true
+  const hasOpinionDraft=!task?.finalBlueprintReview&&opinionEntries?.some(entry=>entry.text.trim())===true
   const filledGroups=groups.filter(group=>opinionEntries?.some(entry=>entry.unitId===group.id&&entry.text.trim()))
   const overallFilled=opinionEntries?.some(entry=>entry.unitId===null&&entry.text.trim())===true
   useEffect(()=>{
@@ -423,6 +463,7 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
   },[showPreview,task?.renderId,boardRevision,workspaceView,projectId])
 
   const writeOpinion=useCallback((unitId:string|null,text:string)=>{
+    if(task?.finalBlueprintReview)return
     setOpinionDraft(current=>{
       const entries=Array.isArray(current?.entries)?current.entries:[]
       return {key:boardKey,entries:[...entries.filter(entry=>entry.unitId!==unitId),{unitId,text}]}
@@ -430,7 +471,7 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
     setOpinionReview(undefined)
     setOpinionNotice(undefined)
     setError('')
-  },[boardKey,setOpinionDraft])
+  },[boardKey,setOpinionDraft,task?.finalBlueprintReview])
 
   useLayoutEffect(()=>{
     if(currentBoard&&editorGroup)boardFrame.current?.contentWindow?.postMessage({type:'clipmentor:show-editor-group',unitId:editorGroup.id},'*')
@@ -438,18 +479,18 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
   function syncGroupOpinions() {
     if(editorGroup)boardFrame.current?.contentWindow?.postMessage({type:'clipmentor:show-editor-group',unitId:editorGroup.id},'*')
     boardFrame.current?.contentWindow?.postMessage({type:'clipmentor:blueprint-viewport',height:window.innerHeight},'*')
-    boardFrame.current?.contentWindow?.postMessage({type:'clipmentor:blueprint-opinion-draft',entries:opinionEntries??[],editorGroups:editorGroups?.map(({id,locked})=>({id,locked}))??[],pending:pending||editorDirty},'*')
+    boardFrame.current?.contentWindow?.postMessage({type:'clipmentor:blueprint-opinion-draft',entries:opinionEntries??[],opinionsEnabled:!task?.finalBlueprintReview,editorGroups:editorGroups?.map(({id,locked})=>({id,locked}))??[],pending:pending||editorDirty},'*')
   }
 
   useEffect(()=>{
-    boardFrame.current?.contentWindow?.postMessage({type:'clipmentor:blueprint-opinion-draft',editorGroups:editorGroups?.map(({id,locked})=>({id,locked}))??[],pending:pending||editorDirty},'*')
-  },[currentBoard,pending,editorGroups,editorDirty])
+    boardFrame.current?.contentWindow?.postMessage({type:'clipmentor:blueprint-opinion-draft',editorGroups:editorGroups?.map(({id,locked})=>({id,locked}))??[],opinionsEnabled:!task?.finalBlueprintReview,pending:pending||editorDirty},'*')
+  },[currentBoard,pending,editorGroups,editorDirty,task?.finalBlueprintReview])
 
   useEffect(()=>{
-    if(externalOpinions)boardFrame.current?.contentWindow?.postMessage({
+    if(externalOpinions&&!task?.finalBlueprintReview)boardFrame.current?.contentWindow?.postMessage({
       type:'clipmentor:blueprint-opinion-draft',entries:externalOpinions.value?.entries??[],pending:!!actionController.current,
     },'*')
-  },[externalOpinions])
+  },[externalOpinions,task?.finalBlueprintReview])
 
   function resolvePlacement(move:boolean){
     if(!pendingOpinion?.placement)return
@@ -597,7 +638,7 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
     }
   }, [currentBoard, boardUrl, requestApi, groups, writeOpinion, editorGroups,task?.taskId,editorDirty,editorGroup?.id])
 
-  async function action(name: string, opinions?:BlueprintOpinion[], opinionConfirmation?:string, keepPreviewDraft=false,groupEdit?:GroupEdit) {
+  async function action(name: string, opinions?:BlueprintOpinion[], opinionConfirmation?:string, keepPreviewDraft=false,groupEdit?:GroupEdit,choice?:string) {
     if (actionController.current || awaitingAcceptance) return
     if(editorDirty&&!groupEdit)return
     if(name==='accept'&&!canAccept)return
@@ -610,8 +651,8 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
       const blocked=(name==='accept'&&!keepPreviewDraft&&!!latestFeedback?.text.trim())
         ||((name==='revise_preview'||name==='accept'&&keepPreviewDraft)&&!sameDraft(latestFeedback,feedbackDraft))
         ||(name==='revise_blueprint'&&!sameDraft(latestOpinions,opinionDraft))
-        ||(groupEdit&&groupEdit.operation!=='unlock'&&latestOpinions?.entries.some(entry=>entry.text.trim()))
-        ||(approveBlueprint&&latestOpinions?.entries.some(entry=>entry.text.trim()))
+        ||(groupEdit&&!task?.finalBlueprintReview&&groupEdit.operation!=='unlock'&&latestOpinions?.entries.some(entry=>entry.text.trim()))
+        ||(approveBlueprint&&!task?.finalBlueprintReview&&latestOpinions?.entries.some(entry=>entry.text.trim()))
       if(blocked){
         setOpinionReview(undefined)
         setError('草稿在另一页更新了，请核对后再操作。')
@@ -636,7 +677,8 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
           ...(name==='edit_blueprint_group'?{taskId:task?.taskId,sequence:task?.sequence,...groupEdit}:{}),
           ...(name==='start'&&metricsIdentity?{confirmOpeningMetrics:metricsIdentity}:{}),
           ...(name==='start'?{expectedCreatorReference}:{}),
-          ...(['continue_blueprint_review','continue_analysis'].includes(name)?{taskId:task?.taskId,sequence:task?.sequence}:{}),
+          ...(['continue_blueprint_review','continue_analysis','pause_blueprint','resume_blueprint','choose_blueprint'].includes(name)?{taskId:task?.taskId,sequence:task?.sequence}:{}),
+          ...(name==='choose_blueprint'?{requestId:task?.blueprintChoice?.id,choice}:{}),
           ...(name==='accept'?{previewWatched,languageConfirmed,visualCriteriaDigest:visual?.digest}:{}),
           ...(['approve_blueprint','produce_versions'].includes(name)?{blueprintReview:{scope:'whole_blueprint'}}:{}),
           ...(name==='revise_preview'?{text:feedback,feedbackTarget}:{}),
@@ -930,7 +972,7 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
           {task?.inheritedBlueprint&&<ConfirmationUse confirmation={task.inheritedBlueprint}/>}
           <div className="cm-blueprint-legend"><span>蓝条 原片</span><span>金条 讲解</span></div>
         </header>
-        <nav className="cm-blueprint-opinion-nav" aria-label="蓝图意见">
+        {!task.finalBlueprintReview&&<nav className="cm-blueprint-opinion-nav" aria-label="蓝图意见">
           <span>已填意见：{filledGroups.length===0&&!overallFilled&&'无'}</span>
           {filledGroups.map(group=><button key={group.id} type="button" onClick={()=>{
             const frame=boardFrame.current
@@ -939,9 +981,9 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
           }}>{group.label}</button>)}
           {overallFilled&&<a className="cm-opinion-filled" href={`#${overallOpinionId}-section`} onClick={()=>{if(overallDetails.current)overallDetails.current.open=true}}>整体</a>}
           <a className="cm-opinion-write" href={`#${overallOpinionId}-section`} onClick={()=>{if(overallDetails.current)overallDetails.current.open=true}}>填写整体意见</a>
-        </nav>
+        </nav>}
         {opinionsInMemory&&hasOpinionDraft&&<p role="status">本机未能保存草稿，刷新前请提交或复制。</p>}
-        {pendingOpinion&&<div className="cm-opinion-prompt" ref={opinionPrompt} tabIndex={-1}>
+        {!task.finalBlueprintReview&&pendingOpinion&&<div className="cm-opinion-prompt" ref={opinionPrompt} tabIndex={-1}>
           {pendingOpinion.placement&&<div role="status" className="cm-opinion-action">
             <span>{pendingOpinion.placement.multiple?'这条意见提到多个位置，可分别填写。':`要把这条意见移到${pendingOpinion.placement.label}吗？`}</span>
             {!pendingOpinion.placement.multiple&&<button type="button" className="cm-button secondary" disabled={pending} onClick={()=>resolvePlacement(true)}>移动</button>}
@@ -969,7 +1011,7 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
           error={error||(actionIssue?.key===actionKey?displayReviewCopy(actionIssue.issue.message):'')}
           onClose={()=>setSelectedEditor(undefined)} onDirtyChange={setEditorDirty}
           onEdit={change=>void action('edit_blueprint_group',undefined,undefined,false,change)}
-          onPictureOpinion={()=>{
+          onPictureOpinion={task.finalBlueprintReview?undefined:()=>{
             setSelectedEditor(undefined)
             boardFrame.current?.contentWindow?.postMessage({type:'clipmentor:open-blueprint-opinion',unitId:editorGroup.id},'*')
           }}
@@ -987,7 +1029,7 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
           }}/>}
         </div>
         {task.productionDifferences&&<ProductionChanges differences={task.productionDifferences} />}
-        {boardRevision&&<form id={blueprintFormId} className="cm-feedback" onSubmit={submitBlueprintOpinions}>
+        {boardRevision&&!task.finalBlueprintReview&&<form id={blueprintFormId} className="cm-feedback" onSubmit={submitBlueprintOpinions}>
           {task.hasBlueprintFeedback&&!task.blueprintOpinionDifferences&&!task.blueprintMessage&&<p role="status">上次修改意见已保存。</p>}
           {task.blueprintOpinionDifferences && <BlueprintOpinionChanges differences={task.blueprintOpinionDifferences} />}
           <details className="cm-overall-opinion" id={`${overallOpinionId}-section`} ref={overallDetails}><summary>整体意见</summary>
@@ -1004,11 +1046,12 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
             :!canConfirm?displayReviewCopy(stopMessage??'蓝图还在核对，核对完才能开始制作。')
             :hasOpinionDraft?`已填 ${filledGroups.length+Number(overallFilled)} 处意见`:'意见可不填'}</p>
           <div className="cm-task-actions">
-          <button type="submit" form={blueprintFormId} className="cm-button secondary"
-            disabled={pending||editorDirty||!!pendingOpinion||!hasOpinionDraft||!currentBoard||task.canSubmitBlueprintOpinions===false}>提交意见</button>
-            {!canConfirm&&task.canContinueBlueprintReview
+          {!task.finalBlueprintReview&&<button type="submit" form={blueprintFormId} className="cm-button secondary"
+            disabled={pending||editorDirty||!!pendingOpinion||!hasOpinionDraft||!currentBoard||task.canSubmitBlueprintOpinions===false}>提交意见</button>}
+            {task.canResumeBlueprint?<button className="cm-button" disabled={pending||slotsFull} onClick={()=>void action('resume_blueprint')}>从已保存的位置继续</button>
+              :!canConfirm&&task.canContinueBlueprintReview
               ?<button className="cm-button" disabled={pending||slotsFull} onClick={()=>void action('continue_blueprint_review')}>继续核对蓝图</button>
-              :<button className="cm-button" disabled={pending || editorDirty || !!pendingOpinion || hasOpinionDraft || currentBoard?.revision !== boardRevision || !canConfirm || slotsFull} onClick={() => void action(task.canConfirmBlueprint?'produce_versions':'approve_blueprint')}>确认蓝图，开始制作</button>}
+              :<button className="cm-button" disabled={pending || editorDirty || (!!pendingOpinion&&!task.finalBlueprintReview) || hasOpinionDraft || currentBoard?.revision !== boardRevision || !canConfirm || slotsFull} onClick={() => void action(task.canConfirmBlueprint?'produce_versions':'approve_blueprint')}>确认蓝图，开始制作</button>}
           </div>
         </div>
       </section>}
@@ -1208,10 +1251,20 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
     </> : <>
       <section className="cm-panel cm-production-progress" aria-label={outputAudience?audienceTitle:'制作进度'}>
         <div className="cm-output-heading"><h2>{selectionReview?'选题复核':unifiedBlueprint?'蓝图进度':outputAudience?audienceTitle:productionPageTitle(task)}</h2>
-          <span role="status">{stopMessage || (task.status==='cancelled'?'制作已取消':task.status==='waiting'?'等另一版剪完':productionActivity(task))}</span>
+          <span role="status">{task.blueprintPause==='stopping'?'正在停止，会保留已保存的内容':task.blueprintPause==='saved'?'本轮已停止，进度已保存':stopMessage || (task.status==='cancelled'?'制作已取消':task.status==='waiting'?'等另一版剪完':productionActivity(task))}</span>
         </div>
-        {selectionReview?<SelectionReview review={selectionReview} paused={task.status==='blocked'} />:<div className="cm-production-track" aria-label="制作阶段">
+        {selectionReview?<SelectionReview review={selectionReview} paused={!task.active&&(task.status==='blocked'||task.blueprintPause==='saved')} />:<div className="cm-production-track" aria-label="制作阶段">
           {productionProgress(task,sharedTask).map(({label,state})=><ProgressNode key={label} label={label} state={state} />)}
+        </div>}
+        {task.blueprintChoice&&<BlueprintDirectionReview key={task.blueprintChoice.id} batch={task.blueprintChoice} pending={pending}
+          preview={id=>assetUrl('panel_board','revision',id)+'&'+new URLSearchParams({boardIdentity:task.blueprintChoice!.id})}
+          onSelect={id=>void action('choose_blueprint',undefined,undefined,false,undefined,id)} />}
+        {task.canPauseBlueprint&&<div className="cm-footer cm-action-bar">
+          <p>停止继续生成，保留已保存的选题和稿件。</p>
+          <button className="cm-button secondary" disabled={pending} onClick={()=>void action('pause_blueprint')}>停止本轮</button>
+        </div>}
+        {task.canResumeBlueprint&&<div className="cm-footer cm-action-bar">
+          <button className="cm-button" disabled={pending||slotsFull} onClick={()=>void action('resume_blueprint')}>从已保存的位置继续</button>
         </div>}
         {task.canContinueAnalysis&&<div className="cm-footer cm-action-bar"><button className="cm-button" disabled={pending||slotsFull} onClick={()=>void action('continue_analysis')}>{slotsFull?'等待空位':'继续分析'}</button></div>}
         {task.canContinueBlueprintReview&&<div className="cm-footer cm-action-bar"><button className="cm-button" disabled={pending||slotsFull} onClick={()=>void action('continue_blueprint_review')}>{slotsFull?'等待空位':'继续检查蓝图'}</button></div>}

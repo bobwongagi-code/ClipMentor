@@ -16,7 +16,7 @@ export type GroupEdit =
 
 export type LineAudition = {blob:Blob;windowSeconds?:number}
 function SavedLineAudio({load,canAdjust,onEditLine,onPictureOpinion}:{
-  load:(signal:AbortSignal)=>Promise<LineAudition>;canAdjust:boolean;onEditLine:()=>void;onPictureOpinion:()=>void
+  load:(signal:AbortSignal)=>Promise<LineAudition>;canAdjust:boolean;onEditLine:()=>void;onPictureOpinion?:()=>void
 }) {
   const current=useRef<AbortController>()
   const [audio,setAudio]=useState<{url:string;windowSeconds?:number}>()
@@ -51,7 +51,7 @@ function SavedLineAudio({load,canAdjust,onEditLine,onPictureOpinion}:{
     {measured!==undefined&&audio&&<p role="status">本次试读 {measured.toFixed(2)} 秒{severe&&`，已排画面 ${audio.windowSeconds!.toFixed(2)} 秒，需核对画面安排`}。</p>}
     {severe&&canAdjust&&<div>
       <button type="button" className="cm-button secondary" onClick={onEditLine}>调整这句口播</button>
-      <button type="button" className="cm-button secondary" onClick={onPictureOpinion}>提画面调整意见</button></div>}
+      {onPictureOpinion&&<button type="button" className="cm-button secondary" onClick={onPictureOpinion}>提画面调整意见</button>}</div>}
     {failed&&<span role="status">这句暂时无法试听，请稍后再试。</span>}
   </div>
 }
@@ -59,7 +59,7 @@ function SavedLineAudio({load,canAdjust,onEditLine,onPictureOpinion}:{
 export function BlueprintGroupEditor({group,label,pending,canLock,otherGroupPending,hasFeedback,onEdit,onClose,onDirtyChange,loadAudio,onPictureOpinion,error}:{
   group:EditorGroup;label:string;pending:boolean;canLock:boolean;otherGroupPending:boolean;hasFeedback:boolean;error:string
   onEdit:(edit:GroupEdit)=>void;onClose:()=>void;onDirtyChange:(dirty:boolean)=>void
-  loadAudio:(lineId:string,signal:AbortSignal)=>Promise<LineAudition>;onPictureOpinion:()=>void
+  loadAudio:(lineId:string,signal:AbortSignal)=>Promise<LineAudition>;onPictureOpinion?:()=>void
 }){
   const panel=useRef<HTMLElement>(null)
   const heading=useId()

@@ -105,7 +105,8 @@ export const embeddedOpinionsScript=`<script>{
   if(event.source!==parent||event.origin!==origin)return;
   if(event.data?.type==='clipmentor:show-editor-group'){
    const field=fields.find(field=>field.dataset.blueprintOpinion===event.data.unitId);
-   const card=field?.closest('section.group');
+   const editor=groupEditors.find(button=>button.dataset.editBlueprintGroup===event.data.unitId);
+   const card=(editor??field)?.closest('section.group');
    if(card)parent.postMessage({type:'clipmentor:editor-group-position',unitId:event.data.unitId,top:card.offsetTop},origin);
    return;
   }
@@ -127,6 +128,7 @@ export const embeddedOpinionsScript=`<script>{
   }
   const drafts=Array.isArray(event.data.entries)?new Map(event.data.entries.map(entry=>[entry.unitId,entry.text])):null;
   for(const field of fields){
+   if(typeof event.data.opinionsEnabled==='boolean')field.closest('details').hidden=!event.data.opinionsEnabled;
    if(drafts){
     const value=drafts.get(field.dataset.blueprintOpinion)??'';
     if(field.value!==value){field.value=value;if(value)field.closest('details').open=true;}

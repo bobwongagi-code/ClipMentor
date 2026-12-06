@@ -4,10 +4,11 @@ import type {BlueprintReviewRecord} from './production-panel-review';
 import {compactProductionTaskHistory,newestProductionCheckpoints,orderedProductionCheckpointRecords,decodePublishedProductionCheckpoint,loadPublishedProductionCheckpoint} from './production-task-history';
 import {blueprintFindingKeys,blueprintFindings,pictureRepairCoverage,pictureRepairFindings,blueprintRepairStopped,repeatedPictureRepair,productionDecisionEvent,productionEffectDecision,productionRecoveryProgress,type ProductionDecisionDetails} from './production-decisions';
 import {loadedProductionGeneration,usesThreeTeachingLayers,type ProductionGeneration} from './production-generation';
+import type {BlueprintDirectionRequest} from './production-blueprint-choices';
 import type {ProjectDoc} from '../../src/editor/types';
 import type {AnalysisEvidence} from '../../src/clipmentor/analysis';
 import type {ProjectStoreRequest} from '../../shared/project-store-transport';
-import {getStoredEntry,isStoredProjectDeleted} from '../plugins/project-store';
+import {getStoredEntry,isStoredProjectDeleted,withSerializedProjectStore} from '../plugins/project-store';
 import {runProjectMigrations} from '../../src/persist/migrations';
 import {revisionOf} from '../../src/agent/external-edit-session';
 import {digestValue} from '../agent-runs/store-values';
@@ -118,6 +119,8 @@ export interface ProductionTask {
   {operationId:string;localEvidence?:never}|{operationId?:never;localEvidence:Array<{segmentId:string;evidence:AnalysisEvidence}>});
  blueprintApproval?:{sourceProjectId:string;sourceTaskId:string;sourceRevision:string;digest:string;requirementsDigest:string;requirements?:HandoffPolicy;teachingBrief?:FrozenTeachingBrief;confirmedTeachingDigest?:string;openingPictureAdjustment?:{before:string;after:string};confirmedAt:number};
  blueprintReview?:BlueprintReviewRecord;
+ blueprintRequests?:{direction?:BlueprintDirectionRequest;final?:{offeredAt:number}};
+ operatorPauseAcknowledged?:string;
  finalAcceptance?:{renderId:string;watched:true;malayReviewed:true;confirmedAt:number};
  version:1;taskId:string;projectId:string;input:ProductionInput;stage:ProductionStage;
  status:'queued'|'running'|'blocked'|'awaiting_blueprint'|'awaiting_review'|'completed'|'cancelled';
@@ -148,6 +151,32 @@ export interface TaskStore {save(task:ProductionTask,entryPreconditions?:EntryPr
 
 export function isPanelBlueprintDraft(task:ProductionTask){
  return !!(task.input.humanBlueprintReview&&task.input.panelDelivery&&!task.input.panelDelivery.audience&&!task.blueprintApproval);
+}
+
+export const operatorBlueprintPause='production_operator_paused';
+const pauseKey=(projectId:string)=>'clipmentor-blueprint-pause:'+projectId;
+function pauseMarker(task:ProductionTask,value:unknown){
+ const marker=value as {taskId?:unknown;id?:unknown;requirements?:unknown}|undefined;
+ if(marker?.taskId===task.taskId&&typeof marker.id==='string'&&typeof marker.requirements==='string'
+  &&marker.id!==task.operatorPauseAcknowledged)return {id:marker.id,requirements:marker.requirements};
+}
+export async function pendingBlueprintPause(task:ProductionTask){
+ if(!isPanelBlueprintDraft(task)||task.productionChildren?.length||!['analysis','blueprint','copy_review'].includes(task.stage))return;
+ return pauseMarker(task,(await getStoredEntry(pauseKey(task.projectId))).value);
+}
+export async function requestBlueprintPause(task:ProductionTask,requirements:string){
+ if(!isPanelBlueprintDraft(task)||task.productionChildren?.length||!['analysis','blueprint','copy_review'].includes(task.stage)
+  ||!['queued','running'].includes(task.status))throw Error('当前没有正在生成的蓝图。');
+ const key=pauseKey(task.projectId);
+ await withSerializedProjectStore(async store=>{
+  const value=(await store.readEntry(key)).value;
+  if(!pauseMarker(task,value))await store.writeEntry(key,{taskId:task.taskId,id:randomUUID(),requirements});
+ });
+}
+
+export function publishFinalBlueprintRequest(task:ProductionTask,now:number){
+ if(!isPanelBlueprintDraft(task)||task.blueprintRequests?.final||task.blueprintRequests?.direction&&!task.blueprintRequests.direction.adopted)return;
+ task.blueprintRequests={...task.blueprintRequests,final:{offeredAt:now}};
 }
 
 export function panelBlueprintRequirementsDigest(policy:HandoffPolicy|null|undefined){
@@ -683,6 +712,9 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
  const deadline=productionDeadline(task);
  const timer=setTimeout(()=>abort.abort(new Error('Production deadline exceeded')),Math.max(0,deadline-now()));
  const check=()=>{abort.signal.throwIfAborted();if(now()>=deadline)throw new Error('Production deadline exceeded');};
+ const checkPause=async()=>{
+  if(store===productionTaskStore&&await pendingBlueprintPause(task))throw Error(operatorBlueprintPause);
+ };
  // Older tasks may already have split counters while still keeping review-kind
  // preview effects. Normalize the effect kind even after the counter migration.
  const legacyPreview=Object.entries(task.effects).filter(([id,e])=>id.startsWith('self_check:')&&e.kind==='review');
@@ -720,7 +752,7 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
   task.teachingAnalysisPublication=structuredClone(publication);await publishStage();
  },
  hasEffect:(kind,name)=>task.effects[effectKey(name)]?.kind===budgetKind(kind),async effect<T>(kind:EffectKind,name:string,work:(operationId:string)=>Promise<T>,recover?:(operationId:string)=>Promise<T>,submission?:unknown){
-  check();await published();check();const id=effectKey(name);
+  check();await checkPause();await published();check();const id=effectKey(name);
   const old=task.effects[id];
   if(old&&old.kind!==budgetKind(kind))throw Error('production_effect_kind_mismatch');
   if(activeEffects.has(id))throw Error('production_effect_in_progress');
@@ -755,8 +787,15 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
    ...(submission!==undefined?{submission:structuredClone(submission)}:{})};
   task.effects[id]=effect;task.attempts[counter]=(task.attempts[counter]??0)+1;await save();
   await recordProductionDecision(task,{scope:'effect',...decision,effectKey:id,operationId:effect.operationId});
+  check();await published();check();
+  if(store===productionTaskStore&&await pendingBlueprintPause(task)){
+   if(old)task.effects[id]=old;else delete task.effects[id];
+   task.attempts[counter]--;
+   await save();
+   throw Error(operatorBlueprintPause);
+  }
   let result:T;
-  try{check();await published();check();result=await work(effect.operationId);check();}
+  try{result=await work(effect.operationId);check();}
   catch(error){task.effects[id]={...effect,status:'failed',error:String(error).slice(0,1200)};await save();throw error;}
   return await settle(effect,result);
   }finally{activeEffects.delete(id);}
@@ -779,6 +818,7 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
   safeCheckpoint=structuredClone(current);
  };
  try{
+  await checkPause();
   if(task.stage==='export'||task.stage==='self_check'){check();await notifySavedExport();}
   check();
   if(task.input.panelDelivery?.blueprintQuality==='v1'){
@@ -796,10 +836,14 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
   }
   task.status='running';delete task.error;await save();
   for(let index=PRODUCTION_STAGES.indexOf(task.stage);index<PRODUCTION_STAGES.length;){
-   check();await published();check();task.stage=PRODUCTION_STAGES[index]!;
+   check();await checkPause();await published();check();task.stage=PRODUCTION_STAGES[index]!;
    if(task.completed[task.stage]){index++;continue;}
    const result=await worker(task,ctx);check();await published();check();
    if(typeof result.artifact?.revision==='string')task.projectRevision=result.artifact.revision;
+   if((result.pause||result.repair)&&store===productionTaskStore&&await pendingBlueprintPause(task)){
+    task.repairContext=productionRepairContext(task.repairContext,result.artifact);
+    throw Error(operatorBlueprintPause);
+   }
    if(result.pause){task.repairContext=productionRepairContext(task.repairContext,result.artifact);throw new Error(result.pause);}
    if(result.repair){
     const issue=result.artifact.blueprint_structure_issue;
@@ -971,7 +1015,8 @@ export async function runProductionWithRecovery(task:ProductionTask,worker:Stage
    }
   }
   await advance();
-  while(!task.editorDecisions?.staged?.reviewSubmitted&&task.status==='blocked'&&!task.input.budget.firstPassOnly&&!blueprintRepairStopped(task)){
+  while(!task.editorDecisions?.staged?.reviewSubmitted&&task.status==='blocked'&&!(store===productionTaskStore&&await pendingBlueprintPause(task))
+   &&!task.input.budget.firstPassOnly&&!blueprintRepairStopped(task)){
    const from={stage:task.stage,repairs:task.repairs};
    const stop=(reason:'cancelled_or_expired'|'checkpoint_unpersisted'|'no_verified_progress')=>recordProductionDecision(task,{scope:'recovery',action:'stop',reason,fromStage:from.stage,fromEpoch:from.repairs});
    if(controller.signal.aborted||Date.now()>=productionDeadline(task)){await stop('cancelled_or_expired');return advance();}

@@ -142,7 +142,7 @@ export function humanBoardQuestions(board:ReviewBoardPlan){
  return byUnit;
 }
 export function maintenanceReviewBoardPage(board:ReviewBoardPlan,data:Data,lint:Lint,_materials:ProjectDoc[]=[],references:VisualReferenceFrame[]=[],embedded=false,teachingExcerptUnit?:string,narrationDecisions:readonly PublishedNarrationDecision[]=[],generation?:Pick<import('./blueprint-review-board').BoardInput,
- 'qualityRules'|'independentReview'|'teachingGoals'|'publicEndingSpeech'|'groupReview'>){
+ 'qualityRules'|'independentReview'|'teachingGoals'|'publicEndingSpeech'|'groupReview'|'readOnly'>){
  const body=board.rows.filter(r=>r.stage==='original'||r.stage==='explanation'),unitIds=[...new Set(body.map(r=>r.unit_id))],questions=humanBoardQuestions(board);
  const productName=text(obj(data.analysis.product).name).trim();
  const title=embedded||!productName||/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu.test(productName)?'剪辑蓝图':productName;

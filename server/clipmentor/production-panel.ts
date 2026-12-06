@@ -1,3 +1,4 @@
+import {adoptBlueprintDirection,readBlueprintDirectionBoard,visibleBlueprintDirections} from './production-blueprint-choices';
 import {editorGroupFingerprint,blueprintEditorLines,editedGroupAwaitingReview,editorWriteUnpublished,retainedEditorDisposition,replaceEditorLine,assertEditorLocks} from './production-editor-groups';
 import {createTeachingRepairScope,type TeachingRepairScope} from './production-teaching-repair-scope';
 import {candidateTeachingReview,currentGroupReviewDisposition,groupProductionHold,usesGroupReviewDisposition} from './blueprint-review-board-disposition';
@@ -64,6 +65,7 @@ import {
   acceptsDraftBlueprintFeedback, queueDraftBlueprintFeedback,
   isPanelBlueprintDraft, panelAuthorCheckMatches,panelAuthorCheckPending,panelAuthorNeedsHumanReview,panelBlueprintRequirementsDigest,
   latestPanelProductionTask,productionReviewRequirements,productionTeachingBrief,saveProductionControl,sharedPreviewDeliveryHeld,
+  operatorBlueprintPause,pendingBlueprintPause,publishFinalBlueprintRequest,requestBlueprintPause,
   type ProductionTask,
 } from './production-task';
 
@@ -496,8 +498,21 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
         }finally{await handle.close();}
         return;
       }
+      if(view==='panel_board'&&task?.blueprintRequests?.direction&&!task.blueprintRequests.direction.adopted
+        &&query.get('boardIdentity')===task.blueprintRequests.direction.id){
+        const saved=await snapshot();
+        const bytes=await readBlueprintDirectionBoard(task,saved,panelBlueprintRequirementsDigest(policy),
+          query.get('boardIdentity')!,query.get('revision')??'');
+        const current=await currentPanelTask(projectId);
+        if(current?.sequence!==task.sequence||(await snapshot()).revision!==saved.revision
+          ||(await readRequirements())?.digest!==policy?.digest)throw new PanelReviewIssue('binding',reviewMessages.refreshBoard);
+        res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
+          'Content-Security-Policy':"default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"});
+        res.end(bytes);return;
+      }
       if (view === 'panel_board' || view === 'panel_line_audio') {
-        if (!task || active(task.taskId,projectId)||!['awaiting_blueprint','blocked'].includes(task.status)
+        if (!task || task.blueprintRequests?.direction&&!task.blueprintRequests.direction.adopted
+          ||active(task.taskId,projectId)||!['awaiting_blueprint','blocked'].includes(task.status)
           ||!['blueprint','copy_review'].includes(task.stage)) throw new Error('审片板尚未就绪');
         const revision = query.get('revision');
         const saved=await snapshot();
@@ -516,7 +531,8 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
           const currentTask=manifestTask?await productionTaskStore.load(projectId,task.taskId):await currentPanelTask(projectId);
           const currentPolicy=await readRequirements();
           const current=await snapshot();
-          if(current.revision!==revision||!currentTask||currentTask.taskId!==task.taskId||active(currentTask.taskId,projectId)
+          if(current.revision!==revision||!currentTask||currentTask.taskId!==task.taskId
+            ||currentTask.blueprintRequests?.direction&&!currentTask.blueprintRequests.direction.adopted||active(currentTask.taskId,projectId)
             ||!['awaiting_blueprint','blocked'].includes(currentTask.status)||!['blueprint','copy_review'].includes(currentTask.stage))
             throw Error('审片板已变化，请刷新');
           const currentAccess=await draftAccess(currentTask,current,currentPolicy);
@@ -704,11 +720,15 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
         ?await readPanelOpeningMetrics(projectId,intakeSnapshot.revision,intakeMaterials):undefined;
       const running = !!task && active(task.taskId,projectId);
       const queued=!!task&&!running&&deferred(task.taskId);
+      const operatorPause=task&&await pendingBlueprintPause(task);
       const waiting=!!task?.sharedProduction&&!task.sharedProduction.prepared&&task.status==='queued';
       const stopped = task && !running && !waiting && !queued && ['blocked','running','queued'].includes(task.status);
       const analysisSnapshot=task?.status==='blocked'&&!running&&task.teachingAnalysisPublication
         ?await loadOfflineStoredProject(projectId):undefined;
-      const canContinueAnalysis=!!task&&!running&&task.status==='blocked'&&(task.teachingAnalysisPublication
+      const choicePending=task?.blueprintRequests?.direction&&!task.blueprintRequests.direction.adopted;
+      const choicesSnapshot=choicePending&&!running&&!queued&&!operatorPause?await loadOfflineStoredProject(projectId):null;
+      const blueprintChoice=task&&choicesSnapshot?await visibleBlueprintDirections(task,choicesSnapshot,panelBlueprintRequirementsDigest(policy)):undefined;
+      const canContinueAnalysis=!!task&&!operatorPause&&!choicePending&&!running&&task.status==='blocked'&&(task.teachingAnalysisPublication
         ?!!analysisSnapshot&&canContinueTeachingAnalysis(task,analysisSnapshot,policy)
           &&await readableAnalysisSource(task,analysisSnapshot.doc)
         :canResumeUndispatchedAnalysis(task)||canResumeSavedAnalysis(task)||failedInitialBreakdownWrite(task));
@@ -720,7 +740,7 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
       const draftRevision=draft?.doc.clipMentorAnalysis?.blueprint.length?draft.revision:undefined;
       const access=task&&draft&&draftRevision?await draftAccess(task,draft,policy):undefined;
       const uncheckedDraft=!!draftRevision&&!access;
-      const blueprintRevision=uncheckedDraft?undefined:draftRevision;
+      const blueprintRevision=uncheckedDraft||choicePending?undefined:draftRevision;
       const checked=task?.completed.copy_review?.artifact;
       const teachingBrief=blueprintRevision?productionTeachingBrief(task,policy,draft?.doc):undefined;
       const teachingDigest=teachingBrief?await handoffDigest(teachingBrief):undefined;
@@ -745,7 +765,7 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
             &&boards.get(projectId)?.unreadableGroups.has(group.id))};
       }):undefined;
       let endings:ReturnType<typeof blueprintReviewEndings>=[];
-      let reviewIssue=task?.status==='blocked'?panelReviewIssue(task.error):undefined;
+      let reviewIssue=!running&&!queued&&task?.status==='blocked'?panelReviewIssue(task.error):undefined;
       if(dualBlueprint&&draft&&blueprintRevision){
         try{endings=blueprintReviewEndings(draft.doc);}catch{
           reviewIssue={kind:'binding',message:reviewMessages.endingMissing};
@@ -767,11 +787,32 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
           :currentBoard?.unreadableGroups.size
           ?blueprintNotices.groupPicturesUnavailable:groupProductionHold(editorGroups??[])
         :undefined;
-      const canConfirmBlueprint=!productionHold&&!pendingEdit&&!!blueprintRevision&&endings.length===2&&previewReviewAvailable&&task?.status==='awaiting_blueprint'&&task.stage==='copy_review'
+      const canConfirmBlueprint=!operatorPause&&!productionHold&&!pendingEdit&&!!blueprintRevision&&endings.length===2&&previewReviewAvailable&&task?.status==='awaiting_blueprint'&&task.stage==='copy_review'
         &&blueprintRevision===task.projectRevision&&!!task.input.panelDelivery&&!task.input.panelDelivery.audience
         &&!task.blueprintApproval&&!task.repairContext?.pending_blueprint_feedback&&!running
         &&panelBlueprintProductionAvailable(task,blueprintRevision,panelBlueprintRequirementsDigest(policy))
         &&!needsHuman&&!needsSourceRequirementsMaintenance(task);
+      if(canConfirmBlueprint&&task&&draft&&!task.blueprintRequests?.final){
+        const next=structuredClone(task);
+        publishFinalBlueprintRequest(next,Date.now());
+        if(next.blueprintRequests?.final){
+          const policyKey=handoffKey(projectId),policyEntry=await getStoredEntry(policyKey);
+          if((policyEntry.found&&digestValue(policyEntry.value)!==digestValue(policy))
+            ||panelBlueprintRequirementsDigest(await readRequirements())!==panelBlueprintRequirementsDigest(policy))
+            throw new PanelReviewIssue('binding',reviewMessages.refreshBoard);
+          try{
+            await saveProductionControl(task,next,productionTaskStore,[{key:policyKey,digest:policyEntry.found?digestValue(policyEntry.value):null}],draft.doc,task.sequence);
+            Object.assign(task,next);
+          }catch(error){
+            const current=await productionTaskStore.load(projectId,task.taskId);
+            const same=structuredClone(current);
+            same.blueprintRequests=next.blueprintRequests;
+            if(current.blueprintRequests?.final&&digestValue({...same,sequence:next.sequence,updatedAt:next.updatedAt})
+              ===digestValue(next))Object.assign(task,current);
+            else throw error;
+          }
+        }
+      }
       const atLimit=!!task&&(
         /^(?:Error: )?(?:Production deadline exceeded|(?:model|review|observation|tts|render|preview_review) budget exhausted)$/.test(task.error??'')
         ||task.error?.startsWith('Error: 已用完自动返修额度')
@@ -782,7 +823,7 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
         ? /^(?:Error: )?(?:Original video asset missing|Original upload unavailable|Original source changed)$/.test(task?.error??'')?'materials'
           :atLimit?'limit':'maintenance'
         :undefined;
-      const blueprintMessage=subject?.notice??productionHold??(!blueprintRevision||canConfirmBlueprint||!dualBlueprint&&canApproveBlueprint?undefined
+      const blueprintMessage=operatorPause?blueprintNotices.paused:subject?.notice??productionHold??(!blueprintRevision||canConfirmBlueprint||!dualBlueprint&&canApproveBlueprint?undefined
         :task?.repairContext?.pending_blueprint_feedback?(running||queued?blueprintNotices.saved:blueprintNotices.paused)
         :atLimit?blueprintNotices.checkStopped
         :needsHuman?reviewMessages.commission
@@ -860,9 +901,18 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
         status: outputUnavailable||!running&&!queued&&uncheckedDraft?'blocked':queued?'queued':waiting?'waiting':running && task.status === 'blocked' ? 'running' : stopped ? 'blocked' : task.status,
         stage: task.stage, revision: task.projectRevision, sequence: task.sequence,
         active: running,stopReason:outputUnavailable?'service':stopReason,feedbackUsed: task.feedbackUsed,
+        ...(task.blueprintRequests?.final?{finalBlueprintReview:true}:{}),
+        ...(isPanelBlueprintDraft(task)&&!task.productionChildren?.length&&['analysis','blueprint','copy_review'].includes(task.stage)
+          &&(running||queued)&&!operatorPause?{canPauseBlueprint:true}:{}),
+        ...(operatorPause?{blueprintPause:running||queued?'stopping':'saved',
+          canResumeBlueprint:!running&&!queued&&['blocked','awaiting_blueprint'].includes(task.status)
+           &&(task.status==='awaiting_blueprint'||task.error===`Error: ${operatorBlueprintPause}`)
+           &&operatorPause.requirements===panelBlueprintRequirementsDigest(policy)&&Date.now()<productionWorkDeadline(task)}:{}),
         ...(canContinueAnalysis?{canContinueAnalysis:true}:{}),
-        ...(selectionReview?{selectionReview}:{}),
-        ...(!running&&canResumeFirstGlanceReview(task)?{canContinueBlueprintReview:true}:{}),
+        ...(selectionReview?{selectionReview:running||queued?{wholeFilmPassed:selectionReview.wholeFilmPassed,
+          groups:selectionReview.groups.map(group=>group.passed?group:{position:group.position,passed:false,decision:'',takeaway:''})}:selectionReview}:{}),
+        ...(blueprintChoice?{blueprintChoice}:{}),
+        ...(!operatorPause&&!choicePending&&!running&&canResumeFirstGlanceReview(task)?{canContinueBlueprintReview:true}:{}),
         hasBlueprintFeedback:!!task.blueprintFeedback,
         ...(dualBlueprint&&draft&&delivery?.creatorReference
           &&draft.doc.clipMentorAnalysis?.source.sourceContentHash===delivery.creatorReference.originalSha256
@@ -873,7 +923,7 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
           ?{productionDifferences:task.completed.copy_review.artifact.productionDifferences}:{}),
         ...(task.blueprintApproval?{blueprintConfirmed:true}:{}),
         ...(blueprintRevision?{blueprintRevision,boardIdentity:subject?.identity,boardPresentation:draft&&boardPresentation(draft.doc),canApproveBlueprint,reviewGroups:groups,...(editorGroups?{editorGroups:editorGroups.map(({level:_level,...group})=>group)}:{}),
-          canConfirmBlueprint,canSubmitBlueprintOpinions:draftChecked(task,blueprintRevision,policy),
+          canConfirmBlueprint,canSubmitBlueprintOpinions:!task.blueprintRequests?.final&&draftChecked(task,blueprintRevision,policy),
           ...(blueprintMessage?{blueprintMessage}:{})}:{}),
         ...(task.input.panelDelivery?{dualBlueprint,
           ...(task.input.panelDelivery.audience?{audience:task.input.panelDelivery.audience}:{})}:{}),
@@ -907,6 +957,11 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
       const body = await readBody();
       const existing = manifestTask?await productionTaskStore.load(projectId,manifestTask.taskId):await currentPanelTask(projectId);
       const saved = await snapshot();
+      if(body.action==='pause_blueprint'){
+        if(!existing||existing.taskId!==body.taskId)throw new PanelReviewIssue('binding',reviewMessages.refreshBoard);
+        await requestBlueprintPause(existing,panelBlueprintRequirementsDigest(await readRequirements()));
+        send({accepted:true});return;
+      }
       if (body.action === 'start') {
         if (existing) throw new Error('该工程已有制作任务，请刷新查看');
         const config = await settings(true);
@@ -971,7 +1026,39 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
       } else {
         if (!existing || active(existing.taskId,projectId)) throw new Error('制作任务尚未到达可操作阶段');
         await publishedProductionParent(existing);
-        if (body.action === 'continue_blueprint_review') {
+        const paused=await pendingBlueprintPause(existing);
+        const pendingDirection=existing.blueprintRequests?.direction&&!existing.blueprintRequests.direction.adopted;
+        if(paused&&body.action!=='resume_blueprint')throw new PanelReviewIssue('binding',reviewMessages.paused);
+        if(pendingDirection&&body.action!=='choose_blueprint')throw new PanelReviewIssue('binding',reviewMessages.refreshBoard);
+        if (body.action === 'choose_blueprint') {
+          if(body.taskId!==existing.taskId||isProjectConnected(projectId))throw new PanelReviewIssue('binding',reviewMessages.refreshBoard);
+          const revision=await adoptBlueprintDirection(existing,saved,body.requestId,body.choice,body.sequence,origin);
+          send({accepted:true,revision});return;
+        } else if (body.action === 'resume_blueprint') {
+          const marker=paused;
+          const policyKey=handoffKey(projectId),policyEntry=await getStoredEntry(policyKey);
+          const currentPolicy=await readRequirements();
+          if(!marker||body.taskId!==existing.taskId||body.sequence!==existing.sequence||deferred(existing.taskId)
+            ||marker.requirements!==panelBlueprintRequirementsDigest(currentPolicy)
+            ||(policyEntry.found&&digestValue(policyEntry.value)!==digestValue(currentPolicy))
+            ||existing.status!=='awaiting_blueprint'&&!(existing.status==='blocked'&&existing.error===`Error: ${operatorBlueprintPause}`)
+            ||Date.now()>=productionWorkDeadline(existing)||isProjectConnected(projectId)
+            ||existing.projectRevision!==undefined&&saved.revision!==existing.projectRevision
+            ||!registeredAssets(saved.doc.assets)?.find(asset=>asset.id===existing.input.sourceAssetId))
+            throw new PanelReviewIssue('binding',reviewMessages.refreshBoard);
+          const materials=registeredAssets(saved.doc.assets);
+          if(!materials||!await Promise.all(materials.map(asset=>intactAsset(asset))).then(results=>results.every(Boolean)))throw new PanelReviewIssue('binding',reviewMessages.updated);
+          const next=structuredClone(existing);
+          next.operatorPauseAcknowledged=marker.id;
+          if(existing.status!=='awaiting_blueprint'){
+            releaseSlot=reserveSlot(projectId);
+            next.status='queued';delete next.error;
+            next.input.author.origin=origin;next.input.reviewer.origin=origin;
+          }
+          await saveProductionControl(existing,next,productionTaskStore,[{key:policyKey,digest:policyEntry.found?digestValue(policyEntry.value):null}],saved.doc,existing.sequence);
+          if(next.status==='queued')launch(next);
+          send({accepted:true});return;
+        } else if (body.action === 'continue_blueprint_review') {
           if(body.taskId!==existing.taskId||body.sequence!==existing.sequence){
             res.statusCode=409;
             send({reason:'review_board_changed'});return;
@@ -1104,6 +1191,9 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
             &&!existing.blueprintApproval&&existing.status==='awaiting_blueprint'&&existing.stage==='copy_review'
             &&saved.revision===existing.projectRevision;
           if(body.action==='produce_versions'&&!productionConfirmation)throw Error('当前版本尚不能开始制作');
+          if(await pendingBlueprintPause(existing))throw new PanelReviewIssue('binding',reviewMessages.refreshBoard);
+          if(body.action==='revise_blueprint'&&existing.blueprintRequests?.final)
+            throw new PanelReviewIssue('content',reviewMessages.groupCorrection);
           if ((!draftFeedback&&!productionConfirmation&&(existing.status !== 'awaiting_blueprint'||body.revision !== existing.projectRevision)) || body.revision !== saved.revision) throw new Error('蓝图版本已变化，请重新打开审片板');
           const actionPolicy=await readRequirements();
           if(approving&&panelAuthorNeedsHumanReview(existing,saved.revision,panelBlueprintRequirementsDigest(actionPolicy)))
@@ -1157,6 +1247,14 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
             revision:latest.revision,boardIdentity:subject.identity,groups:reviewGroups,endings:reviewEndings,
           }):undefined;
           if(productionConfirmation){
+            // A direct confirmation is equivalent to the first actionable visit to this board.
+            if(!existing.blueprintRequests?.final){
+              const offered=structuredClone(existing);
+              publishFinalBlueprintRequest(offered,Date.now());
+              if(!offered.blueprintRequests?.final)throw new PanelReviewIssue('binding',reviewMessages.refreshBoard);
+              await saveProductionControl(existing,offered,productionTaskStore,guards,latest.doc,existing.sequence);
+              Object.assign(existing,offered);
+            }
             releaseSlot=reserveSlot(projectId);
             productionOpeningComparison(existing,latestPolicy,latest.doc);
             const children=await createBlueprintContinuations(existing,latest,latestPolicy,origin,guards,review);
