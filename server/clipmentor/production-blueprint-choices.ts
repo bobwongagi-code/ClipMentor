@@ -118,7 +118,7 @@ export async function offerSavedBlueprintDirections(projectId:string,taskId:stri
  const requirements=panelBlueprintRequirementsDigest(policy);
  if(task.blueprintRequests?.direction&&await visibleBlueprintDirections(task,base,requirements))throw Error(stale);
  const options:Option[]=[];
- const {prepareProductionCopyReview}=await import('./production-worker');
+ const {prepareProductionCopyReview}=await import('./stage-blueprint');
  const audition=createLineAudition();
  const history=await loadAgentRuntimeSidecar(projectId);
  for(const spec of specs){

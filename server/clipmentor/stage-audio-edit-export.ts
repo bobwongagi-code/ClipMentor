@@ -66,6 +66,7 @@ export function executionMappingDiagnostic(error:unknown):string|undefined{
  return error instanceof Error&&error.message.startsWith('Actual sequence mapping incomplete: ')?error.message:undefined;
 }
 
+/** A recovery may read the frozen landscape snapshot. Writes still require the portrait canvas. */
 export function isBoundCanvasReflow(task:ProductionTask,doc:ProjectDoc):boolean{
  const recovery=task.repairContext?.activeRepair?.canvas_reflow;
  return task.stage==='edit'&&!!task.input.panelDelivery&&!!recovery

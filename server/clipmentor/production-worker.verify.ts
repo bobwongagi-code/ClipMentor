@@ -22,7 +22,7 @@ import {blockingAuthorBlueprintChecks,productionAuthorSelfCheckSource,checkProdu
 import { verifyAuthorSelfCheckRecovery, verifyRegisteredRecruitmentPoster } from './production-author-self-check.verify-suite';
 import { verifyProductionRepairCycle } from './production-repair-cycle.verify-suite';
 import {createProductionPreparation,prepareProductionBlueprint} from './production-readiness';
-import {prepareProductionCopyReview} from './production-worker';
+import {prepareProductionCopyReview} from './stage-blueprint';
 import {isBoundCanvasReflow,assertCanvasReflowPreservation,executionMappingDiagnostic} from './stage-audio-edit-export';
 import {digestValue} from '../agent-runs/store-values';
 import type {BlueprintRepairPublication,ProductionTask,StageContext} from './production-task';
