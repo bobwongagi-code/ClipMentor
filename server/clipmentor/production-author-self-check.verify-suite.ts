@@ -1,11 +1,60 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import sharp from 'sharp';
 import type { ProjectDoc } from '../../src/editor/types';
 import { createAgentRun, type AgentRunContext, type AgentRunRecord } from '../../src/persist/agentRuntimeStore';
 import { digestValue, runtimeEvent } from '../agent-runs/store-values';
-import { checkProductionAuthorBlueprint, productionAuthorSelfCheckSource, productionRepairTargets, selectAuthorSelfCheckReceipt } from './production-author-self-check';
+import { authorSelfCheckMessage, checkProductionAuthorBlueprint, productionAuthorSelfCheckSource,
+  productionRepairTargets, selectAuthorSelfCheckReceipt } from './production-author-self-check';
+import { uploadDir } from '../media-dir';
 import type { createProductionPreparation } from './production-readiness';
 import type { EffectKind, ProductionTask, StageContext } from './production-task';
 import teachingPurpose from '../../src/agent/skills/clipmentor/references/teaching-purpose.json';
+
+export async function verifyRegisteredRecruitmentPoster() {
+  const root = await mkdtemp(join(tmpdir(), 'author-s7-poster-'));
+  const previous = process.env.OPENCHATCUT_DATA_DIR;
+  process.env.OPENCHATCUT_DATA_DIR = root;
+  try {
+    const filename = 'original-poster.png';
+    const artwork = await sharp({ create: {
+      width: 120, height: 180, channels: 3, background: '#805995',
+    } }).png().toBuffer();
+    const digest = createHash('sha256').update(artwork).digest('hex');
+    const binding = { asset_id: 'registered-cta', src: '/media/uploads/' + filename, sha256: digest };
+    const poster = { ...binding, description: 'Complete original artwork',
+      layout: { kind: 'recruitment_card' as const, poster: binding } };
+    await mkdir(uploadDir(), { recursive: true });
+    await writeFile(join(uploadDir(), filename), artwork);
+    const payload = 'Review authored narration and added words against the registered terms.';
+    const independent = await authorSelfCheckMessage(payload, poster);
+    assert(Array.isArray(independent.content), 'independent visual review can still inspect the full poster');
+    assert.equal(independent.content[1].type, 'image');
+    const author = await authorSelfCheckMessage(payload, poster, undefined, 'author_check');
+    assert(typeof author.content === 'string' && author.content === payload,
+      'S7 receives authored text and registered terms without original poster pixels');
+    const composed = { ...binding, description: 'A newly composed card', layout: {
+      kind: 'product_commission' as const,
+      product_crop: { left: 0, right: 0, top: 0, bottom: .5 },
+      commission_crop: { left: 0, right: 0, top: .5, bottom: 0 },
+    } };
+    assert(Array.isArray((await authorSelfCheckMessage(payload, composed, undefined, 'author_check')).content));
+    await assert.rejects(authorSelfCheckMessage(payload, { ...poster, crop: composed.layout.product_crop },
+      undefined, 'author_check'), /delivery_original_poster_not_whole/);
+    await assert.rejects(authorSelfCheckMessage(payload, {
+      ...poster, layout: { ...poster.layout, poster: { ...binding, asset_id: 'wrong' } },
+    }, undefined, 'author_check'), /delivery_original_poster_not_whole/);
+    await writeFile(join(uploadDir(), filename), Buffer.from('changed original artwork'));
+    await assert.rejects(authorSelfCheckMessage(payload, poster, undefined, 'author_check'), /delivery_layout_media_changed/);
+  } finally {
+    if (previous === undefined) delete process.env.OPENCHATCUT_DATA_DIR;
+    else process.env.OPENCHATCUT_DATA_DIR = previous;
+    await rm(root, { recursive: true, force: true });
+  }
+}
 
 export async function verifyAuthorSelfCheckRecovery(doc: ProjectDoc, prepared: Awaited<ReturnType<typeof createProductionPreparation>>) {
   const guide = 'Fixture self-check guide';

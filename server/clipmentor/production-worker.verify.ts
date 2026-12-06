@@ -16,7 +16,7 @@ import {makeDraft} from '../../src/editor/store';
 import {checkTransitionManifest} from '../../src/clipmentor/transition-check';
 import type {TeachingPacket} from '../../src/clipmentor/production-gate';
 import {blockingAuthorBlueprintChecks,productionAuthorSelfCheckSource,checkProductionAuthorBlueprint} from './production-author-self-check';
-import { verifyAuthorSelfCheckRecovery } from './production-author-self-check.verify-suite';
+import { verifyAuthorSelfCheckRecovery, verifyRegisteredRecruitmentPoster } from './production-author-self-check.verify-suite';
 import { verifyProductionRepairCycle } from './production-repair-cycle.verify-suite';
 import {createProductionPreparation,prepareProductionBlueprint} from './production-readiness';
 import {isBoundCanvasReflow,assertCanvasReflowPreservation,prepareProductionCopyReview} from './production-worker';
@@ -657,6 +657,7 @@ const effectNames:string[]=[];
 const selfCheckStage={effect:async(_kind:string,name:string)=>{effectNames.push(name);return {digest:'fixture',runId:'fixture',checks:[]};}} as unknown as import('./production-task').StageContext;
 const preparedCheck=await createProductionPreparation(checkDoc);
 await verifyAuthorSelfCheckRecovery(checkDoc, preparedCheck);
+await verifyRegisteredRecruitmentPoster();
 {
  const guide='S1 no-op recovery fixture';
  const panelSource={...productionAuthorSelfCheckSource(checkDoc,preparedCheck,[task.input.brief],true),
