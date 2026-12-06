@@ -1183,6 +1183,68 @@ try{
  }
  assert.equal((await productionTaskStore.load(batch[1].projectId,batch[1].taskId)).status,'awaiting_review','the second output must start without another browser click');
  assert.deepEqual(batchSteps,['existing_partner:self_check','new_contact:copy_review','new_contact:audio','new_contact:edit','new_contact:export','new_contact:self_check']);
+
+ // A shared-body preparation uses the same approved opening reflow as copy review.
+ {
+  const {confirmedTeachingDigest}=await import('../clipmentor/production-teaching-baseline');
+  const {digestValue}=await import('../agent-runs/store-values');
+  const parentDoc=structuredClone(full);
+  const rawOpening=(doc:typeof parentDoc)=>doc.clipMentorAnalysis!.blueprint.flatMap(unit=>{
+   const internal=unit.internal_review as unknown as Record<string,unknown>;
+   const plan=internal[String(internal.current_picture_plan)] as {delivery_sections?:ReturnType<typeof deliverySectionsFromDoc>};
+   return plan.delivery_sections??[];
+  }).find(section=>section.kind==='performance_opening')!;
+  const original=parentDoc.assets.find(asset=>asset.id===parentDoc.clipMentorAnalysis!.source.asset_id)!;
+  delete rawOpening(parentDoc).picture.crop;
+  rawOpening(parentDoc).picture.layout={kind:'original_underlay',source:{asset_id:original.id,src:original.src!,sha256:original.sourceContentHash!},
+   range:[1,2],shade:0.5,show_sales:false,headline:[],transition:['Contoh']};
+  await setStoredEntry('project:'+confirmationParent.projectId,parentDoc);
+  const parentSnapshot=(await loadOfflineStoredProject(confirmationParent.projectId))!;
+  const partner=selectProductionAudience(parentSnapshot.doc,'existing_partner');
+  const contact=selectProductionAudience(parentSnapshot.doc,'new_contact');
+  const producer=await productionTaskStore.load(batch[0].projectId,batch[0].taskId);
+  const follower=await productionTaskStore.load(batch[1].projectId,batch[1].taskId);
+  const basis=await copyReviewSubject(contact);
+  const groups=(await import('../clipmentor/production-task')).confirmedGroupsFromBlueprint(contact);
+  assert(groups?.length);
+  const before=digestValue(rawOpening(contact).picture);
+  for(const doc of [partner,contact]){
+   const layout=rawOpening(doc).picture.layout;
+   assert(layout?.kind==='original_underlay');layout.range=[3,5];
+  }
+  const adjustment={before,after:digestValue(rawOpening(contact).picture)};
+  partner.timelines=structuredClone(firstDoc.timelines);
+  partner.assets.push(structuredClone(narration));
+  await setStoredEntry('project:'+producer.projectId,partner);
+  await setStoredEntry('project:'+follower.projectId,contact);
+  const savedPartner=(await loadOfflineStoredProject(producer.projectId))!;
+  const savedContact=(await loadOfflineStoredProject(follower.projectId))!;
+  producer.projectRevision=savedPartner.revision;
+  producer.blueprintApproval!.sourceRevision=parentSnapshot.revision;
+  producer.status='awaiting_review';delete producer.sharedProduction;
+  producer.completed.export={...batch[0].completed.export!,artifact:{...batch[0].completed.export!.artifact,
+   revision:producer.projectRevision,feedback_project_digest:feedbackProjectDigest(savedPartner.doc)}};
+  producer.completed.self_check={at:Date.now(),artifact:{fixtureOnly:true}};
+  follower.projectRevision=savedContact.revision;
+  follower.blueprintApproval={...follower.blueprintApproval!,sourceRevision:parentSnapshot.revision,digest:basis.digest,
+   confirmedTeachingDigest:confirmedTeachingDigest(contact),teachingBrief:{instruction:'fixture',confirmedGroups:groups}};
+  follower.stage='copy_review';follower.status='queued';follower.sharedProduction={projectId:producer.projectId,taskId:producer.taskId};
+  follower.completed={blueprint:{at:Date.now(),artifact:{revision:follower.projectRevision}}};
+  await productionTaskStore.save(producer);
+  for(const openingPictureAdjustment of [undefined,{...adjustment,before:'f'.repeat(64)}]){
+   follower.blueprintApproval.openingPictureAdjustment=openingPictureAdjustment;
+   await productionTaskStore.save(follower);
+   await assert.rejects(prepareSharedProduction(follower),/shared_confirmed_blueprint_changed/);
+   assert.deepEqual((await loadOfflineStoredProject(follower.projectId))!.doc,savedContact.doc);
+  }
+  follower.blueprintApproval.openingPictureAdjustment=adjustment;
+  await productionTaskStore.save(follower);
+  assert.equal(await prepareSharedProduction(follower),true);
+  const reopened=(await loadOfflineStoredProject(follower.projectId))!.doc;
+  assert.deepEqual(deliverySectionsFromDoc(reopened),deliverySectionsFromDoc(contact));
+  assert.deepEqual(reopened.timelines[0].items,partner.timelines[0].items.slice(0,1));
+  assert.equal((await checkCopyProduction(reopened,'clipmentor')).allowed,false);
+ }
  // Return to the existing isolated HTTP cases without leaving queued fixture outputs.
  for(const child of batch){child.status='cancelled';await productionTaskStore.save(child);}
  delete panelTask.productionChildren;await productionTaskStore.save(panelTask);

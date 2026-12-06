@@ -578,9 +578,16 @@ export async function prepareSharedProduction(task:ProductionTask,signal?:AbortS
     originalBytes:Buffer.byteLength(body),originalChars:body.length,createdAt:Date.now(),redacted:false,binaryOmitted:false},archiveGuards))throw Error('shared_rebase_archive_failed');
    rebased=true;
   }
-  check();
-  if(!rebased&&(await copyReviewSubject(prepared.doc)).digest!==task.blueprintApproval?.digest)throw Error('shared_confirmed_blueprint_changed');
  }
+ const approval=task.blueprintApproval;
+ let confirmationGuard:Awaited<ReturnType<typeof confirmedProductionRefinement>>;
+ if(!rebased&&(await copyReviewSubject(prepared.doc)).digest!==approval?.digest){
+  const opening=deliverySectionsFromDoc(prepared.doc).find(section=>section.kind==='performance_opening');
+  if(opening&&approval?.openingPictureAdjustment?.after===digestValue(opening.picture))
+   confirmationGuard=await confirmedProductionRefinement(task,prepared.doc);
+  if(!confirmationGuard)throw Error('shared_confirmed_blueprint_changed');
+ }
+ check();
  const proposal:SharedPreparation=prior??{version:1,producer_project:first.projectId,producer_task:first.taskId,producer_revision:source.revision,
   producer_digest:digestValue(source.doc),previous_revision:task.projectRevision!,previous_digest:digestValue(next.doc),approval_digest:task.blueprintApproval!.digest,
   prepared_digest:digestValue(prepared.doc),common_digest:prepared.digest,end_frame:prepared.endFrame,rebased};
@@ -593,6 +600,7 @@ export async function prepareSharedProduction(task:ProductionTask,signal?:AbortS
   check();await save();check();
  }
  const commitGuards=await authority();check();
+ if(confirmationGuard)commitGuards.push(confirmationGuard);
   if(!committed)await withSerializedProjectStore(async store=>{
   check();const current=await store.readEntry('project:'+task.projectId),producer=await store.readEntry('project:'+first.projectId);check();
   const producerDoc=producer.found?runProjectMigrations(producer.value)?.doc:null,currentDoc=current.found?runProjectMigrations(current.value)?.doc:null;
