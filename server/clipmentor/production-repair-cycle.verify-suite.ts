@@ -177,8 +177,8 @@ export async function verifyProductionRepairCycle(){
    const saved=(await loadOfflineStoredProject(projectId))!;
    replay=fixtureJudgment(saved.doc,active,mainPointId,'主讲可继续，画面承接调整可用。',target.unit_id);
    replay.whole_film_alternative=fixtureJudgment(saved.doc,active,alternativePointId,'原片证据也支持第二组承担主讲。').whole_film;
-   return productionStageWorker(active,{...stage,async checkpointBlueprintRepair(publication){
-    await stage.checkpointBlueprintRepair!(publication);
+   return productionStageWorker(active,{...stage,async checkpointBlueprintRepair(publication,scope){
+    await stage.checkpointBlueprintRepair!(publication,scope);
     throw Error('fixture interruption before project write');
    }});
   });

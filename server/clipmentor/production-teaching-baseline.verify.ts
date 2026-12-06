@@ -439,7 +439,7 @@ try{
   const analysisScope=selectionTeachingRepairScope(scope,{review:report,operationId:'prior-selection'});
   assert.equal(analysisScope.stage,'blueprint');
   assert.equal(teachingSelectionReviewScope(analysisScope)?.operationId,'prior-selection');
-  assert.equal(copyTeachingRepairScope(analysisScope)?.operationId,'prior-review');
+  assert.equal(copyTeachingRepairScope(analysisScope,old)?.operationId,'prior-review');
   const selectionHop=createTeachingRepairScope(old,'selection-edited','policy','blueprint',report,'review-selection',[],[],
    {...analysisScope,reviewUnits:['U-03']},true);
   assert.deepEqual(selectionHop.reviewUnits,['U-02']);
@@ -630,7 +630,7 @@ try{
    assertTeachingRepairScope(repair,fixed);assertTeachingRepairProgress(repair,fixed,'blueprint');
    const different=structuredClone(fixed);different.clipMentorAnalysis!.source_breakdown!.points.reverse();
    assert.throws(()=>assertTeachingRepairScope(repair,different));
-   const returning=copyTeachingRepairScope({...repair,priorCopy:{operationId:'copy',review:report,frames:[],reviewUnits:['U-03']}});
+   const returning=copyTeachingRepairScope({...repair,priorCopy:{operationId:'copy',review:report,frames:[],reviewUnits:['U-03']}},fixed);
    assert.equal(returning?.balance,undefined);
    const filmOnly={...original,whole_film:{...whole,status:'ok' as const,affected_unit_ids:[]}};
    const filmOnlyScope=createTeachingRepairScope(panel,'old','criteria','blueprint',filmOnly,'selection',[],[]);

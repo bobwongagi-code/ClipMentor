@@ -28,7 +28,7 @@ import {frozenParameterEdits} from '../../src/clipmentor/execution-parameters';
 import {productionTeachingPresentation} from './production-teaching-presentation';
 import {assertLocalFeedbackPreservation,feedbackProjectDigest,captureBlueprintFeedbackSummary} from './production-feedback';
 import {guardBlueprintOpinionWrite} from './production-blueprint-opinions';
-import {assertTeachingRepairProgress,assertTeachingRepairScope,copyTeachingRepairScope,createTeachingRepairScope,currentGroupMaterial,lockPlaybackDuringSelection,mainTeachingArbitrationScope,mainTeachingGroup,groupPlaybackRepairScope,rebindGroupPlaybackScope,rebindMainTeachingScope,mergeTeachingRepairBreakdown,pendingSelectionRepair,repairReflectionInput,restoreBlueprintRepair,reviewFindingReason,selectionRepairSchema,selectionTeachingRepairScope,teachingSelectionReviewScope,teachingRepairScopeNeedsUpgrade,unlocatedTeachingRepair,unreviewedTeachingDependencies,upgradeTeachingRepairScope,writableTeachingUnits,type TeachingRepairFinding,type TeachingRepairScope} from './production-teaching-repair-scope';
+import {assertTeachingRepairProgress,assertTeachingRepairScope,copyTeachingRepairScope,createTeachingRepairScope,currentGroupMaterial,lockPlaybackDuringSelection,mainTeachingArbitrationScope,mainTeachingGroup,groupPlaybackRepairScope,rebindMainTeachingScope,mergeTeachingRepairBreakdown,pendingSelectionRepair,repairReflectionInput,restoreBlueprintRepair,reviewFindingReason,selectionRepairSchema,selectionTeachingRepairScope,teachingSelectionReviewScope,teachingRepairScopeNeedsUpgrade,unlocatedTeachingRepair,unreviewedTeachingDependencies,upgradeTeachingRepairScope,writableTeachingUnits,type TeachingRepairFinding,type TeachingRepairScope} from './production-teaching-repair-scope';
 import {confirmedCopyReviewScopeConflict,currentExecutionPreparation,currentReviewRepair,needsVisualReviewCompletion} from './execution-view';
 import {createHash,randomUUID} from 'node:crypto';
 import {digestValue} from '../agent-runs/store-values';
@@ -339,36 +339,61 @@ export function routeGroupPlaybackReview(task:ProductionTask,doc:ProjectDoc,revi
   return {artifact:{revision},pause:reviewMessages.filmTeachingPending};
  const eligible=groups.filter(id=>!task.editorDecisions?.locks[id]&&!previous?.includes(id));
  if(!eligible.length)return {artifact:{revision},pause:reviewMessages.filmTeachingPending};
- const originalScope=createTeachingRepairScope(doc,revision,requirements,'copy_review',checked.review,checked.operationId,
-  checked.reviewFrames??[],findings,undefined,false,false);
- const editable=originalScope.editable.filter(id=>eligible.includes(id));
- const attempted=structural.filter(finding=>editable.includes(finding.unitId));
- const scoped=selectionTeachingRepairScope({...originalScope,editable,reviewUnits:editable,
-  findings:attempted,seen:attempted},{review:selected.review,operationId:selected.operationId});
- const scope=groupPlaybackRepairScope({...scoped,priorCopy:{...scoped.priorCopy!,reviewUnits:originalScope.reviewUnits}},doc,retainedMainPoint);
- return {repair:'analysis',artifact:{revision,teaching_repair_scope:scope,teaching_playback_replan:[...(previous??[]),...editable]}};
+ const scope=createTeachingRepairScope(doc,revision,requirements,'copy_review',checked.review,checked.operationId,
+  checked.reviewFrames??[],structural.filter(finding=>eligible.includes(finding.unitId)),undefined,false,false);
+ return {repair:'analysis',artifact:{revision,teaching_playback_replan:[...(previous??[]),...scope.editable],
+  teaching_repair_scope:groupPlaybackRepairScope(selectionTeachingRepairScope(scope,selected),doc,retainedMainPoint)}};
 }
 
-/** Assign each validated return before the ordinary repair and repeat checks see it. */
-export function teachingReviewRouting(task:ProductionTask,doc:ProjectDoc,revision:string,requirements:string,selected:ApprovedSelection,
- checked:TeachingReviewReceipt,selection:ReturnType<typeof teachingSelectionWork>,work:ReturnType<typeof teachingRepairWork>,
- canReplan:boolean,confirmedMain:boolean):{selection:typeof selection;work:typeof work;immediate?:StageResult;deferred?:StageResult;alternative?:BaselineReview['whole_film']}{
- const main=routeMainTeachingReview(task,doc,revision,requirements,selected,checked,confirmedMain);
+type RepairRouteKind='repair_selection'|'repair_copy'|'review_dependencies'|'replan_group'|'arbitrate_main';
+type TeachingReviewRoute=
+ |{kind:'pass';alternative?:BaselineReview['whole_film'];pendingPictures:string[];scope?:TeachingRepairScope}
+ |{kind:'pause';result:StageResult&{pause:string}}
+ |{kind:RepairRouteKind;result:StageResult&{repair:NonNullable<StageResult['repair']>}};
+
+type TeachingRouteInput={
+ task:ProductionTask;doc:ProjectDoc;revision:string;baselinePolicyDigest:string;checked:TeachingReviewReceipt&{digest:string};
+ source:ReturnType<typeof teachingBaselineSource>;selected?:ApprovedSelection;confirmedMain:boolean;visualReview:boolean;
+ creatorDecisions?:string[];picture?:ReturnType<typeof creatorPictureReview>;rebuild?:TeachingRebuild;
+ reviewScope?:TeachingRepairScope;repairScope?:TeachingRepairScope;restructure:boolean;
+ opinions?:NonNullable<ProductionTask['blueprintOpinions']>;
+ requiredGallery?:{decisionId:string;unitIds:string[]};reselecting:boolean;
+ priorNarration?:BaselineReview['narration_checks'];sameNarrationScope:boolean;
+ narrationRepairArtifact:(findings:NonNullable<BaselineReview['narration_checks']>)=>Record<string,unknown>;
+ selectionScope:(scope:TeachingRepairScope,sourceDoc:ProjectDoc)=>TeachingRepairScope;
+ copyStructureReturn:(result:StageResult)=>StageResult;
+};
+
+/** The validated teaching verdict has one owner. No stage transition is performed here. */
+export function teachingReviewRouting(input:TeachingRouteInput):TeachingReviewRoute{
+ const {task,doc,revision,baselinePolicyDigest,checked,source,selected,confirmedMain,visualReview,creatorDecisions,picture,rebuild,
+  reviewScope,repairScope,restructure,opinions,requiredGallery,reselecting,priorNarration,sameNarrationScope,narrationRepairArtifact,
+  selectionScope,copyStructureReturn}=input;
+ const worksheet=source.creatorWorksheet;
+ const currentLayers=worksheet?.layerVersion==='three-layers-v2';
+ const modernCopy=currentLayers&&task.stage==='copy_review';
+ const unresolvedPictures=picture?.pending??[];
+ const selection=teachingSelectionWork(checked.review,currentLayers);
+ const initialWork=teachingRepairWork(checked.review,visualReview,unresolvedPictures,worksheet?.layerVersion??!!worksheet?.threeLayers,task.stage==='blueprint');
+ const a=doc.clipMentorAnalysis!;
+ const finish=(kind:'pause'|RepairRouteKind,result:StageResult):TeachingReviewRoute=>{
+  const artifact={...result.artifact,teaching_baseline_digest:checked.digest,...(alternative?{alternative_main_point:alternative}:{})};
+  if(result.pause)return {kind:'pause',result:{artifact,pause:result.pause}};
+  if(kind==='pause'||!result.repair)throw Error('teaching_review_route_invalid');
+  return {kind,result:{artifact,repair:result.repair}};
+ };
+ const main=modernCopy?routeMainTeachingReview(task,doc,revision,baselinePolicyDigest,selected,checked,confirmedMain):undefined;
  const alternative=main?.alternative;
  const deferredMain=main?.result??(alternative&&main?.ownsWhole
   ?{artifact:{revision,alternative_main_point:alternative},pause:reviewMessages.filmTeachingPending}:undefined);
  const currentFilm=checked.review.whole_film?.status==='ok'&&!main?.ownsWhole;
- if(main?.result?.repair)return {selection,work,immediate:main.result,alternative};
- if(!currentFilm&&checked.review.whole_film_alternative&&!checked.review.whole_film)
-  return {selection,work,immediate:deferredMain??{artifact:{revision,alternative_main_point:checked.review.whole_film_alternative},
-   pause:reviewMessages.filmTeachingPending},alternative};
+ if(main?.result?.repair)return finish('arbitrate_main',main.result);
+ if(modernCopy&&checked.review.whole_film_alternative&&!checked.review.whole_film)
+  return finish('pause',deferredMain??{artifact:{revision,alternative_main_point:checked.review.whole_film_alternative},
+   pause:reviewMessages.filmTeachingPending});
 
- const unitFindings=work.issues.flatMap(issue=>{
-  const unit=checked.review.units.find(unit=>issue.key.startsWith(unit.unit_id+':'));
-  return unit?[{unitId:unit.unit_id,reason:issue.reason}]:[];
- });
- const structural=playbackReviewFindings(checked.review);
- const ordinarySelection={...selection,whole:main?.ownsWhole?undefined:selection.whole,
+ const structural=modernCopy?playbackReviewFindings(checked.review):[];
+ const selectionWork={...selection,whole:main?.ownsWhole?undefined:selection.whole,
   units:selection.units.flatMap(unit=>{
    if(!unit.point_checks?.some(point=>point.repair_owner==='group_playback')
     ||!structural.some(finding=>finding.unitId===unit.unit_id))return [unit];
@@ -376,18 +401,129 @@ export function teachingReviewRouting(task:ProductionTask,doc:ProjectDoc,revisio
    const first=point_checks.find(point=>point.status==='fix');
    return first?[{...unit,point_checks,reason:`${first.point_id} ${first.connection}`}]:[];
   })};
- let playback:StageResult|undefined;
- if(structural.length&&!ordinarySelection.whole&&!ordinarySelection.confirmed){
-  playback=(canReplan?routeGroupPlaybackReview(task,doc,revision,requirements,selected,checked,[
-   ...unitFindings,...work.narration.map(narrationFinding),
-   ...selection.units.map(unit=>({unitId:unit.unit_id,reason:unit.reason})),
-  ],confirmedMain):undefined)??{artifact:{revision},pause:reviewMessages.teachingEvidencePending};
- }
- const ordinary={...work,issues:work.issues.filter(issue=>
+ const playback=structural.length&&!selectionWork.whole&&!selectionWork.confirmed
+  ?(visualReview&&!picture?.unlocatedFixes.length
+   ?routeGroupPlaybackReview(task,doc,revision,baselinePolicyDigest,selected,checked,structural,confirmedMain):undefined)
+   ??{artifact:{revision},pause:reviewMessages.teachingEvidencePending}:undefined;
+ const work={...initialWork,issues:initialWork.issues.filter(issue=>
   !structural.some(finding=>issue.key===finding.unitId+':picture_support')&&
   !(main?.ownsWhole&&issue.key==='film:balance'&&reviewFindingReason(issue.reason)===reviewFindingReason(checked.review.whole_film!.reason)))};
- return {selection:ordinarySelection,work:ordinary,alternative,
-  immediate:playback?.repair?playback:undefined,deferred:(!currentFilm||main?.result?deferredMain:undefined)??playback};
+ if(playback?.repair)return finish('replan_group',playback);
+ const deferred=(!currentFilm||main?.result?deferredMain:undefined)??playback;
+ const scopedRepair=(kind:RepairRouteKind,result:StageResult,findings:TeachingRepairFinding[],reviewOnly=false):TeachingReviewRoute=>{
+  const artifact=result.artifact;
+  if(task.input.blueprintGeneration?.visualReview!=='candidate-frames-v1'||result.pause)return finish(kind,result);
+  if(task.stage==='blueprint'&&restructure)
+   return finish('pause',{artifact,pause:reviewMessages.filmTeachingPending});
+  try{
+   if(source.creatorWorksheet&&!checked.review.creator_checks)throw Error(unlocatedTeachingRepair);
+   const report=reviewOnly&&reviewScope?{...checked.review,affected_unit_ids:unreviewedTeachingDependencies(reviewScope,revision,checked.review.affected_unit_ids)}:checked.review;
+   const scope=createTeachingRepairScope(doc,revision,baselinePolicyDigest,
+    task.stage==='copy_review'?'copy_review':'blueprint',report,checked.operationId,checked.reviewFrames??[],findings,reviewOnly?reviewScope:repairScope,reviewOnly,
+    !currentLayers||result.repair==='analysis'&&!!selectionWork.whole);
+   if(opinions&&scope.editable.some(id=>!opinions.opinions.some(opinion=>opinion.edits&&opinion.unitId===id)))
+    throw Error(unlocatedTeachingRepair);
+   return finish(kind,{...result,artifact:{...artifact,teaching_repair_scope:result.repair==='analysis'
+    ?lockPlaybackDuringSelection(selectionScope(scope,doc),doc):scope}});
+  }catch(error){
+   const ending=checked.review.creator_checks?.film.find(check=>check.question==='ending_speech'&&check.status!=='ok');
+   if(ending&&error instanceof Error&&error.message===unlocatedTeachingRepair)
+    return finish('pause',{artifact,pause:reviewMessages.endingSpeechPending});
+   return finish('pause',{artifact,pause:error instanceof Error?error.message:unlocatedTeachingRepair});
+  }
+ };
+ const topicIssues=[selectionWork.whole,selectionWork.confirmed].filter(issue=>!!issue).map(issue=>'整片选题 '+issue);
+ const issues=[...topicIssues,...selectionWork.units.map(unit=>unit.unit_id+' '+unit.reason)];
+ if(issues.length){
+  const result={repair:'analysis' as const,artifact:{revision,teaching_baseline_issue:issues.join('；'),
+   teaching_rebuild:teachingRebuild(source,doc,checked.review,rebuild,selectionWork)}};
+  return scopedRepair('repair_selection',result,selectionWork.units.map(unit=>{
+   const checks=task.stage==='blueprint'
+    ?checked.review.creator_checks?.groups.find(group=>group.unit_id===unit.unit_id)?.checks
+     .filter(check=>check.status==='fix').map(check=>check.question)
+    :undefined;
+   const rejectedPoints=unit.point_checks?.filter(point=>point.status==='fix').map(point=>point.point_id)??[];
+   const selectionChecks=checks?.flatMap(check=>rejectedPoints.length
+    ?rejectedPoints.map(point=>point+':'+check):[check]);
+   return {unitId:unit.unit_id,reason:unit.reason,...(selectionChecks?.length?{selectionChecks}:{})};
+  }));
+ }
+ const narrationIssues=work.narration;
+ if(creatorDecisions){
+  const relationshipKeys=new Map((worksheet?.copy??[]).filter(group=>group.required_relationship).flatMap(({unit_id:unitId})=>{
+   const decision=a.source_breakdown?.units.find(unit=>unit.unit_id===unitId)?.teaching_selection?.creator_quality?.confirmed_decision_id;
+   return decision?[[unitId+':narration_why','narration-relationship:'+decision] as const]:[];
+  }));
+  const blockingIssues=work.issues.map(issue=>({...issue,repeatKey:relationshipKeys.get(issue.key)}));
+  if(picture?.unlocatedFixes.length)
+   return finish('pause',{artifact:{revision:revision,
+    creator_quality_findings:picture.unlocatedFixes.map(({unitId,reason})=>({key:unitId+':picture_support',reason}))},
+    pause:'blueprint_picture_finding_unlocated'});
+  const incorrectBindings=checked.review.confirmed_teaching_checks?.filter(check=>check.status==='covered'
+   &&a.source_breakdown?.units.find(unit=>unit.unit_id===check.unit_id)?.teaching_selection?.creator_quality?.confirmed_decision_id!==check.id)??[];
+  for(const check of incorrectBindings)blockingIssues.push({key:'film:confirmed_decision:'+check.id,reason:'已确认的教学决定与独立审核定位到的实际组不一致',repeatKey:undefined});
+  if(blockingIssues.length){
+   const result=creatorQualityRepair(task,doc,revision,task.stage,
+    incorrectBindings.length||work.comparisons.length||task.stage==='blueprint'||blockingIssues.some(issue=>issue.key.endsWith(':analogy'))?'analysis':'blueprint',blockingIssues);
+   if((usesCreatorRubric(task.input)||blockingIssues.some(issue=>issue.repeatKey))&&narrationIssues.length&&narrationIssues.every(answer=>answer.baseline_criterion))
+    Object.assign(result.artifact,narrationRepairArtifact(narrationIssues));
+   const returningToSelection=task.stage==='copy_review'&&result.repair==='analysis';
+   const relevantIssues=returningToSelection?blockingIssues.filter(issue=>issue.key.endsWith(':analogy')||issue.key.startsWith('film:')
+    ||work.comparisons.some(id=>issue.key===id+':picture_support')):blockingIssues;
+   const balance=task.stage==='copy_review'&&!returningToSelection?locatedBalanceFinding(checked.review):undefined;
+   return scopedRepair(returningToSelection||result.repair==='analysis'?'repair_selection':'repair_copy',result,[
+    ...relevantIssues.filter(issue=>!(task.stage==='blueprint'&&issue.key==='film:balance'&&checked.review.whole_film?.status==='ok')).map(issue=>({
+     unitId:issue.key==='film:balance'?balance?.unitId??'':source.units.find(unit=>issue.key.startsWith(unit.unit_id+':'))?.unit_id??'',
+     reason:issue.reason,...(issue.key.includes(':spoken_edit:')?{spokenEditKey:issue.key}:{}),
+    })),
+   ...(returningToSelection?[]:narrationIssues.map(narrationFinding)),
+   ]);
+  }
+ }
+ if(requiredGallery){
+  const gallery=requiredGallery;
+  const teaching=checked.review.confirmed_teaching_checks?.find(check=>check.id===gallery.decisionId);
+  if(!teaching?.unit_id||!gallery.unitIds.includes(teaching.unit_id)){
+   const finding={code:'picture_plan_demonstration_views_wrong_group',id:'teaching',targets:[gallery.decisionId]};
+   return finish('repair_copy',copyStructureReturn({artifact:{revision:revision,blueprint_structure_issue:'blueprint_stage_incomplete:'+JSON.stringify([finding])},repair:'blueprint'}));
+  }
+ }
+ if(narrationIssues.length){
+  if(narrationIssues.some(answer=>!answer.baseline_criterion))
+   throw Error('teaching_final_narration_baseline_criterion_missing_in_saved_review');
+  const repeated=sameNarrationScope&&narrationIssues.find(answer=>priorNarration?.some(old=>
+   old.unit_id===answer.unit_id&&old.status===answer.status&&narrationFinding(old).narrationKey===narrationFinding(answer).narrationKey
+   &&reviewFindingReason(old.reason)===reviewFindingReason(answer.reason)));
+  const artifact=narrationRepairArtifact(narrationIssues);
+  if(repeated)return finish('pause',{artifact,
+   pause:'teaching_final_narration_repair_no_progress: 同一讲解缺口重复出现，已保留候选和回执，待维护侧核对。'+repeated.unit_id+' '+repeated.reason});
+  return scopedRepair('repair_copy',{artifact,repair:'blueprint'},narrationIssues.map(narrationFinding));
+ }
+ if(reviewScope?.stage===task.stage&&unreviewedTeachingDependencies(reviewScope,revision,checked.review.affected_unit_ids).length)
+  return scopedRepair('review_dependencies',{artifact:{revision:revision},repair:task.stage as 'blueprint'|'copy_review'},[],true);
+ const waiting=deferred?.pause??selectionWork.pause??work.pause;
+ if(waiting)return finish('pause',deferred??{artifact:{revision},pause:waiting});
+ const point=checked.review.whole_film?.main_point_id;
+ let scope=repairScope;
+ if(task.stage==='blueprint'){
+  if(scope?.groupPlayback&&point!==scope.groupPlayback.mainPointId)
+   return finish('pause',{artifact:{revision},pause:reviewMessages.filmTeachingPending});
+  if(scope?.mainArbitration&&reselecting){
+   try{scope=rebindMainTeachingScope(scope,doc,checked);}
+   catch(error){
+    if(!(error instanceof Error)||error.message!==unlocatedTeachingRepair)throw error;
+    return finish('pause',{artifact:{revision},pause:reviewMessages.filmTeachingPending});
+   }
+  }
+  if(usesFirstCopyAuthor(task,scope,a)&&usesListenerBrief(task)&&point&&mainTeachingGroup(a.source_breakdown?.units??[],point)?.treatment!=='explain')
+   return finish('repair_selection',{repair:'analysis',artifact:{revision,teaching_baseline_issue:'整片主讲需要有且只有一个实际承担口播的组。',...(rebuild?{teaching_rebuild:rebuild}:{})}});
+ }else if(rebuild){
+  const stale=staleRebuiltTeaching(source,doc,rebuild,scope);
+  if(stale.length)return finish('repair_copy',copyStructureReturn({
+   artifact:{revision,teaching_baseline_issue:'教学点已纠偏，仍需成组重写口播、字幕、短标和画面：'+stale.join(', ')},repair:'blueprint',
+  }));
+ }
+ return {kind:'pass',alternative,scope,pendingPictures:creatorDecisions?unresolvedPictures:[]};
 }
 
 /** Structural checks can send this candidate back to fix its current picture/copy. */
@@ -1019,7 +1155,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
    outputDigest,analysis:next.clipMentorAnalysis,artifact:{...artifact,revision,
     analysisRevision:next.clipMentorAnalysis.revision,blueprintReadiness:await productionBlueprintReadiness(next,task.input.voice),
     semantic_quality:'not_certified_by_structure'}};
-  await stage.checkpointBlueprintRepair(publication);
+  await stage.checkpointBlueprintRepair(publication,repairScope);
   return publication;
  };
  const publishBlueprintRepair=async(doc:ProjectDoc,artifact:Record<string,unknown>)=>{
@@ -1073,7 +1209,6 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
     if(!original)throw Error(unlocatedTeachingRepair);
     repairScope=upgradeTeachingRepairScope(repairScope,original,revisionOf(original));
    }
-   task.repairContext={...task.repairContext,teaching_repair_scope:repairScope};
    if(repairScope.balance&&task.stage!=='analysis'&&task.input.panelDelivery){
     const opened=editor.getDoc(),scope=task.input.panelDelivery;
     const picture=panelPartnerPicture(opened,scope,await currentCreatorDocument(opened));
@@ -1254,10 +1389,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
    if(card||prepared.asset)await editor.commit();
    return prepared;
   };
-  if(task.stage==='blueprint'&&panelScope&&!panelDraft&&editor.getDoc().clipMentorAnalysis?.source_breakdown?.units.length){
-   const prepared=await preparePanelAssets();
-   if(prepared.issue)task.repairContext={...task.repairContext,creator_storyboard_issue:prepared.issue};
-  }
+  if(task.stage==='blueprint'&&panelScope&&!panelDraft&&editor.getDoc().clipMentorAnalysis?.source_breakdown?.units.length)await preparePanelAssets();
   const localSpeech=panelDraft&&['analysis','blueprint'].includes(task.stage)&&!editTargets&&!restructure
    ?await productionLocalSpeech(editor.getDoc(),task.taskId,stage.signal):undefined;
   if(localSpeech){
@@ -1318,11 +1450,6 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
    const original=editor.revision===repairScope.revision?doc:await loadOfflineProjectVersion(task.projectId,repairScope.revision);
    if(!original)throw Error(unlocatedTeachingRepair);
    repairScope=selectionScope(repairScope,original);
-   task.repairContext={...task.repairContext,teaching_repair_scope:repairScope};
-  }
-  if(task.stage==='blueprint'&&analyzedAgain&&repairScope?.groupPlayback){
-   repairScope=rebindGroupPlaybackScope(repairScope,doc);
-   task.repairContext={...task.repairContext,teaching_repair_scope:repairScope};
   }
   let teachingDigest:string|undefined;
   let selectedMainPoint:string|undefined;
@@ -1332,6 +1459,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
   let teachingDefinition:string|undefined;
   let pictureReviewPending:string[]|undefined;
   let copyInput:Awaited<ReturnType<typeof prepareProductionCopyReview>>|undefined;
+  let copyReviewScope:TeachingRepairScope|undefined;
   const boundMainPoint=(task.completed?.blueprint?.artifact.teaching_main_point as {pointId?:string}|undefined)?.pointId;
   const copyStructureReturn=(result:StageResult)=>{
    if(result.repair!=='blueprint'||!restructure||result.artifact.teaching_repair_scope)return result;
@@ -1444,13 +1572,12 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
     }
    }
    let checked:Awaited<ReturnType<typeof checkTeachingBaseline>>;
-   const reviewScope=task.stage==='copy_review'?copyTeachingRepairScope(repairScope):teachingSelectionReviewScope(repairScope);
+   const reviewScope=task.stage==='copy_review'?(copyReviewScope=copyTeachingRepairScope(repairScope,doc)):teachingSelectionReviewScope(repairScope);
    if(reviewScope?.stage===task.stage)assertTeachingRepairProgress(reviewScope,doc,task.stage as 'blueprint'|'copy_review',boundMainPoint);
    const visualReview=panelDraft&&task.stage==='copy_review'&&task.input.blueprintGeneration?.visualReview==='candidate-frames-v1';
    const loadUnits=(ids?:readonly string[])=>blueprintReviewPictures(doc,AbortSignal.any([stage.signal,AbortSignal.timeout(30_000)]),ids,task.input.blueprintGeneration?.claimReview);
    const visuals=visualReview?{revision:editor.revision,loadUnits,sampleEarlier:(frames:number[])=>blueprintSourceSample(doc,frames,stage.signal),frames:await loadUnits(reviewScope?.reviewUnits).catch(error=>{
     if(stage.signal.aborted||error instanceof BlueprintReviewSourceError)throw error;
-    task.repairContext={...task.repairContext,blueprint_picture_review_error:error instanceof Error?error.message:String(error)};
     return [];
    })}:undefined;
    try{checked=await checkTeachingBaseline(task,stage,source,baselinePolicyDigest,teachingDefinition,visuals,reviewScope,doc);}
@@ -1476,121 +1603,20 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
    if(reviewScope&&!checked.review.whole_film_alternative&&selected?.review.whole_film_alternative
     &&checked.review.whole_film?.main_point_id===selected.review.whole_film?.main_point_id)
     checked={...checked,review:{...checked.review,whole_film_alternative:selected.review.whole_film_alternative}};
-   const confirmedMain=!!teachingBrief?.confirmedGroups?.length||!!source.confirmedDecisions?.length;
-   const picture=creatorDecisions&&visuals?creatorPictureReview(source.units,checked.review.creator_checks,checked.reviewFrames):undefined;
-   const unresolvedPictures=picture?.pending??[];
-   const worksheet=source.creatorWorksheet;
-   const initialWork={
-    selection:teachingSelectionWork(checked.review,currentLayers),
-    work:teachingRepairWork(checked.review,visualReview,unresolvedPictures,worksheet?.layerVersion??!!worksheet?.threeLayers,task.stage==='blueprint'),
-   };
-   const {selection:selectionWork,work,immediate,deferred,alternative}=currentLayers&&task.stage==='copy_review'
-    ?teachingReviewRouting(task,doc,editor.revision,baselinePolicyDigest,selected,checked,initialWork.selection,initialWork.work,
-     visualReview&&!picture?.unlocatedFixes.length,confirmedMain)
-    :{...initialWork,immediate:undefined,deferred:undefined,alternative:undefined};
-   alternativeMainPoint=alternative;
-   const verdictArtifact={teaching_baseline_digest:checked.digest,...(alternative?{alternative_main_point:alternative}:{})};
-   if(immediate)return {...immediate,artifact:{...immediate.artifact,...verdictArtifact}};
-   const scopedRepair=(result:StageResult,findings:TeachingRepairFinding[],reviewOnly=false):StageResult=>{
-    const artifact={...result.artifact,...verdictArtifact};
-    if(task.input.blueprintGeneration?.visualReview!=='candidate-frames-v1'||result.pause)return {...result,artifact};
-    if(task.stage==='blueprint'&&restructure)
-     return {artifact,pause:reviewMessages.filmTeachingPending};
-    try{
-     if(source.creatorWorksheet&&!checked.review.creator_checks)throw Error(unlocatedTeachingRepair);
-     const report=reviewOnly&&reviewScope?{...checked.review,affected_unit_ids:unreviewedTeachingDependencies(reviewScope,editor.revision,checked.review.affected_unit_ids)}:checked.review;
-     const scope=createTeachingRepairScope(doc,editor.revision,baselinePolicyDigest,
-      task.stage==='copy_review'?'copy_review':'blueprint',report,checked.operationId,checked.reviewFrames??[],findings,reviewOnly?reviewScope:repairScope,reviewOnly,
-      !currentLayers||result.repair==='analysis'&&!!selectionWork.whole);
-     if(opinions&&scope.editable.some(id=>!opinions.opinions.some(opinion=>opinion.edits&&opinion.unitId===id)))
-      throw Error(unlocatedTeachingRepair);
-     return {...result,artifact:{...artifact,teaching_repair_scope:result.repair==='analysis'
-      ?lockPlaybackDuringSelection(selectionScope(scope,doc),doc):scope}};
-    }catch(error){
-     const ending=checked.review.creator_checks?.film.find(check=>check.question==='ending_speech'&&check.status!=='ok');
-     if(ending&&error instanceof Error&&error.message===unlocatedTeachingRepair)
-      return {artifact,pause:reviewMessages.endingSpeechPending};
-     return {artifact,pause:error instanceof Error?error.message:unlocatedTeachingRepair};
-    }
-   };
-   const topicIssues=[selectionWork.whole,selectionWork.confirmed].filter(issue=>!!issue).map(issue=>'整片选题 '+issue);
-   const issues=[...topicIssues,...selectionWork.units.map(unit=>unit.unit_id+' '+unit.reason)];
-   if(issues.length){
-    const result=repairBaseline(issues.join('；'),teachingRebuild(source,doc,checked.review,rebuild,selectionWork));
-    return scopedRepair(result,selectionWork.units.map(unit=>{
-     const checks=task.stage==='blueprint'
-      ?checked.review.creator_checks?.groups.find(group=>group.unit_id===unit.unit_id)?.checks
-       .filter(check=>check.status==='fix').map(check=>check.question)
-      :undefined;
-     const rejectedPoints=unit.point_checks?.filter(point=>point.status==='fix').map(point=>point.point_id)??[];
-     const selectionChecks=checks?.flatMap(check=>rejectedPoints.length
-      ?rejectedPoints.map(point=>point+':'+check):[check]);
-     return {unitId:unit.unit_id,reason:unit.reason,...(selectionChecks?.length?{selectionChecks}:{})};
-    }));
+   const route=teachingReviewRouting({task,doc,revision:editor.revision,baselinePolicyDigest,checked,source,selected,
+    confirmedMain:!!teachingBrief?.confirmedGroups?.length||!!source.confirmedDecisions?.length,visualReview,creatorDecisions,
+    picture:creatorDecisions&&visuals?creatorPictureReview(source.units,checked.review.creator_checks,checked.reviewFrames):undefined,
+    rebuild,reviewScope,repairScope,restructure,opinions,reselecting:!!analyzedAgain,requiredGallery:copyInput&&'prepared' in copyInput?copyInput.requiredGallery:undefined,
+    priorNarration,sameNarrationScope,narrationRepairArtifact,selectionScope,copyStructureReturn});
+   switch(route.kind){
+    case 'pause':case 'repair_selection':case 'repair_copy':case 'review_dependencies':case 'replan_group':case 'arbitrate_main':
+     return route.result;
+    case 'pass':
+     repairScope=route.scope;
+     alternativeMainPoint=route.alternative;
+     pictureReviewPending=route.pendingPictures.length?route.pendingPictures:undefined;
    }
-   const narrationIssues=work.narration;
-   if(creatorDecisions){
-    const relationshipKeys=new Map([...relationshipGroups.keys()].flatMap(unitId=>{
-     const decision=a.source_breakdown?.units.find(unit=>unit.unit_id===unitId)?.teaching_selection?.creator_quality?.confirmed_decision_id;
-     return decision?[[unitId+':narration_why','narration-relationship:'+decision] as const]:[];
-    }));
-    const blockingIssues=work.issues.map(issue=>({...issue,repeatKey:relationshipKeys.get(issue.key)}));
-    if(picture?.unlocatedFixes.length)
-     return {artifact:{revision:editor.revision,teaching_baseline_digest:checked.digest,
-      creator_quality_findings:picture.unlocatedFixes.map(({unitId,reason})=>({key:unitId+':picture_support',reason}))},
-      pause:'blueprint_picture_finding_unlocated'};
-    const incorrectBindings=checked.review.confirmed_teaching_checks?.filter(check=>check.status==='covered'
-     &&a.source_breakdown?.units.find(unit=>unit.unit_id===check.unit_id)?.teaching_selection?.creator_quality?.confirmed_decision_id!==check.id)??[];
-    for(const check of incorrectBindings)blockingIssues.push({key:'film:confirmed_decision:'+check.id,reason:'已确认的教学决定与独立审核定位到的实际组不一致',repeatKey:undefined});
-    if(blockingIssues.length){
-     const result=creatorQualityRepair(task,doc,editor.revision,task.stage,
-      incorrectBindings.length||work.comparisons.length||task.stage==='blueprint'||blockingIssues.some(issue=>issue.key.endsWith(':analogy'))?'analysis':'blueprint',blockingIssues);
-     if((usesCreatorRubric(task.input)||blockingIssues.some(issue=>issue.repeatKey))&&narrationIssues.length&&narrationIssues.every(answer=>answer.baseline_criterion))
-      Object.assign(result.artifact,narrationRepairArtifact(narrationIssues));
-     const returningToSelection=task.stage==='copy_review'&&result.repair==='analysis';
-     const relevantIssues=returningToSelection?blockingIssues.filter(issue=>issue.key.endsWith(':analogy')||issue.key.startsWith('film:')
-      ||work.comparisons.some(id=>issue.key===id+':picture_support')):blockingIssues;
-     const balance=task.stage==='copy_review'&&!returningToSelection?locatedBalanceFinding(checked.review):undefined;
-     return scopedRepair(result,[
-      ...relevantIssues.filter(issue=>!(task.stage==='blueprint'&&issue.key==='film:balance'&&checked.review.whole_film?.status==='ok')).map(issue=>({
-       unitId:issue.key==='film:balance'?balance?.unitId??'':source.units.find(unit=>issue.key.startsWith(unit.unit_id+':'))?.unit_id??'',
-       reason:issue.reason,...(issue.key.includes(':spoken_edit:')?{spokenEditKey:issue.key}:{}),
-      })),
-     ...(returningToSelection?[]:narrationIssues.map(narrationFinding)),
-     ]);
-    }
-    if(unresolvedPictures.length)pictureReviewPending=unresolvedPictures;
-   }
-   if(copyInput&&'prepared' in copyInput&&copyInput.requiredGallery){
-    const gallery=copyInput.requiredGallery;
-    const teaching=checked.review.confirmed_teaching_checks?.find(check=>check.id===gallery.decisionId);
-    if(!teaching?.unit_id||!gallery.unitIds.includes(teaching.unit_id)){
-     const finding={code:'picture_plan_demonstration_views_wrong_group',id:'teaching',targets:[gallery.decisionId]};
-     return copyStructureReturn({artifact:{revision:editor.revision,blueprint_structure_issue:'blueprint_stage_incomplete:'+JSON.stringify([finding])},repair:'blueprint'});
-    }
-   }
-   if(narrationIssues.length){
-    if(narrationIssues.some(answer=>!answer.baseline_criterion))
-     throw Error('teaching_final_narration_baseline_criterion_missing_in_saved_review');
-    const repeated=sameNarrationScope&&narrationIssues.find(answer=>priorNarration?.some(old=>
-     old.unit_id===answer.unit_id&&old.status===answer.status&&narrationFinding(old).narrationKey===narrationFinding(answer).narrationKey
-     &&reviewFindingReason(old.reason)===reviewFindingReason(answer.reason)));
-    const artifact=narrationRepairArtifact(narrationIssues);
-    if(repeated)return {artifact:{...artifact,...verdictArtifact},
-     pause:'teaching_final_narration_repair_no_progress: 同一讲解缺口重复出现，已保留候选和回执，待维护侧核对。'+repeated.unit_id+' '+repeated.reason};
-    return scopedRepair({artifact,repair:'blueprint'},narrationIssues.map(narrationFinding));
-   }
-   const newAffected=reviewScope?.stage===task.stage
-    ?unreviewedTeachingDependencies(reviewScope,editor.revision,checked.review.affected_unit_ids):[];
-   if(reviewScope&&newAffected?.length)
-    return scopedRepair({artifact:{revision:editor.revision},repair:task.stage as 'blueprint'|'copy_review'},[],true);
-   if(deferred)return {...deferred,artifact:{...deferred.artifact,...verdictArtifact}};
-   const reviewPause=selectionWork.pause??work.pause;
-   if(reviewPause)return {artifact:{revision:editor.revision,teaching_baseline_digest:checked.digest},pause:reviewPause};
    teachingDigest=checked.digest;
-   if(task.stage==='blueprint'&&repairScope?.groupPlayback
-    &&checked.review.whole_film?.main_point_id!==repairScope.groupPlayback.mainPointId)
-    return {artifact:{revision:editor.revision},pause:reviewMessages.filmTeachingPending};
    if(task.stage==='copy_review' && task.input.blueprintGeneration?.claimReview){
     approvedClaims=Object.fromEntries((checked.review.creator_checks?.groups??[]).map(group=>{
      const claims=group.checks.find(check=>check.question==='evidence_boundary')?.claim_checks??[];
@@ -1604,17 +1630,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
    if(task.stage==='blueprint'&&panelScope){
     selectedMainPoint=checked.review.whole_film?.main_point_id??undefined;
     selectedMainOperation=checked.operationId;
-    if(repairScope?.mainArbitration&&analyzedAgain){
-     try{repairScope=rebindMainTeachingScope(repairScope,doc,checked);}
-     catch(error){
-      if(!(error instanceof Error)||error.message!==unlocatedTeachingRepair)throw error;
-      return {artifact:{revision:editor.revision,...verdictArtifact},pause:reviewMessages.filmTeachingPending};
-     }
-     task.repairContext={...task.repairContext,teaching_repair_scope:repairScope};
-    }
     if(usesFirstCopyAuthor(task,repairScope,a)){
-     if(usesListenerBrief(task)&&selectedMainPoint&&mainTeachingGroup(a.source_breakdown?.units??[],selectedMainPoint)?.treatment!=='explain')
-      return repairBaseline('整片主讲需要有且只有一个实际承担口播的组。');
      const visualDoc=materializeVisualOnlyCopy(editor.getDoc(),repairScope&&writableTeachingUnits(repairScope,true));
      if(visualDoc!==editor.getDoc()){
       editor.context.commands.applyDoc(visualDoc);
@@ -1634,17 +1650,9 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
      if(writingSelectionDigest(next,!!creatorDecisions)===teachingDefinition)qualifiedCopy=copy;
      else if(repairScope||copy!==qualifiedCopy)throw Error('teaching_baseline_changed_before_copy');
     };
-    if(!editTargets&&!restructure){
-     const prepared=await preparePanelAssets();
-     if(prepared.issue)task.repairContext={...task.repairContext,creator_storyboard_issue:prepared.issue};
-    }
+    if(!editTargets&&!restructure)await preparePanelAssets();
    }
-   if(task.stage==='copy_review'&&rebuild){
-    const stale=staleRebuiltTeaching(source,doc,rebuild,repairScope);
-    if(stale.length)return copyStructureReturn({
-     artifact:{revision:editor.revision,teaching_baseline_issue:'教学点已纠偏，仍需成组重写口播、字幕、短标和画面：'+stale.join(', ')},repair:'blueprint',
-    });
-   }
+
   }
   if(task.stage==='copy_review'){
    // Keep the editor lease through review and receipt publication.
@@ -1652,7 +1660,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
    if(!('prepared' in copyInput))return copyStructureReturn(copyInput);
    const result=await runProductionCopyReview({task,stage,editor,doc,policy,criteria,prepared:copyInput.prepared,teachingBriefDigest,
     baselinePolicyDigest,confirmedSelection:!!teachingBrief?.confirmedGroups,approvedDraft,
-    teachingDigest,pictureReviewPending,panelScope,panelDraft,strictEditorial,executeWithRecovery,operation,reviewScope:copyTeachingRepairScope(repairScope)});
+    teachingDigest,pictureReviewPending,panelScope,panelDraft,strictEditorial,executeWithRecovery,operation,reviewScope:copyReviewScope});
    if(alternativeMainPoint)result.artifact.alternative_main_point=alternativeMainPoint;
    if(approvedClaims && !result.repair && !result.pause)result.artifact.approved_claims=approvedClaims;
    return copyStructureReturn(result);

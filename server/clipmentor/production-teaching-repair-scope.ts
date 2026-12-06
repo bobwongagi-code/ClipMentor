@@ -130,7 +130,7 @@ export type TeachingRepairScope={
  playbackLocks?:Record<string,string>;
  balance?:{before:string;reason:string;contextUnits:string[];basis:string;frozenSelection?:string};
  mainArbitration?:FrozenTeachingSource&{balanceBefore?:string;previousMainUnitId?:string;binding?:{
-  pointId:string;operationId:string;selectionReviewUnits:string[];
+  pointId:string;operationId:string;selectionReviewUnits?:string[];affectedUnitIds?:string[];
  }};
  groupPlayback?:FrozenTeachingSource&{mainPointId:string;mainUnitId:string;mainTreatment?:'explain'|'visual_only'};
  priorCopy?:Pick<TeachingRepairScope,'review'|'operationId'|'frames'|'reviewUnits'>;
@@ -245,6 +245,12 @@ function playbackDependents(scope:TeachingRepairScope,changed:readonly string[])
   .map(group=>group.unit_id)??[];
 }
 
+function affectedTeachingUnits(scope:TeachingRepairScope,changed:string[],named:readonly string[]=[]){
+ const prior=scope.priorCopy?.review??scope.review;
+ return [...new Set([...changed,...named,...prior.affected_unit_ids??[],...prior.whole_film?.affected_unit_ids??[],
+  ...prior.whole_film_alternative?.affected_unit_ids??[],...playbackDependents(scope,changed)])];
+}
+
 export function rebindMainTeachingScope(scope:TeachingRepairScope,doc:ProjectDoc,approval:NonNullable<TeachingRepairScope['priorSelection']>):TeachingRepairScope{
  const arbitration=scope.mainArbitration;
  if(!arbitration)return scope;
@@ -259,22 +265,9 @@ export function rebindMainTeachingScope(scope:TeachingRepairScope,doc:ProjectDoc
  if(!main||!scope.editable.includes(main.unitId)||arbitration.binding&&
    (arbitration.binding.pointId!==pointId||arbitration.binding.operationId!==approval.operationId))throw Error(unlocatedTeachingRepair);
  const writes=new Set([...changed,...(previousMain?[previousMain]:[]),main.unitId]);
- const prior=scope.priorCopy?.review??scope.review;
- const affected=new Set([...writes,...prior.affected_unit_ids??[],...prior.whole_film?.affected_unit_ids??[],
-  ...prior.whole_film_alternative?.affected_unit_ids??[],...approval.review.affected_unit_ids??[],...playbackDependents(scope,[...writes])]);
- const reviewUnits=current.filter(group=>affected.has(group.id)).map(group=>group.id);
- return {...scope,editable:scope.editable.filter(id=>writes.has(id)),reviewUnits,
+ return {...scope,editable:scope.editable.filter(id=>writes.has(id)),
   mainArbitration:{...arbitration,...(previousMain?{previousMainUnitId:previousMain}:{}),binding:{pointId,operationId:approval.operationId,
-   selectionReviewUnits:arbitration.binding?.selectionReviewUnits??scope.reviewUnits}},
-  ...(scope.priorCopy?{priorCopy:{...scope.priorCopy,reviewUnits}}:{})};
-}
-
-export function rebindGroupPlaybackScope(scope:TeachingRepairScope,doc:ProjectDoc):TeachingRepairScope{
- const pending=pendingSelectionRepair(scope,doc);
- if(pending.length)throw Error('组内重排没有改变已登记的播放或教学职责。');
- const reviewUnits=scope.editable;
- return {...scope,reviewUnits,...(scope.priorCopy?{priorCopy:{...scope.priorCopy,
-  reviewUnits:[...new Set([...scope.priorCopy.reviewUnits,...reviewUnits,...playbackDependents(scope,reviewUnits)])]}}:{})};
+   ...(approval.review.affected_unit_ids?.length?{affectedUnitIds:approval.review.affected_unit_ids}:{})}}};
 }
 
 function frozenSourceBasis(doc:ProjectDoc,evidenceCount?:number){
@@ -284,12 +277,26 @@ function frozenSourceBasis(doc:ProjectDoc,evidenceCount?:number){
   evidence:analysis.evidence.slice(0,evidenceCount??analysis.evidence.length),transcripts:analysis.transcripts});
 }
 
-export function copyTeachingRepairScope(scope:TeachingRepairScope|undefined):TeachingRepairScope|undefined{
+export function copyTeachingRepairScope(scope:TeachingRepairScope|undefined,saved:ProjectDoc):TeachingRepairScope|undefined{
  if(!scope||scope.stage==='copy_review')return scope;
  if(!scope.priorCopy)return;
  const {balance:_selectionBalance,...rest}=scope;
- return {...rest,...scope.priorCopy,stage:'copy_review',
-  reviewUnits:[...new Set([...scope.reviewUnits,...scope.priorCopy.reviewUnits,...scope.pendingDrafts??[]])]};
+ const binding=scope.mainArbitration?.binding;
+ if(!scope.blueprintFollowup&&(scope.groupPlayback||binding)){
+  const material=currentGroupMaterial(saved,scope.review);
+  const changed=material.filter((group,index)=>{
+   const before=scope.groups[index];
+   return mainSelectionChanged(before,group)||before.content!==group.content||before.evidenceContent!==group.evidenceContent;
+  }).map(group=>group.id);
+  if(binding){
+   const main=mainTeachingGroup(saved.clipMentorAnalysis!.source_breakdown!.units,binding.pointId);
+   if(!main)throw Error(unlocatedTeachingRepair);
+   changed.push(main.unitId);
+   if(scope.mainArbitration?.previousMainUnitId)changed.push(scope.mainArbitration.previousMainUnitId);
+  }
+  return {...rest,...scope.priorCopy,stage:'copy_review',reviewUnits:affectedTeachingUnits(scope,changed,binding?.affectedUnitIds)};
+ }
+ return {...rest,...scope.priorCopy,stage:'copy_review',reviewUnits:[...new Set([...scope.reviewUnits,...scope.priorCopy.reviewUnits,...scope.pendingDrafts??[]])]};
 }
 
 export function selectionTeachingRepairScope(scope:TeachingRepairScope,priorSelection?:TeachingRepairScope['priorSelection']):TeachingRepairScope{
