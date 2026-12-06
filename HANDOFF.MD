@@ -1,5 +1,7 @@
 # ClipMentor 当前交接
 
+- 2026-12-06，Cottonday 新隔离实跑在 `5d54163a` 通过素材登记把 8–12 秒叠图和 20–34 秒原声作为回看建议。作者实看并登记裤面深印，首稿两组通过教学复述，成稿独审退整片补片首红字与约 30 秒带痕图的回扣。新选题 `v3-8a5e51ae` 两组与整片通过。写稿旧入口反复要求手填内部候选和计划字段，同一任务暂停在检查点 39。现行续写复用已有编号、证据窗和保存口径，已存片头片尾不进入该任务。零调用冷读复用真实选题原判，暂停前后原片、版本、原判、返修次数均保留，实际续写与成片仍待验。[首份选题](/Users/wangbo5/.openchatcut/cottonday-governance-evidence.3rey6jym/首轮选题预审原判.json) · [重选原判](/Users/wangbo5/.openchatcut/cottonday-governance-evidence.3rey6jym/新主讲选题通过原判.json) · [冷读](/Users/wangbo5/.openchatcut/cottonday-governance-evidence.3rey6jym/重选续写-冷读复验.json)
+
 - 2026-12-06，Cottonday 隔离实跑在 `1b52ea87` 首次成稿独审，两组通过，主讲建议从 P2 改到 P1。系统退回重裁，保存 `v3-72416144`。检查点 40 第 1 组写入因同时重写片头和两种片尾被拒。组内重排及整片重裁的写稿入口现只交正文，已存交付段由代码继承。原提交零调用冷读通过，第 1 组口播和画面照原提交，第 2 组、片头片尾及原海报一致。[成稿独审](/Users/wangbo5/.openchatcut/cottonday-governance-resume.d2a1Pd/reference-fix-首轮成稿独审-a93a7441.json) · [检查点 40](/Users/wangbo5/.openchatcut/cottonday-governance-resume.d2a1Pd/reference-fix-checkpoint-40.json) · [冷读](/Users/wangbo5/.openchatcut/cottonday-governance-resume.d2a1Pd/主讲重裁交付段冷读-40.json)
 - 这次实跑还欠产品基准。初次原片采样跳过 8.4–11.2 秒裤背湿痕，选题与重裁都未登记它。连续观察在选题之后发出，八个实际请求窗也都不覆盖这段。同哈希旧原判确曾在相应窗口读到叠图。应先补回这一段原片依据并重核整片选题。成片和马来语盲评尚未取得，正式项目未动，零行为结构治理仍在其后。[证据覆盖对照](/Users/wangbo5/.openchatcut/cottonday-governance-resume.d2a1Pd/裤背湿痕-证据覆盖对照.json)
 

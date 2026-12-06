@@ -149,9 +149,10 @@ const blueprintWritingGoal=(task:ProductionTask)=>'成绩与学习过渡缺资�
 export function usesFirstCopyAuthor(task:ProductionTask,repairScope?:TeachingRepairScope,analysis?:ProjectDoc['clipMentorAnalysis']){
  if(!isPanelBlueprintDraft(task)||task.stage!=='blueprint'||task.input.blueprintGeneration?.revisitPolicy!=='picture-phases-v1'
   ||task.input.authorPicturePairing||task.feedbackUsed)return false;
- // A selection-only correction does not turn an unwritten group into a copy repair.
  if(repairScope?.mainArbitration||repairScope?.groupPlayback)return true;
- if(repairScope)return repairScope.stage==='blueprint'&&!repairScope.priorCopy&&repairScope.groups.every(group=>!group.draft);
+ if(repairScope?.stage==='blueprint')return repairScope.priorCopy
+  ?!!task.repairContext?.teaching_rebuild:repairScope.groups.every(group=>!group.draft);
+ if(repairScope)return false;
  if(task.repairs===0)return true;
  // Correcting analysis before any group was written still leads to the first draft.
  if(!usesListenerBrief(task)||!task.repairContext?.teaching_baseline_issue||!analysis?.blueprint.length)return false;
@@ -1828,6 +1829,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
   }):[];
   const picturePairing=task.stage==='blueprint'&&task.input.authorPicturePairing;
   const writingFirstCopy=usesFirstCopyAuthor(task,repairScope,a);
+  const writeDelivery=!restructure&&!(writingFirstCopy&&repairScope?.priorCopy);
   const registeredTopics=writingFirstCopy?frozenTeachingTopics(editor.getDoc(),task):undefined;
   const requiredViews=registeredTopics&&'reviewViews' in registeredTopics&&registeredTopics.reviewViews&&registeredTopics.reviewViewsDecisionId
    ?{decisionId:registeredTopics.reviewViewsDecisionId,views:registeredTopics.reviewViews}:undefined;
@@ -1836,7 +1838,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
   const scopedAuthorEvidence=task.input.blueprintGeneration?.authorEvidence==='scoped-source-v1';
   const savedDelivery = writingFirstCopy && !editTargets && !pictureOnlyRepair && !task.blueprintFeedback && panelScope
     ? deliverySectionsFromDoc(editor.getDoc()).map(section=>section.section_id) : undefined;
-  const finishPartner = !restructure && !!savedDelivery && partnerStoryboardRequired(panelScope) && savedDelivery.includes('opening')
+  const finishPartner = writeDelivery && !!savedDelivery && partnerStoryboardRequired(panelScope) && savedDelivery.includes('opening')
     && savedDelivery.includes('new_contact') && !savedDelivery.includes('existing_partner') && a.blueprint.length > 0
     && a.blueprint.every(unit=>{
       const current=(unit as {internal_review?:Record<string,unknown>}).internal_review;
@@ -1847,8 +1849,8 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
    generatedPartnerPicture=panelPartnerPicture(current,panelScope,await currentCreatorDocument(current));
   }
   const firstCopy=writingFirstCopy&&!finishPartner?firstCopyAuthor(editor.getDoc,requiredViews,inheritedEndings,
-   scopedAuthorEvidence,usesListenerBrief(task)?task:undefined,requiresTeachingLine(task.input),selectedMainPoint,!restructure):undefined;
-  let storyboardMenu=panelDraft&&task.stage==='blueprint'&&(!repairScope||writingFirstCopy)&&!restructure&&!editTargets&&!pictureOnlyRepair
+   scopedAuthorEvidence,usesListenerBrief(task)?task:undefined,requiresTeachingLine(task.input),selectedMainPoint,writeDelivery):undefined;
+  let storyboardMenu=panelDraft&&task.stage==='blueprint'&&(!repairScope||writingFirstCopy)&&writeDelivery&&!editTargets&&!pictureOnlyRepair
    &&panelScope?.audience!=='new_contact'&&!await currentCreatorDocument(editor.getDoc())
    ?storyboardRowMenu(editor.getDoc()):undefined;
   const storyboardRows=!!storyboardMenu;
@@ -1864,7 +1866,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
   const {deliveryRequirements,...baseAuthorData}=await productionAuthorTaskData(task,editor.getDoc(),{
    policy,references,firstCopy:!!firstCopy,storyboardRows,localSpeech});
   const taskData={...baseAuthorData,goal:firstCopy?firstCopyGoal(task):goal,
-   ...(!restructure&&deliveryRequirements?{deliveryRequirements}:{}),
+   ...(writeDelivery&&deliveryRequirements?{deliveryRequirements}:{}),
    ...(opinions?{blueprintOpinions:{
     entries:opinions.opinions.filter(entry=>entry.edits&&(!repairScope||entry.unitId&&repairScope.editable.includes(entry.unitId)))
      .map(({unitId,label,text,keep,change})=>({unitId,label,text,keep,change})),
@@ -2054,7 +2056,7 @@ export const productionStageWorker:StageWorker=async(task,stage)=>{
        narration_ms:{type:'string',minLength:1},meaning_zh:{type:'string',minLength:1}},required,additionalProperties:false}};
      }
      if(firstCopy&&schema.name==='view_asset_frames')return firstCopyFrameSchema(selected,scopedAuthorEvidence);
-     if(firstCopy)return firstCopySchemaForModel(selected,inheritedEndings,usesListenerBrief(task),scopedAuthorEvidence,firstCopy.limits,!restructure);
+     if(firstCopy)return firstCopySchemaForModel(selected,inheritedEndings,usesListenerBrief(task),scopedAuthorEvidence,firstCopy.limits,writeDelivery);
      if(!writableUnits||schema.name!=='revise_clipmentor_analysis')return selected;
      const prior=selected.input_schema.allOf;
      return {...selected,input_schema:{...selected.input_schema,allOf:[...(Array.isArray(prior)?prior:[]),{

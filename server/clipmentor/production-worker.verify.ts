@@ -447,6 +447,10 @@ await verifyProductionRepairCycle();
  const existingCopy={...preselection,groups:preselection.groups.map(group=>({...group,draft:'saved'}))};
  assert.equal(usesFirstCopyAuthor({...task,repairs:2},existingCopy),false);
  assert.equal(usesFirstCopyAuthor({...task,repairs:2},{...preselection,stage:'copy_review'}),false);
+ const rebuiltSelection={...existingCopy,priorCopy:{operationId:'prior-copy'}} as typeof preselection;
+ const rebuilding={...task,repairs:3,repairContext:{teaching_rebuild:{affected:[{unitId:'U01',pointIds:['P1']}]}}};
+ assert.equal(usesFirstCopyAuthor(rebuilding,rebuiltSelection),true,'rewrite from a reapproved selection uses the numbered writer');
+ assert.equal(usesFirstCopyAuthor(rebuilding,{...rebuiltSelection,stage:'copy_review'}),false,'scope of a copy edit does not become a full rewrite');
  assert.equal(usesFirstCopyAuthor({...task,feedbackUsed:1},preselection),false);
 }
 
