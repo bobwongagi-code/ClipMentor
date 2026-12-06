@@ -2,6 +2,7 @@
 
 - 2026-12-06，Cottonday 治理隔离稿 `v3-ce15d2a8` 在检查点 50 停于发布前自检。编辑决定换一张无功效宣称的新建联海报，原海报和原判保留。自检同时指出第 2 组口播提及早先手势，以及三组声画时长可能超窗。Amira 本机试读已记录，正式配音、制作及马来语成片盲评尚未开始。继续使用该隔离副本，从已保存候选接续。[检查点](/Users/wangbo5/.openchatcut/cottonday-governance-live.8vzJHV/checkpoint50-self-check.json) · [自检原判](/Users/wangbo5/.openchatcut/cottonday-governance-live.8vzJHV/acff37f7-bb9c-4f26-b121-ddb04e702038-author-self-check.json) · [本机试读](/Users/wangbo5/.openchatcut/cottonday-governance-live.8vzJHV/audit/本机试读时长.json)
 - Cottonday 存档里的新建联海报均为同一份原图，待取得替代稿。第 2 组原句的画面范围只含叠图。离线走现有写入和送审准备入口，确认同一笔登记可把 4.8–5.6 秒手势、10.2–11.8 秒叠图分别绑到原句，三组口播和片尾逐字不变。第 2 组首句可用画面增至 2.40 秒，本机试读仍为 12.44 秒。三组均有时长红灯，保存稿未改。[定点复验](/Users/wangbo5/.openchatcut/cottonday-governance-live.8vzJHV/audit/G2-回看-零调用复核.json)
+- Cottonday 时长试排通过现有写入和送审准备。第 1、3 组缩句，第 2 组采用此前编辑确认的 15 词读图句。原片 11.4 秒裤背图已消失，本次动态取 10.2–11.2 秒，保留读图强调。三组 Amira 试读分别为 6.21、6.14、6.07 秒，现行参考时长检查通过。试排只存维护副本，工作台仍在检查点 50。新口播和画面仍需独审与正式声音验收。[试排原句和源段](/Users/wangbo5/.openchatcut/cottonday-governance-live.8vzJHV/audit/reading-edit/时长复验.json)
 
 - 2026-12-06，治理隔离稿 `v3-ce15d2a8` 收到三组及 P2 整片通过的成稿独审原判。第 1 组普通帧与句首帧都在 0 秒，读回曾错拿普通帧而停在检查点 46。句首证据现在按时点及句首角色匹配。原判零调用读回全部通过，去掉句首仍待核。首次成稿独审与编辑确认、成片盲评分别验收。[独审原判](/Users/wangbo5/.openchatcut/cottonday-governance-live.8vzJHV/copy_review-2c29046b-receipt.json) · [读回复验](/Users/wangbo5/.openchatcut/cottonday-governance-live.8vzJHV/成稿独审读回修后.txt)
 
