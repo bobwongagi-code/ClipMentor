@@ -268,6 +268,7 @@ export function creatorSpokenSentences(narration:string){
 }
 
 // The first-draft budget counts grammatical sentences, independent of stored review coordinates.
+export const bridgeCopyMaxSentences=1;
 export function firstCopySpokenSentences(narration:string){
   return splitSpoken(narration,(previous,next)=>
     /\b(?:Dr|En|Pn|Prof)\.\s*$/iu.test(previous) && /^\p{Lu}/u.test(next.trimStart())

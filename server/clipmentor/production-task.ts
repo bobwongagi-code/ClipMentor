@@ -37,12 +37,17 @@ import {firstSuspectedGateDefect} from './production-gate-probes';
 import type {BlueprintOpinionRecord} from './production-blueprint-opinions';
 import {stopTeachingWrite,type TeachingWriteFailures} from './production-teaching-edits';
 
+function lastAttemptedPictureIssue(context:ProductionTask['repairContext']){
+ return context&&Object.hasOwn(context,'last_picture_repair_issue')?context.last_picture_repair_issue:context?.blueprint_structure_issue;
+}
+
 /** Keep independent findings through intermediate author/structure repairs, never overwrite them with a self-check. */
 export function productionRepairContext(previous:Record<string,unknown>|undefined,artifact:Record<string,unknown>){
  const pending=artifact.repair??previous?.pending_review_repair??previous?.repair;
  const history=Array.isArray(previous?.picture_repair_coverage)?previous.picture_repair_coverage as string[]:[];
- const coverage=[...new Set([...history,...pictureRepairCoverage(previous?.last_picture_repair_issue),...pictureRepairCoverage(artifact.blueprint_structure_issue)])];
- const pictureIssue=pictureRepairFindings(artifact.blueprint_structure_issue).length?artifact.blueprint_structure_issue:previous?.last_picture_repair_issue;
+ const last=lastAttemptedPictureIssue(previous);
+ const coverage=[...new Set([...history,...pictureRepairCoverage(last),...pictureRepairCoverage(artifact.blueprint_structure_issue)])];
+ const pictureIssue=pictureRepairFindings(artifact.blueprint_structure_issue).length?artifact.blueprint_structure_issue:last;
  const previewFindings=previewAlignmentFindingKeys(artifact.receipt);
  const priorPreviewFindings=previewFindings.length?previewFindings:previous?.preview_alignment_findings;
  return {...artifact,...(artifact.creator_quality_seen??previous?.creator_quality_seen?{
@@ -79,7 +84,7 @@ export async function structuralRepairPause(task:ProductionTask,issue:unknown,so
   if(defect)return 'blueprint_repair_no_progress suspected_gate_defect 待维护侧核对 '+defect;
  }
  const coverage=task.repairContext?.picture_repair_coverage;
- return repeatedPictureRepair(task.repairContext?.last_picture_repair_issue??task.repairContext?.blueprint_structure_issue,
+ return repeatedPictureRepair(lastAttemptedPictureIssue(task.repairContext),
   issue,Array.isArray(coverage)?coverage:[]);
 }
 
@@ -176,13 +181,15 @@ function pauseMarker(task:ProductionTask,value:unknown){
  if(marker?.taskId===task.taskId&&typeof marker.id==='string'&&typeof marker.requirements==='string'
   &&marker.id!==task.operatorPauseAcknowledged)return {id:marker.id,requirements:marker.requirements};
 }
+function canPauseBlueprint(task:ProductionTask){
+ return isPanelBlueprintDraft(task)&&!task.productionChildren?.length&&['analysis','blueprint','copy_review'].includes(task.stage);
+}
 export async function pendingBlueprintPause(task:ProductionTask){
- if(!isPanelBlueprintDraft(task)||task.productionChildren?.length||!['analysis','blueprint','copy_review'].includes(task.stage))return;
+ if(!canPauseBlueprint(task))return;
  return pauseMarker(task,(await getStoredEntry(pauseKey(task.projectId))).value);
 }
 export async function requestBlueprintPause(task:ProductionTask,requirements:string){
- if(!isPanelBlueprintDraft(task)||task.productionChildren?.length||!['analysis','blueprint','copy_review'].includes(task.stage)
-  ||!['queued','running'].includes(task.status))throw Error('当前没有正在生成的蓝图。');
+ if(!canPauseBlueprint(task)||!['queued','running'].includes(task.status))throw Error('当前没有正在生成的蓝图。');
  const key=pauseKey(task.projectId);
  await withSerializedProjectStore(async store=>{
   const value=(await store.readEntry(key)).value;
@@ -736,6 +743,16 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
  const checkPause=async()=>{
   if(store===productionTaskStore&&await pendingBlueprintPause(task))throw Error(operatorBlueprintPause);
  };
+ const restorePausedCheckpoint=async(revision:unknown)=>{
+  restoreSafe();
+  // The worker may have saved a draft before returning its next repair proposal.
+  if(typeof revision==='string'&&revision!==task.projectRevision
+   &&(await loadOfflineStoredProject(task.projectId))?.revision===revision)task.projectRevision=revision;
+ };
+ const stopBeforeRepair=async(revision:unknown):Promise<never>=>{
+  await restorePausedCheckpoint(revision);
+  throw Error(operatorBlueprintPause);
+ };
  // Older tasks may already have split counters while still keeping review-kind
  // preview effects. Normalize the effect kind even after the counter migration.
  const legacyPreview=Object.entries(task.effects).filter(([id,e])=>id.startsWith('self_check:')&&e.kind==='review');
@@ -868,18 +885,24 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
    check();await checkPause();await published();check();task.stage=PRODUCTION_STAGES[index]!;
    if(task.completed[task.stage]){index++;continue;}
    const result=await worker(task,ctx);check();await published();check();
-   if(typeof result.artifact?.revision==='string')task.projectRevision=result.artifact.revision;
-   const {teaching_main_arbitration:mainArbitration,teaching_playback_replan:playbackReplan,
-    teaching_repair_scope:_selectionScope,...repairArtifact}=result.artifact;
-   const selectionRestructure=result.repair==='analysis'&&(mainArbitration||playbackReplan);
-   const diagnostics=selectionRestructure?repairArtifact:result.artifact;
-   if((result.pause||result.repair)&&store===productionTaskStore&&await pendingBlueprintPause(task)){
-    task.repairContext=productionRepairContext(task.repairContext,diagnostics);
-    throw Error(operatorBlueprintPause);
+   let pauseGuard:EntryPreconditions|undefined;
+   if((result.pause||result.repair)&&store===productionTaskStore&&canPauseBlueprint(task)){
+    const key=pauseKey(task.projectId),entry=await getStoredEntry(key);
+    if(pauseMarker(task,entry.value))await stopBeforeRepair(result.artifact.revision);
+    if(result.repair)pauseGuard=[{key,digest:entry.found?digestValue(entry.value):null}];
    }
-   if(result.pause){task.repairContext=productionRepairContext(task.repairContext,result.artifact);throw new Error(result.pause);}
+   if(typeof result.artifact?.revision==='string')task.projectRevision=result.artifact.revision;
+   const issue=result.artifact.blueprint_structure_issue;
+   const rejectRepair=(message:string):never=>{
+    const previous=task.repairContext;
+    const {teaching_repair_scope:_scope,teaching_main_arbitration:_main,teaching_playback_replan:_playback,
+     creator_quality_seen:_seen,narration_repair_digest:_digest,narration_repair_scope:_narrationScope,...diagnostics}=result.artifact;
+    const last=lastAttemptedPictureIssue(previous);
+    task.repairContext={...previous,...diagnostics,...(pictureRepairFindings(issue).length?{last_picture_repair_issue:last??null}:{})};
+    throw Error(message);
+   };
+   if(result.pause)rejectRepair(result.pause);
    if(result.repair){
-    const issue=result.artifact.blueprint_structure_issue;
     let pause:string|undefined;
     if(result.repair==='blueprint'&&pictureRepairFindings(issue).length){
      const saved=store===productionTaskStore?await loadOfflineStoredProject(task.projectId):null;
@@ -897,13 +920,13 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
     const executionError=result.artifact.execution_validation_error;
     if(task.stage==='edit'&&typeof executionError==='string'&&executionError===task.repairContext?.execution_validation_error)
      pause='execution_mapping_repair_no_progress 待维护侧核对 '+executionError;
-    task.repairContext=productionRepairContext(task.repairContext,diagnostics);
-    if(pause)throw new Error(pause);
-    if(task.editorDecisions?.staged?.reviewSubmitted)throw Error('本次编辑原句复审仍需修改。');
+    if(pauseGuard&&await pendingBlueprintPause(task))await stopBeforeRepair(result.artifact.revision);
+    if(pause)rejectRepair(pause);
+    if(task.editorDecisions?.staged?.reviewSubmitted)rejectRepair('本次编辑原句复审仍需修改。');
     if(task.input.budget.routine){
-     if(remaining('model')<=0)throw new Error('model budget exhausted');
-     if(task.stage==='copy_review'&&result.artifact.repair&&remaining('review')<=0)throw new Error('review budget exhausted');
-     if(result.repair==='edit'&&remaining('render')<=0)throw new Error('render budget exhausted');
+     if(remaining('model')<=0)rejectRepair('model budget exhausted');
+     if(task.stage==='copy_review'&&result.artifact.repair&&remaining('review')<=0)rejectRepair('review budget exhausted');
+     if(result.repair==='edit'&&remaining('render')<=0)rejectRepair('render budget exhausted');
     }
     if(task.input.budget.firstPassOnly||remainingContentRepairs(task)===0
      &&(task.input.budget.routine||result.repair!=='blueprint'||(!grantFocusedBlueprintRepair(task,result.artifact.blueprint_structure_issue)
@@ -914,21 +937,16 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
      const selfCheck=teachingIssue?teachingIssue.unit_id+' '+teachingIssue.reason:check?.reason;
      const creatorIssues=result.artifact.creator_quality_findings as Array<{reason?:string}>|undefined;
      const detail=selfCheck??result.artifact.teaching_baseline_issue??result.artifact.blueprint_structure_issue??creatorIssues?.[0]?.reason;
-     throw new Error(`已用完自动返修额度${typeof detail==='string'?`。未解决：${detail.slice(0,360)}`:''}`);
+     rejectRepair(`已用完自动返修额度${typeof detail==='string'?`。未解决：${detail.slice(0,360)}`:''}`);
     }
-    let pauseGuard:EntryPreconditions|undefined;
-    if(selectionRestructure&&store===productionTaskStore&&isPanelBlueprintDraft(task)){
-     const key=pauseKey(task.projectId),entry=await getStoredEntry(key);
-     if(pauseMarker(task,entry.value))throw Error(operatorBlueprintPause);
-     pauseGuard=[{key,digest:entry.found?digestValue(entry.value):null}];
-    }
-    if(selectionRestructure)task.repairContext=productionRepairContext(task.repairContext,result.artifact);
-    if(selectionRestructure)clearNarrationRepair(task.repairContext);
+    task.repairContext=productionRepairContext(task.repairContext,result.artifact);
+    if(result.repair==='analysis'&&(result.artifact.teaching_main_arbitration||result.artifact.teaching_playback_replan))
+     clearNarrationRepair(task.repairContext);
     task.repairs++;task.stage=result.repair;index=PRODUCTION_STAGES.indexOf(result.repair);
     clearProductionStagesFrom(task,result.repair);
     try{await publishStage(pauseGuard);}
     catch(error){
-     if(pauseGuard&&await pendingBlueprintPause(task))throw Error(operatorBlueprintPause);
+     if(pauseGuard&&await pendingBlueprintPause(task))await stopBeforeRepair(result.artifact.revision);
      throw error;
     }
     continue;
@@ -1024,8 +1042,15 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
   if(abort.signal.aborted&&String(abort.signal.reason).includes('cancelled by user'))abort.signal.throwIfAborted();
  }catch(error){
   if(error instanceof ProductionCheckpointSuperseded)throw error;
+  const pausedError='Error: '+operatorBlueprintPause;
+  let message=String(error);
+  if(message!==pausedError&&!abort.signal.aborted&&now()<deadline
+   &&store===productionTaskStore&&await pendingBlueprintPause(task)){
+   await restorePausedCheckpoint(task.projectRevision);
+   message=pausedError;
+  }
   task.status=abort.signal.aborted&&String(abort.signal.reason).includes('cancelled by user')?'cancelled':'blocked';
-  task.error=String(error).slice(0,1600);
+  task.error=message.slice(0,1600);
   try{await save();}
   catch(persistenceError){task.error=`${task.error}; checkpoint_write_failed: ${String(persistenceError).slice(0,500)}; last persisted checkpoint is authoritative, do not resubmit unknown effects`;}
  }

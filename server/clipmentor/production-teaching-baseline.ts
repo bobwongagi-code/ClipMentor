@@ -29,7 +29,7 @@ import {failedFirstGlanceReceipt} from './production-decisions';
 import type { ProductionTask, StageContext } from './production-task';
 import type { UserContent } from 'ai';
 import type { blueprintReviewPictures,blueprintSourceSample } from './blueprint-review-board';
-import {assertTeachingDependencies,currentGroupMaterial,scopedReviewFrames,unlocatedTeachingRepair,type TeachingRepairScope} from './production-teaching-repair-scope';
+import {assertTeachingDependencies,currentGroupMaterial,mainTeachingGroup,reviewFindingReason,scopedReviewFrames,unlocatedTeachingRepair,type TeachingRepairScope} from './production-teaching-repair-scope';
 import {submittedTeachingEdits} from './production-teaching-edits';
 
 import {approvedSourcePictures,frozenTeachingTopics,sourceClosingPolicy} from './production-source-policy';
@@ -550,7 +550,7 @@ export function panelNarrationPublication(doc:ProjectDoc,task:ProductionTask,dig
   teachingNarrationDigest:digestValue(targets.map(target=>[target.unit_id,target.point_id,target.lines.map(line=>line.narration)]))};
 }
 type PointDecision={point_id:string;status:'ok'|'fix'|'unresolved';learner_takeaway:string;connection:string;question_quote:string;
- source_evidence_id:string;source_quote:string;visual_check?:string;omission_loss?:string};
+ source_evidence_id:string;source_quote:string;visual_check?:string;omission_loss?:string;repair_owner?:'group_playback'};
 type Decision = {unit_id:string;status:'ok'|'fix'|'unresolved';source_role:string;takeaway:string;evidence_ids:string[];reason:string;point_checks?:PointDecision[]};
 type FrozenTopicChecks={main_scope?:'pass'|'fail';closing_status?:'pass'|'fail'};
 const closingStatusIssue='收尾处置与任务声明不符';
@@ -705,8 +705,11 @@ function teachingDirectionGroups(feedback:string|undefined){
 }
 export const rejectsTeachingDirection=(feedback:string|undefined)=>teachingDirectionGroups(feedback).length>0;
 
-function reviewedPoints(value:unknown,unit:BaselineSource['units'][number],source:BaselineSource):PointDecision[]{
+function reviewedPoints(value:unknown,unit:BaselineSource['units'][number],source:BaselineSource,
+ playback?:{line_id?:string;answer:string},groupReason?:string):PointDecision[]{
  if(!Array.isArray(value)||value.length!==unit.points.length)throw Error('teaching_baseline_point_review_incomplete');
+ const legacyShared=playback&&typeof groupReason==='string'&&reviewFindingReason(groupReason)===reviewFindingReason(playback.answer)
+  &&value.filter(entry=>row(entry)&&entry.status!=='ok').length===1;
  return unit.points.map(point=>{
   const entries=value.filter(entry=>row(entry)&&entry.point_id===point.point_id);
   const entry=entries[0];
@@ -721,7 +724,14 @@ function reviewedPoints(value:unknown,unit:BaselineSource['units'][number],sourc
   if(entry.status==='ok'&&unit.coverage.some(coverage=>coverage.point_id===point.point_id&&coverage.treatment==='visual_only')
    &&(evidence?.kind!=='visible_action'||!shortText(entry.visual_check)||!shortText(entry.omission_loss)))
     throw Error('teaching_baseline_visual_only_incomplete');
-  const answer=entry as PointDecision;
+  const {repair_owner:owner,...judgment}=entry as PointDecision;
+  const samePicture=playback&&entry.status==='fix'&&(playback.line_id
+   ?source.narrationTargets?.some(target=>target.unit_id===unit.unit_id&&target.point_id===point.point_id
+    &&target.lines.some(line=>line.line_id===playback.line_id))
+   :unit.coverage.some(item=>item.point_id===point.point_id&&item.treatment==='visual_only'));
+  if(owner!==undefined&&(owner!=='group_playback'||!samePicture))throw Error('teaching_baseline_picture_return_unbound');
+  const answer:PointDecision={...judgment,...(samePicture&&(owner||legacyShared||reviewFindingReason(judgment.connection)===reviewFindingReason(playback.answer))
+   ?{repair_owner:'group_playback'}:{})};
   if(answer.status==='ok'&&evidence&&repeatsTeachingAction(point.teaching_basis?.method,
    evidence.kind==='visible_action'?[answer.source_quote,evidence.text]:[],answer.connection))
    return {...answer,status:'fix',connection:'审核回答只重复原片动作，缺买家的具体判断。'};
@@ -794,8 +804,9 @@ function readWholeFilmDecision(value:unknown,source:BaselineSource,requireDeclar
  const {status,main_point_id,focus,reason,evidence_id,source_quote,affected_unit_ids}=value;
  if(status!=='ok'&&!affected_unit_ids.length)throw Error(unlocatedTeachingRepair);
  if(status==='ok'&&affected_unit_ids.length)throw invalid();
- const mainUnit=source.units.find(unit=>unit.points.some(point=>point.point_id===main_point_id&&point.role==='primary')
-  &&unit.coverage.some(coverage=>coverage.point_id===main_point_id&&['explain','visual_only'].includes(coverage.treatment)));
+ const owner=typeof main_point_id==='string'?mainTeachingGroup(source.units.filter(unit=>
+  unit.points.some(point=>point.point_id===main_point_id&&point.role==='primary')),main_point_id):undefined;
+ const mainUnit=owner&&source.units.find(unit=>unit.unit_id===owner.unitId);
  const main=mainUnit?.points.find(point=>point.point_id===main_point_id);
  if((main_point_id!==null||status==='ok')&&!main)throw invalid();
  if((status==='ok'||(source.confirmedGroups||source.confirmedDecisions?.length)&&value.finding_kind==='new_topic')&&declaredClosingIssues(source).length)
@@ -1047,7 +1058,8 @@ export function validateTeachingBaselineReview(input: unknown, source: BaselineS
   if (entry.status === 'ok' && (!entry.evidence_ids.length || !unit.points.some(point => point.role === 'primary'
    && unit.coverage.some(coverage => coverage.point_id === point.point_id && ['explain','visual_only'].includes(coverage.treatment))))) throw invalid();
   const {unit_id,status,source_role,takeaway,evidence_ids,reason} = entry;
-  const points=source.pointReview?reviewedPoints(entry.point_checks,unit,source):undefined;
+  const playback=layerChecks?.groups.find(group=>group.unit_id===unit_id)?.checks.find(check=>check.picture_repair==='group_playback');
+  const points=source.pointReview?reviewedPoints(entry.point_checks,unit,source,playback,reason):undefined;
   const issue=points?.find(point=>point.status==='fix')??points?.find(point=>point.status==='unresolved');
   // At final narration review, a bare group verdict cannot turn a new
   // narration demand into a baseline repair. Whole-film findings stay separate.
@@ -1374,8 +1386,8 @@ function retainedWholeFilm(source:BaselineSource,scope:TeachingRepairScope,proje
  if(previous?.status==='unresolved'&&source.creatorWorksheet?.layerVersion==='three-layers-v2'
   &&previous.affected_unit_ids.some(id=>!scope.reviewUnits.includes(id)))return previous;
  if(previous?.status!=='ok')return;
- const main=source.units.find(unit=>unit.coverage.some(point=>point.point_id===previous.main_point_id&&point.treatment==='explain'))
-  ??source.units.find(unit=>unit.coverage.some(point=>point.point_id===previous.main_point_id&&point.treatment==='visual_only'));
+ const owner=previous.main_point_id&&mainTeachingGroup(source.units,previous.main_point_id);
+ const main=owner&&source.units.find(unit=>unit.unit_id===owner.unitId);
  if(main&&(project||scope.editable.includes(main.unit_id))){
   const before=scope.groups.find(group=>group.id===main.unit_id);
   const current=project&&currentGroupMaterial(project,undefined,main.unit_id)[0];
@@ -1816,7 +1828,7 @@ export async function checkTeachingBaseline(task:ProductionTask,stage:StageConte
   await executeRun(run,{backend,provider:author.provider,model:author.model,origin:author.origin,openAiApiMode:author.apiMode,
    cacheMode:'short',maxOutputTokens:source.creatorWorksheet?6500:4096,autonomousAcceptance:false,maxAcceptanceIterations:1,tools:[],
    ...(backend==='codex'?{localProductionCodex:true as const}:{}),instructions:amendment?evidenceInstructions:baselineInstructions(modelSource,false,true,true,gradeFirstListening)
-    +(worksheet?.threeLayers?' 按 creatorWorksheet.questions 的顺序判。creator_checks={film:[{question,status,answer}],groups:[{unit_id,'+(worksheet.replayEditing?'spoken_edits:[{line,sentence,part?,words?,kind,reason}],':'')+'checks:[{question,status,answer,line_id?,frame_index?,picture_repair?}],analogy:{status,answer,evidence_id?},conclusion_line_id?}],suggestions?:string[]}。每组 checks 只交 picture_support、teaching_readback、evidence_boundary 三项。有口播时选本组实际 line_id 并在 answer 指明原片位置。纯画面组不填 line_id，用本组已播的原片解释它让观众看清什么，picture_support 选其实际 frame_index。'+(modelSource.copyEvidence?comparisonInstruction:'第一项选择本句实际配对的 frame_index，结合画面可见对象说明与常见拍法的差别和产品特性；若本句的原片画面清楚且唯一缺口是同类对照，第一项写 status=unresolved、pending_for="category_comparison" 并选实际帧；第二层仍按实际口播和配对画面判。')+'有口播的组，第二层按实际口播独立判断。纯画面组用本组实际附图说明观众能看清什么。画面本身不可核时不填此标记，分清选错画面和画面待核。画面判 fix 时，若必须新增、删除、重排镜头，或重新决定这一组是否需要口播，填 picture_repair="group_playback"，说明现有哪部分成立、缺哪一段。只移动现有镜头起止就能解决时省略此字段。'
+    +(worksheet?.threeLayers?' 按 creatorWorksheet.questions 的顺序判。creator_checks={film:[{question,status,answer}],groups:[{unit_id,'+(worksheet.replayEditing?'spoken_edits:[{line,sentence,part?,words?,kind,reason}],':'')+'checks:[{question,status,answer,line_id?,frame_index?,picture_repair?}],analogy:{status,answer,evidence_id?},conclusion_line_id?}],suggestions?:string[]}。每组 checks 只交 picture_support、teaching_readback、evidence_boundary 三项。有口播时选本组实际 line_id 并在 answer 指明原片位置。纯画面组不填 line_id，用本组已播的原片解释它让观众看清什么，picture_support 选其实际 frame_index。'+(modelSource.copyEvidence?comparisonInstruction:'第一项选择本句实际配对的 frame_index，结合画面可见对象说明与常见拍法的差别和产品特性；若本句的原片画面清楚且唯一缺口是同类对照，第一项写 status=unresolved、pending_for="category_comparison" 并选实际帧；第二层仍按实际口播和配对画面判。')+'有口播的组，第二层按实际口播独立判断。纯画面组用本组实际附图说明观众能看清什么。画面本身不可核时不填此标记，分清选错画面和画面待核。画面判 fix 时，若必须新增、删除、重排镜头，或重新决定这一组是否需要口播，填 picture_repair="group_playback"，说明现有哪部分成立、缺哪一段。只移动现有镜头起止就能解决时省略此字段。 point_checks 判原片和教学选点。若某条 fix 只是同组这条重排退回，且画面项点名的口播行属于该教学点，可在该 point_check 加 repair_owner="group_playback"。独立的教学或原片证据问题省略该字段，照常写明依据。'
     +(gradeFirstListening?'第二项先按问卷核对封存复述和本组原句。':'第二项用自己的话复述一个值得先改、在自己片场能做的决定，对照实际入点。')+'只写“能理解”无效，若听者没学到决定就判 fix。第三项逐句核对事实依据，指出缺依据的原句。'+(gradeFirstListening?'无图或单帧不足以证明过程时，画面项待核，原句涉及的事实按现有证据判断。有口播的组，第二项只凭封存复述和原句判教学是否到达，不用图片补分或扣分。纯画面组不需要口播复述。':'无图或单帧无法判断过程时，第一和第二项不能判过。第二项若仅因缺图待核，填 pending_for="picture"；马来语本身含糊时单独判读，不填此标记。')+'每项 status 为 ok/fix/unresolved。片级回答 opening、balance、stage_visual；片尾另按口播授权判断。类比核实仍按本组 analogy.evidence_ids 选择，弱范例只供参考；全过的口播组选已讲清该决定的 conclusion_line_id。确认材料只比较具体度，新方向只作建议。':selectionWorksheetInstruction??(source.creatorWorksheet?' creatorWorksheet 是作者计划和匿名范例判断，二者均非证据。独立以达人视角答同一份问题。顶层 creator_checks={film:[{question,status,answer}],groups:[{unit_id,checks:[{question,status,answer}],analogy:{status,answer,evidence_id?},conclusion_line_id?}],suggestions?:string[]}。film 答 opening、balance，逐组答 decision、first_glance、omission_loss、next_decision、narration_why、still_focus。若 questions 有 stage_visual 则增入 film；有 evidence_boundary、copy_form、picture_support 则增入逐组。退回只可挂本表列出的条目，按现行稿或画面举例。弱锚点只供参考，差异本身不可作为退回理由。仅有参考区间提示时也不得退回。画面题按 picture_evidence 的阶段条与定格短标判读，术语和证据边界以现行马来语及原片为准。每题恰好一次，status 为 ok/fix/unresolved，answer 写当前材料中实际能学到什么或该题具体落空处，简短，不复述作者表。先看实际马来语及画面，报动作或缺可用取舍判 fix。本表本组所有必判项通过的口播组须选 creatorWorksheet.copy 的 conclusion 所对应的主讲句；只有该句真的解释拍法与作用才给通过。弱锚点或写稿对照的类比状态不影响结论句的选择。纯画面组在 copy_form 答不适用并说明原因，还是要检查该组的真实画面。类比通过须选本组 worksheet.analogy.evidence_ids 里的编号，用本片证据独立核对迁移与差异。分析预审还没有 copy，按本片证据检验选题与类比应用、按已登记成绩核对片头计划，实际分行和口播留到成稿阶段。现行路线之外的新方向只放 suggestions，最多三条。已有确认范围另填原有字段。':''))
     +(!worksheet?.threeLayers&&source.creatorWorksheet?.copy?.some(group=>group.required_relationship)
      ?' 对 copy 中有 required_relationship 的组，先读 conclusion 对应的马来语原句。可用同组相邻的马来语口播确定这句承接的镜头或指代。判断原句是否交代登记的关系。只提到了两样东西、只报动作，或者关系只见于回译、字幕、标题、画面说明或作者的答案，均将 creator_checks 的 narration_why 判 fix，并指出缺失的联系。无法核对判 unresolved。现有教学基线判据也有同一缺口时，在对应 narration_checks 引用那个判据；关系要求可以比教学基线更具体，不得为它编造基线引文。已有组、教学点和原片证据仍支持该决定时，保留已确认选题。允许不同句式。实际原片与证据边界照原规则核对。':'')

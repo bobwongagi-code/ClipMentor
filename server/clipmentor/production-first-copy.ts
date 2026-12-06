@@ -10,7 +10,7 @@ import Ajv from 'ajv';
 import type {ProductionTask} from './production-task';
 import {approvedSourcePictures,confirmedPicturePhases,frozenTeachingTopics} from './production-source-policy';
 import type {primarySpokenPoints} from '../../src/clipmentor/teaching-selection';
-import {creatorCopyMeasures,creatorNarrationRelationships,firstCopySpokenSentences,isSpokenViewTour} from './production-creator-quality';
+import {bridgeCopyMaxSentences,creatorCopyMeasures,creatorNarrationRelationships,firstCopySpokenSentences,isSpokenViewTour} from './production-creator-quality';
 import type {AgentToolSchema} from '../../src/agent/tool-schema';
 import type {ProjectDoc} from '../../src/editor/types';
 import type {ClipMentorAnalysis} from '../../src/clipmentor/analysis';
@@ -590,7 +590,7 @@ export function firstCopyAuthor(getDoc: () => ProjectDoc, required?:RequiredView
       const role=choices.find(item=>item.group===args.group)?.spokenRole;
       if (!validLengthRequest(args) || !group||role==='visual_only')
         return {args,failure:{error:'请选择现行组号，并按行传入马来语正文。'}};
-      pendingLengths.set(id,draftLength(args.narration_ms as string[],limits?.find(item=>item.group===args.group),role==='bridge'?1:undefined));
+      pendingLengths.set(id,draftLength(args.narration_ms as string[],limits?.find(item=>item.group===args.group),role==='bridge'?bridgeCopyMaxSentences:undefined));
       return {args:{view:'current_copy',copyPart:'summary',unitId:group.unit.unit_id}};
     },
     takeLengthRead(id:string) {
@@ -631,7 +631,7 @@ export function firstCopyAuthor(getDoc: () => ProjectDoc, required?:RequiredView
         if(role==='visual_only')return failure(args,groups[index].unit.unit_id,'first_copy_visual_only','本组按已核定的原片画面播放，无需口播。');
         const lines=(args.record as Partial<Draft>|undefined)?.lines;
         if(role==='bridge'&&Array.isArray(lines)&&lines.every(line=>typeof line?.narration_ms==='string')
-           &&draftLength(lines.map(line=>line.narration_ms),undefined,1).sentenceCount>1)
+           &&draftLength(lines.map(line=>line.narration_ms)).sentenceCount>bridgeCopyMaxSentences)
           return failure(args,groups[index].unit.unit_id,'first_copy_bridge_length','承接只用一句，保留它与整片主讲的关系。');
         const current = groupChoices(view,required);
         if (lessonTask && current[index]) {

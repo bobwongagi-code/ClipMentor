@@ -182,7 +182,7 @@ export async function verifyProductionRepairCycle(){
     throw Error('fixture interruption before project write');
    }});
   });
-  assert(enteredAnalysis);
+  assert(enteredAnalysis,task.error);
   const parked=await productionTaskStore.load(projectId,task.taskId);
   assert.match(parked.error??'',/fixture interruption before project write/);
   assert(parked.blueprintRepairPublication);

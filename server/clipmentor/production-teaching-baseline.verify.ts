@@ -1920,6 +1920,22 @@ try{
    assert.deepEqual(choices[1].sentences,['Dia gerakkan berus.']);
    Object.assign(layerReport.creator_checks.groups[0].checks[2],{status:'ok',source_choices:[1,1,1]});
    const verify=(images:typeof paired)=>validateTeachingBaselineReview(layerReport,v2,true,true,false,images);
+   {
+    const raw=structuredClone(layerReport);
+    const target=v2.narrationTargets![0];
+    const point=raw.units.find(unit=>unit.unit_id===target.unit_id)!.point_checks!.find(check=>check.point_id===target.point_id)!;
+    Object.assign(point,{status:'fix',connection:'整组缺少能看到位置的前镜。',repair_owner:'group_playback'});
+    const picture=raw.creator_checks.groups[0].checks[0];
+    Object.assign(picture,{status:'fix',answer:'现在只见刷头，需要在前面加面部参照。',picture_repair:'group_playback'});
+    const readOwner=()=>validateTeachingBaselineReview(raw,v2,true,true,false,paired)
+     .units.find(unit=>unit.unit_id===target.unit_id)?.point_checks?.find(check=>check.point_id===target.point_id)?.repair_owner;
+    assert.equal(readOwner(),'group_playback','a validated owner survives different wording across review sections');
+    picture.line_id='outside-the-reviewed-group';
+    assert.throws(readOwner,/creator_review_line_outside_group/u);
+    picture.line_id=goodId;
+    Object.assign(point,{status:'ok'});
+    assert.throws(readOwner,/teaching_baseline_picture_return_unbound/u,'an approved point cannot authorize a playback return');
+   }
    const incomplete=verify([frame]);
    assert.deepEqual(incomplete.creator_checks!.groups[0].checks.slice(1).map(check=>[check.status,check.line_id]),[
     ['fix',goodId],['unresolved',wrongId],
