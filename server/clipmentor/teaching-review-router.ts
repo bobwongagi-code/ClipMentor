@@ -1,7 +1,7 @@
-import {wholeFilmIssue,confirmedTeachingIssue,teachingRebuild,locatedBalanceFinding,
- staleRebuiltTeaching,waitingOnTeachingPicture} from './production-teaching-baseline';
-import type {BaselineReview,checkTeachingBaseline,approvedTeachingSelection,teachingBaselineSource,
- creatorPictureReview,TeachingRebuild} from './production-teaching-baseline';
+import {wholeFilmIssue,confirmedTeachingIssue,locatedBalanceFinding,waitingOnTeachingPicture} from './teaching-baseline-validator';
+import {teachingRebuild,staleRebuiltTeaching,type TeachingRebuild} from './teaching-baseline-rebuild';
+import type {checkTeachingBaseline,approvedTeachingSelection,teachingBaselineSource} from './production-teaching-baseline';
+import type {BaselineReview,creatorPictureReview} from './teaching-baseline-validator';
 import {reviewMessages} from '../../shared/clipmentor-review-feedback';
 import {type TeachingRepairFinding,createTeachingRepairScope,mainTeachingArbitrationScope,selectionTeachingRepairScope,groupPlaybackRepairScope,type TeachingRepairScope,reviewFindingReason,unlocatedTeachingRepair,unreviewedTeachingDependencies,lockPlaybackDuringSelection,rebindMainTeachingScope,mainTeachingGroup,currentGroupMaterial} from './production-teaching-repair-scope';
 import {digestValue} from '../agent-runs/store-values';
