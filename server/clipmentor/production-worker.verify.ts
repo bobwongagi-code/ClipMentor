@@ -1,5 +1,5 @@
 import {routeGroupPlaybackReview,routeMainTeachingReview,scopedBlueprintFollowup,teachingRepairWork,teachingReviewRouting,teachingSelectionWork,wholeFindingLocatedInCopy} from './teaching-review-router';
-import {usesFirstCopyAuthor} from './production-stage-policy';
+import {operatorBlueprintPause,usesFirstCopyAuthor} from './production-stage-policy';
 import {readProductionRepairContext} from './production-repair-state';
 import './native-execution.verify';
 import './production-format.verify';
@@ -231,7 +231,7 @@ await verifyProductionRepairCycle();
  assert(!productionStageToolAllowed('blueprint','save_clipmentor_source_frame',true),'a frame write can bypass the staged editor');
  assert(!productionStageToolAllowed('blueprint','edit_asset',true),'delivery and storyboard are frozen');
  assert.throws(()=>mergeTeachingRepairBreakdown(scope,doc,{units:[visualUnit],creator_quality:{balance:'尝试改全片'}}),/不能写入/u);
- const {advanceProductionTask, createProductionTask, operatorBlueprintPause, pendingBlueprintPause, requestBlueprintPause}=await import('./production-task');
+ const {advanceProductionTask, createProductionTask, pendingBlueprintPause, requestBlueprintPause}=await import('./production-task');
  const {panelBlueprintRequirementsDigest}=await import('./production-review-requirements');
  const {productionTaskStore}=await import('./production-task-store');
  const {productionStageWorker}=await import('./production-worker');

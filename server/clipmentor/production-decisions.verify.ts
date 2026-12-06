@@ -74,7 +74,8 @@ const root=await mkdtemp(join(tmpdir(),'cm-decisions-'));const previous=process.
 const {resetServerRunStoreForTest}=await import('../agent-runs/store');
 const {resetAgentRuntimeStoreMemory,loadAgentRuntimeSidecar}=await import('../../src/persist/agentRuntimeStore');
 const {resetSharedKvMemory}=await import('../../src/persist/sharedKv');
-const {recordProductionDecision,advanceProductionTask,createProductionTask}=await import('./production-task');
+const {advanceProductionTask,createProductionTask}=await import('./production-task');
+const {recordProductionDecision}=await import('./production-decision-log');
 const {productionTaskStore}=await import('./production-task-store');
 const {activateOfflineAgentRuntimeBackend}=await import('../external-agent/agent-runtime-persistence');activateOfflineAgentRuntimeBackend();
 try{

@@ -13,7 +13,7 @@ import type {BlueprintReviewRecord} from './production-panel-review';
 import {
  compactProductionCheckpoints,latestPanelProductionTask,productionTaskStore,readLiveProductionCheckpoints,saveProductionCheckpoint,
 } from './production-task-store';
-import {pictureRepairFindings,blueprintRepairStopped,productionDecisionEvent,productionEffectDecision,productionRecoveryProgress,type ProductionDecisionDetails} from './production-decisions';
+import {pictureRepairFindings,blueprintRepairStopped,productionRecoveryProgress} from './production-decisions';
 import {loadedProductionGeneration,supportsSpokenReview} from './production-generation';
 import type {ProjectDoc} from '../../src/editor/types';
 import {getStoredEntry,isStoredProjectDeleted,withSerializedProjectStore} from '../plugins/project-store';
@@ -21,11 +21,10 @@ import {runProjectMigrations} from '../../src/persist/migrations';
 import {revisionOf} from '../../src/agent/external-edit-session';
 import {digestValue} from '../agent-runs/store-values';
 import {randomUUID} from 'node:crypto';
-import {agentRuntimeKey,appendAgentRunEvent} from '../../src/persist/agentRuntimeStore';
+import {agentRuntimeKey} from '../../src/persist/agentRuntimeStore';
 import {createRun,flushRunPersistence,setRunStatus,pushRunEvent,recoverServerRun} from '../agent-runs/store';
 import {currentAgentSessionGeneration} from '../../src/persist/agentSessionGeneration';
 import {LLM_PROVIDER_PRESETS} from '../../shared/llm-providers';
-import {confirmedUnsubmittedGateway} from './production-recovery';
 import {loadOfflineStoredProject} from '../external-agent/offline-project-store';
 import {openingComparisonShape,parseProductionSourceCriteria} from '../../shared/clipmentor-handoff';
 import {assertFinalPreviewEvidence} from './production-preview-facts';
@@ -45,10 +44,11 @@ import {updateProductionRepair,withoutNarrationRepair,withoutReviewRepair,
  withoutPendingBlueprintFeedback,resetBlueprintRepair} from './production-repair-state';
 import {productionStageTransition,pictureRepairPause,withoutProductionStages,
  manualBlueprintRepairCount,PRODUCTION_STAGES} from './production-task-transition';
-import {productionBudgetKind,remainingProductionEffect} from './production-budget';
+import {recordProductionDecision} from './production-decision-log';
+import {createProductionStageEffects} from './production-stage-effects';
 export {productionRepairContext,PRODUCTION_STAGES,remainingContentRepairs} from './production-task-transition';
 export {isPanelBlueprintDraft} from './production-stage-policy';
-import {isPanelBlueprintDraft} from './production-stage-policy';
+import {isPanelBlueprintDraft,operatorBlueprintPause} from './production-stage-policy';
 
 export async function structuralRepairPause(task:ProductionTask,issue:unknown,sourceHash?:string|null){
  if(!pictureRepairFindings(issue).length)return;
@@ -63,7 +63,6 @@ export function pendingBlueprintRepairPublication(task:ProductionTask){
  return task.blueprintRepairPublication??task.groupPlaybackPublication;
 }
 
-export const operatorBlueprintPause='production_operator_paused';
 const pauseKey=(projectId:string)=>'clipmentor-blueprint-pause:'+projectId;
 function pauseMarker(task:ProductionTask,value:unknown){
  const marker=value as {taskId?:unknown;id?:unknown;requirements?:unknown}|undefined;
@@ -298,13 +297,6 @@ async function checkedHumanBlueprint(task:ProductionTask){
  return {doc,guard:{key,digest:digestValue(stored.value)}};
 }
 export class ProductionCheckpointSuperseded extends Error {}
-/** Observational context in the existing bounded run log, never a checkpoint or authority.
- * It intentionally has no serverEvent envelope: terminal transport replay stays closed. */
-export async function recordProductionDecision(task:ProductionTask,decision:ProductionDecisionDetails){
- try{await appendAgentRunEvent(task.projectId,task.taskId,{type:'context_projected',
-  summary:JSON.stringify({productionDecision:productionDecisionEvent(task,decision)})});}
- catch{ /* Diagnostic failure cannot authorize retry, reopen transport or discard saved production. */ }
-}
 async function withProductionExecution(task:ProductionTask,work:(controller:AbortController)=>Promise<ProductionTask>){
  if(!supportsSpokenReview(task.input.blueprintGeneration?.spokenReview))
   throw Error('Unsupported saved production spoken review contract');
@@ -363,22 +355,11 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
   await restorePausedCheckpoint(revision);
   throw Error(operatorBlueprintPause);
  };
- // Older tasks may already have split counters while still keeping review-kind
- // preview effects. Normalize the effect kind even after the counter migration.
- const legacyPreview=Object.entries(task.effects).filter(([id,e])=>id.startsWith('self_check:')&&e.kind==='review');
- // Older panel tasks counted preview review under review. Split historical
- // effects once without restoring spent attempts or changing their receipts.
- if(task.input.humanBlueprintReview&&task.input.budget.preview_review===undefined){
-  const prior=legacyPreview.filter(([,effect])=>!effect.transportUnsubmitted).length;
-  task.attempts.preview_review=prior;task.attempts.review=Math.max(0,task.attempts.review-prior);
-  task.input.budget.preview_review=3;
- }
- if(task.input.humanBlueprintReview&&task.input.budget.preview_review!==undefined)for(const [,effect] of legacyPreview)effect.kind='preview_review';
- const budgetKind=(kind:EffectKind)=>productionBudgetKind(task,kind);
- const remaining=(kind:EffectKind)=>remainingProductionEffect(task,kind);
- const effectKey=(name:string)=>`${task.stage}:${task.feedbackUsed?'feedback':'initial'}:${task.repairs}:${name}`;
- const activeEffects=new Set<string>();
- const ctx:StageContext={signal:abort.signal,remaining,assertCurrent:async()=>{check();await published();check();},
+ const effects=createProductionStageEffects(task,{
+  check,checkPause,published,save,
+  pendingOperatorPause:store===productionTaskStore?()=>pendingBlueprintPause(task):undefined,
+ });
+ const ctx:StageContext={signal:abort.signal,...effects,assertCurrent:async()=>{check();await published();check();},
  async checkpointTeachingWriteFailure(failures){
   if(task.stage!=='blueprint'||failures.epoch!==task.repairs||failures.feedbackUsed!==task.feedbackUsed)
    throw Error('production_teaching_write_failure_scope_changed');
@@ -408,55 +389,7 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
   await publishStage(undefined,{...task,repairContext:updateProductionRepair(task.repairContext,{activeRepair:{teaching_repair_scope:scope}}),
    blueprintRepairPublication:structuredClone(publication)});
  },
- hasEffect:(kind,name)=>task.effects[effectKey(name)]?.kind===budgetKind(kind),async effect<T>(kind:EffectKind,name:string,work:(operationId:string)=>Promise<T>,recover?:(operationId:string)=>Promise<T>,submission?:unknown){
-  check();await checkPause();await published();check();const id=effectKey(name);
-  const old=task.effects[id];
-  if(old&&old.kind!==budgetKind(kind))throw Error('production_effect_kind_mismatch');
-  if(activeEffects.has(id))throw Error('production_effect_in_progress');
-  activeEffects.add(id);
-  try{
-  const authorized=kind==='preview_review'&&task.stage==='self_check'&&name===task.previewReviewRetry?.operationId
-   &&task.completed.export?.artifact.renderId===task.previewReviewRetry.renderId;
-  const allowance=authorized?(task.previewReviewRetry?.readOnly?0:1):remaining(kind);
-  const decision=productionEffectDecision(old,!!recover,allowance);
-  if(decision.action!=='submit'){
-   await recordProductionDecision(task,{scope:'effect',...decision,effectKey:id,...(old?{operationId:old.operationId}:{})});
-   check();
-  }
-  if(decision.action==='reuse'){await published();check();return structuredClone(old!.result) as T;}
-  const settle=async(effect:ProductionTask['effects'][string],result:T)=>{
-   const unsubmitted=confirmedUnsubmittedGateway(kind,result,effect.operationId,task.projectId);
-   const {submission:_,...reserved}=effect;
-   task.effects[id]={...reserved,status:'completed',result:structuredClone(result),...(unsubmitted?{transportUnsubmitted:true as const}:{})};
-   if(unsubmitted&&!effect.transportUnsubmitted)task.attempts[effect.kind]=(task.attempts[effect.kind]??0)-1;
-   await save();
-   return result;
-  };
-  if(decision.action==='recover'){
-   const result=await recover!(old!.operationId);check();return settle(old!,result);
-  }
-  if(decision.action==='stop'){
-   if(old)throw new Error(`effect_outcome_${old.status}:${old.operationId}; read original receipt, no automatic resubmission`);
-   throw new Error(`${kind} budget exhausted`);
-  }
-  const counter=budgetKind(kind);
-  const effect={kind:counter,operationId:/^[a-f0-9-]{36}$/.test(name)?name:randomUUID(),status:'reserved' as const,
-   ...(submission!==undefined?{submission:structuredClone(submission)}:{})};
-  task.effects[id]=effect;task.attempts[counter]=(task.attempts[counter]??0)+1;await save();
-  await recordProductionDecision(task,{scope:'effect',...decision,effectKey:id,operationId:effect.operationId});
-  check();await published();check();
-  if(store===productionTaskStore&&await pendingBlueprintPause(task)){
-   if(old)task.effects[id]=old;else delete task.effects[id];
-   task.attempts[counter]--;
-   await save();
-   throw Error(operatorBlueprintPause);
-  }
-  let result:T;
-  try{result=await work(effect.operationId);check();}
-  catch(error){task.effects[id]={...effect,status:'failed',error:String(error).slice(0,1200)};await save();throw error;}
-  return await settle(effect,result);
-  }finally{activeEffects.delete(id);}
- }};
+ };
  let exportNotified=false;
  const notifySavedExport=async()=>{
   if(!onExport||exportNotified||!task.completed.export)return;

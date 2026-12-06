@@ -21,7 +21,8 @@ import type {ProjectDoc} from '../../src/editor/types';
 import {upgradeContinuationBrief} from './production-continuation';
 import {recoverApprovedOutputSourceRead} from './production-approved-source';
 import {productionWorkDeadline} from './production-shared-clock';
-import {PRODUCTION_STAGES,recordProductionDecision,recordTechnicalRecovery,reconcileLegacyTechnicalRecoveries,remainingContentRepairs,productionRepairContext,structuralRepairPause,
+import {recordProductionDecision} from './production-decision-log';
+import {PRODUCTION_STAGES,recordTechnicalRecovery,reconcileLegacyTechnicalRecoveries,remainingContentRepairs,productionRepairContext,structuralRepairPause,
  canRecordTechnicalRecovery,invalidateReconciledProductionStages,type ProductionTask} from './production-task';
 
 export function canResumeFirstGlanceReview(task:ProductionTask){

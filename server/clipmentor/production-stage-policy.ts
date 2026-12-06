@@ -3,6 +3,8 @@ import type {ProductionGeneration} from './production-generation';
 import type {TeachingRepairScope} from './production-teaching-repair-scope';
 import type {ProjectDoc} from '../../src/editor/types';
 
+export const operatorBlueprintPause='production_operator_paused';
+
 export function usesFirstCopyAuthor(task:ProductionTask,repairScope?:TeachingRepairScope,analysis?:ProjectDoc['clipMentorAnalysis']){
  if(!isPanelBlueprintDraft(task)||task.stage!=='blueprint'||task.input.blueprintGeneration?.revisitPolicy!=='picture-phases-v1'
   ||task.input.authorPicturePairing||task.feedbackUsed)return false;

@@ -65,12 +65,13 @@ import {
   acceptProductionTask, createProductionTask, productionFeedback, resolveHumanBlueprint, recordTechnicalRecovery,productionOpeningComparison,
   acceptsDraftBlueprintFeedback, queueDraftBlueprintFeedback,
   isPanelBlueprintDraft, panelAuthorCheckMatches, saveProductionControl, sharedPreviewDeliveryHeld,
-  operatorBlueprintPause,pendingBlueprintPause,pendingBlueprintRepairPublication,publishFinalBlueprintRequest,requestBlueprintPause,
+  pendingBlueprintPause,pendingBlueprintRepairPublication,publishFinalBlueprintRequest,requestBlueprintPause,
   type ProductionTask
 } from './production-task';
 import {
   panelBlueprintRequirementsDigest,productionReviewRequirements,productionTeachingBrief,
 } from './production-review-requirements';
+import {operatorBlueprintPause} from './production-stage-policy';
 import {productionTaskStore,latestPanelProductionTask} from './production-task-store';
 
 function needsSourceRequirementsMaintenance(task:ProductionTask){
