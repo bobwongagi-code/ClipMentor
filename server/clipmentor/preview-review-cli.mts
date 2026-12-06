@@ -13,7 +13,7 @@ import {
   PREVIEW_REVIEW_ENDPOINT, previewReviewFormats, type PreviewReviewFormat,
 } from './preview-review.ts';
 import { postSourceVideoTransport, SourceVideoTransportError } from './source-video-transport.ts';
-import { PREVIEW_REVIEW_PREPARATION_MS, PREVIEW_REVIEW_PURPOSE } from './preview-review-deadline.ts';
+import { PREVIEW_REVIEW_PREPARATION_MS, PREVIEW_REVIEW_PURPOSE } from '../../shared/clipmentor-preview-deadline.ts';
 import {atomicWriteFile} from '../plugins/project-store-durable.ts';
 import {isResumablePreparation,publishOperationPreparation,tryLocalOperationLock} from './local-operation-lock.ts';
 import type { SourceVideoTransportDiagnostic } from '../../shared/clipmentor-source-video.ts';

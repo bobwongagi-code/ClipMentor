@@ -6,7 +6,7 @@ import type { SourceVideoTransportDiagnostic as Diagnostic } from '../../shared/
 import { safeSourceTransportDiagnostic } from '../../shared/clipmentor-source-video';
 export { safeSourceTransportDiagnostic } from '../../shared/clipmentor-source-video';
 import { PREVIEW_REVIEW_ENDPOINT } from './preview-review';
-import { PREVIEW_REVIEW_TRANSPORT_SECONDS } from './preview-review-deadline';
+import { PREVIEW_REVIEW_TRANSPORT_SECONDS } from '../../shared/clipmentor-preview-deadline';
 
 const METRICS = ['size_upload','size_download','time_namelookup','time_connect','time_appconnect','time_pretransfer','time_starttransfer','time_total'] as const;
 const IDS = ['x-oneapi-request-id','x-request-id','cf-ray'] as const;

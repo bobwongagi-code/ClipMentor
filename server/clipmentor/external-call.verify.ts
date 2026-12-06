@@ -6,7 +6,7 @@ import {existsSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {externalCall,externalDeadline,externalFailure,externalRecovery,ExternalHttpError,readExternalCapability,recordExternalCapability,summarizeExternalCalls,readSavedExternalResponse} from './external-call.ts';
 import {PREVIEW_REVIEW_PURPOSE,PREVIEW_REVIEW_PROVIDER_MS,PREVIEW_REVIEW_TIMEOUT_MS,PREVIEW_REVIEW_PROCESS_TIMEOUT_MS,
- PREVIEW_REVIEW_PREPARATION_MS,PREVIEW_REVIEW_TRANSPORT_SECONDS} from './preview-review-deadline';
+ PREVIEW_REVIEW_PREPARATION_MS,PREVIEW_REVIEW_TRANSPORT_SECONDS} from '../../shared/clipmentor-preview-deadline';
 import {externalFetch} from './external-fetch.ts';
 const directory=await mkdtemp(join(tmpdir(),'clipmentor-calls-'));
 let calls=0,tests=0;

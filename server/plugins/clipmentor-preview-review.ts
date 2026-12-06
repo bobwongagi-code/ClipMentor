@@ -3,7 +3,7 @@ import { loadOfflineStoredProject } from '../external-agent/offline-project-stor
 import type { ProjectDoc } from '../../src/editor/types';
 import {readSavedExternalResponse} from '../clipmentor/external-call';
 import { getKey } from '../keystore';
-import { PREVIEW_REVIEW_PROCESS_TIMEOUT_MS } from '../clipmentor/preview-review-deadline';
+import { PREVIEW_REVIEW_PROCESS_TIMEOUT_MS } from '../../shared/clipmentor-preview-deadline';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Plugin } from 'vite';
 import { createHash } from 'node:crypto';

@@ -3,7 +3,7 @@ import { narrationSentences, reviewWords as phraseWords } from '../../shared/voi
 import type { SpeechWindow, PreviewSourceEntry } from './preview-speech-windows';
 import { createHash } from 'node:crypto';
 import { echoesMediaSecret, videoRequestDigest, videoInput, VIDEO_URL_MAX_BYTES, VIDEO_REQUEST_MAX_BYTES, type VideoInput } from './video-input';
-import { PREVIEW_REVIEW_TIMEOUT_MS } from './preview-review-deadline';
+import { PREVIEW_REVIEW_TIMEOUT_MS } from '../../shared/clipmentor-preview-deadline';
 
 // Conservative Rootify route bounds. Larger official API limits do not prove gateway support.
 export const EXTERNAL_VIDEO_URL_MAX_BYTES = VIDEO_URL_MAX_BYTES;

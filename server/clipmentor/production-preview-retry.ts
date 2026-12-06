@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { ProductionTask } from './production-task';
 import { previewReviewRepairBlock } from './preview-review';
 import { confirmedUnsubmittedGateway } from './production-recovery';
-import { PREVIEW_REVIEW_PROCESS_TIMEOUT_MS } from './preview-review-deadline';
+import { PREVIEW_REVIEW_PROCESS_TIMEOUT_MS } from '../../shared/clipmentor-preview-deadline';
 import {productionWorkDeadline} from './production-shared-clock';
 
 // A single continuous review needs its own transport window even if production expired.

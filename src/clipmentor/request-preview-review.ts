@@ -1,6 +1,7 @@
 import type { AgentContext } from '../agent/context';
 import {canonicalProjectJson} from '../agent/external-edit-session';
 import {sha256Text} from '../persist/agentRuntimeStore';
+import {PREVIEW_REVIEW_CLIENT_TIMEOUT_MS} from '../../shared/clipmentor-preview-deadline';
 
 /** Agent initiates the paid review; the server keeps credentials and immutable receipts. */
 export async function requestPreviewReview(args: Record<string, unknown>, ctx: AgentContext) {
@@ -11,7 +12,7 @@ export async function requestPreviewReview(args: Record<string, unknown>, ctx: A
     || (args.includeVisualEvidence!==undefined&&(args.action!=='read'||typeof args.includeVisualEvidence!=='boolean'))
     || Object.keys(args).some(k=>!['action','operationId','maxRequests','src','videoSha256','input','executionManifest','includeVisualEvidence'].includes(k))) return {error:'Host context, stable operation and one-request budget required'};
   try {
-    const timeout = AbortSignal.timeout(680_000), outer = ctx.getAgentRunSignal?.();
+    const timeout = AbortSignal.timeout(PREVIEW_REVIEW_CLIENT_TIMEOUT_MS), outer = ctx.getAgentRunSignal?.();
     const snapshot=canonicalProjectJson(ctx.getDoc()),signal=outer?AbortSignal.any([outer,timeout]):timeout;
     const current=()=>!signal.aborted&&ctx.getAgentRunSignal?.()===outer&&ctx.getProjectId?.()===projectId
       &&ctx.getAgentRunId?.()===runId&&canonicalProjectJson(ctx.getDoc())===snapshot;

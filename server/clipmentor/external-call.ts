@@ -3,7 +3,7 @@ import {createHash, randomUUID} from 'node:crypto';
 import {appendFile, mkdir, open, readFile, readdir} from 'node:fs/promises';
 import {join} from 'node:path';
 import {atomicWriteFile, syncDirectory} from '../plugins/project-store-durable.ts';
-import {PREVIEW_REVIEW_PROVIDER_MS,PREVIEW_REVIEW_PURPOSE} from './preview-review-deadline';
+import {PREVIEW_REVIEW_PROVIDER_MS,PREVIEW_REVIEW_PURPOSE} from '../../shared/clipmentor-preview-deadline';
 
 /** Internal transport facts, never production approval. Identity must include scope,
  * question/configuration/schema, not just a media hash. Unknown submissions are not replayed. */

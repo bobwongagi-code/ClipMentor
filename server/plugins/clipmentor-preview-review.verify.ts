@@ -467,6 +467,21 @@ try {
     result:{status:'review_required',issues:['invalid_coverage_row'],raw_public_judgment:rawRound},timeline_check:{status:'no_detected_conflict'},
     effective_review:{status:'pass',can_use_as_pass:true,blockers:[],full_film_accepted:false,manifest_binding:'frozen_at_request',contract_revalidation:{method:'observation-centisecond-eof-v1',original_status:'review_required',original_issues:['invalid_coverage_row'],raw_judgment_sha256:createHash('sha256').update(rawRound).digest('hex')}}};
   const roundCtx={...ctx,hostFetch:async()=>Response.json(roundReceipt)} as AgentContext;
+  {
+   const {PREVIEW_REVIEW_PROCESS_TIMEOUT_MS}=await import('../../shared/clipmentor-preview-deadline');
+   const timeout=AbortSignal.timeout;
+   const originalTransport=new AbortController();
+   const durations:number[]=[];
+   AbortSignal.timeout=duration=>{durations.push(duration);return originalTransport.signal;};
+   try {
+    const lateReceipt={...roundReceipt,videoSha256};
+    const caller={...roundCtx,hostFetch:async()=>Response.json(lateReceipt)} as AgentContext;
+    const result=await requestPreviewReview({action:'request',operationId:lateReceipt.operationId,maxRequests:1,videoSha256},caller);
+    assert.equal('ok' in result&&result.ok,true);
+    assert.equal(durations.length,1);
+    assert(durations[0]>PREVIEW_REVIEW_PROCESS_TIMEOUT_MS,'the same original request remains alive beyond the server process deadline');
+   } finally {AbortSignal.timeout=timeout;}
+  }
   assert.equal((await requestPreviewReview({action:'read',operationId:roundReceipt.operationId},roundCtx) as any).ok,true,'canonical server rounding revalidation preserves raw status and is accepted');
   roundReceipt.effective_review.contract_revalidation.method='film-origin-continuity-v1';
   assert.equal((await requestPreviewReview({action:'read',operationId:roundReceipt.operationId},roundCtx) as any).ok,true,'canonical first-segment revalidation is accepted without rewriting raw result');

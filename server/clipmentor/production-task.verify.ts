@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import * as production from './production-task';
 import {bindBlueprintFeedbackSummary,blueprintFeedbackPoints,captureBlueprintFeedbackSummary} from './production-feedback';
 import {authorizePreviewRetry,previewRetryReadback,productionDeadline,unavailablePreviewReceiptReason} from './production-preview-retry';
-import {PREVIEW_REVIEW_PROCESS_TIMEOUT_MS} from './preview-review-deadline';
+import {PREVIEW_REVIEW_PROCESS_TIMEOUT_MS} from '../../shared/clipmentor-preview-deadline';
 import {canLaunchSharedFollower} from './production-shared-clock';
 import {matchingSharedPreviewProblem} from './production-shared-review';
 import {advanceProductionTask,productionFeedback,acceptProductionTask,PRODUCTION_STAGES,validateProductionInput,cancelActiveProductionTask,runProductionWithRecovery,type ProductionInput,type ProductionTask,type TaskStore} from './production-task';
