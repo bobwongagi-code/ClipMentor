@@ -1,6 +1,5 @@
 import type { TimelineItem } from '../../editor/types.js';
 import { isProjectShape, type LooseProjectShape } from './normalize.js';
-import type { ProjectMigrationStep } from './types.js';
 
 const LEGACY_STRENGTH = {
   soft: 25,
@@ -34,13 +33,3 @@ export function normalizeDevelopmentBackgroundFillPresets(value: unknown): Loose
     })),
   };
 }
-
-/** V7 replaces four stored blur presets with an exact 0..100 percentage. */
-export const v6ToV7: ProjectMigrationStep = {
-  id: 'v6-to-v7',
-  fromVersion: 6,
-  toVersion: 7,
-  migrate(value: unknown): unknown {
-    return { ...normalizeDevelopmentBackgroundFillPresets(value), version: 7 };
-  },
-};

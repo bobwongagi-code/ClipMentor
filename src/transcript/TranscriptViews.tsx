@@ -7,7 +7,6 @@ import {
   speakerColor,
   speakerLabel,
   type IndexedWord,
-  type WordGroup,
 } from './segment';
 import type { TranscriptWord } from './types';
 import { Icon } from '../components/icons';
@@ -48,36 +47,6 @@ const WordRow = memo(function WordRow({ words, deleted, editMode, onWord }: Word
     </span>
   );
 });
-
-interface ViewProps {
-  groups: WordGroup[];
-  deleted: Set<number>;
-  editMode: boolean;
-  onWord: (w: IndexedWord) => void;
-}
-
-/** Legacy paragraph groups (no gap rows) — kept for any external use. */
-export function ParagraphView({ groups, deleted, editMode, onWord }: ViewProps) {
-  const t = useT();
-  if (!groups.length) {
-    return <div className="cc-tx-muted">{t('这段还没有转写文本。')}</div>;
-  }
-  return (
-    <div className="cc-tx-script">
-      {groups.map((p, i) => (
-        <div key={i} className="cc-tx-speech">
-          <div className="cc-tx-speech-label" style={{ color: speakerColor(p.speaker) }}>
-            {speakerLabel(p.speaker)}
-          </div>
-          <div className="cc-tx-speech-body">
-            <span className="cc-tx-grip" aria-hidden>⋮⋮</span>
-            <WordRow words={p.words} deleted={deleted} editMode={editMode} onWord={onWord} />
-          </div>
-        </div>
-      ))}
-    </div>
-  );
-}
 
 interface ScriptViewProps {
   words: TranscriptWord[];

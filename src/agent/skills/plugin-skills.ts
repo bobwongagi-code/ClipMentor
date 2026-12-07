@@ -177,7 +177,3 @@ export function buildPluginSkillsIndex(
   }
   return buildSkillsIndex(PLUGIN_SKILLS, options);
 }
-
-/** Backward-compatible default; new prompt assembly should call the builder. */
-export const PLUGIN_SKILLS_INDEX = DEFAULT_AVAILABLE_INDEX.prompt;
-export const PLUGIN_SKILLS_INDEX_DIAGNOSTICS = DEFAULT_AVAILABLE_INDEX.diagnostics;

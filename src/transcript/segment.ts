@@ -37,18 +37,6 @@ export function isCjkText(s: string): boolean {
 
 const index = (words: TranscriptWord[]): IndexedWord[] => words.map((w, gi) => ({ ...w, gi }));
 
-// Paragraph view: merge CONSECUTIVE same-speaker words into reading paragraphs.
-export function toParagraphs(words: TranscriptWord[]): WordGroup[] {
-  const out: WordGroup[] = [];
-  for (const w of index(words)) {
-    const sp = w.speaker ?? '';
-    const last = out[out.length - 1];
-    if (last && last.speaker === sp) last.words.push(w);
-    else out.push({ speaker: sp, words: [w] });
-  }
-  return out;
-}
-
 const SENTENCE_END = /[.!?。！?…]$/;
 
 // Fragment view: split into sentence-level segments (the granular editing grain).

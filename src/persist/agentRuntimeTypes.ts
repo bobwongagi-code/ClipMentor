@@ -1,4 +1,3 @@
-export const AGENT_RUNTIME_VERSION = 1 as const;
 export const MAX_ARTIFACT_BYTES = 8 * 1024 * 1024;
 export const MAX_PROJECT_ARTIFACTS = 256;
 export const MAX_PROJECT_ARTIFACT_BYTES = 64 * 1024 * 1024;

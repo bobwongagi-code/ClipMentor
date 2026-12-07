@@ -165,7 +165,7 @@ assert.equal(sourceMissingOnError(new Error('model download failed (curl exit 22
 assert.equal(sourceMissingOnError(null), false);
 assert.equal(sourceMissingOnError('not an error'), false);
 // The session-scoped cache must be empty until a source is marked absent, and
-// a reset clears it (mirrors __resetModelPackState driving a fresh session).
+// a reset clears it.
 __resetModelMissingState();
 
 // Integration: the real download loop must record a mirror that deterministically
