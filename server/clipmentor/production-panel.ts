@@ -7,7 +7,6 @@ import {blueprintTimingFindings,withPictureTiming,type TimingFinding} from './bl
 import {createLineAudition,exclusiveLineWindow} from './blueprint-line-audio';
 import {creatorOpeningMetricsValid} from './production-creator-quality';
 import {productionWorkDeadline} from './production-shared-clock';
-import {loadedProductionGeneration} from './production-generation';
 import {canContinueTeachingAnalysis,failedInitialBreakdownWrite} from './production-analysis-recovery';
 import {panelProductionBudget} from './production-budget';
 import { open, readFile, stat } from 'node:fs/promises';
@@ -769,8 +768,8 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
         const timing=cachedBoard?.artifactIdentity===subject?.artifactIdentity?cachedBoard?.timing.get(group.id):undefined;
         const level=withPictureTiming(teaching,timing).level;
         const locked=!!task.editorDecisions?.locks[group.id];
-        return {id:group.id,lines,locked,needsReview,level,...(needsReview?{needsReviewLineId:pendingEdit.lineId}:{}),canReview:needsReview&&!pendingEdit.reviewSubmitted&&!!pendingEdit.scope
-          &&Date.now()<productionWorkDeadline(task)&&task.attempts.model<task.input.budget.model,
+        return {id:group.id,lines,locked,needsReview,level,...(needsReview?{needsReviewLineId:pendingEdit.lineId}:{}),canReview:needsReview&&!pendingEdit.reviewSubmitted
+          &&Date.now()<productionWorkDeadline(task),
           canLock:!needsReview&&!!lines.length&&level!=='red'&&!(boards.get(projectId)?.artifactIdentity===subject?.artifactIdentity
             &&boards.get(projectId)?.unreadableGroups.has(group.id))};
       }):undefined;
@@ -1016,21 +1015,16 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
          .some(line=>Array.from(line).length>openingMaxLineCharacters||/[\p{Cc}\p{Cf}]/u.test(line)))
          throw new PanelReviewIssue('content',reviewMessages.openingPerformanceDeclaration);
         const salesFact=panelSalesEvidence(source.id,sales.id,openingComparison.results);
-        const generation=await loadedProductionGeneration;
-        const firstPassOnly=body.firstPassOnly!==undefined;
-        if(firstPassOnly&&(typeof body.firstPassOnly!=='string'||!generation.commit
-          ||body.firstPassOnly!==generation.commit||generation.creatorRules!=='creator-teaching-v3'))
-          throw new Error('单轮执行要求的代码版本与当前服务不一致');
         releaseSlot=reserveSlot(projectId);
         const next = await createProductionTask({
           projectId, sourceAssetId:source.id, product:{name:typeof name === 'string' && name.trim() ? name.trim() : '当前商品',category:'待核实'},
-          openingComparison,...(doneCriteria?{doneCriteria}:{}),blueprintGeneration:generation,
-          brief:'以工程完整原片和商品资料制作马来西亚达人拆解蓝图。教学主体说明原作者怎样让购买理由可见，让达人能借鉴拍法。共用片头和教学主体，分别登记新建联与已合作的行动结尾。片头保留用户原话“'+openingComparison.quote+'”的同款成绩提问意图。按本片上传成绩图填写，不写只有本片做到或断言其他视频差，不承诺拍法解释成交原因。用本片原片压暗作底、成绩图作前景。新建联用上传CTA原图，已合作用本商品的原片Storyboard。先交人审版。',
-          panelDelivery:{...((registration&&'endingNarrationRequests' in registration&&registration.endingNarrationRequests)?{endingNarrationRequests:registration.endingNarrationRequests}:{}),productAssetId:product.id,productAssetHash:product.sourceContentHash!,salesAssetId:sales.id,salesAssetHash:sales.sourceContentHash!,ctaAssetId:cta.id,ctaAssetHash:cta.sourceContentHash!,bookends:'layered-v1',partnerEnding:'product_storyboard_pdf',editorialPolicy:'exemplar-v1',selectionPolicy:'v1',firstGlanceWriting:true,blueprintQuality:'v1',creatorQuality:'v1',...(creatorReference?{creatorReference}:{}),
+          openingComparison,...(doneCriteria?{doneCriteria}:{}),
+          brief:'说明原作者怎样把购买理由做成观众能看懂的动作。共用片头和教学主体，分别给已合作与新建联达人一段行动结尾。片头保留同款成绩提问意图。先交人审。',
+          panelDelivery:{...((registration&&'endingNarrationRequests' in registration&&registration.endingNarrationRequests)?{endingNarrationRequests:registration.endingNarrationRequests}:{}),productAssetId:product.id,productAssetHash:product.sourceContentHash!,salesAssetId:sales.id,salesAssetHash:sales.sourceContentHash!,ctaAssetId:cta.id,ctaAssetHash:cta.sourceContentHash!,bookends:'layered-v1',...(creatorReference?{creatorReference}:{}),
             salesEvidenceId:salesFact.evidence_id,salesEvidenceSha256:createHash('sha256').update(salesFact.text).digest('hex')},
           author:api, reviewer:api, ...(config.backend==='codex'?{authorBackend:'codex' as const,reviewerBackend:'codex' as const}:{}),
           voice:{provider:'minimax',voiceId:'Malay_female_1_v1'},
-          budget:panelProductionBudget(firstPassOnly),humanBlueprintReview:true,sourceClosingRegistration:true,
+          budget:panelProductionBudget(),humanBlueprintReview:true,
         });
         launch(next);
       } else {
@@ -1147,19 +1141,15 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
             const revision=await replaceEditorLine(existing,saved.doc,unitId,body.lineId,body.text,origin,scope,guards);
             send({accepted:true,revision});return;
           }else if(body.operation==='review'){
-            if(!pending?.scope||pending.reviewSubmitted||pending.unitId!==unitId||Date.now()>=productionWorkDeadline(existing)
-              ||existing.attempts.model>=existing.input.budget.model)throw new PanelReviewIssue('content',reviewMessages.groupReviewUnavailable);
+            if(!pending||pending.reviewSubmitted||pending.unitId!==unitId||Date.now()>=productionWorkDeadline(existing))
+              throw new PanelReviewIssue('content',reviewMessages.groupReviewUnavailable);
             releaseSlot=reserveSlot(projectId);
             assertEditorLocks(saved.doc,existing);
             next.projectRevision=saved.revision;next.stage='copy_review';next.status='queued';
             next.repairs++;delete next.error;delete next.completed.copy_review;delete decisions.change;decisions.staged={...pending,reviewSubmitted:true};
-            const arbitration=existing.repairContext?.history?.teaching_main_arbitration;
-            next.repairContext={diagnostics:{revision:saved.revision},activeRepair:{teaching_repair_scope:pending.scope},
-              ...(arbitration?{history:{teaching_main_arbitration:arbitration}}:{})};
-            const binding=existing.completed.blueprint?.artifact.teaching_main_point;
-            const selectionDigest=existing.completed.blueprint?.artifact.teaching_baseline_digest;
-            next.completed.blueprint={at:Date.now(),artifact:{revision:saved.revision,analysisRevision:saved.doc.clipMentorAnalysis!.revision,
-              ...(binding?{teaching_main_point:binding,teaching_baseline_digest:selectionDigest}:{}),
+            delete next.repairContext;
+            next.completed.blueprint={at:Date.now(),artifact:{...existing.completed.blueprint?.artifact,
+              revision:saved.revision,analysisRevision:saved.doc.clipMentorAnalysis!.revision,
               teaching_edit:{baseRevision:pending.baseRevision,changes:[{unit_id:unitId,line_id:pending.lineId}]}}};
             await saveProductionControl(existing,next,productionTaskStore,guards,saved.doc,existing.sequence);
             launch(next);
@@ -1212,8 +1202,6 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
             &&saved.revision===existing.projectRevision;
           if(body.action==='produce_versions'&&!productionConfirmation)throw Error('当前版本尚不能开始制作');
           if(await pendingBlueprintPause(existing))throw new PanelReviewIssue('binding',reviewMessages.refreshBoard);
-          if(body.action==='revise_blueprint'&&existing.blueprintRequests?.final)
-            throw new PanelReviewIssue('content',reviewMessages.groupCorrection);
           if ((!draftFeedback&&!productionConfirmation&&(existing.status !== 'awaiting_blueprint'||body.revision !== existing.projectRevision)) || body.revision !== saved.revision) throw new Error('蓝图版本已变化，请重新打开审片板');
           const actionPolicy=await readRequirements();
           if(!draftChecked(existing,saved.revision,actionPolicy)||productionConfirmation&&existing.repairContext?.activeRepair?.pending_blueprint_feedback)
@@ -1313,8 +1301,7 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
             feedback=body.text;
             unitIds=panelFeedbackTarget(body.feedbackTarget,reviewGroups,false).unitIds;
           }
-          if(body.action==='revise_blueprint'&&Object.keys(existing.editorDecisions?.locks??{}).length
-            &&(!unitIds?.length||unitIds.some(id=>existing.editorDecisions?.locks[id])))
+          if(body.action==='revise_blueprint'&&unitIds?.some(id=>existing.editorDecisions?.locks[id]))
             throw Error('请只选择未锁定的组，或先解除涉及组的锁定。');
           releaseSlot=reserveSlot(existing.blueprintApproval?.sourceProjectId??projectId);
           if(draftFeedback){

@@ -108,6 +108,11 @@ export function humanGroupReviewDisposition(input:GroupInput):GroupReviewDisposi
 export function currentGroupReviewDisposition(task:ProductionTask,revision:string,unitId:string,lineIds:readonly string[],
  receipt=candidateTeachingReview(task,revision),doc?:ProjectDoc):GroupReviewDisposition {
  const artifact=task.completed.blueprint?.artifact;
+ const analysis=doc?.clipMentorAnalysis;
+ const receiptBinding=analysis?.production_copy_review;
+ if(analysis?.import_origin==='blueprint_v2'&&receiptBinding?.analysis_revision===analysis.revision
+   &&receiptBinding.blueprint_validation&&receiptBinding.units.some(unit=>unit.unit_id===unitId&&unit.verdict==='pass'))
+  return {level:'green',message:'原声、回放窗与口播已完成代码校验，待你确认。'};
  const feedback=task.repairContext?.diagnostics?.revision===revision?task.repairContext?.diagnostics:undefined;
  return humanGroupReviewDisposition({unitId,lineIds,review:receipt?.judgment,frameEvidence:receipt?.frames,
    visualOnly:visualOnlyTeachingUnit(doc?.clipMentorAnalysis?.source_breakdown?.units.find(unit=>unit.unit_id===unitId)),

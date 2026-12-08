@@ -246,7 +246,7 @@ export function validateProductionInput(v:ProductionInput){
    ||(v.panelDelivery.blueprintQuality!==undefined&&(v.panelDelivery.blueprintQuality!=='v1'||v.panelDelivery.firstGlanceWriting!==true))
    ||(v.panelDelivery.creatorQuality!==undefined&&(v.panelDelivery.creatorQuality!=='v1'||v.panelDelivery.blueprintQuality!=='v1'))
    ||(v.panelDelivery.endingNarrationRequests!==undefined&&!isEndingRequests(v.panelDelivery.endingNarrationRequests))
-   ||(v.panelDelivery.creatorReference!==undefined&&(v.panelDelivery.creatorQuality!=='v1'||!isCreatorConfirmedReference(v.panelDelivery.creatorReference)
+   ||(v.panelDelivery.creatorReference!==undefined&&(!isCreatorConfirmedReference(v.panelDelivery.creatorReference)
     ||v.panelDelivery.creatorReference.salesSha256!==v.panelDelivery.salesAssetHash))
    ||(v.panelDelivery.partnerEnding!==undefined&&v.panelDelivery.partnerEnding!=='product_storyboard_pdf')
    ||((v.panelDelivery.salesEvidenceId!==undefined||v.panelDelivery.salesEvidenceSha256!==undefined)
@@ -544,8 +544,6 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
     await publishStage(teachingGuards);
     break;
    }
-   if(task.stage==='copy_review'&&isPanelBlueprintDraft(task)&&task.input.panelDelivery?.editorialPolicy==='exemplar-v1')
-    throw Error('human_blueprint_draft_binding_missing');
    let humanApprovalRequired=false;
    let reviewGuards:EntryPreconditions|undefined;
    if(task.input.humanBlueprintReview&&task.stage==='copy_review'){
@@ -584,6 +582,11 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
     task.repairContext=withoutReviewRepair(task.repairContext);
    }
    if(humanApprovalRequired){
+    if(task.editorDecisions?.staged?.reviewSubmitted){
+     delete task.editorDecisions.staged;
+     delete task.editorDecisions.change;
+     if(task.completed.blueprint)Object.assign(task.completed.blueprint.artifact,result.artifact);
+    }
     task.status='awaiting_blueprint';
     await publishStage(reviewGuards);
     break;
@@ -714,6 +717,7 @@ async function saveBlueprintFeedback(task:ProductionTask,revision:string,text:st
   next.repairContext=resetBlueprintRepair(next.repairContext);
  }
  if(dispatch){
+  if(next.blueprintRequests)delete next.blueprintRequests.final;
   const previous=task.completed.blueprint?.artifact;
   if(previous?.revision===revision&&task.status==='awaiting_blueprint'){
    next.previousBlueprintTeaching={revision,

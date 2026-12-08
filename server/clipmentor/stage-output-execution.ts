@@ -1,0 +1,133 @@
+import {handoffDigest} from '../../shared/clipmentor-handoff';
+import {currentAgentSessionGeneration} from '../../src/persist/agentSessionGeneration';
+import {copyTeachingPacketFromDoc} from '../../src/clipmentor/production-gate';
+import {isExternalServerDirectTool} from '../../src/agent/external-tool-policy';
+import {executeRun} from '../agent-runs/executor';
+import {createRun} from '../agent-runs/store';
+import {digestValue} from '../agent-runs/store-values';
+import {canonicalServerRunToolCatalog} from '../agent-runs/tool-policy';
+import {loadOfflineStoredProject} from '../external-agent/offline-project-store';
+import {currentExecutionView} from './execution-view';
+import {feedbackProjectDigest} from './production-feedback';
+import {assertProductionCanvas} from './production-format';
+import {createProductionGatewayEffects} from './production-gateway-effects';
+import {productionOpeningComparison} from './production-opening-policy';
+import {productionBlueprintReadiness, verifyProductionNarrationFiles} from './production-readiness';
+import {productionReviewRequirements, productionTeachingBrief} from './production-review-requirements';
+import {productionWorkDeadline} from './production-shared-clock';
+import type {ProductionTask, StageContext, StageWorker} from './production-types';
+import {
+  assertProductionEditAudio, checkProductionOutputApproval, isBoundCanvasReflow, prepareProductionEditParameters,
+  prepareProductionEditPublication, runProductionExport, runProductionPreviewReview, runSavedProductionAudio,
+} from './stage-audio-edit-export';
+import {openProductionStageProject} from './stage-project-session';
+import {boundVisualCriteria} from './visual-done-criteria';
+
+type Editor = Awaited<ReturnType<typeof openProductionStageProject>>['editor'];
+const editTools = new Set(['read_clipmentor_analysis', 'load_skill', 'edit_item', 'edit_asset',
+  'view_asset_frames', 'view_timeline_frames', 'save_clipmentor_source_frame']);
+const forbiddenEditTools = new Set(['revise_clipmentor_analysis', 'submit_voice', 'observe_clipmentor_source',
+  'observe_clipmentor_source_video', 'submit_render_job', 'track_export']);
+
+async function authorEdit(task: ProductionTask, stage: StageContext, editor: Editor, reflow: boolean) {
+  const doc = editor.getDoc();
+  const {author, authorBackend} = task.input;
+  const backend = authorBackend ?? 'api';
+  const run = createRun({projectId: task.projectId, sessionGeneration: await currentAgentSessionGeneration(task.projectId),
+    backend, provider: author.provider, model: author.model, context: {productionTaskId: task.taskId, stage: 'edit'}});
+  const execution = await currentExecutionView(doc, task.input.voice);
+  const tools = canonicalServerRunToolCatalog(false, true).filter(tool =>
+    !forbiddenEditTools.has(tool.name) && (editTools.has(tool.name) || isExternalServerDirectTool(tool.name)));
+  await executeRun(run, {backend, provider: author.provider, model: author.model, openAiApiMode: author.apiMode,
+    cacheMode: 'short', maxOutputTokens: 8192, autonomousAcceptance: false, maxAcceptanceIterations: 1,
+    origin: author.origin, tools, ...(authorBackend === 'codex' ? {localProductionCodex: true as const} : {}),
+    instructions: '只执行已审蓝图和实测音频。源片原声正常播放，讲解回看视频静音。按现行逐句源窗、旁白时长、字幕原文及词级锚点组装原生实例。'
+      + '用 edit_item 的 adds 在空时间线创建实例，用已有实例差异适配精修。各段版面竖屏清楚。片头沿用已审原片和成绩图，片尾完整保留已审图片。'
+      + '若图像时长不足，使用已登记同组证据，不慢放、循环或扩展到未审源窗。按实际组合帧自查，不改稿或自行导出。'
+      + (reflow ? '保留所有实例和源窗，只将画布与排版恢复至 9:16。' : ''),
+    messages: [{role: 'user', content: JSON.stringify({execution, feedback: task.repairContext?.activeRepair?.final_feedback,
+      mapping: task.repairContext?.diagnostics?.execution_validation_error})}],
+    host: {signal: stage.signal, maxTurns: Math.max(1, stage.remaining?.('model') ?? 1), deadlineAt: productionWorkDeadline(task),
+      beforeRequest: () => stage.effect('model', 'edit-author-' + task.attempts.model, async () => null).then(() => undefined),
+      execute: (name, args, id) => editor.execute(name, args, id)},
+  });
+  if (run.status !== 'completed') throw Error(run.error ?? 'production_edit_author_failed');
+  return run.id;
+}
+
+async function synthesizeMissingAudio(task: ProductionTask, editor: Editor) {
+  const voice = task.input.voice;
+  if (!voice) throw Error('production_audio_voice_required');
+  const packet = await copyTeachingPacketFromDoc(editor.getDoc());
+  const lines = [...packet.units.flatMap(unit => unit.lines), ...(packet.delivery_sections ?? []).map(section => section.line)];
+  for (const line of lines) {
+    const result = await editor.execute('submit_voice', {...voice, text: line.narration_ms, name: line.line_id,
+      speed: 1, languageBoost: 'Malay'}, 'voice-' + line.line_id);
+    if (result && typeof result === 'object' && 'error' in result) throw Error(String(result.error));
+  }
+  const doc = editor.getDoc();
+  await verifyProductionNarrationFiles(doc, voice);
+  return {artifact: {revision: editor.revision, analysisRevision: doc.clipMentorAnalysis!.revision,
+    blueprintReadiness: await productionBlueprintReadiness(doc, voice)}};
+}
+
+export const runProductionOutputStage: StageWorker = async (task, stage) => {
+  const {editor, locks, styleTeaching} = await openProductionStageProject(task, stage);
+  editor.context.getAgentRunSignal = () => stage.signal;
+  const opened = editor.revision;
+  try {
+    const doc = editor.getDoc();
+    const policy = await productionReviewRequirements(task.projectId);
+    const criteria = boundVisualCriteria(policy);
+    if (task.stage === 'edit' && task.editPublication) {
+      const pending = task.editPublication;
+      if (pending.repairEpoch !== task.repairs || pending.feedbackUsed !== task.feedbackUsed
+        || pending.requirementsDigest !== digestValue(policy?.brief.doneCriteria ?? [])
+        || task.projectRevision !== undefined && task.projectRevision !== pending.baseRevision && task.projectRevision !== opened
+        || opened !== pending.artifact.revision || feedbackProjectDigest(doc) !== pending.outputDigest) {
+        throw Error('production_edit_publication_unconfirmed');
+      }
+      return {artifact: pending.artifact};
+    }
+    if (task.input.panelDelivery && !isBoundCanvasReflow(task, doc)) assertProductionCanvas(doc);
+    const analysis = doc.clipMentorAnalysis;
+    if (!analysis || analysis.source.asset_id !== task.input.sourceAssetId) throw Error('production_source_binding_changed');
+    if (task.projectRevision && opened !== task.projectRevision) throw Error('production_project_revision_conflict');
+    const openingComparison = productionOpeningComparison(task, policy, doc);
+    const teachingBrief = productionTeachingBrief(task, policy, doc);
+    const recheck = await checkProductionOutputApproval({task, doc, revision: opened, policy, criteria, openingComparison,
+      strictEditorial: task.input.panelDelivery?.editorialPolicy === 'exemplar-v1',
+      ...(teachingBrief ? {teachingBriefDigest: await handoffDigest(teachingBrief)} : {})});
+    if (recheck) return recheck;
+    switch (task.stage) {
+      case 'audio': return await runSavedProductionAudio(task, editor, doc, analysis.revision) ?? await synthesizeMissingAudio(task, editor);
+      case 'edit': {
+        await assertProductionEditAudio(task, doc);
+        const reflow = isBoundCanvasReflow(task, doc);
+        if (reflow) locks.reflowBaseline = structuredClone(doc);
+        await prepareProductionEditParameters(task, editor, doc, reflow);
+        const runId = await authorEdit(task, stage, editor, reflow);
+        const publication = await prepareProductionEditPublication({task, editor, stage, next: editor.getDoc(),
+          beforeExecution: doc, analysisRevision: analysis.revision, runId, policy, styleTeaching});
+        if (publication.kind === 'repair') return publication.result;
+        await editor.commit();
+        const saved = await loadOfflineStoredProject(task.projectId);
+        if (!saved || saved.revision !== publication.artifact.revision
+          || feedbackProjectDigest(saved.doc) !== feedbackProjectDigest(publication.doc)) throw Error('production_saved_readback_mismatch');
+        return {artifact: publication.artifact};
+      }
+      case 'export': return await runProductionExport(task, editor, doc, stage.signal);
+      case 'self_check': return await runProductionPreviewReview({task, editor, doc, stage, policy, criteria,
+        ...createProductionGatewayEffects(task, stage, editor)});
+      default: throw Error('production_output_stage_invalid');
+    }
+  } catch (error) {
+    if ((task.stage === 'audio' || task.stage === 'edit') && task.projectRevision === opened && editor.revision !== opened) {
+      const saved = await loadOfflineStoredProject(task.projectId);
+      if (saved?.revision === editor.revision) task.projectRevision = editor.revision;
+    }
+    throw error;
+  } finally {
+    await editor.close();
+  }
+};

@@ -92,6 +92,8 @@ export interface CopyProductionReview {
   teaching_brief_digest?: string;
   visual_criteria_digest?: string;
   visual_criteria_checks?: Array<{id:string;answer:'yes'|'no'|'unknown';observation:string;picture_stage:string}>;
+  /** Blueprint V2 certifies source and document bindings only. Human approval remains task-owned. */
+  blueprint_validation?: {method:'structured-output'; light_review:'retained'|'revised'|'unavailable'};
 }
 type Row = Record<string, unknown>;
 const row = (v: unknown): v is Row => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -273,6 +275,9 @@ export function isCopyProductionReview(v: unknown): v is CopyProductionReview {
       &&v.shared_body_review.reviewer_run_id!==v.reviewer_run_id
       &&typeof v.shared_body_review.content_digest==='string'&&/^[a-f0-9]{64}$/.test(v.shared_body_review.content_digest))
     && (v.l1_evidence_contract === undefined || v.l1_evidence_contract === 'v1')
+    && (v.blueprint_validation === undefined || row(v.blueprint_validation)
+      && v.blueprint_validation.method === 'structured-output'
+      && ['retained','revised','unavailable'].includes(String(v.blueprint_validation.light_review)))
     && (v.opening_comparison_digest === undefined || typeof v.opening_comparison_digest === 'string' && /^[a-f0-9]{64}$/.test(v.opening_comparison_digest))
     && (v.ending_picture_contract === undefined || v.ending_picture_contract === 'v1')
     && (v.teaching_brief_digest === undefined || typeof v.teaching_brief_digest === 'string' && /^[a-f0-9]{64}$/.test(v.teaching_brief_digest))
@@ -418,7 +423,8 @@ export async function checkCopyProduction(
   if (!a.source.sourceContentHash || doc.assets.find((v) => v.id === a.source.asset_id)?.sourceContentHash !== a.source.sourceContentHash) return result('source_hash_missing_or_changed');
   const r = a.production_copy_review;
   if (r === undefined) return result('copy_review_missing');
-  if (r.protocol === COPY_REVIEW_PROTOCOL && r.teaching_review === undefined) return result('copy_teaching_review_missing');
+  if (r.protocol === COPY_REVIEW_PROTOCOL && r.teaching_review === undefined && !r.blueprint_validation)
+    return result('copy_teaching_review_missing');
   if (!isCopyProductionReview(r)) return result('copy_review_invalid');
   if (r.protocol !== COPY_REVIEW_PROTOCOL || r.analysis_revision !== a.revision) return result('copy_review_stale');
   let subject: Awaited<ReturnType<typeof copyReviewSubject>>;
@@ -432,6 +438,13 @@ export async function checkCopyProduction(
   if (r.units.length !== subject.units.length || !subject.units.every((u) => r.units.some((v) => v.unit_id === u.unit_id && v.candidate_id === u.candidate_id))) return result('copy_review_scope_incomplete');
   const breakdown = checkSourceBreakdown(doc);
   if (breakdown.status !== 'structurally_ready') return { ...result('source_breakdown_not_ready'), breakdown_issues: breakdown.issues };
+  if (r.blueprint_validation?.method === 'structured-output'
+    && ['retained','revised','unavailable'].includes(r.blueprint_validation.light_review)) {
+    if (r.verdict !== 'pass' || r.units.some(unit => unit.verdict !== 'pass' || unit.findings.length))
+      return result('copy_review_not_passed');
+    try { await copyTeachingPacketFromDoc(doc); } catch { return result('copy_picture_plan_invalid'); }
+    return result('copy_and_plan_ready', true);
+  }
   if (!r.teaching_review || !teachingSubjectMatches(subject, r.teaching_review.packet)) return result('copy_teaching_scope_mismatch');
   let registered: TeachingPacket;
   try { registered = await copyTeachingPacketFromDoc(doc); } catch { return result('copy_picture_plan_invalid'); }

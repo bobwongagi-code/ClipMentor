@@ -1,0 +1,226 @@
+import {getKey} from '../keystore';
+import type {V2Metrics, V2SourceDossier, V2Window} from './v2-source-dossier';
+
+const stages = ['hook', 'pain_or_hook', 'core_proof', 'reassurance', 'advanced_cta'] as const;
+export type V2Stage = typeof stages[number];
+const text = {type: 'STRING'} as const;
+const number = {type: 'NUMBER'} as const;
+const object = (properties: Record<string, unknown>) => ({type: 'OBJECT', properties, required: Object.keys(properties)});
+const list = (items: unknown, minItems: number, maxItems: number) => ({type: 'ARRAY', items, minItems, maxItems});
+const bilingual = object({ms: text, zh: text});
+const groupSchema = object({
+  stage: {type: 'STRING', enum: stages}, replay_window: list(number, 2, 2),
+  sentence_ids: list(text, 1, 5), quote_zh: text, frame_id: text, visible_action: text,
+  design_why_zh: text, narration_ms: text, narration_zh: text, claim_boundary: text,
+});
+const blueprintSchema = object({
+  opening: object({hook: bilingual}),
+  groups: list(groupSchema, 2, 5),
+  endings: object({existing_partner: bilingual, new_contact: bilingual}),
+});
+const reviewSchema = object({verdict: {type: 'STRING', enum: ['retain', 'revise']}, note: text, blueprint: blueprintSchema});
+export type V2Bilingual = {ms: string; zh: string};
+export type V2Group = {
+  stage: V2Stage; replay_window: V2Window; sentence_ids: string[]; quote_zh: string; frame_id: string;
+  visible_action: string; design_why_zh: string; narration_ms: string; narration_zh: string; claim_boundary: string;
+};
+export interface V2Blueprint {
+  opening: {hook: V2Bilingual};
+  groups: V2Group[];
+  endings: {existing_partner: V2Bilingual; new_contact: V2Bilingual};
+}
+export interface V2Revision {
+  feedback: string;
+  current: V2Blueprint;
+  /** Zero-based groups whose source, picture and copy must stay intact. */
+  locked: number[];
+}
+export interface V2Generation {
+  blueprint: V2Blueprint;
+  review: {status: 'retained' | 'revised' | 'unavailable'; note: string};
+  generationRetries: number;
+}
+
+const boundary = '只讲实际可见动作与有归因的原作者口播。单个动作或个例不能写成“直接证明”、terus buktikan 或“受众很广”。禁止把未呈现或未证实的功效、清洁因果写成事实。';
+const drafting = '写给马来西亚带货创作者。素材是证据。按源片顺序选 2–5 组，首组 hook 或 pain_or_hook。'
+  + '突出滑停、买家顾虑、怎么引出商品、核心演示以及真实体感，完整保留使用闭环。可以自然合组。'
+  + '最多一组 advanced_cta 且必须收尾，购买邀约之外还需核心卖点或痛点回扣、从众理由或组合价值。'
+  + '同事口吻讲原作者怎样做、说了什么及为什么让观众在意。勿写导演命令或镜头报幕。'
+  + '马来语正文 7–45 词，中文忠实对应。安心感用 rasa selesa 或 rasa yakin，避开 jaminan 和 dijamin。'
+  + '每组保留 1–5 条相邻原话的 ID、中文大意和一张范围内的关键帧 ID。visible_action 只描述那张帧直接可见的状态。'
+  + '开场 hook 双语且不报业绩数字，代码会接入确定的成绩。写给已合作和新建联创作者的两段简短结尾。'
+  + '有人工意见时优先落实。保持锁定组的顺序与内容。' + boundary;
+const critique = '只做一轮轻审校。首稿代码校验问题非空时逐项修好并返回 revise。'
+  + '核对四项。① 语气是否像同行，反译马来语核对中文，停下滑动用 berhenti skrol，berhenti menonton 是停止观看。'
+  + '② 复合促单有没有真实购买邀约和额外理由。③ 是否漏掉从痛点亮包装、报品名或后续用法。'
+  + '④ 画面描述有没有对应帧支持。尊重本轮人工意见和锁定组。没有改善时返回 retain。' + boundary;
+
+const examples = [
+  {source: 'NIUMO', avoid: '你直接切近景，然后摸一次手机。', zh: '他先问夜充会不会伤电池，边充边贴屏回应，观众先对上自己的顾虑才会接着看快充。',
+    ms: 'Dia bangkitkan kebimbangan cas semalaman sambil sentuh skrin. Penonton kenal masalah tu dulu, baru nak tengok cas laju.'},
+  {source: 'Green Makes · GM-L04', avoid: '杯口证明亮面唇色绝对不沾。', zh: '她摸过又用透明杯喝水，杯缘留给观众自己检查有没有沾色。',
+    ms: 'Dia uji sentuhan dan minum. Tepi gelas jernih tu beri penonton tempat untuk tengok sendiri ada kesan warna atau tak.'},
+  {source: 'TeaShell', avoid: '这组证明两边的肤色变白。', zh: '她把两只手背并排，让大家顺着她的说法看当时两边的观感。',
+    ms: 'Dia rapatkan belakang kedua-dua tangan supaya penonton boleh ikut perbandingan yang dia sebut dan tengok rupanya masa tu.'},
+  {source: 'Green Makes · GM-L06', avoid: '只说便宜就拆促单组。', zh: '比完颜色，她手持三支重提买一送二，把到手数量和价格接到购买入口。',
+    ms: 'Lepas banding warna, dia pegang tiga produk dan ulang beli satu percuma dua sebelum tunjuk beg kuning.'},
+];
+
+export class V2PayloadError extends Error {}
+export class V2TransportError extends Error {
+  readonly reason: 'timeout' | 'http_5xx';
+  constructor(reason: 'timeout' | 'http_5xx', message: string) {
+    super(message);
+    this.reason = reason;
+  }
+}
+type Request = (instruction: string, input: unknown, schema: unknown) => Promise<unknown>;
+const endpoint = 'https://rootifyaiapi.rootifyglobal.com/v1beta/models/gemini-3.8-flash:generateContent';
+
+function requestStructured(sheets: Buffer[], signal: AbortSignal): Request {
+  const key = getKey('ROOTIFY_GATEWAY_API_KEY');
+  if (!key) throw Error('blueprint_model_credential_required');
+  const images = sheets.map(sheet => ({inlineData: {mimeType: 'image/jpeg', data: sheet.toString('base64')}}));
+  return async (instruction, input, schema) => {
+    const deadline = AbortSignal.timeout(120000);
+    try {
+      const response = await fetch(endpoint, {method: 'POST', redirect: 'error',
+        signal: AbortSignal.any([signal, deadline]),
+        headers: {'Content-Type': 'application/json', 'x-goog-api-key': key},
+        body: JSON.stringify({systemInstruction: {parts: [{text: instruction}]},
+          contents: [{role: 'user', parts: [{text: JSON.stringify(input)}, ...images]}],
+          generationConfig: {responseMimeType: 'application/json', responseSchema: schema,
+            temperature: 0.25, maxOutputTokens: 12288, thinkingConfig: {thinkingLevel: 'LOW'}}}),
+      });
+      if (response.status >= 500 && response.status < 600) throw new V2TransportError('http_5xx', 'Blueprint HTTP ' + response.status);
+      if (!response.ok) throw Error('Blueprint HTTP ' + response.status);
+      const data = await response.json();
+      const candidate = data?.candidates?.[0];
+      const parts = candidate?.content?.parts;
+      if (Array.isArray(parts) && parts.some(part => part.functionCall || part.functionResponse || part.executableCode || part.codeExecutionResult)) {
+        throw Error('blueprint_unexpected_model_tool');
+      }
+      if (candidate?.finishReason !== 'STOP' || !Array.isArray(parts)) throw new V2PayloadError('blueprint_response_incomplete');
+      try {return JSON.parse(parts.filter(part => !part.thought).map(part => part.text).join(''));}
+      catch {throw new V2PayloadError('blueprint_response_invalid_json');}
+    } catch (error) {
+      signal.throwIfAborted();
+      const cause = error instanceof Error ? error.cause as {code?: string} | undefined : undefined;
+      if (deadline.aborted || ['UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT', 'ETIMEDOUT'].includes(cause?.code ?? '')) {
+        throw new V2TransportError('timeout', 'Blueprint request timed out');
+      }
+      throw error;
+    }
+  };
+}
+
+type Schema = {
+  type: string; enum?: readonly string[]; items?: Schema; minItems?: number; maxItems?: number;
+  properties?: Record<string, Schema>; required?: string[];
+};
+function assertShape(value: unknown, schema: Schema, path = '$'): void {
+  if (schema.type === 'STRING' && typeof value === 'string' && value.trim() && (!schema.enum || schema.enum.includes(value))) return;
+  if (schema.type === 'NUMBER' && typeof value === 'number' && Number.isFinite(value)) return;
+  if (schema.type === 'ARRAY' && Array.isArray(value) && value.length >= schema.minItems! && value.length <= schema.maxItems!) {
+    value.forEach((item, i) => assertShape(item, schema.items!, path + '[' + i + ']'));
+    return;
+  }
+  if (schema.type === 'OBJECT' && value && typeof value === 'object' && !Array.isArray(value)
+    && Object.keys(value).length === schema.required!.length) {
+    const row = value as Record<string, unknown>;
+    for (const [key, child] of Object.entries(schema.properties!)) assertShape(row[key], child, path + '.' + key);
+    return;
+  }
+  throw new V2PayloadError('blueprint_schema:' + path);
+}
+
+export function v2GroupErrors(group: Pick<V2Group, 'narration_ms' | 'narration_zh'>) {
+  const errors: string[] = [];
+  const words = group.narration_ms.match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu)?.length ?? 0;
+  if (words < 7 || words > 45) errors.push('马来语口播需为 7–45 词');
+  if (/\b(?:terus buktikan|jaminan|dijamin|terbukti|menyembuhkan|merawat)\b/iu.test(group.narration_ms)
+    || /直接证明|受众很广|经证实|保证有效|治愈/u.test(group.narration_zh)) errors.push('口播有未经证实的外推或保证');
+  if (/\b(?:keluarkan|membuang|mengeluarkan)\s+toksin\b/iu.test(group.narration_ms)
+    && !/\b(?:kata|katanya|menurut|dakwa)\b/iu.test(group.narration_ms)) errors.push('功效口播缺少原作者归因');
+  if (/排毒|排出(?:体内)?毒素|消除异味/u.test(group.narration_zh)
+    && !/原作者|她说|他说|自述|转述/u.test(group.narration_zh)) errors.push('中文功效口播缺少原作者归因');
+  return errors;
+}
+
+const metricNumber = /(?:\bRM\s*\d|\d+(?:[.,]\d+)?\s*(?:[KM]\b|万|亿|次播放|件售出)|(?:播放量|销量|营收|tontonan|terjual)\s*\d)/iu;
+function validate(raw: unknown, dossier: V2SourceDossier, revision?: V2Revision) {
+  assertShape(raw, blueprintSchema as Schema);
+  const blueprint = structuredClone(raw) as V2Blueprint;
+  const errors: string[] = [];
+  if (metricNumber.test(blueprint.opening.hook.ms + ' ' + blueprint.opening.hook.zh)) errors.push('开场钩子不可自行填业绩数字');
+  if (!['hook', 'pain_or_hook'].includes(blueprint.groups[0].stage)) errors.push('首组应为钩子');
+  const cta = blueprint.groups.map(group => group.stage).lastIndexOf('advanced_cta');
+  if (cta !== -1 && (cta !== blueprint.groups.length - 1
+    || blueprint.groups.filter(group => group.stage === 'advanced_cta').length > 1)) errors.push('复合 CTA 最多 1 组且位于末组');
+  if (revision?.locked.length && blueprint.groups.length !== revision.current.groups.length) errors.push('有锁定组时须保持组数');
+  const {duration_seconds: duration, fps} = dossier.transcription;
+  const clamp = (n: number) => Math.max(0, Math.min(duration, n));
+  let prior = -1;
+  for (const [i, group] of blueprint.groups.entries()) {
+    const saved = revision?.locked.includes(i) ? structuredClone(revision.current.groups[i]) : undefined;
+    if (saved) blueprint.groups[i] = saved;
+    const current = saved ?? group;
+    const fail = (message: string) => errors.push('第 ' + (i + 1) + ' 组 ' + message);
+    const indexes = current.sentence_ids.map(id => dossier.sentences.findIndex(sentence => sentence.id === id));
+    const [start, end] = current.replay_window;
+    if (indexes.some((index, at) => index < 0 || at > 0 && index !== indexes[at - 1] + 1)) fail('原话须为 1–5 条登记的相邻句');
+    else {
+      const first = dossier.sentences[indexes[0]], last = dossier.sentences[indexes.at(-1)!];
+      if (first.window[0] > end + 2 || last.window[1] < start - 2) fail('原话与回放窗不相邻');
+      current.replay_window = [clamp(Math.floor(Math.min(start, first.window[0]) * fps + 1e-7) / fps),
+        clamp(Math.ceil(Math.max(end, last.window[1]) * fps - 1e-7) / fps)];
+    }
+    const [a, b] = current.replay_window;
+    if (end <= start || b <= a || a < prior) fail('回放窗为空或逆序');
+    prior = a;
+    const frame = dossier.frames.find(frame => frame.id === current.frame_id);
+    if (!frame || frame.seconds < a - 1 / fps || frame.seconds >= b) fail('关键帧不在回放窗内');
+    v2GroupErrors(current).forEach(fail);
+  }
+  return {blueprint, errors};
+}
+
+export async function generateV2Blueprint(input: {
+  dossier: V2SourceDossier; product: {name: string; category: string}; brief: string; signal: AbortSignal;
+  revision?: V2Revision; request?: Request;
+}): Promise<V2Generation> {
+  const {dossier, product, brief, revision, signal} = input;
+  const request = input.request ?? requestStructured(dossier.sheets, signal);
+  const source = {product, brief, sentences: dossier.sentences, frames: dossier.frames,
+    duration: dossier.transcription.duration_seconds, metrics: dossier.metrics satisfies V2Metrics | null};
+  const mainInput = {source, examples, revision};
+  let generationRetries = 0;
+  let raw: unknown;
+  try {raw = await request(drafting, mainInput, blueprintSchema);}
+  catch (error) {
+    if (!(error instanceof V2TransportError)) throw error;
+    generationRetries = 1;
+    raw = await request(drafting, mainInput, blueprintSchema);
+  }
+  const initial = validate(raw, dossier, revision);
+  let final = initial;
+  let review: V2Generation['review'];
+  try {
+    const result = await request(critique, {source, revision, blueprint: initial.blueprint,
+      首稿代码校验问题: initial.errors}, reviewSchema);
+    assertShape(result, reviewSchema as Schema);
+    const {verdict, note, blueprint} = result as {verdict: 'retain' | 'revise'; note: string; blueprint: V2Blueprint};
+    const proposed = verdict === 'revise' ? validate(blueprint, dossier, revision) : null;
+    if (proposed && !proposed.errors.length) {
+      final = proposed;
+      review = {status: 'revised', note};
+    } else if (verdict === 'retain' && !initial.errors.length) review = {status: 'retained', note};
+    else review = {status: 'unavailable', note: proposed?.errors.join('，') || '首稿仍有校验问题'};
+  } catch (error) {
+    signal.throwIfAborted();
+    if (error instanceof Error && error.message === 'blueprint_unexpected_model_tool') throw error;
+    review = {status: 'unavailable', note: error instanceof Error ? error.message : String(error)};
+  }
+  if (final.errors.length) throw new V2PayloadError('blueprint_v2_validation:' + final.errors.join('，'));
+  return {blueprint: final.blueprint, review, generationRetries};
+}
