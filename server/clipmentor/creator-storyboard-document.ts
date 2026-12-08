@@ -58,6 +58,16 @@ export function localStoryboardFrames(analysis:ClipMentorAnalysis,evidence:Analy
  return frames.every(n=>n!==undefined)?frames:undefined;
 }
 
+export const v2StoryboardFrameText = (seconds:number) => 'Bingkai rakaman asal pada '+seconds.toFixed(2)+' saat.';
+
+export function v2StoryboardSpeechText(text?:string){
+ if(!text)return 'Tiada petikan dalam transkripsi suara asal untuk julat ini.';
+ const limit=220;
+ if(text.length<=limit)return 'Petikan suara asal (Fun-ASR): “'+text+'”';
+ const prefix=text.slice(0,limit),lastSpace=prefix.lastIndexOf(' ');
+ return 'Petikan suara asal (Fun-ASR): “'+(lastSpace>0?prefix.slice(0,lastSpace):prefix)+'…”';
+}
+
 export function verifyV2StoryboardRows(analysis:ClipMentorAnalysis,document:CreatorStoryboardDocument){
  const {source,source_transcription:asr}=analysis;
  if(asr?.status!=='completed'||asr.provider!=='fun-asr'||asr.source_hash!==source.sourceContentHash
@@ -78,12 +88,16 @@ export function verifyV2StoryboardRows(analysis:ClipMentorAnalysis,document:Crea
    frames.add(frame);
   }
   if(row.source_frames.some(frame=>!frames.has(frame)))throw Error('storyboard_document_v2_frame_binding_changed');
-  for(const id of row.claim_evidence_ids){
+  const claims=row.claim_evidence_ids.map(id=>{
    const entry=evidence.get(id);
    if(!entry||entry.status!=='source_asr_not_listening_verified'||!entry.source_ids.includes(source.asset_id)
     ||!sentences.some(sentence=>sentence.text===entry.text&&sentence.window[0]===entry.source_range_seconds?.[0]
      &&sentence.window[1]===entry.source_range_seconds[1]))throw Error('storyboard_original_excerpt_changed:'+id);
-  }
+   return entry.text;
+  });
+  const shot=row.source_frames.map(frame=>v2StoryboardFrameText(frame/source.fps)).join(' ');
+  if(claims.length>1||row.shot_ms!==shot||row.information_ms!==v2StoryboardSpeechText(claims[0]))
+   throw Error('storyboard_document_v2_copy_changed');
  }
 }
 

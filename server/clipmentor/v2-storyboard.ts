@@ -1,20 +1,13 @@
 import type {AnalysisEvidence, ClipMentorAnalysis} from '../../src/clipmentor/analysis';
 import type {ProjectDoc} from '../../src/editor/types';
-import {storyboardEvidenceInRow, validateCreatorDocument, type CreatorStoryboardDocument} from './creator-storyboard-document';
+import {
+  storyboardEvidenceInRow, v2StoryboardFrameText, v2StoryboardSpeechText,
+  validateCreatorDocument, type CreatorStoryboardDocument,
+} from './creator-storyboard-document';
 import {createPanelStoryboard, preparePanelPartnerCard} from './production-panel-delivery';
 import type {ProductionTask} from './production-types';
 import type {V2SourceDossier} from './v2-source-dossier';
 import type {V2Window} from './v2-source-sentences';
-
-const frameDescription = (seconds: number) => 'Bingkai rakaman asal pada ' + seconds.toFixed(2) + ' saat.';
-const storyboardSpeechLimit = 220;
-
-function quoteForStoryboard(text: string) {
-  if (text.length <= storyboardSpeechLimit) return text;
-  const prefix = text.slice(0, storyboardSpeechLimit);
-  const lastSpace = prefix.lastIndexOf(' ');
-  return (lastSpace > 0 ? prefix.slice(0, lastSpace) : prefix) + '…';
-}
 
 function storyboardRows(source: ClipMentorAnalysis['source'], dossier: V2SourceDossier) {
   const {duration_seconds: duration, fps, asset_id: sourceId} = source;
@@ -40,7 +33,7 @@ function storyboardRows(source: ClipMentorAnalysis['source'], dossier: V2SourceD
       const seconds = frame / fps;
       const evidence: AnalysisEvidence = {
         evidence_id: 'V2-storyboard-frame-' + frame, kind: 'visible_action', status: 'structured_blueprint_observation',
-        text: frameDescription(seconds), source_ids: [sourceId], source_frame: frame, time_seconds: seconds,
+        text: v2StoryboardFrameText(seconds), source_ids: [sourceId], source_frame: frame, time_seconds: seconds,
         source_range_seconds: [seconds, seconds], supporting_evidence_ids: [],
         observation_method: 'source_frame_contact_sheet', call_status: 'succeeded',
       };
@@ -53,9 +46,7 @@ function storyboardRows(source: ClipMentorAnalysis['source'], dossier: V2SourceD
     return {
       source_range_seconds: range, source_frames: sourceFrames,
       shot_ms: visible.map(item => item.text).join(' '),
-      information_ms: speech
-        ? 'Petikan suara asal (Fun-ASR): “' + quoteForStoryboard(speech.text) + '”'
-        : 'Tiada petikan dalam transkripsi suara asal untuk julat ini.',
+      information_ms: v2StoryboardSpeechText(speech?.text),
       visible_evidence_ids: visible.map(item => item.evidence_id), claim_evidence_ids: speech ? [speech.evidence_id] : [],
     };
   });

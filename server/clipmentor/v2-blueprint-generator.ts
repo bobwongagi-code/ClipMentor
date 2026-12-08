@@ -172,11 +172,10 @@ function v2PeerVoiceErrors({ms, zh}: V2Bilingual) {
     ? ['口播须直接讲原片动作，去掉元分析套话'] : [];
 }
 
-function hasPartnerAudienceCondition({ms, zh}: V2Bilingual) {
-  const chinese = /如果\s*(?:你们?|您)\s*(?:(?:已经|曾经|曾)\s*(?:(?:和|跟|与)我们\s*)?合作|(?:(?:和|跟|与)我们\s*)?合作过)/u;
-  const malay = /\b(?:kalau|jika)\s+(?:(?:anda|korang|awak)\s+)?(?:(?:sudah|dah)\s+(?:pernah\s+)?|pernah\s+)bekerjasama\b/iu;
-  return chinese.test(zh) || malay.test(ms);
-}
+const chineseAudienceCondition =
+  /如果\s*(?:你们?|您)\s*(?:(?:已经|曾经|曾|还没(?:有)?|尚未)\s*(?:(?:和|跟|与)我们\s*)?合作|(?:(?:和|跟|与)我们\s*)?合作过)/u;
+const malayAudienceCondition =
+  /\b(?:kalau|jika)\s+(?:(?:anda|korang|awak)\s+)?(?:(?:sudah|dah|belum)\s+(?:pernah\s+)?|pernah\s+)bekerjasama\b/iu;
 
 export function v2GroupErrors({narration_ms, narration_zh}: Pick<V2Group, 'narration_ms' | 'narration_zh'>) {
   const errors = v2ClaimErrors({ms: narration_ms, zh: narration_zh});
@@ -207,8 +206,10 @@ function validate(raw: unknown, dossier: V2SourceDossier, revision?: V2Revision)
   if (metricNumber.test(blueprint.opening.hook.ms + ' ' + blueprint.opening.hook.zh)) errors.push('开场钩子不可自行填业绩数字');
   if (!revision?.preserveDelivery) {
     errors.push(...v2PeerVoiceErrors(blueprint.opening.hook).map(error => 'opening: ' + error));
-    if (hasPartnerAudienceCondition(blueprint.endings.existing_partner)) {
-      errors.push('existing_partner: 直接对已合作达人开口，去掉按是否合作过筛选受众的条件句');
+    for (const [audience, {ms, zh}] of Object.entries(blueprint.endings)) {
+      if (chineseAudienceCondition.test(zh) || malayAudienceCondition.test(ms)) {
+        errors.push(audience + ': 直接对定向受众开口，去掉按是否合作过筛选受众的条件句');
+      }
     }
   }
   for (const [label, line] of Object.entries({opening: blueprint.opening.hook, ...blueprint.endings})) {

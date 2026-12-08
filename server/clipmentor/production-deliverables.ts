@@ -14,7 +14,8 @@ import {loadCreatorStoryboardDocument,currentCreatorDocument} from './creator-st
 /** The task determines obligations. The current plan supplies the bound output slots. */
 export async function productionAttachmentSlots(doc:ProjectDoc,io={resolve:resolveUploadFile,read:readFile},at=Date.now(),scope?:ProductionInput['panelDelivery']){
  const outputs=[],sections=deliverySectionsFromDoc(doc);
- if(partnerStoryboardRequired(scope)){
+ const required=partnerStoryboardRequired(doc,scope);
+ if(required){
   const layout=sections.find(s=>s.section_id==='existing_partner')?.picture.layout;
   if(layout?.kind!=='product_storyboard'||panelStoryboardAsset(doc,await currentCreatorDocument(doc))?.id!==layout.attachment.asset_id)
    throw Error('required_delivery_output_unbound:existing_partner');
@@ -39,7 +40,7 @@ export async function productionAttachmentSlots(doc:ProjectDoc,io={resolve:resol
    ?io.resolve(sourceName):null;
   const sourceInfo=sourceFile?await stat(sourceFile).catch(()=>null):null;
   if(!sourceInfo?.isFile()||!sourceInfo.size)throw Error('required_delivery_source_unavailable:'+section.section_id);
-  if(partnerStoryboardRequired(scope)&&await sha256File(sourceFile!)!==source.sourceContentHash)
+  if(required&&await sha256File(sourceFile!)!==source.sourceContentHash)
    throw Error('required_delivery_source_changed:'+section.section_id);
   await loadCreatorStoryboardDocument(doc);
   outputs.push({sectionId:section.section_id,assetId:asset.id,

@@ -142,9 +142,9 @@ export function panelDeliveryIssues(doc:ProjectDoc,scope:NonNullable<ProductionT
   ...(scope.audience==='new_contact'?[]:partnerLayout?.kind==='product_storyboard'
    ?partnerLayout.product.asset_id!==scope.productAssetId||partnerLayout.product.sha256!==scope.productAssetHash?['existing_partner_product_image']
     :panelStoryboardAsset(doc,content)?.id!==partnerLayout.storyboard.asset_id?['existing_partner_storyboard']:[]
-   :partnerStoryboardRequired(scope)?['existing_partner_product_image', 'existing_partner_storyboard', 'existing_partner_pdf_binding']
+   :partnerStoryboardRequired(doc,scope)?['existing_partner_product_image', 'existing_partner_storyboard', 'existing_partner_pdf_binding']
     :!partner||panelStoryboardAsset(doc,content)?.id!==partner.picture.asset_id?['existing_partner_storyboard']:[]),
-  ...(partnerStoryboardRequired(scope)&&partnerLayout?.kind==='product_storyboard'
+  ...(partnerStoryboardRequired(doc,scope)&&partnerLayout?.kind==='product_storyboard'
    &&panelStoryboardAsset(doc,content)?.id!==partnerLayout.attachment.asset_id?['existing_partner_pdf_binding']:[]),
  ];
 }
@@ -162,8 +162,9 @@ export function panelDeliveryFindings(doc:ProjectDoc,scope:PanelScope,content:Cr
 }
 
 type PartnerLayout=Extract<NonNullable<DeliverySection['picture']['layout']>,{kind:'product_storyboard'}>;
-export function partnerStoryboardRequired(scope?:PanelScope){
- return scope?.partnerEnding==='product_storyboard_pdf'&&scope.audience!=='new_contact';
+export function partnerStoryboardRequired(doc:ProjectDoc,scope?:PanelScope){
+ return !!scope&&scope.audience!=='new_contact'
+  &&(doc.clipMentorAnalysis?.import_origin==='blueprint_v2'||scope.partnerEnding==='product_storyboard_pdf');
 }
 const imageRef=({id,src,sourceContentHash}:MediaAsset)=>({asset_id:id,src,sha256:sourceContentHash!});
 function partnerCardInputs(doc:ProjectDoc,scope:PanelScope,content?:CreatorStoryboardDocument|null){
@@ -200,7 +201,7 @@ async function renderPartnerCard(layout:PartnerLayout){
   .composite([{input:product,left:30,top:260},{input:storyboard,left:316,top:260}]).removeAlpha().png().toBuffer();
 }
 export async function preparePanelPartnerCard(doc:ProjectDoc,scope:PanelScope,signal:AbortSignal):Promise<MediaAsset|undefined>{
- if(!partnerStoryboardRequired(scope))return;
+ if(!partnerStoryboardRequired(doc,scope))return;
  const content=await currentCreatorDocument(doc);
  const inputs=partnerCardInputs(doc,scope,content);
  if(!inputs)return;
@@ -226,7 +227,7 @@ export async function preparePanelPartnerCard(doc:ProjectDoc,scope:PanelScope,si
 /** Check the actual planned image against the composition made from both frozen inputs. */
 export async function panelPartnerCardIssue(doc:ProjectDoc,scope:PanelScope,content?:CreatorStoryboardDocument|null,
  picture?:Pick<DeliverySection['picture'],'asset_id'|'src'|'sha256'|'layout'>,signal?:AbortSignal){
- if(!partnerStoryboardRequired(scope))return;
+ if(!partnerStoryboardRequired(doc,scope))return;
  picture??=deliverySectionsFromDoc(doc).find(s=>s.section_id==='existing_partner')?.picture;
  const inputs=partnerCardInputs(doc,scope,content);
  if(!inputs||!picture?.layout||digestValue(picture.layout)!==digestValue(inputs.layout))return 'existing_partner_layout_binding_changed';
@@ -256,6 +257,13 @@ export function assertPanelDeliveryReady(issues:string[],partnerIssue:string|und
  if(partnerIssue==='existing_partner_composition_verifier_unavailable')
   throw Error('片尾文件核验暂时不可用，已保留当前蓝图供维护侧核对。');
  if(issues.length||partnerIssue)throw Error('片头或片尾的画面安排尚未齐备，请提交修改意见');
+}
+
+export async function assertPanelStoryboardReady(doc:ProjectDoc,scope?:PanelScope,signal?:AbortSignal){
+ if(!scope||!partnerStoryboardRequired(doc,scope))return;
+ const content=await currentCreatorDocument(doc);
+ const issues=panelDeliveryIssues(doc,scope,content);
+ assertPanelDeliveryReady(issues,issues.length?undefined:await panelPartnerCardIssue(doc,scope,content,undefined,signal));
 }
 
 export async function verifyPanelPartnerCard(...args:Parameters<typeof panelPartnerCardIssue>){

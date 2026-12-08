@@ -1,7 +1,6 @@
 import type {BlueprintReviewRecord} from './production-panel-review';
 import {outputProductionBudget} from './production-budget';
-import {panelDeliveryIssues,partnerStoryboardRequired,panelPartnerCardIssue,assertPanelDeliveryReady} from './production-panel-delivery';
-import {currentCreatorDocument} from './creator-storyboard-document';
+import {assertPanelStoryboardReady} from './production-panel-delivery';
 import {productionOutputsMatch} from './production-decisions';
 import {digestValue} from '../agent-runs/store-values';
 import {withSerializedProjectStore,getStoredEntry} from '../plugins/project-store';
@@ -110,12 +109,7 @@ export async function createBlueprintContinuation(parent:ProductionTask,source:{
 /** Persist both outputs before dispatch. A duplicate click or restart reuses the same children. */
 export async function createBlueprintContinuations(parent:ProductionTask,source:{doc:ProjectDoc;revision:string},requirements:HandoffPolicy|null,origin:string,guards?:EntryPreconditions,review?:BlueprintReviewRecord){
  // Validate BOTH scopes before creating either output.
- const scope=parent.input.panelDelivery;
- if(scope&&partnerStoryboardRequired(scope)){
-  const content=await currentCreatorDocument(source.doc);
-  const issues=panelDeliveryIssues(source.doc,scope,content);
-  assertPanelDeliveryReady(issues,issues.length?undefined:await panelPartnerCardIssue(source.doc,scope,content));
- }
+ await assertPanelStoryboardReady(source.doc,parent.input.panelDelivery);
  selectProductionAudience(source.doc,'existing_partner');selectProductionAudience(source.doc,'new_contact');
  const first=await createBlueprintContinuation(parent,source,'existing_partner',requirements,origin);
  const second=await createBlueprintContinuation(parent,source,'new_contact',requirements,origin);

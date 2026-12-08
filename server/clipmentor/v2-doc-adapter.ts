@@ -138,17 +138,14 @@ async function buildV2Delivery(doc: ProjectDoc, task: ProductionTask, source: Me
         headline: sales ? openingPerformanceHeadlines(metrics!) : [], transition: ['Jom tengok cara dia buat']}}},
   ];
   if (scope.audience !== 'new_contact') {
-    const required = partnerStoryboardRequired(scope);
-    const composition = required ? panelPartnerPicture(doc, scope) : undefined;
-    if (required && !composition) throw Error('required_delivery_output_unbound:existing_partner');
-    const partner = composition
-      ? panelEndingEvidence('existing_partner', [product.asset_id, composition.layout.storyboard.asset_id, composition.asset_id])
-      : mediaEvidence('V2-partner-product', '已合作版整张商品图', product.asset_id);
+    const composition = panelPartnerPicture(doc, scope);
+    if (!composition) throw Error('required_delivery_output_unbound:existing_partner');
+    const partner = panelEndingEvidence('existing_partner', [product.asset_id, composition.layout.storyboard.asset_id, composition.asset_id]);
     evidence.push(partner);
     sections.push({section_id: 'existing_partner', kind: 'creator_invitation',
       line: line('existing_partner', draft.endings.existing_partner),
       evidence_ids: [partner.evidence_id], voice: {...voice, speed: 1},
-      picture: composition ? {...composition, description: 'Produk + Storyboard'} : {...product, description: '整张商品图'}});
+      picture: {...composition, description: 'Produk + Storyboard'}});
   }
   if (scope.audience !== 'existing_partner') {
     const poster = await imageBinding(doc, scope.ctaAssetId, scope.ctaAssetHash);
@@ -220,7 +217,7 @@ export async function prepareV2Delivery(
 ) {
   const scope = task.input.panelDelivery;
   const base = {...doc, clipMentorAnalysis: v2SourceAnalysis(doc, task, source, dossier)};
-  const prepared = scope && partnerStoryboardRequired(scope)
+  const prepared = scope && partnerStoryboardRequired(base, scope)
     ? await prepareV2StoryboardEnding(base, scope, dossier, signal) : base;
   const {sections, evidence} = await buildV2Delivery(prepared, task, source, dossier, draft);
   prepared.clipMentorAnalysis.evidence.push(...evidence);

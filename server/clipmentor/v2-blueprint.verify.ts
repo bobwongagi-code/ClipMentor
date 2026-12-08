@@ -125,11 +125,14 @@ const directPartnerEnding = {
   ms:'Lihat gambar produk dan storyboard untuk mula rakam. Kalau nak cuba dulu, ikut rentak video asal.',
   zh:'参考商品图和分镜开拍。如果想先试一遍，就沿用原片节奏。',
 };
-for (const condition of [
-  {ms:directPartnerEnding.ms, zh:'如果你已经和我们合作过，就参考分镜开拍。'},
-  {ms:'Kalau anda sudah pernah bekerjasama dengan kami, ikut storyboard ini.', zh:directPartnerEnding.zh},
-]) {
-  const firstDraft = {...draft, endings:{...draft.endings, existing_partner:condition}};
+for (const [audience, condition] of [
+  ['existing_partner',{ms:directPartnerEnding.ms, zh:'如果你已经和我们合作过，就参考分镜开拍。'}],
+  ['existing_partner',{ms:'Kalau anda sudah pernah bekerjasama dengan kami, ikut storyboard ini.', zh:directPartnerEnding.zh}],
+  ['new_contact',{ms:draft.endings.new_contact.ms, zh:'如果你还没和我们合作过，请看招募海报。'}],
+  ['new_contact',{ms:'Kalau belum pernah bekerjasama, hubungi kami.', zh:draft.endings.new_contact.zh}],
+] as const) {
+  const firstDraft = {...draft, endings:{...draft.endings, [audience]:condition}};
+  const endings = {...draft.endings, existing_partner:directPartnerEnding};
   let requests = 0;
   const directed = await generateV2Blueprint({dossier, product:task.input.product, brief:task.input.brief,
     signal:AbortSignal.timeout(5000), request:async(instruction,input)=>{
@@ -140,15 +143,13 @@ for (const condition of [
       if (!('首稿代码校验问题' in (input as object))) return firstDraft;
       const {首稿代码校验问题:issues} = input as {首稿代码校验问题:string[]};
       assert.equal(issues.length,1);
-      assert.match(issues[0],/^existing_partner:.*条件句/);
+      assert.match(issues[0],new RegExp('^'+audience+':.*条件句'));
       assert.match(instruction,/发现条件分流句必须返回 revise/);
-      return {verdict:'revise', note:'直接对已合作达人开口。', blueprint:{
-        ...firstDraft, endings:{...firstDraft.endings, existing_partner:directPartnerEnding},
-      }};
+      return {verdict:'revise', note:'直接对定向受众开口。', blueprint:{...firstDraft,endings}};
     }});
   assert.equal(requests,2);
   assert.equal(directed.review.status,'revised');
-  assert.deepEqual(directed.blueprint.endings,{...draft.endings, existing_partner:directPartnerEnding});
+  assert.deepEqual(directed.blueprint.endings,endings);
 }
 
 const recoveryTask = {...task, stage:'blueprint' as const, repairs:0, feedbackUsed:false,
@@ -216,15 +217,12 @@ try {
   const poster = await still('poster','#000000');
   const media = {...project,assets:[source,product,poster]};
   const panelDelivery = {productAssetId:product.id,productAssetHash:product.sourceContentHash,
-    salesAssetId:'sales',ctaAssetId:poster.id,ctaAssetHash:poster.sourceContentHash};
-  const panel = {...recoveryTask,input:{...recoveryTask.input,panelDelivery,voice:{provider:'minimax',voiceId:'fixture'}}};
-  const adapt = (currentTask: ProductionTask) => adaptV2Blueprint({doc:media,task:currentTask,source,dossier,result});
-  const full = await adapt(panel);
-  assert.deepEqual(deliverySectionsFromDoc(full).map(section => section.section_id),
-    ['performance_opening','existing_partner','new_contact']);
-  for (const audience of ['existing_partner','new_contact'] as const) {
-    const single = {...panel,input:{...panel.input,panelDelivery:{...panelDelivery,audience}}};
-    const version = await adapt(single);
+    salesAssetId:'sales',ctaAssetId:poster.id,ctaAssetHash:poster.sourceContentHash,audience:'new_contact' as const};
+  const single: ProductionTask = {...recoveryTask,input:{...recoveryTask.input,panelDelivery,
+    voice:{provider:'minimax',voiceId:'fixture'}}};
+  {
+    const audience = panelDelivery.audience;
+    const version = await adaptV2Blueprint({doc:media,task:single,source,dossier,result});
     const sections = deliverySectionsFromDoc(version);
     assert.deepEqual(sections.map(section => section.section_id),['performance_opening',audience]);
     const unsafe = structuredClone(version);
@@ -235,8 +233,6 @@ try {
     unsafeLine.caption_lines = teachingCaptionLines(unsafeLine.narration_ms);
     await assert.rejects(bindV2CopyReceipt({doc:unsafe,taskId:task.taskId,now:0,review:'retained'}),
       new RegExp('blueprint_v2_copy_validation:' + audience));
-    if (audience !== 'new_contact') continue;
-
     const criterion = {id:'whole-poster',quote:'整张海报',question:'是否完整保留原海报？',sectionId:audience,
       pictureStage:'完整招商卡',layout:'recruitment_card' as const,pictureSha256:poster.sourceContentHash,
       reference:{assetId:product.id,fileName:'product.png',seconds:0}};

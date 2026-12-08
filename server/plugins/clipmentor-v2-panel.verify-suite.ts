@@ -142,6 +142,8 @@ export async function verifyV2PanelReview() {
     assert.equal((await state()).sequence,initial.sequence);
     const html = await openBoard(initial);
     const saved = (await loadOfflineStoredProject(projectId))!.doc;
+    assert.deepEqual(deliverySectionsFromDoc(saved).map(section=>section.section_id),
+      ['performance_opening','existing_partner','new_contact']);
     const context = creatorDocumentFromSourceAsset(saved)!;
     assert.equal(context.rows[0].source_range_seconds[0],0);
     assert.equal(context.rows.at(-1)?.source_range_seconds[1],duration);
@@ -163,6 +165,13 @@ export async function verifyV2PanelReview() {
     const badClaim = structuredClone(saved);
     badClaim.clipMentorAnalysis!.evidence.find(row=>row.evidence_id===context.rows[0].claim_evidence_ids[0])!.text='Unbound claim.';
     await assert.rejects(verifyCreatorStoryboardEvidence(badClaim),/storyboard_original_excerpt_changed/);
+    for (const key of ['shot_ms','information_ms'] as const) {
+      const changed = structuredClone(saved);
+      const document = structuredClone(context);
+      document.rows[0][key] = 'Unbound creator document copy.';
+      changed.assets.find(asset=>asset.id===source.id)!.props!.clipmentorCreatorStoryboard = document;
+      await assert.rejects(verifyCreatorStoryboardEvidence(changed),/storyboard_document_v2_copy_changed/);
+    }
     const original = await readFile(sourceFile);
     try {
       await writeFile(sourceFile,Buffer.concat([original,Buffer.from('tampered')]));
@@ -170,8 +179,31 @@ export async function verifyV2PanelReview() {
     } finally {
       await writeFile(sourceFile,original);
     }
-    const opinion = await request({view:'panel'},{action:'revise_blueprint',revision:initial.blueprintRevision,
-      boardIdentity:initial.boardIdentity,boardPresentation:initial.boardPresentation,
+    const prematurelyFinal = await productionTaskStore.load(projectId,task.taskId);
+    prematurelyFinal.blueprintRequests = {final:{offeredAt:Date.now()}};
+    delete prematurelyFinal.input.panelDelivery!.partnerEnding;
+    const productOnly = structuredClone(saved);
+    const first = productOnly.clipMentorAnalysis!.blueprint[0];
+    const plan = first.internal_review as {picture:{delivery_sections:ReturnType<typeof deliverySectionsFromDoc>}};
+    const oldPartner = plan.picture.delivery_sections.find(section=>section.section_id==='existing_partner')!;
+    oldPartner.picture = {asset_id:product.id,src:product.src,sha256:product.sourceContentHash,description:'整张商品图'};
+    const oldReceipt = await bindV2CopyReceipt({doc:productOnly,taskId:task.taskId,now:1,review:'retained'});
+    await setStoredEntry('project:'+projectId,oldReceipt.doc);
+    prematurelyFinal.projectRevision = (await loadOfflineStoredProject(projectId))!.revision;
+    for (const stage of ['blueprint','copy_review'] as const) {
+      Object.assign(prematurelyFinal.completed[stage]!.artifact,{revision:prematurelyFinal.projectRevision,
+        blueprint_digest:oldReceipt.digest,teaching_baseline_digest:oldReceipt.digest});
+    }
+    await productionTaskStore.save(prematurelyFinal);
+    const reopened = await state();
+    assert.notEqual(reopened.finalBlueprintReview,true);
+    assert.equal(reopened.canSubmitBlueprintOpinions,true);
+    assert.equal(reopened.canConfirmBlueprint,false);
+    await assert.rejects(productionAttachmentSlots(oldReceipt.doc,undefined,0,prematurelyFinal.input.panelDelivery),
+      /required_delivery_output_unbound/);
+    await openBoard(reopened);
+    const opinion = await request({view:'panel'},{action:'revise_blueprint',revision:reopened.blueprintRevision,
+      boardIdentity:reopened.boardIdentity,boardPresentation:reopened.boardPresentation,
       text:'请把第二组的说明写得更短。',feedbackTarget:{scope:'group',unitId:'U02'}});
     assert.equal(opinion.status,200,await opinion.clone().text());
     const [queued] = pending;
@@ -185,11 +217,19 @@ export async function verifyV2PanelReview() {
     assert.equal(revised.canConfirmBlueprint,true);
     assert.notEqual(revised.blueprintRevision,initial.blueprintRevision);
     assert.match(await openBoard(revised),/她又把颜色亮给大家看/);
+    const regenerated = (await loadOfflineStoredProject(projectId))!.doc;
+    assert.equal(deliverySectionsFromDoc(regenerated).find(section=>section.section_id==='existing_partner')?.picture.layout?.kind,
+      'product_storyboard');
+    assert.deepEqual(await productionAttachmentSlots(regenerated,undefined,0,queued.input.panelDelivery),slots);
     const confirmation = await request({view:'panel'},{action:'produce_versions',revision:revised.blueprintRevision,
       boardIdentity:revised.boardIdentity,boardPresentation:revised.boardPresentation,blueprintReview:{scope:'whole_blueprint'}});
     assert.equal(confirmation.status,200,await confirmation.clone().text());
     const confirmed = await productionTaskStore.load(projectId,task.taskId);
     assert.deepEqual(confirmed.productionChildren?.map(item=>item.audience),['existing_partner','new_contact']);
+    for (const {projectId:childId,audience} of confirmed.productionChildren!) {
+      const child = (await loadOfflineStoredProject(childId))!.doc;
+      assert.deepEqual(deliverySectionsFromDoc(child).map(section=>section.section_id),['performance_opening',audience]);
+    }
     assert(confirmed.blueprintRequests?.final);
     assert.equal(requests,4,'one production generation and one light review on each of two rounds');
     assert.equal(pdf.sha256,createHash('sha256').update(pdf.bytes).digest('hex'));

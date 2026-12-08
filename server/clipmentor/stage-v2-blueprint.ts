@@ -9,6 +9,7 @@ import {openHeadlessEditor} from './headless-editor';
 import {assertEditorLocks} from './production-editor-groups';
 import {assertProductionCanvas} from './production-format';
 import {productionOpeningComparison} from './production-opening-policy';
+import {assertPanelStoryboardReady} from './production-panel-delivery';
 import {assertConfirmedReviewGroups, panelBlueprintRequirementsDigest, productionReviewRequirements, productionTeachingBrief} from './production-review-requirements';
 import type {ProductionTask, StageWorker} from './production-types';
 import {generateV2Blueprint, type V2Revision} from './v2-blueprint-generator';
@@ -173,6 +174,7 @@ export const runV2BlueprintStage: StageWorker = async (task, stage) => {
         throw Error('blueprint_recruitment_poster_binding_changed');
       }
     }
+    await assertPanelStoryboardReady(candidate, scope, stage.signal);
     assertEditorLocks(candidate, task);
     if (conflict) {
       await checkedV2CopySubject(doc);
