@@ -96,6 +96,12 @@ export async function verifyV2PanelReview() {
   await assert.rejects(generateV2Blueprint({...baseGeneration,request:async()=>({blueprint,storyboard_shots:[
     {...storyboard_shots[0],shot_ms:'Produk ini menghilangkan bau selama 24 jam.'},...storyboard_shots.slice(1),
   ]})}),/blueprint_storyboard_shot_invalid:R1/);
+  await assert.rejects(generateV2Blueprint({...baseGeneration,request:async instruction=>{
+    assert.match(instruction,/硬上限 200 字符（含空格）/u);
+    return {blueprint,storyboard_shots:[
+      {...storyboard_shots[0],shot_ms:'a'.repeat(201)},...storyboard_shots.slice(1),
+    ]};
+  }}),/blueprint_storyboard_shot_invalid:R1/);
   await assert.rejects(generateV2Blueprint({...baseGeneration,request:async(_instruction,input)=>{
     if(!('storyboard_shots' in (input as object)))return {blueprint,storyboard_shots};
     assert.deepEqual((input as {storyboard_shots:unknown}).storyboard_shots,storyboard_shots);

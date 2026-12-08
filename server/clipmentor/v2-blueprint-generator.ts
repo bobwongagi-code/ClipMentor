@@ -63,9 +63,11 @@ const endingVoice = '两段片尾分别进入两支独立成片，定向发给�
   + '禁止用“如果你已经和我们合作过”或“如果你还没合作过”筛选受众，马来语同样禁用 Kalau/Jika anda sudah pernah bekerjasama 或 Kalau belum bekerjasama 等开场。'
   + 'existing_partner 直接对已合作达人说，承接前面讲的拍法，请对方参考商品图和原片分镜开拍或沿用节奏。'
   + 'new_contact 直接发出合作邀约，请对方看画面中的招募海报了解合作方式并联系，不编造海报之外的政策或数字。';
+const storyboardShotMaxLength = 200;
 const storyboardVoice = '为 storyboard_frames 每行返回一条 storyboard_shots，原样保留 id 与 frame_ids。'
-  + 'shot_ms 只看该行标出编号的图，用一到两句简短自然马来语说图里看得见的动作、物品、景别或位置。'
-  + '无需报时间。不得依据台词猜测动作、使用经历、看不出的身份、物品状态或功效。两张图相同可用一句。';
+  + 'shot_ms 只看该行标出编号的图，用一句简短自然的马来语写最清楚可见的动作和物品。'
+  + `两张图动作有变化才补一句。整行建议不超过 140 字符，硬上限 ${storyboardShotMaxLength} 字符（含空格）。`
+  + '无需报时间。不得依据台词猜测动作、使用经历、看不出的身份、物品状态或功效。';
 const drafting = '写给马来西亚带货创作者。素材是证据。按源片顺序选 2–5 组，首组 hook 或 pain_or_hook。'
   + '突出滑停、买家顾虑、怎么引出商品、核心演示以及真实体感，完整保留使用闭环。可以自然合组。'
   + '最多一组 advanced_cta 且必须收尾，购买邀约之外还需核心卖点或痛点回扣、从众理由或组合价值。'
@@ -284,7 +286,8 @@ export async function generateV2Blueprint(input: {
       const matches=authored.storyboard_shots.filter(shot=>shot.id===id);
       const shot=matches[0];
       if(matches.length!==1||shot.frame_ids.join(',')!==frames.map(frame=>frame.id).join(',')
-        ||shot.shot_ms.length>200||/bingkai rakaman asal pada|\b(?:menghilangkan|mencegah|menyembuhkan)\b/iu.test(shot.shot_ms)
+        ||shot.shot_ms.length>storyboardShotMaxLength
+        ||/bingkai rakaman asal pada|\b(?:menghilangkan|mencegah|menyembuhkan)\b/iu.test(shot.shot_ms)
         ||v2ClaimErrors({ms:shot.shot_ms,zh:''}).length)throw new V2PayloadError('blueprint_storyboard_shot_invalid:'+id);
       return {...shot,shot_ms:shot.shot_ms.trim()};
     });
