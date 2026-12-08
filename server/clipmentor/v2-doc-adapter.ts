@@ -16,6 +16,7 @@ import {v2ClaimErrors, v2GroupErrors, type V2Bilingual, type V2Blueprint, type V
 import {v2UploadPath, type V2DossierFacts} from './v2-source-dossier';
 import type {V2Window} from './v2-source-sentences';
 import {bindV2VisualPlan, type V2VisualPlanBinding} from './v2-visual-plan';
+import {v2OpeningQuestion} from './v2-opening';
 import {prepareV2StoryboardEnding} from './v2-storyboard';
 
 type Source = ClipMentorAnalysis['source'];
@@ -124,10 +125,7 @@ async function buildV2Delivery(doc: ProjectDoc, task: ProductionTask, source: Me
     line_id: id + '-voice', narration_ms: content.ms, caption_lines: teachingCaptionLines(content.ms), meaning_zh: content.zh, labels: [],
   });
   const clock = dossier.transcription.duration_seconds;
-  const resultLine = metrics ? {
-    ms: metrics.views + ' tontonan, ' + metrics.units + ' unit terjual, hasil jualan ' + metrics.revenue + '. ' + draft.opening.hook.ms,
-    zh: '播放 ' + metrics.views + '，销量 ' + metrics.units + '，营收 ' + metrics.revenue + '。' + draft.opening.hook.zh,
-  } : draft.opening.hook;
+  const resultLine = v2OpeningQuestion(task.input.product, metrics);
   const start = Math.min(draft.groups[0].replay_window[0], Math.max(0, clock - 12));
   const sections: DeliverySection[] = [
     {section_id: 'performance_opening', kind: 'performance_opening', line: line('opening', resultLine),
@@ -135,7 +133,7 @@ async function buildV2Delivery(doc: ProjectDoc, task: ProductionTask, source: Me
       picture: {...sales ?? product, description: '原片压暗铺底与确认的成绩图', layout: {kind: 'original_underlay',
         source: {asset_id: source.id, src: source.src, sha256: dossier.transcription.source_hash},
         range: [start, Math.min(clock, start + 12)], shade: 0.55, show_sales: !!sales,
-        headline: sales ? openingPerformanceHeadlines(metrics!) : [], transition: ['Jom tengok cara dia buat']}}},
+        headline: sales ? openingPerformanceHeadlines(metrics!) : [], transition: ['Kenapa video ini menonjol?']}}},
   ];
   if (scope.audience !== 'new_contact') {
     const composition = panelPartnerPicture(doc, scope);

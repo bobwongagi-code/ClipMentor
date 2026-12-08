@@ -2,6 +2,7 @@ import {getKey} from '../keystore';
 import type {V2Metrics, V2SourceDossier} from './v2-source-dossier';
 import type {V2Window} from './v2-source-sentences';
 import type {V2Storyboard, V2StoryboardPlan, V2StoryboardShot} from './v2-storyboard';
+import {v2OpeningQuestion} from './v2-opening';
 
 const stages = ['hook', 'pain_or_hook', 'core_proof', 'reassurance', 'advanced_cta'] as const;
 export type V2Stage = typeof stages[number];
@@ -57,8 +58,17 @@ export interface V2Generation {
 const boundary = '只讲实际可见动作与有归因的原作者口播。单个动作或个例不能写成“直接证明”、terus buktikan 或“受众很广”。禁止把未呈现或未证实的功效、清洁因果写成事实。';
 const peerVoice = '像和同行指着画面聊天，直接说原作者做了什么、哪句关键话和观众为什么愿意接着看。'
   + '禁用导演命令、镜头报幕和教研或结构套话，如拆解、表达节奏、接住前面的痛点、建立舒适感或信心、收尾时、回扣、这一组、这段、承上启下、结构上，'
-  + '以及 bedah rentak、susunan struktur、bahagian penutup。';
-const openingVoice = '开场 hook 双语各用一句短句，直接引出原片第一个抓人动作或具体拍法。成绩由代码接入，不自行报数，也不另加“一起拆解”式过渡。';
+  + '以及 bedah rentak、susunan struktur、bahagian penutup。'
+  + '中文按马来西亚口语在上下文里的真实含义自然表达。去掉“顺着讲”“接着她”“然后她”等机械顺承填充词，直接说动作与观众反应。';
+const openingVoice = '开场 hook 双语各用一句短句，用同品类或同商品的成绩反差设问留住同行。'
+  + '有成绩时围绕“同样都是拍这类商品，为什么这条视频能有这样的播放和营收？”设问，播放量和 GMV 由代码接入，不自行报数。'
+  + '无成绩时问为什么这条视频更能让人停下来看并愿意下单。禁止剧透第 1 组的镜头动作、画面内容或拍摄细节，去掉“一起拆解”式过渡。';
+const coreHighlights = '通常只挑 2–4 个最值得同行复用的拍法或表达巧思，只有额外亮点确有独立价值时才用 5 组。'
+  + '沿原片时间排序，跳过平淡过渡和重复铺垫，组间可以留白。回放窗只收能讲清本组亮点的动作和完整原话，'
+  + '无需从 0 秒无缝覆盖到结尾，避免机械均分。';
+const visualTechnique = '看帧先找贴图、截图、示意图、局部特写、前后对比图和道具测试。'
+  + '如果这些画面把抽象痛点、使用场景或卖点变直观，优先纳入核心组。frame_id 选辅助画面实际可见的那一帧，'
+  + 'visible_action 和口播说清它具体呈现了什么、帮观众看懂什么，避免用只举产品说话的帧替代。';
 const endingVoice = '两段片尾分别进入两支独立成片，定向发给对应达人。'
   + '禁止用“如果你已经和我们合作过”或“如果你还没合作过”筛选受众，马来语同样禁用 Kalau/Jika anda sudah pernah bekerjasama 或 Kalau belum bekerjasama 等开场。'
   + 'existing_partner 直接对已合作达人说，承接前面讲的拍法，请对方参考商品图和原片分镜开拍或沿用节奏。'
@@ -69,18 +79,24 @@ const storyboardVoice = '为 storyboard_frames 每行返回一条 storyboard_sho
   + `两张图动作有变化才补一句。整行建议不超过 140 字符，硬上限 ${storyboardShotMaxLength} 字符（含空格）。`
   + '无需报时间。不得依据台词猜测动作、使用经历、看不出的身份、物品状态或功效。';
 const drafting = '写给马来西亚带货创作者。素材是证据。按源片顺序选 2–5 组，首组 hook 或 pain_or_hook。'
+  + coreHighlights + visualTechnique
   + '突出滑停、买家顾虑、怎么引出商品、核心演示以及真实体感，完整保留使用闭环。可以自然合组。'
   + '最多一组 advanced_cta 且必须收尾，购买邀约之外还需核心卖点或痛点回扣、从众理由或组合价值。'
   + peerVoice
   + '马来语正文 7–45 词，中文忠实对应。安心感用 rasa selesa 或 rasa yakin，避开 jaminan 和 dijamin。'
   + '每组保留 1–5 条相邻原话的 ID、中文大意和一张范围内的关键帧 ID。visible_action 只描述那张帧直接可见的状态。'
+  + 'design_why_zh 写一句 15–30 字左右的教学要点，点明可复用的拍法或解决的转化问题，避免复述中文口播。'
   + openingVoice + endingVoice
   + '有人工意见时优先落实。保持锁定组的顺序与内容。preserveDelivery 时可改选中组的口播、画面和回放证据，保持组数、片头和片尾。' + boundary;
-const critique = '只做一轮轻审校。首稿代码校验问题非空时逐项修好并返回 revise。'
+const critique = '只做一轮轻审校，直接输出结构化结果。只修有明确依据的问题，首稿代码校验问题非空时逐项修好并返回 revise。'
   + '核对五项。① 去掉教研分析腔、结构套话和开场重复过渡，发现即返回 revise。' + peerVoice + openingVoice
-  + '反译马来语核对中文，停下滑动用 berhenti skrol，berhenti menonton 是停止观看。'
-  + '② 复合促单有没有真实购买邀约和额外理由。③ 是否漏掉从痛点亮包装、报品名或后续用法。'
-  + '④ 画面描述有没有对应帧支持。⑤ 两段片尾是否直接对各自受众说话，发现条件分流句必须返回 revise。' + endingVoice
+  + '按原语境反译马来语核对中文，发现中马语义偏差、词不达意或明显翻译腔，必须返回 revise 修正。'
+  + '停下滑动用 berhenti skrol，berhenti menonton 是停止观看。'
+  + '② 复合促单有没有真实购买邀约和额外理由，购买入口须有原话或画面支持。'
+  + '③ 是否漏掉从痛点亮包装、报品名或后续用法。口播提到的具体用法要落在该组原话和回放窗里。'
+  + coreHighlights + '④ 画面描述有没有对应帧支持，是否漏掉视觉巧思。' + visualTechnique
+  + '仅凭外观无法确认的使用经历、状态和效果应删去。'
+  + '⑤ 两段片尾是否直接对各自受众说话，发现条件分流句必须返回 revise。' + endingVoice
   + '尊重本轮人工意见和锁定组。preserveDelivery 时保留已审片头和片尾。没有改善时返回 retain。' + boundary;
 
 const examples = [
@@ -192,7 +208,7 @@ export function v2GroupErrors({narration_ms, narration_zh}: Pick<V2Group, 'narra
 }
 
 const metricNumber = /(?:\bRM\s*\d|\d+(?:[.,]\d+)?\s*(?:[KM]\b|万|亿|次播放|件售出)|(?:播放量|销量|营收|tontonan|terjual)\s*\d)/iu;
-function validate(raw: unknown, dossier: V2SourceDossier, revision?: V2Revision) {
+function validate(raw: unknown, dossier: V2SourceDossier, product: {name: string; category: string}, revision?: V2Revision) {
   assertShape(raw, blueprintSchema as Schema);
   const blueprint = structuredClone(raw) as V2Blueprint;
   const errors: string[] = [];
@@ -248,6 +264,7 @@ function validate(raw: unknown, dossier: V2SourceDossier, revision?: V2Revision)
     v2GroupErrors(current).forEach(fail);
     if (!revision?.locked.includes(i)) v2PeerVoiceErrors({ms: current.narration_ms, zh: current.narration_zh}).forEach(fail);
   }
+  if (!revision?.preserveDelivery) blueprint.opening.hook = v2OpeningQuestion(product);
   return {blueprint, errors};
 }
 
@@ -295,7 +312,7 @@ export async function generateV2Blueprint(input: {
     storyboard={rows:storyboardPlan,shots};
     raw=authored.blueprint;
   }
-  const initial=frozenBlueprint?{blueprint:frozenBlueprint.blueprint,errors:[]}:validate(raw,dossier,revision);
+  const initial=frozenBlueprint?{blueprint:frozenBlueprint.blueprint,errors:[]}:validate(raw,dossier,product,revision);
   const visual = await input.visualReview?.({blueprint:initial.blueprint,storyboard});
   const checkSchema = object({
     id: text, picture_stage: text, answer: {type: 'STRING', enum: ['yes', 'no', 'unknown']}, observation: text,
@@ -325,7 +342,7 @@ export async function generateV2Blueprint(input: {
       const checks=storyboard_checks?.filter(check=>check.id===id);
       return checks?.length!==1||checks[0].verdict!=='visible';
     }).map(row=>row.id);
-    const proposed=verdict==='revise'&&!frozenBlueprint?validate(blueprint,dossier,revision):null;
+    const proposed=verdict==='revise'&&!frozenBlueprint?validate(blueprint,dossier,product,revision):null;
     if(frozenBlueprint)review=frozenBlueprint.review;
     else if (proposed && !proposed.errors.length && (!visual || await visual.accepts(proposed.blueprint))) {
       final = proposed;

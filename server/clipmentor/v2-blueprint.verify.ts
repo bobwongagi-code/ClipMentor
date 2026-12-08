@@ -99,6 +99,7 @@ assert.equal(call,3);
 assert.equal(result.generationRetries,1);
 assert.equal(result.review.status,'revised');
 assert.deepEqual(result.blueprint.groups[1].replay_window,[4,dossier.transcription.duration_seconds]);
+assert.ok(result.blueprint.groups[0].replay_window[1] < result.blueprint.groups[1].replay_window[0]);
 assert.equal(audit[0],audit[1]);
 for (const failure of [new V2TransportError('http_5xx','503'), new V2PayloadError('bad shape')]) {
   let requests = 0;
@@ -153,7 +154,15 @@ const peerVoice = await generateV2Blueprint({dossier,product:task.input.product,
     return {verdict:'revise',note:'改成指着画面讲。',blueprint:draft};
   }});
 assert.equal(peerVoice.review.status,'revised');
-assert.deepEqual(peerVoice.blueprint.opening,draft.opening);
+assert.deepEqual(peerVoice.blueprint.opening.hook,{
+  ms:'Sama-sama rakam video Test, kenapa video ni lebih buat orang berhenti skrol dan rasa nak beli?',
+  zh:'同样都是拍Test，为什么这支视频更能让人停下来看，还愿意下单？',
+});
+const numericSpoiler = structuredClone(draft);
+numericSpoiler.opening.hook = {ms:'Kenapa dia angkat gelas sebelum catat RM999?',zh:'为什么她先举杯才有 RM999 营收？'};
+await assert.rejects(generateV2Blueprint({dossier,product:task.input.product,brief:task.input.brief,
+  signal:AbortSignal.timeout(5000),request:async (_instruction,input)=>'首稿代码校验问题' in (input as object)
+    ? {verdict:'retain',note:'测试非法业绩仍被拒绝。',blueprint:numericSpoiler} : numericSpoiler}),/开场钩子不可自行填业绩数字/);
 
 const directPartnerEnding = {
   ms:'Lihat gambar produk dan storyboard untuk mula rakam. Kalau nak cuba dulu, ikut rentak video asal.',
@@ -249,7 +258,8 @@ try {
   };
   const product = await still('product','#fefefe');
   const poster = await still('poster','#000000');
-  const media = {...project,assets:[source,product,poster]};
+  const sales = await still('sales','#112244');
+  const media = {...project,assets:[source,product,poster,sales]};
   const panelDelivery = {productAssetId:product.id,productAssetHash:product.sourceContentHash,
     salesAssetId:'sales',ctaAssetId:poster.id,ctaAssetHash:poster.sourceContentHash,audience:'new_contact' as const};
   const single: ProductionTask = {...recoveryTask,input:{...recoveryTask.input,panelDelivery,
@@ -259,6 +269,19 @@ try {
     const version = await adaptV2Blueprint({doc:media,task:single,source,dossier,result});
     const sections = deliverySectionsFromDoc(version);
     assert.deepEqual(sections.map(section => section.section_id),['performance_opening',audience]);
+    assert.equal(sections[0].line.meaning_zh,'同样都是拍Test，为什么这支视频更能让人停下来看，还愿意下单？');
+    assert.match(sections[0].line.narration_ms,/^Sama-sama rakam video Test, kenapa .* rasa nak beli\?$/u);
+    assert(sections[0].picture.layout?.kind==='original_underlay'&&!sections[0].picture.layout.show_sales);
+    const metrics={views:'1.2m',units:'3.4k',revenue:'RM56.7k'};
+    const performanceTask={...single,input:{...single.input,panelDelivery:{...panelDelivery,
+      salesAssetId:sales.id,salesAssetHash:sales.sourceContentHash}}};
+    const performance=await adaptV2Blueprint({doc:media,task:performanceTask,source,dossier:{...dossier,metrics},result});
+    const [scoredOpening]=deliverySectionsFromDoc(performance);
+    assert.equal(scoredOpening.line.narration_ms,
+      'Sama-sama rakam video Test, kenapa video ni boleh capai 1.2m tontonan dan jualan RM56.7k?');
+    assert.equal(scoredOpening.line.meaning_zh,'同样都是拍Test，为什么这支视频能拿到 1.2m 次播放、做出 RM56.7k 的营收？');
+    assert(scoredOpening.picture.layout?.kind==='original_underlay'&&scoredOpening.picture.layout.show_sales);
+    assert.ok(scoredOpening.picture.layout.headline.includes('3.4k unit terjual'));
     const unsafe = structuredClone(version);
     const first = unsafe.clipMentorAnalysis!.blueprint[0];
     const activePlan = first.internal_review as {picture:{delivery_sections:typeof sections}};
