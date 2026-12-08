@@ -39,6 +39,11 @@ try{
   assert.match(render(ready),/data-review-level="green"/);
   assert.match(render(ready),/教什么<\/span>让粉丝自己看杯缘是否留下印子。<\/h2>/);
   assert.doesNotMatch(render(ready),/教什么<\/span>登记里预期的做法/);
+  const duplicate=humanReviewBoardPage({...plan,rows},data,lint,[],[],true,undefined,[],{
+   teachingGoals:new Map([[id,{decision:line.zh.replace(/[。.!！?？]+$/u,''),takeaway:''}]]),
+  });
+  assert.match(duplicate,/教什么<\/span>请结合本组画面看片<\/h2>/u);
+  assert.doesNotMatch(duplicate,/原定教学目标/u);
   const disputed={...verdict,creator_checks:{groups:[{...group,spoken_edits:[{
    kind:'listen',quote:line.ms,line_id:line.id,reason:'PRIVATE_REVIEW_REASON'}]}]}};
   const choice=humanGroupReviewDisposition({...current,review:disputed});

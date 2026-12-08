@@ -35,7 +35,7 @@ export interface TeachingSelection {
 const row = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const note = (v: unknown): v is string => typeof v === 'string' && !!v.trim() && v.length <= 500;
 const notes = (v: unknown): v is string[] => Array.isArray(v) && v.every(note) && new Set(v).size === v.length;
-const sameDecision = (v: string) => v.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+export const teachingCopyKey = (v: string) => v.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 
 type TeachingUnit = SourceBreakdown['units'][number];
 
@@ -49,11 +49,11 @@ const registrationPlaceholders = new Set([
   '待填', '待填写', '待补', '待补充', '暂无', 'TBD', 'TODO', 'N/A',
   '买家问题', '买家疑问', '买家想知道什么', '买家关心什么', '买家想了解产品效果',
   creatorQuestions.omission_loss, '删掉少学什么', '会少学一个拍摄决定', '帮助买家判断',
-].map(sameDecision));
+].map(teachingCopyKey));
 
 function lacksRegistration(value: string | undefined) {
   const text = value?.trim() ?? '';
-  const normalized = sameDecision(text);
+  const normalized = teachingCopyKey(text);
   return !normalized || registrationPlaceholders.has(normalized)
     || /(?:【(?:待填|具体对象|买家问题|拍摄决定)】|\{\{[^{}]+\}\})/u.test(text);
 }
@@ -122,7 +122,7 @@ export function firstGlanceWritingUnits(breakdown: SourceBreakdown | undefined, 
 export function teachingSelectionGaps(breakdown: SourceBreakdown, duration: number, fps: number) {
   const gaps: string[] = [];
   for (const point of breakdown.points) {
-    if (point.teaching_basis && sameDecision(point.teaching_basis.selling_point) === sameDecision(point.buying_concern))
+    if (point.teaching_basis && teachingCopyKey(point.teaching_basis.selling_point) === teachingCopyKey(point.buying_concern))
       gaps.push(point.point_id + ' 卖点与买家顾虑文案相同。核对商品提供什么，以及买家下单前想判断什么。');
   }
   const inventory = breakdown.segments.filter(segment => segment.inventory)
@@ -148,12 +148,12 @@ export function teachingSelectionGaps(breakdown: SourceBreakdown, duration: numb
       continue;
     }
     selection.buyer_roles.forEach(role => roles.add(role));
-    const decision = sameDecision(selection.decision);
+    const decision = teachingCopyKey(selection.decision);
     const other = decisions.get(decision);
     if (other) gaps.push(unit.unit_id + ' 与 ' + other + ' 登记了同一个拍摄决定。');
     decisions.set(decision, unit.unit_id);
     const alternative = selection.alternative;
-    if (alternative && (sameDecision(alternative.decision) === decision || alternative.segment_ids.some(id => !indexed.has(id))))
+    if (alternative && (teachingCopyKey(alternative.decision) === decision || alternative.segment_ids.some(id => !indexed.has(id))))
       gaps.push(unit.unit_id + ' 备选须是不同决定，并引用已盘点的原片段。');
     const selected = new Set(unit.coverage.filter(coverage => coverage.treatment !== 'omit')
       .flatMap(coverage => pointSegments.get(coverage.point_id) ?? []));

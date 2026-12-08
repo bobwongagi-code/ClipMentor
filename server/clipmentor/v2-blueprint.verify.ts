@@ -24,6 +24,8 @@ import {checkV2ProjectRevision, isSavedV2StageResult, v2CopyAttempt, v2RevisionF
 import {visualCriteriaPlanApproved} from './visual-done-criteria';
 import {prepareV2VisualPlanReview} from './v2-visual-plan';
 import {getKey, seedKeystore} from '../keystore';
+import {planReviewBoards} from './blueprint-review-board';
+import {panelOpeningComparison} from './production-panel-delivery';
 
 function buildFakeSourceTranscript(): V2SourceDossier {
   const words = [{text:'Tengok sini.',start_seconds:.4,end_seconds:1.4},
@@ -163,6 +165,34 @@ assert.deepEqual(peerVoice.blueprint.opening.hook,{
   ms:'Sama-sama rakam video Test, kenapa video ni lebih buat orang berhenti skrol dan rasa nak beli?',
   zh:'同样都是拍Test，为什么这支视频更能让人停下来看，还愿意下单？',
 });
+const visualCopyDefects = structuredClone(draft);
+visualCopyDefects.groups[0].narration_zh = '然后，她举起杯子，让大家知道可以看哪里。';
+visualCopyDefects.groups[0].design_why_zh = '然后她举起杯子让大家知道可以看哪里';
+visualCopyDefects.groups[0].visible_action = '她举起一个未使用的杯子。';
+const fixedVisualCopy = structuredClone(draft);
+fixedVisualCopy.groups[0].visible_action = '她举起杯子，包装标签上写着“未使用”。';
+const reviewedVisualCopy = await generateV2Blueprint({dossier,product:task.input.product,brief:task.input.brief,
+  signal:AbortSignal.timeout(5000),request:async (_instruction,input)=>{
+    if(!('首稿代码校验问题' in (input as object)))return visualCopyDefects;
+    const {首稿代码校验问题:issues}=input as {首稿代码校验问题:string[]};
+    for(const expected of [/接续填充/u,/教学要点.*复述/u,/使用状态/u]) {
+      assert.ok(issues.some(issue=>expected.test(issue)),JSON.stringify(issues));
+    }
+    return {verdict:'revise',note:'改为教学要点与画面可见信息。',blueprint:fixedVisualCopy};
+  }});
+assert.equal(reviewedVisualCopy.review.status,'revised');
+const framed = structuredClone(reviewedVisualCopy);
+framed.blueprint.groups[0].replay_window=[0,2.8];
+const frameTime=1.015;
+const framedDossier={...dossier,frames:dossier.frames.map(frame=>frame.id==='F001'?{...frame,seconds:frameTime}:frame)};
+const framedDoc = await adaptV2Blueprint({doc:project,task,source,dossier:framedDossier,result:framed});
+const {plans}=planReviewBoards({value:framedDoc,sha256:digestValue(framedDoc),hashMode:'file',assertUnchanged:async()=>{}});
+const gallery=plans[0].rows.find(row=>row.unit_id==='U01'&&row.stage==='explanation')!;
+assert.deepEqual(gallery.range,[0,2.8]);
+assert.ok((gallery.replayFrames??gallery.frames).some(sample=>sample.frame===30&&sample.seconds===frameTime),
+  'review must show the selected evidence frame at its registered source time');
+assert.equal((gallery.replayFrames??gallery.frames).length,3);
+assert.doesNotMatch(panelOpeningComparison().quote,/一起看看|一起拆解/u);
 const numericSpoiler = structuredClone(draft);
 numericSpoiler.opening.hook = {ms:'Kenapa dia angkat gelas sebelum catat RM999?',zh:'为什么她先举杯才有 RM999 营收？'};
 await assert.rejects(generateV2Blueprint({dossier,product:task.input.product,brief:task.input.brief,
@@ -277,6 +307,7 @@ try {
     assert.equal(sections[0].line.meaning_zh,'同样都是拍Test，为什么这支视频更能让人停下来看，还愿意下单？');
     assert.match(sections[0].line.narration_ms,/^Sama-sama rakam video Test, kenapa .* rasa nak beli\?$/u);
     assert(sections[0].picture.layout?.kind==='original_underlay'&&!sections[0].picture.layout.show_sales);
+    assert.match(sections[0].picture.description,/商品图/u);
     const metrics={views:'1.2m',units:'3.4k',revenue:'RM56.7k'};
     const performanceTask={...single,input:{...single.input,panelDelivery:{...panelDelivery,
       salesAssetId:sales.id,salesAssetHash:sales.sourceContentHash}}};

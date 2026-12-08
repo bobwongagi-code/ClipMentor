@@ -3,6 +3,7 @@ import type {V2Metrics, V2SourceDossier} from './v2-source-dossier';
 import type {V2Window} from './v2-source-sentences';
 import type {V2Storyboard, V2StoryboardPlan, V2StoryboardShot} from './v2-storyboard';
 import {v2OpeningQuestion} from './v2-opening';
+import {teachingCopyKey} from '../../src/clipmentor/teaching-selection';
 
 const stages = ['hook', 'pain_or_hook', 'core_proof', 'reassurance', 'advanced_cta'] as const;
 export type V2Stage = typeof stages[number];
@@ -196,8 +197,26 @@ export function v2ClaimErrors({ms, zh}: V2Bilingual) {
 }
 
 function v2PeerVoiceErrors({ms, zh}: V2Bilingual) {
-  return /一起拆解|拆解原作者的|表达节奏/u.test(zh)||/\b(?:bedah rentak|susunan struktur)\b/iu.test(ms)
-    ? ['口播须直接讲原片动作，去掉元分析套话'] : [];
+  const errors: string[] = [];
+  if (/一起拆解|拆解原作者的|表达节奏/u.test(zh)||/\b(?:bedah rentak|susunan struktur)\b/iu.test(ms)) {
+    errors.push('口播须直接讲原片动作，去掉元分析套话');
+  }
+  if (/(?:^|[，。！？；,!?;.])\s*(?:顺着讲|(?:接着|然后)[，,]?\s*[她他])/u.test(zh)) {
+    errors.push('中文口播须去掉机械接续填充词');
+  }
+  return errors;
+}
+
+function v2TeachingErrors(group: V2Group) {
+  const errors = v2PeerVoiceErrors({ms: group.narration_ms, zh: group.narration_zh});
+  if (teachingCopyKey(group.design_why_zh) === teachingCopyKey(group.narration_zh)) {
+    errors.push('教学要点不可复述整句中文口播，请写可复用的拍法');
+  }
+  const observable = group.visible_action.replace(/(?:写着|标注|标明|印着)\s*[“「"][^”」"]*[”」"]/gu, '');
+  if (/从未(?:使用|用过)|未曾使用|(?:未|没(?:有)?)使用过|未使用的/u.test(observable)) {
+    errors.push('画面描述不可凭外观断定使用状态，请写可见的物品、动作或原图文字');
+  }
+  return errors;
 }
 
 const chineseAudienceCondition =
@@ -267,7 +286,7 @@ function validate(raw: unknown, dossier: V2SourceDossier, product: {name: string
     const frame = dossier.frames.find(frame => frame.id === current.frame_id);
     if (!frame || frame.seconds < a - 1 / fps || frame.seconds >= b) fail('关键帧不在回放窗内');
     v2GroupErrors(current).forEach(fail);
-    if (!revision?.locked.includes(i)) v2PeerVoiceErrors({ms: current.narration_ms, zh: current.narration_zh}).forEach(fail);
+    if (!revision?.locked.includes(i)) v2TeachingErrors(current).forEach(fail);
   }
   if (!revision?.preserveDelivery) blueprint.opening.hook = v2OpeningQuestion(product);
   return {blueprint, errors};

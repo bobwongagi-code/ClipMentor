@@ -22,7 +22,8 @@ import {loadOfflineStoredProject} from '../external-agent/offline-project-store'
 import {revisionOf} from '../../src/agent/external-edit-session';
 import {blueprintReviewBoardPage} from './blueprint-review-board-page';
 import {humanReviewBoardPage} from './blueprint-review-board-human';
-import {contextReviewFrame,frameFloor,matchingContextLabel,inspectReviewReplay,matchesRequiredReviewView,movingWindowFrameBounds,translatedLabels} from './blueprint-review-board-human-context';
+import {contextReviewFrame,frameFloor,matchingContextLabel,inspectReviewReplay,matchesRequiredReviewView,
+ movingWindowFrameBounds,translatedLabels,v2TeachingFrame} from './blueprint-review-board-human-context';
 import {deliveryLayoutStages,renderDeliveryLayoutFrames} from './delivery-layout-frames';
 import type {VisualReferenceFrame} from './visual-done-criteria';
 import type {PublishedNarrationDecision} from './teaching-baseline-validator';
@@ -257,8 +258,18 @@ export function planReviewBoards(input:BoardInput,variant?:string):{plans:Review
    for(const finding of pictureNotices.filter(f=>f.row_keys.includes(`${txt(selected.unit.unit_id)}/${index}`)))notices.push(finding.message);
    if(!colors.length)notices.push('未声明可显示的阶段标识色值');
    for(const group of lint.groups.filter(g=>ids.some(id=>g.line_ids.includes(id))))notices.push(`B05 整组参考（估算）：${group.group_id}，${group.estimated_seconds===null?'声长未知':group.estimated_seconds.toFixed(2)+'秒声音'} / ${group.picture_seconds===null?'画面时长未知':group.picture_seconds.toFixed(2)+'秒计划画面'}；不能当实测或承载通过。`);
-   const last=Math.max(0,frameFloor(duration*fps-1)),frames=[...new Set((range[0]===range[1]?[range[0]]:[range[0],(range[0]+range[1])/2,Math.max(range[0],range[1]-1/fps)]).map(s=>Math.min(last,frameFloor(s*fps))))];
-   const samples=(frames:number[])=>frames.map(frame=>({key:hash(sourceHash+':'+frame),frame,seconds:frame/fps,label:formatFrameLabel(frame,fps)}));
+   const evidenceFrame=stage==='explanation'?v2TeachingFrame(currentDoc.clipMentorAnalysis,txt(selected.unit.unit_id),range):undefined;
+   const last=Math.max(0,frameFloor(duration*fps-1));
+   const at=(seconds:number)=>Math.min(last,frameFloor(seconds*fps));
+   const frames=[...new Set(range[0]===range[1]?[at(range[0])]:[
+    at(range[0]),evidenceFrame?.frame??at((range[0]+range[1])/2),at(Math.max(range[0],range[1]-1/fps)),
+   ])];
+   const samples=(frames:number[])=>frames.map(frame=>{
+    const nominalSeconds=frame/fps;
+    const seconds=frame===evidenceFrame?.frame?evidenceFrame.seconds:nominalSeconds;
+    const key=hash(seconds===nominalSeconds?`${sourceHash}:${frame}`:`${sourceHash}:${frame}:${seconds}`);
+    return {key,frame,seconds,label:formatFrameLabel(frame,fps)};
+   });
    const breakdown=rootDoc.clipMentorAnalysis?.source_breakdown;
    const explicitRanges=arr(phase.context_source_ranges);
    const detailRanges=arr(phase.detail_source_ranges);
@@ -308,7 +319,8 @@ export function planReviewBoards(input:BoardInput,variant?:string):{plans:Review
      replayFrames=frame===undefined?[]:[{...samples([frame])[0],seekSeconds:range[0]}];
     }else{
      const {first,last}=movingWindowFrameBounds(range,fps);
-     const allowed=[...new Set(frames.map(frame=>Math.min(last,Math.max(frame,first))))].filter(frame=>frame/fps<range[1]);
+     const allowed=[...new Set(frames.map(frame=>frame===evidenceFrame?.frame?frame:Math.min(last,Math.max(frame,first))))]
+      .filter(frame=>frame===evidenceFrame?.frame||frame/fps<range[1]);
      if(!isDeepStrictEqual(allowed,frames))replayFrames=samples(allowed);
     }
     if(replayFrames?.length===0)replayIncomplete=true;

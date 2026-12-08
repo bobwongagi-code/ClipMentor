@@ -4,6 +4,7 @@ import type {ReviewBoardRow} from './blueprint-review-board';
 import {labelTranslationsShape} from '../../src/clipmentor/author-translations';
 import {sourceFrameSeekMs} from '../../shared/source-frame-seek';
 import type {SourceReviewView} from '../../shared/clipmentor-handoff';
+import type {ClipMentorAnalysis} from '../../src/clipmentor/analysis';
 type Data=ReturnType<typeof readBlueprint>;
 export const object=(v:unknown):Record<string,unknown>=>v!==null&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:{};
 export const array=(v:unknown):unknown[]=>Array.isArray(v)?v:[];
@@ -29,6 +30,17 @@ export function translatedLineLabels(raw:Record<string,unknown>){
 }
 export function translatedLabels(data:Data,lineId:string){
  return translatedLineLabels(data.lines.find(l=>l.id===lineId)?.raw??{});
+}
+export function v2TeachingFrame(analysis:ClipMentorAnalysis|undefined,unitId:string,[from,to]:[number,number]){
+ if(analysis?.import_origin!=='blueprint_v2')return;
+ const ids=new Set(analysis.points.filter(point=>point.unit_id===unitId).flatMap(point=>point.evidence_ids));
+ const matches=analysis.evidence.filter(e=>ids.has(e.evidence_id)&&e.kind==='visible_action'
+  &&e.observation_method==='source_frame_contact_sheet'&&e.call_status==='succeeded'
+  &&e.source_ids.includes(analysis.source.asset_id));
+ if(matches.length!==1)return;
+ const {source_frame:frame,time_seconds:seconds}=matches[0];
+ if(typeof frame==='number'&&Number.isSafeInteger(frame)&&frame>=0&&typeof seconds==='number'
+  &&(from===to?seconds===from:seconds+1e-7>=from&&seconds<to))return {frame,seconds};
 }
 export const frameFloor=(value:number)=>
  Math.abs(value-Math.round(value))<=4*Number.EPSILON*Math.max(1,Math.abs(value))?Math.round(value):Math.floor(value);

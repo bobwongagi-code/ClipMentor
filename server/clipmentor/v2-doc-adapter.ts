@@ -130,7 +130,8 @@ async function buildV2Delivery(doc: ProjectDoc, task: ProductionTask, source: Me
   const sections: DeliverySection[] = [
     {section_id: 'performance_opening', kind: 'performance_opening', line: line('opening', resultLine),
       evidence_ids: [evidence[0].evidence_id], voice: {...voice, speed: 1},
-      picture: {...sales ?? product, description: '原片压暗铺底与确认的成绩图', layout: {kind: 'original_underlay',
+      picture: {...sales ?? product, description: sales ? '原片压暗铺底与已核对的成绩图' : '原片压暗铺底与商品图',
+        layout: {kind: 'original_underlay',
         source: {asset_id: source.id, src: source.src, sha256: dossier.transcription.source_hash},
         range: [start, Math.min(clock, start + 12)], shade: 0.55, show_sales: !!sales,
         headline: sales ? openingPerformanceHeadlines(metrics!) : [], transition: ['Kenapa video ini menonjol?']}}},

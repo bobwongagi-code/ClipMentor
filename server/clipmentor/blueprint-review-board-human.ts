@@ -1,5 +1,6 @@
 import {publicEndingSpeechPending} from './blueprint-review-board-ending';
 import {stageCuePalette,originalPhaseLabel} from '../../src/clipmentor/blueprint-picture-notices';
+import {teachingCopyKey} from '../../src/clipmentor/teaching-selection';
 import {inspectReviewReplay} from './blueprint-review-board-human-context';
 import {reviewPositionLabels,displayCopy,endingLabel,replayScript,embeddedOpinionsScript,excerptHtml,excerptScript} from './blueprint-review-board-controls';
 import {groupOpinionField,standaloneOpinionsFooter,standaloneOpinionsScript} from './blueprint-review-board-opinions';
@@ -158,13 +159,19 @@ export const humanReviewBoardPage:typeof maintenanceReviewBoardPage=(board,data,
     &&!inspectReviewReplay(rows.filter(row=>row.stage==='explanation'),false).conflicts.length;
   const disposition=generation?.groupReview?.(id,[...lines.keys()],picturesVisible);
   const changedMeaning=[...lines.values()].some(line=>line.zh==='本句中文大意待核对。');
-  const registered=[decision,lesson!==decision?lesson:''].filter(Boolean).join(' ');
-  const summary=displayCopy(disposition?.takeaway,labels)||(changedMeaning?'口播已改，请对照画面确认本组教法。':
-    registered||[...lines.values()].map(line=>displayCopy(line.zh||line.ms,labels)).filter(Boolean).join(' '));
+  const spoken=[...lines.values()].map(line=>displayCopy(line.zh||line.ms,labels)).filter(Boolean);
+  const spokenKeys=new Set([...spoken,spoken.join(' ')].map(teachingCopyKey));
+  const isTeachingCopy=(copy:string)=>!!copy&&!spokenKeys.has(teachingCopyKey(copy));
+  const takeaway=displayCopy(disposition?.takeaway,labels);
+  const goals=[decision,teachingCopyKey(lesson)!==teachingCopyKey(decision)?lesson:''].filter(Boolean);
+  const registered=goals.filter(isTeachingCopy).join(' ');
+  const summary=(isTeachingCopy(takeaway)?takeaway:'')||(changedMeaning?'口播已改，请对照画面确认本组教法。':
+    registered||(goals.length||takeaway?'':spoken.join(' ')));
   const level=disposition?.level;
   const status=disposition?`<p class="review-disposition ${level}">${esc(displayCopy(disposition.message,labels)||
     (level==='green'?'可确认本组':level==='yellow'?'请听本句，选择保留或修改。':'本组待核对。'))}</p>`:'';
-  const target=registered&&registered!==summary?`<details class="subtitles"><summary>原定教学目标</summary><p>${esc(registered)}</p></details>`:'';
+  const target=registered&&teachingCopyKey(registered)!==teachingCopyKey(summary)
+    ?`<details class="subtitles"><summary>原定教学目标</summary><p>${esc(registered)}</p></details>`:'';
   return `<section class="group" data-card="group-${index+1}"${level?` data-review-level="${level}"`:''}><h2><span>第${index+1}组 · 教什么</span>${esc(summary||'请结合本组画面看片')}</h2>${target}${status}${id===excerpt?excerptHtml:''}${playback(rows)}${generation?.readOnly?'':groupOpinionField(id,index,embedded)}</section>`;
  }).join('');
  const frames=(row:ReviewBoardRow,label:string)=>`<div class="provided">${row.frames.map((frame,index)=>{

@@ -26,7 +26,7 @@ export function declaredPanelOpening(doc:ProjectDoc,criterion:SourcePerformanceC
 }
 
 export function panelOpeningComparison():OpeningComparisonCriterion{
- return {kind:'opening_comparison',quote:'同样是拍这款商品，为什么这支视频能拿到这些成绩？一起看看她怎么拍的。'};
+ return {kind:'opening_comparison',quote:'同样是拍这款商品，为什么这支视频能拿到这样的播放量和营收？'};
 }
 
 /** The operator uploads this slot as the source video's performance evidence. */
