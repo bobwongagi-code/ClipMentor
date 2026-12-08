@@ -490,8 +490,11 @@ try {
   const daily=[word(40,201,48,18,'5.3k'),word(90,201,33,18,'Per'),word(130,201,42,18,'Day')];
   const expected={views:'339.32k',units:'135',revenue:'RM5.31k'};
   let lines=0;
-  const accepted=await readOpeningMetrics(screenshot,async(_bytes,layout)=>layout==='sparse'
-    ?[...labels,...totals,...daily].join('\n'):Object.values(expected)[lines++]);
+  const accepted=await readOpeningMetrics(screenshot,async(bytes,layout)=>{
+    if(layout==='sparse')return [...labels,...totals,...daily].join('\n');
+    assert.equal((await sharp(bytes).metadata()).height,50,'normal-height totals keep their original OCR crop');
+    return Object.values(expected)[lines++];
+  });
   assert(accepted.status==='ready');
   assert.deepEqual(accepted.results,expected);
   assert(Object.values(accepted.images).every(image=>image.startsWith('data:image/png;base64,')));
@@ -506,6 +509,27 @@ try {
   assert.deepEqual(await readOpeningMetrics(screenshot,async(_bytes,layout)=>layout==='sparse'
     ?[...labels,...totals].join('\n'):'339.320k'),{status:'unreadable'},'a disagreeing digit must never be accepted');
   assert.deepEqual(await readOpeningMetrics(screenshot,async()=>{throw Error('engine unavailable');}),{status:'unavailable'});
+  const smallScreenshot=await sharp({create:{width:464,height:120,channels:3,background:'#eee'}}).png().toBuffer();
+  const smallLabels=[
+    word(39,42,34,9,'Views'),word(203,42,24,9,'Item'),word(233,42,24,9,'Sold'),word(370,42,49,9,'Revenue'),
+  ];
+  const smallTotals=[word(21,63,42,16,'2.6m'),word(185,63,50,16,'4.87k'),word(352,63,74,16,'RM71.18k')];
+  const smallExpected={views:'2.6m',units:'4.87k',revenue:'RM71.18k'};
+  let smallLines=0;
+  const smallAccepted=await readOpeningMetrics(smallScreenshot,async(bytes,layout)=>{
+    if(layout==='sparse') {
+      assert.deepEqual(await sharp(bytes).metadata().then(({width,height})=>[width,height]),[464,120]);
+      return [...smallLabels,...smallTotals].join('\n');
+    }
+    const line=smallLines++;
+    const {data,info}=await sharp(bytes).removeAlpha().raw().toBuffer({resolveWithObject:true});
+    const center=((Math.floor(info.height/2)*info.width)+Math.floor(info.width/2))*info.channels;
+    const hasWhiteBorder=data[0]===255&&data[center]===238;
+    return line===1&&!hasWhiteBorder?'4.87':Object.values(smallExpected)[line];
+  });
+  assert(smallAccepted.status==='ready','the small totals read must retain the unit suffix');
+  assert.deepEqual(smallAccepted.results,smallExpected);
+  assert.equal(smallLines,3);
   const {seedKeystore}=await import('../keystore');
   seedKeystore({ROOTIFY_GATEWAY_API_KEY:'fixture-only',MINIMAX_API_KEY:'fixture-only',LLM_OPENAI_API_KEY:'fixture-only',LLM_OPENAI_MODEL:'fixture'});
   const starts:import('./production-task').ProductionTask[]=[];

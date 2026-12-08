@@ -15,6 +15,8 @@ export type OpeningMetricsRead=
 export const openingMetricImageLimit=12*1024*1024;
 const run=promisify(execFile);
 const fields=['views','units','revenue'] as const;
+const digitCropBorder=10;
+const smallDigitCropMaxHeight=24;
 const bottom=(box:Box)=>box.top+box.height;
 const right=(box:Box)=>box.left+box.width;
 const sameRow=(a:Box,b:Box)=>Math.min(bottom(a),bottom(b))-Math.max(a.top,b.top)>Math.min(a.height,b.height)/2;
@@ -100,7 +102,12 @@ export async function readOpeningMetrics(bytes:Buffer,read:Recognize=recognize):
   if(!columns)return {status:'unreadable'};
   const results={} as Performance,images={} as Record<Metric,string>;
   for(const column of columns){
-   const digits=await sharp(image).extract(column.number).png().toBuffer();
+   const crop=sharp(image).extract(column.number);
+   // Give line recognition whitespace around short crops so it can retain small suffixes.
+   if(column.number.height<=smallDigitCropMaxHeight)crop.extend({
+    top:digitCropBorder,bottom:digitCropBorder,left:digitCropBorder,right:digitCropBorder,background:'#fff',
+   });
+   const digits=await crop.png().toBuffer();
    if(readMetric(await read(digits,'line'),column.metric)!==column.value)return {status:'unreadable'};
    const evidence=await sharp(image).extract(column.evidence).png().toBuffer();
    results[column.metric]=column.value;
