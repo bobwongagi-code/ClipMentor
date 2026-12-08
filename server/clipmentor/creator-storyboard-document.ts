@@ -1,6 +1,7 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {mkdir,readFile,rename,rm,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
+import type {AnalysisEvidence,ClipMentorAnalysis} from '../../src/clipmentor/analysis';
 import type {ProjectDoc} from '../../src/editor/types';
 import {runtimeProfile} from '../runtime-profile';
 
@@ -20,6 +21,42 @@ export function storyboardEvidenceInRow(evidence:readonly number[],row:readonly 
  const [start,end]=evidence;
  return start===end ? row[0]<=start&&start<row[1] : start<end&&start<row[1]&&end>row[0];
 }
+function isRoundedFrameBoundary(seconds:number,endpoint:number,fps:number,frame:number){
+ if(Math.round(endpoint*fps)!==frame)return false;
+ for(let places=3;places<=9;places++){
+  if(Number(seconds.toFixed(places))===endpoint)return true;
+ }
+ return false;
+}
+
+/** Local frame evidence binds pictures to the source. Spoken claims require a continuous-audio receipt. */
+export function localStoryboardFrames(analysis:ClipMentorAnalysis,evidence:AnalysisEvidence){
+ if(evidence.kind!=='visible_action'||evidence.status!=='agent_observed_candidate'||evidence.call_status!=='unknown'
+  ||evidence.observation_method!=='main_agent_direct_image_read_not_independently_verified'
+  ||!evidence.supporting_evidence_ids.length||!evidence.source_range_seconds)return undefined;
+ const observation=analysis.observations?.find(record=>record.observation_id===evidence.observation_id);
+ if(observation?.status!=='images_returned'||observation.source_hash!==analysis.source.sourceContentHash)return undefined;
+ const [start,end]=evidence.source_range_seconds;
+ const fps=analysis.source.fps;
+ // A saved decimal can differ from the exact time of the same bound frame.
+ const boundaryRoundoff=1e-8;
+ const frames=evidence.supporting_evidence_ids.map(id=>{
+  const frame=analysis.evidence.find(entry=>entry.evidence_id===id);
+  const n=frame?.source_frame;
+  if(!frame||n===undefined||!Number.isSafeInteger(n)||n<0||frame.kind!=='source_frame'||frame.call_status!=='succeeded'
+   ||frame.observation_method!=='local_frame_extraction_only'||frame.observation_id!==observation.observation_id
+   ||!observation.frame_evidence_ids.includes(id)||id!==observation.observation_id+':f'+n)return;
+  const seconds=n/fps;
+  // A persisted endpoint can be a decimal rendering of this exact, receipt-bound frame.
+  if((n<start*fps-boundaryRoundoff&&!isRoundedFrameBoundary(seconds,start,fps,n))
+   ||(n>end*fps+boundaryRoundoff&&!isRoundedFrameBoundary(seconds,end,fps,n))
+   ||seconds>=analysis.source.duration_seconds||frame.time_seconds!==seconds
+   ||!observation.requested_times_seconds.includes(seconds))return;
+  return n;
+ });
+ return frames.every(n=>n!==undefined)?frames:undefined;
+}
+
 export function validateCreatorDocument(doc:ProjectDoc,value:unknown):CreatorStoryboardDocument{
  const a=doc.clipMentorAnalysis,v=value as CreatorStoryboardDocument;
  if(!a?.source.sourceContentHash||!v||v.source_sha256!==a.source.sourceContentHash||!Array.isArray(v.rows)||!v.rows.length||v.rows.length>24)

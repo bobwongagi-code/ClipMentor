@@ -1,7 +1,7 @@
 import Ajv from 'ajv';
 import type {AgentToolSchema} from '../../src/agent/tool-schema';
 import type {ProjectDoc} from '../../src/editor/types';
-import {creatorStoryboardFrameLimit,storyboardEvidenceInRow,validateCreatorDocument,type CreatorStoryboardDocument} from './creator-storyboard-document';
+import {creatorStoryboardFrameLimit,localStoryboardFrames,storyboardEvidenceInRow,validateCreatorDocument,type CreatorStoryboardDocument} from './creator-storyboard-document';
 import {digestValue} from '../agent-runs/store-values';
 
 type Row = CreatorStoryboardDocument['rows'][number];
@@ -64,7 +64,10 @@ function currentRows(doc:ProjectDoc) {
  const draft=asset.props?.[draftKey] as Draft|undefined;
  return {asset,hash,rows:spans.map(({range,segment},index)=>{
   const frames=new Map<number,{frame:number;visible:string[]}>();
-  const visual=(segment?.visible_evidence_ids??[]).map(id=>evidence.get(id)).filter(e=>e?.kind==='visible_action'&&e.call_status!=='failed');
+  const visual=segment
+   ?segment.visible_evidence_ids?.map(id=>evidence.get(id)).filter(e=>e?.kind==='visible_action'&&e.call_status!=='failed')??[]
+   :analysis.evidence.filter(item=>item.source_range_seconds&&storyboardEvidenceInRow(item.source_range_seconds,range)
+    &&localStoryboardFrames(analysis,item)?.some(frame=>range[0]<=frame/fps&&frame/fps<range[1]));
   for(const item of visual){
    if(!item)continue;
    const observed=item.source_range_seconds;

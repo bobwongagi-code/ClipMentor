@@ -145,6 +145,57 @@ try{
   cold.assets[0].props=finished.args.props;
   assert.deepEqual((await verifyCreatorStoryboardEvidence(cold)).document,local.assets[0].props!.clipmentorCreatorStoryboard);
  }
+ for(const {end,next,frame:n} of [
+  {end:116/30,next:undefined,frame:118},
+  {end:3.96,next:undefined,frame:119},
+  {end:2.9,next:3.4,frame:90},
+ ]){
+  const gapDoc=structuredClone(local);
+  delete gapDoc.assets[0].props!.clipmentorCreatorStoryboard;
+  const gapAnalysis=gapDoc.clipMentorAnalysis!;
+  const [segment]=gapAnalysis.source_breakdown!.segments;
+  segment.source_range_seconds=[0,end];
+  segment.visible_evidence_ids=[visible.evidence_id];
+  const tail=next===undefined;
+  if(next!==undefined)gapAnalysis.source_breakdown!.segments.push({...segment,segment_id:'later',source_range_seconds:[next,4]});
+  const firstMenu=storyboardRowMenu(gapDoc)!;
+  assert.equal(firstMenu.choices[1].state,'needs_evidence');
+  const first=storyboardRowWrite(gapDoc,{action:'update',storyboard_row:{row:1,shot_ms:'Syot pertama.',
+   information_ms:'Pandangan sebelum jurang.'}},firstMenu.bindings[0]);
+  assert(first.args);
+  gapDoc.assets[0].props=first.args.props;
+  const at=n/gapAnalysis.source.fps;
+  const obs='observation:gap',frameId=obs+':f'+n;
+  gapAnalysis.observations!.push({...gapAnalysis.observations![0],observation_id:obs,
+   requested_times_seconds:[at],frame_evidence_ids:[frameId]});
+  gapAnalysis.evidence.push({...gapAnalysis.evidence.find(e=>e.evidence_id===fid)!,evidence_id:frameId,
+   observation_id:obs,source_frame:n,time_seconds:at});
+  gapAnalysis.evidence.push({...visible,evidence_id:'gap-action',source_range_seconds:[at,at],
+   observation_id:obs,supporting_evidence_ids:[frameId]});
+  const menu=storyboardRowMenu(gapDoc)!;
+  assert.equal(menu.bindings[0],firstMenu.bindings[0]);
+  assert.equal(menu.choices[0].state,'saved');
+  assert.deepEqual(menu.choices[1].frames.map(frame=>frame.frame),[n]);
+  const wrongSource=structuredClone(gapDoc);
+  wrongSource.clipMentorAnalysis!.observations!.at(-1)!.source_hash='b'.repeat(64);
+  assert.equal(storyboardRowMenu(wrongSource)!.choices[1].state,'needs_evidence');
+  const outsideFrame=structuredClone(gapDoc);
+  Object.assign(outsideFrame.clipMentorAnalysis!.evidence.at(-1)!,{
+   observation_id:observationId,source_range_seconds:[seconds,at],supporting_evidence_ids:[fid],
+  });
+  assert.equal(storyboardRowMenu(outsideFrame)!.choices[1].state,'needs_evidence',
+   'an overlapping description cannot borrow a frame from the preceding row');
+  const submit={action:'update',storyboard_row:{row:2,frame_choices:[1],shot_ms:'Syot sambungan.',
+   information_ms:'Produk masih kelihatan.'}};
+  const write=storyboardRowWrite(gapDoc,submit,menu.bindings[1]);
+  assert(write.args);
+  assert.equal(write.complete,tail);
+  gapDoc.assets[0].props=write.args.props;
+  if(tail){
+   const {document}=await verifyCreatorStoryboardEvidence(gapDoc);
+   assert.deepEqual(document.rows.map(row=>row.source_frames),[[1],[n]]);
+  }
+ }
  for(const mutate of [
   (record:ProjectDoc)=>{record.clipMentorAnalysis!.observations![0].source_hash='b'.repeat(64);},
   (record:ProjectDoc)=>{record.clipMentorAnalysis!.evidence.at(-1)!.source_frame=999;},
