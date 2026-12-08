@@ -15,7 +15,6 @@ import type {ProductionTask, StageWorker} from './production-types';
 import {generateV2Blueprint, type V2Generation, type V2Revision} from './v2-blueprint-generator';
 import {adaptV2Blueprint, bindV2CopyReceipt, checkedV2CopySubject, prepareV2Delivery, readV2Blueprint} from './v2-doc-adapter';
 import {prepareV2SourceDossier, v2UploadPath, type V2SourceDossier} from './v2-source-dossier';
-import {planV2Storyboard} from './v2-storyboard';
 import {runV2StoryboardEffect} from './v2-storyboard-effect';
 import {boundVisualCriteria, plannedVisualCriteria, visualCriteriaPlanApproved} from './visual-done-criteria';
 import {matchesV2VisualPlan, prepareV2VisualPlanReview, type V2VisualPlanBinding} from './v2-visual-plan';
@@ -158,7 +157,7 @@ export const runV2BlueprintStage: StageWorker = async (task, stage) => {
           (await prepareV2Delivery(draftDoc,task,source,dossier,draft,stage.signal)).sections;
         return generateV2Blueprint({
           dossier,product:task.input.product,brief:task.input.brief,signal:stage.signal,revision,frozenBlueprint,
-          storyboardPlan:needsStoryboard?planV2Storyboard(dossier):undefined,
+          storyboardPlan:dossier.storyboardPlan,
           visualReview:criteria&&!revision?.preserveDelivery?async draft=>{
             const plan=await prepareV2VisualPlanReview(await plannedSections(draft),criteria,stage.signal,scope?.ctaAssetHash);
             return plan&&{...plan,accepts:async blueprint=>matchesV2VisualPlan(

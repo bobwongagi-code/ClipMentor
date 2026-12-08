@@ -10,6 +10,8 @@ import {clipMentorAsrDependencies, transcribeClipMentorSource} from '../plugins/
 import {v2SourceSentences, type V2Sentence} from './v2-source-sentences';
 import {extractStoryboardSamples,storyboardSampleFile,storyboardSampleHash,type StoryboardFrameSample} from './storyboard-frame-samples';
 
+import {planV2Storyboard, type V2StoryboardPlan} from './v2-storyboard-plan';
+
 export type V2SourceFrame = {id: string; seconds: number; frame: number; sample?:StoryboardFrameSample};
 export type V2Metrics = {views: string; units: string; revenue: string};
 export interface V2DossierFacts {
@@ -19,7 +21,8 @@ export interface V2DossierFacts {
   metrics: V2Metrics | null;
 }
 export interface V2SourceDossier extends V2DossierFacts {
-  sheets:Buffer[];
+  sheets: Buffer[];
+  storyboardPlan?: V2StoryboardPlan;
 }
 
 export function v2UploadPath(asset: MediaAsset): string {
@@ -31,31 +34,49 @@ export function v2UploadPath(asset: MediaAsset): string {
   return path;
 }
 
-async function frameSheets(path: string, scratch: string, fps: number, signal: AbortSignal) {
-  const metadata=await extractStoryboardSamples(path,scratch,'isnan(prev_selected_t)+gte(t-prev_selected_t,2)+gt(scene,0.35)',signal);
-  const frames:V2SourceFrame[]=metadata.map(({displayTime},index)=>({
-    id:'F'+String(index+1).padStart(3,'0'),seconds:displayTime,frame:Math.round(displayTime*fps),
-  }));
-  if (!frames.length || frames.some(frame => !Number.isFinite(frame.seconds) || frame.seconds < 0)) {
+async function captureFrames(path: string, scratch: string, fps: number, signal: AbortSignal) {
+  const metadata = await extractStoryboardSamples(path, scratch,
+    'isnan(prev_selected_t)+gte(t-prev_selected_t,2)+gt(scene,0.35)', signal);
+  if (!metadata.length || metadata.some(({displayTime}) => !Number.isFinite(displayTime) || displayTime < 0)) {
     throw Error('blueprint_source_frames_missing');
   }
+  return Promise.all(metadata.map(async ({displayTime, pts, seconds}, index) => {
+    const bytes = await readFile(storyboardSampleFile(scratch, index));
+    const frame: V2SourceFrame = {
+      id: 'F' + String(index + 1).padStart(3, '0'), seconds: displayTime, frame: Math.round(displayTime * fps),
+      sample: {pts, seconds, sha256: storyboardSampleHash(bytes)},
+    };
+    return {frame, bytes};
+  }));
+}
+
+async function frameSheets(captures: Awaited<ReturnType<typeof captureFrames>>, plan?: V2StoryboardPlan) {
+  const columns = 4;
+  const cellWidth = 168, imageHeight = 189, labelHeight = 18;
+  const cellHeight = imageHeight + labelHeight;
+  const perSheet = columns * 3;
+  const rowLabels = new Map(plan?.flatMap(row => row.frames.map(frame => [frame.id, row.id] as const)));
   const sheets: Buffer[] = [];
-  for (let start = 0; start < frames.length; start += 12) {
-    const group = frames.slice(start, start + 12);
-    const cells = await Promise.all(group.map(async (frame, index) => {
-      const sample=metadata[start+index];
-      const bytes=await readFile(storyboardSampleFile(scratch,start+index));
-      frame.sample={pts:sample.pts,seconds:sample.seconds,sha256:storyboardSampleHash(bytes)};
-      const image = await sharp(bytes).resize(224, 252, {fit: 'contain', background: '#141414'}).toBuffer();
-      const label = Buffer.from(`<svg width="224" height="24"><text x="8" y="17" fill="white" font-size="15" font-family="sans-serif">${frame.id}  ${frame.seconds.toFixed(2)} s</text></svg>`);
-      const left = (index % 4) * 224;
-      const top = Math.floor(index / 4) * 276;
-      return [{input: image, left, top}, {input: label, left, top: top + 252}];
+  for (let start = 0; start < captures.length; start += perSheet) {
+    const group = captures.slice(start, start + perSheet);
+    const cells = await Promise.all(group.map(async ({frame, bytes}, index) => {
+      const rowId = rowLabels.get(frame.id);
+      const caption = [frame.id, rowId, frame.seconds.toFixed(2) + ' s'].filter(Boolean).join(' · ');
+      const label = Buffer.from(
+        `<svg width="${cellWidth}" height="${labelHeight}"><text x="6" y="13" fill="white" font-size="13"`
+          + ` font-family="sans-serif">${caption}</text></svg>`,
+      );
+      const left = (index % columns) * cellWidth;
+      const top = Math.floor(index / columns) * cellHeight;
+      const image = await sharp(bytes).resize(cellWidth, imageHeight, {fit: 'contain', background: '#141414'}).toBuffer();
+      return [{input: label, left, top}, {input: image, left, top: top + labelHeight}];
     }));
-    sheets.push(await sharp({create: {width: 896, height: Math.ceil(group.length / 4) * 276, channels: 3,
-      background: '#141414'}}).composite(cells.flat()).jpeg({quality: 82}).toBuffer());
+    sheets.push(await sharp({create: {
+      width: columns * cellWidth, height: Math.ceil(group.length / columns) * cellHeight,
+      channels: 3, background: '#141414',
+    }}).composite(cells.flat()).jpeg({quality: 70, mozjpeg: true}).toBuffer());
   }
-  return {frames, sheets};
+  return sheets;
 }
 
 export async function prepareV2SourceDossier(input: {
@@ -77,7 +98,7 @@ export async function prepareV2SourceDossier(input: {
         transcribeClipMentorSource({src: source.src, expectedSourceHash: hash, sourceSize: probe.bytes,
           language: 'auto', operationId: randomUUID(), maxRequests: 12},
         {...deps, directory: join(scratch, 'asr')}, signal),
-      frameSheets(path, scratch, probe.fps, signal),
+      captureFrames(path, scratch, probe.fps, signal),
     ]);
     const [audio, picture] = jobs;
     if (audio.status === 'rejected') throw audio.reason;
@@ -85,8 +106,11 @@ export async function prepareV2SourceDossier(input: {
     const transcription = audio.value;
     if (transcription.status !== 'completed') throw Error('blueprint_source_asr_incomplete:' + transcription.issues.join(','));
     if (await deps.hash(path) !== hash) throw Error('blueprint_source_hash_changed');
+    const frames = picture.value.map(({frame}) => frame);
+    const storyboardPlan = input.needsStoryboard ? planV2Storyboard({transcription, frames}) : undefined;
+    const sheets = await frameSheets(picture.value, storyboardPlan);
     return {transcription, sentences: v2SourceSentences(transcription.words, transcription.duration_seconds),
-      ...picture.value, metrics};
+      frames, sheets, metrics, storyboardPlan};
   } finally {
     await rm(scratch, {recursive: true, force: true});
   }

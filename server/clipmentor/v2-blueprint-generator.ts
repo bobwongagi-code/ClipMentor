@@ -1,7 +1,7 @@
 import {getKey} from '../keystore';
 import type {V2Metrics, V2SourceDossier} from './v2-source-dossier';
 import type {V2Window} from './v2-source-sentences';
-import type {V2Storyboard, V2StoryboardPlan, V2StoryboardShot} from './v2-storyboard';
+import type {V2Storyboard, V2StoryboardPlan, V2StoryboardShot} from './v2-storyboard-plan';
 import {v2OpeningQuestion} from './v2-opening';
 import {teachingCopyKey} from '../../src/clipmentor/teaching-selection';
 
@@ -81,8 +81,9 @@ const endingVoice = '两段片尾分别进入两支独立成片，定向发给�
   + 'new_contact 直接发出合作邀约，请对方看画面中的招募海报了解合作方式并联系，不编造海报之外的政策或数字。';
 const storyboardShotMaxLength = 200;
 const storyboardVoice = '为 storyboard_frames 每行返回一条 storyboard_shots，原样保留 id 与 frame_ids。'
-  + 'shot_ms 只看该行标出编号的图，用一句简短自然的马来语写最清楚可见的动作和物品。'
-  + `两张图动作有变化才补一句。整行建议不超过 140 字符，硬上限 ${storyboardShotMaxLength} 字符（含空格）。`
+  + '先在拼图中找到画面上方同时标有本行 R 编号与对应 F 编号的格子。shot_ms 只按该行 frame_ids 描述，禁止借用相邻格、其他分镜或蓝图回放中的动作和道具。'
+  + '先写第一张绑定帧可见的主体或动作，只有第二张绑定帧显示不同动作才补一句。用自然马来语。'
+  + `建议不超过 140 字符，硬上限 ${storyboardShotMaxLength} 字符（含空格）。`
   + '无需报时间。不得依据台词猜测动作、使用经历、看不出的身份、物品状态或功效。';
 const drafting = '写给马来西亚带货创作者。素材是证据。按源片顺序选 2–5 组，首组 hook 或 pain_or_hook。'
   + coreHighlights + visualTechnique
@@ -126,10 +127,10 @@ export class V2TransportError extends Error {
 }
 type Request = (instruction: string, input: unknown, schema: unknown, visualFrames?: Buffer[]) => Promise<unknown>;
 
-function requestStructured(sheets: Buffer[], signal: AbortSignal, model: 'gemini-3.8-flash' | 'gemini-3.8-flash-high'): Request {
+function requestStructured(sheets: Buffer[], signal: AbortSignal): Request {
   const key = getKey('ROOTIFY_GATEWAY_API_KEY');
   if (!key) throw Error('blueprint_model_credential_required');
-  const endpoint = `https://rootifyaiapi.rootifyglobal.com/v1beta/models/${model}:generateContent`;
+  const endpoint = 'https://rootifyaiapi.rootifyglobal.com/v1beta/models/gemini-3.8-flash:generateContent';
   const images = sheets.map(sheet => ({inlineData: {mimeType: 'image/jpeg', data: sheet.toString('base64')}}));
   return async (instruction, input, schema, visualFrames = []) => {
     const deadline = AbortSignal.timeout(120000);
@@ -300,11 +301,12 @@ export async function generateV2Blueprint(input: {
   visualReview?: (candidate: Pick<V2Generation,'blueprint'|'storyboard'>) => Promise<V2VisualReview | undefined>;
 }): Promise<V2Generation> {
   const {dossier, product, brief, revision, signal, storyboardPlan, frozenBlueprint} = input;
-  const model = storyboardPlan ? 'gemini-3.8-flash-high' : 'gemini-3.8-flash';
-  const request = input.request ?? requestStructured(dossier.sheets, signal, model);
+  const request = input.request ?? requestStructured(dossier.sheets, signal);
   const source = {product, brief, sentences:dossier.sentences,frames:dossier.frames.map(({id,seconds,frame})=>({id,seconds,frame})),
     duration: dossier.transcription.duration_seconds, metrics: dossier.metrics satisfies V2Metrics | null};
-  const storyboardFrames=storyboardPlan?.map(({id,frames})=>({id,frame_ids:frames.map(frame=>frame.id)}));
+  const storyboardFrames = storyboardPlan?.map(({id, range, frames}) => ({
+    id, source_range_seconds: range, frame_ids: frames.map(frame => frame.id),
+  }));
   if(frozenBlueprint&&!storyboardPlan)throw new V2PayloadError('blueprint_storyboard_recovery_plan_missing');
   const mainInput=frozenBlueprint?{storyboard_frames:storyboardFrames}
     :{source,examples,revision,...(storyboardFrames?{storyboard_frames:storyboardFrames}:{})};
@@ -341,7 +343,9 @@ export async function generateV2Blueprint(input: {
   const checkSchema = object({
     id: text, picture_stage: text, answer: {type: 'STRING', enum: ['yes', 'no', 'unknown']}, observation: text,
   });
-  const shotCheckSchema=object({id:text,verdict:{type:'STRING',enum:['visible','unsupported']}});
+  const shotCheckSchema = object({
+    id:text, frame_ids:list(text,1,2), verdict:{type:'STRING',enum:['visible','unsupported']},
+  });
   const schema=object({...reviewSchema.properties,
     ...(visual?{visual_checks:list(checkSchema,visual.stages.length,visual.stages.length)}:{}),
     ...(storyboard?{storyboard_checks:list(shotCheckSchema,storyboard.rows.length,storyboard.rows.length)}:{}),
@@ -353,19 +357,23 @@ export async function generateV2Blueprint(input: {
   try {
     const instruction=(frozenBlueprint?'这是已保存蓝图，返回 retain，原样保留蓝图；只核对本轮分镜和画面计划。':critique)
       +(visual?'末尾附逐项参照帧与计划帧，每项按先参照后计划排列。只按图回答 visual_checks，保持已取样的片头画面。':'')
-      +(storyboard?'按 storyboard_shots 的 frame_ids 核对每行马来语分镜：每个动作、物品和状态都须在这些图中可见；推测、功效、时效和无法核实的内容一律记 unsupported。逐行返回 storyboard_checks。':'');
+      +(storyboard?'按 storyboard_frames 找到同时标有本行 R 编号和绑定 F 编号的画面，逐行独立核对 shot_ms。'
+        + '只在该行绑定图内核查每个动作、物品和状态。蓝图回放或其他行的画面不能为本行作证。'
+        + '未写到第一张帧的可见重点，或混入其他帧、推测、功效及时效，记 unsupported。'
+        + '在 storyboard_checks 原样返回行 id 与 frame_ids，再给判定。':'');
     const result = await request(instruction, {source, revision, blueprint: initial.blueprint,
       首稿代码校验问题:initial.errors,visual_stages:visual?.stages,
-      ...(storyboard?{storyboard_shots:storyboard.shots}:{})},schema,visual?.images);
+      ...(storyboard?{storyboard_frames:storyboardFrames,storyboard_shots:storyboard.shots}:{})},schema,visual?.images);
     assertShape(result, schema as Schema);
     const {verdict,note,blueprint,visual_checks,storyboard_checks}=result as {
       verdict: 'retain' | 'revise'; note: string; blueprint: V2Blueprint; visual_checks?: V2VisualCheck[];
-      storyboard_checks?:Array<{id:string;verdict:'visible'|'unsupported'}>;
+      storyboard_checks?:Array<{id:string;frame_ids:string[];verdict:'visible'|'unsupported'}>;
     };
-    rejectedShots=storyboard?.rows.filter(({id})=>{
-      const checks=storyboard_checks?.filter(check=>check.id===id);
-      return checks?.length!==1||checks[0].verdict!=='visible';
-    }).map(row=>row.id);
+    rejectedShots = storyboard?.shots.filter(({id, frame_ids}) => {
+      const checks = storyboard_checks?.filter(check => check.id === id);
+      return checks?.length !== 1 || checks[0].verdict !== 'visible'
+        || checks[0].frame_ids.join(',') !== frame_ids.join(',');
+    }).map(row => row.id);
     const proposed=verdict==='revise'&&!frozenBlueprint?validate(blueprint,dossier,product,revision):null;
     if(frozenBlueprint)review=frozenBlueprint.review;
     else if (proposed && !proposed.errors.length && (!visual || await visual.accepts(proposed.blueprint))) {

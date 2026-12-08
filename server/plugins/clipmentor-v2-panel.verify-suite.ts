@@ -29,7 +29,7 @@ import {generateV2Blueprint, type V2Blueprint, type V2Generation, type V2Group} 
 import {adaptV2Blueprint, bindV2CopyReceipt} from '../clipmentor/v2-doc-adapter';
 import type {V2SourceDossier} from '../clipmentor/v2-source-dossier';
 import {v2SourceSentences} from '../clipmentor/v2-source-sentences';
-import {planV2Storyboard} from '../clipmentor/v2-storyboard';
+import {planV2Storyboard} from '../clipmentor/v2-storyboard-plan';
 import {extractStoryboardSamples,storyboardSampleFile,storyboardSampleHash} from '../clipmentor/storyboard-frame-samples';
 import {runV2StoryboardEffect} from '../clipmentor/v2-storyboard-effect';
 import {verifyV2StoryboardBoundaries} from '../clipmentor/v2-storyboard-boundaries.verify-suite';
@@ -90,7 +90,7 @@ export async function verifyV2PanelReview() {
   const storyboardPlan=planV2Storyboard(dossier);
   const storyboard_shots=storyboardPlan.map(({id,frames})=>({id,frame_ids:frames.map(frame=>frame.id),
     shot_ms:'Warna merah memenuhi bingkai.'}));
-  const storyboard_checks=storyboard_shots.map(({id})=>({id,verdict:'visible'}));
+  const storyboard_checks=storyboard_shots.map(({id,frame_ids})=>({id,frame_ids,verdict:'visible'}));
   const validReview={verdict:'retain',note:'fixture',blueprint,storyboard_checks};
   const baseGeneration={storyboardPlan,dossier,signal:AbortSignal.timeout(10000),
     product:{name:'Fixture',category:'fixture'},brief:'fixture'};
@@ -106,7 +106,7 @@ export async function verifyV2PanelReview() {
   await assert.rejects(generateV2Blueprint({...baseGeneration,request:async(_instruction,input)=>{
     if(!('storyboard_shots' in (input as object)))return {blueprint,storyboard_shots};
     assert.deepEqual((input as {storyboard_shots:unknown}).storyboard_shots,storyboard_shots);
-    return {...validReview,storyboard_checks:[{id:'R1',verdict:'unsupported'},...storyboard_checks.slice(1)]};
+    return {...validReview,storyboard_checks:[{...storyboard_checks[0],verdict:'unsupported'},...storyboard_checks.slice(1)]};
   }}),/blueprint_storyboard_review_unverified:R1/);
   const savedResult=await generateV2Blueprint({...baseGeneration,request:async(_instruction,input)=>
     'storyboard_shots' in (input as object)?validReview:{blueprint,storyboard_shots}});
@@ -170,10 +170,10 @@ export async function verifyV2PanelReview() {
           if('storyboard_shots' in (input as object)){
             const {storyboard_shots}=input as {storyboard_shots:Array<{id:string}>};
             return {verdict:'retain',note:'fixture',blueprint:draft,
-              storyboard_checks:storyboard_shots.map(({id})=>({id,verdict:'visible'}))};
+              storyboard_checks:storyboard_shots.map(({id,frame_ids})=>({id,frame_ids,verdict:'visible'}))};
           }
           const {storyboard_frames}=input as {storyboard_frames:Array<{id:string;frame_ids:string[]}>};
-          return {blueprint:draft,storyboard_shots:storyboard_frames.map(row=>({...row,shot_ms:'Warna merah memenuhi bingkai.'}))};
+          return {blueprint:draft,storyboard_shots:storyboard_frames.map(({id,frame_ids})=>({id,frame_ids,shot_ms:'Warna merah memenuhi bingkai.'}))};
         }});
       candidate = await adaptV2Blueprint({doc:candidate,task:current,source,dossier,result,revision,signal:stageSignal});
       review = result.review.status;

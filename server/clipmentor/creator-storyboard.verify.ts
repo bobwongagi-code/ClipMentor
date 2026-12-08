@@ -4,6 +4,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
+import {ASR_AUDIO,FUNASR_MODEL,type SourceTranscription} from '../../shared/clipmentor-asr';
 import type {ProjectDoc} from '../../src/editor/types';
 import type {CreatorStoryboardDocument} from './creator-storyboard-document';
 const directory=await mkdtemp(join(tmpdir(),'creator-storyboard-test-'));
@@ -16,7 +17,28 @@ const {createPanelStoryboard,panelStoryboardAsset,preparePanelStoryboardForAutho
 const {deliveryFileName,attachmentDisposition}=await import('./delivery-filename');
 const {uploadDir}=await import('../media-dir');
 const {ffmpegBin}=await import('../media-binaries');
+const {planV2Storyboard}=await import('./v2-storyboard-plan');
+function verifyOpeningFrames() {
+  const speech={text:'Lihat di sini.',start_seconds:1,end_seconds:8};
+  const transcription:SourceTranscription={schema_version:1,provider:'fun-asr',model:FUNASR_MODEL,
+    operation_id:'fixture',requested_language:'auto',detected_language:'ms',duration_seconds:16,fps:30,
+    source_hash:'a'.repeat(64),audio:ASR_AUDIO,status:'completed',requests_attempted:1,
+    chunks:[{chunk_id:'C1',offset_seconds:0,end_seconds:16,words:[speech],display_sentences:[speech],
+      audio_bytes:1,audio_sha256:'b'.repeat(64),status:'completed'}],words:[speech],conflicts:[],issues:[]};
+  const frames=[0,2/30,2.1,5,7.9,8,15.9].map((seconds,index)=>({
+    id:'F00'+(index+1),seconds,frame:seconds*30,
+    sample:{pts:seconds*30,seconds,sha256:'a'.repeat(64)},
+  }));
+  const plan=planV2Storyboard({frames,transcription});
+  assert.deepEqual(plan.map(row=>row.range),[[0,8],[8,16]]);
+  assert.deepEqual(plan[0].frames.map(frame=>frame.id),['F002','F003'],
+    'opening captures the sustained first beat across both a flash frame and a later cut');
+  assert.deepEqual(plan[1].frames.map(frame=>frame.id),['F006'],
+    'a row can use its first frame alone when the only second sample is near the tail');
+}
+
 try{
+ verifyOpeningFrames();
  const previousBrowser=process.env.CC_BROWSER_EXECUTABLE,missingBrowserPath=join(directory,'missing-test-browser');
  const os=(await import('node:os')).default,oldPlatform=os.platform,oldArch=os.arch;
  try{

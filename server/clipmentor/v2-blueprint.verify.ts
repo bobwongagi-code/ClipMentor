@@ -56,22 +56,27 @@ bad.groups[1].narration_ms = 'Dia terus buktikan semua penggunaan akan menjamin 
 const originalFetch = globalThis.fetch;
 const originalGatewayKey = getKey('ROOTIFY_GATEWAY_API_KEY');
 const requestedModels: string[] = [];
+const modelInputs: unknown[] = [];
 const storyboardShots = [{id:'R1', frame_ids:['F001'], shot_ms:'Dia mengangkat gelas.'}];
 const storyboardPlan = [{id:'R1', range:[0, dossier.transcription.duration_seconds] as [number, number],
   frames:[{...dossier.frames[0], sample:{pts:30, seconds:1, sha256:'a'.repeat(64)}}], sentences:[], uncertain:false}];
 const retained = {verdict:'retain', note:'Retained.', blueprint:draft};
 const modelResponses = [
   {blueprint:draft, storyboard_shots:storyboardShots},
-  {...retained, storyboard_checks:[{id:'R1', verdict:'visible'}]},
+  {...retained, storyboard_checks:[{id:'R1', frame_ids:['F001'], verdict:'visible'}]},
   draft,
   retained,
 ];
 try {
   seedKeystore({ROOTIFY_GATEWAY_API_KEY:'storyboard-routing-test'});
-  globalThis.fetch = async url => {
+  globalThis.fetch = async (url, request) => {
     const model = /\/models\/([^:]+):generateContent$/u.exec(String(url))?.[1];
     assert.ok(model);
     requestedModels.push(model);
+    const body = JSON.parse(String(request?.body));
+    assert.equal(body.generationConfig.thinkingConfig.thinkingLevel, 'LOW');
+    assert.equal(body.generationConfig.maxOutputTokens, 12288);
+    modelInputs.push(JSON.parse(body.contents[0].parts[0].text));
     const output = modelResponses.shift();
     assert.ok(output);
     return Response.json({candidates:[{finishReason:'STOP', content:{parts:[{text:JSON.stringify(output)}]}}]});
@@ -79,13 +84,23 @@ try {
   const input = {dossier, product:{name:'Test', category:'fixture'}, brief:'测试', signal:AbortSignal.timeout(5000)};
   assert.deepEqual((await generateV2Blueprint({...input, storyboardPlan})).storyboard?.shots, storyboardShots);
   await generateV2Blueprint(input);
-  assert.deepEqual(requestedModels, [
-    'gemini-3.8-flash-high', 'gemini-3.8-flash-high', 'gemini-3.8-flash', 'gemini-3.8-flash',
-  ]);
+  assert.deepEqual(requestedModels, Array(4).fill('gemini-3.8-flash'));
+  const binding = [{id:'R1', source_range_seconds:storyboardPlan[0].range, frame_ids:['F001']}];
+  for (const modelInput of modelInputs.slice(0, 2)) {
+    assert.deepEqual((modelInput as {storyboard_frames:unknown}).storyboard_frames, binding);
+  }
 } finally {
   globalThis.fetch = originalFetch;
   if (originalGatewayKey) seedKeystore({ROOTIFY_GATEWAY_API_KEY:originalGatewayKey});
 }
+// A matching row ID cannot authorize visual evidence from a different frame.
+await assert.rejects(generateV2Blueprint({
+  dossier, storyboardPlan, product:{name:'Test', category:'fixture'}, brief:'测试',
+  signal:AbortSignal.timeout(5000),
+  request:async (_instruction, input) => 'storyboard_shots' in (input as object)
+    ? {...retained, storyboard_checks:[{id:'R1', frame_ids:['F002'], verdict:'visible'}]}
+    : {blueprint:draft, storyboard_shots:storyboardShots},
+}), /blueprint_storyboard_review_unverified:R1/);
 const audit: unknown[] = [];
 let call = 0;
 const result = await generateV2Blueprint({dossier, product:{name:'Test',category:'fixture'}, brief:'测试',
