@@ -20,14 +20,14 @@ import {selectProductionAudience,publishedProductionParent} from './production-o
 import {publicEndingSpeechFor} from './blueprint-review-board-ending';
 import {spokenTeachingView} from './source-viewer-lesson';
 import {isSafeUploadName} from '../media-dir';
-import {boundVisualCriteria} from './visual-done-criteria';
+import {prepareProductionBlueprint} from './production-readiness';
 import {productionWorkDeadline} from './production-shared-clock';
 import {handoffKey} from './handoff';
 import {intactAsset} from './material-intake';
 import {decodePublishedProductionCheckpoint,loadPublishedProductionCheckpoint} from './production-task-history';
 import {openHeadlessEditor} from './headless-editor';
 import {
- isPanelBlueprintDraft, panelAuthorCheckMatches, pendingBlueprintPause, productionOpeningComparison,
+ isPanelBlueprintDraft, panelAuthorCheckMatches, pendingBlueprintPause,
  saveProductionControl, type EntryPreconditions, type ProductionTask,
 } from './production-task';
 import {panelBlueprintRequirementsDigest, productionReviewRequirements} from './production-review-requirements';
@@ -120,7 +120,6 @@ export async function offerSavedBlueprintDirections(projectId:string,taskId:stri
  const requirements=panelBlueprintRequirementsDigest(policy);
  if(task.blueprintRequests?.direction&&await visibleBlueprintDirections(task,base,requirements))throw Error(stale);
  const options:Option[]=[];
- const {prepareProductionCopyReview}=await import('./stage-blueprint');
  const audition=createLineAudition();
  const history=await loadAgentRuntimeSidecar(projectId);
  for(const spec of specs){
@@ -135,9 +134,8 @@ export async function offerSavedBlueprintDirections(projectId:string,taskId:stri
   assertProtected(task,base,candidate,requirements);
   const {checkpoint,doc,receipt,revision}=candidate;
   if(options.some(option=>option.revision===revision))throw Error(stale);
-  const prepared=await prepareProductionCopyReview(checkpoint,doc,revision,boundVisualCriteria(policy),
-   productionOpeningComparison(checkpoint,policy,doc),AbortSignal.timeout(60_000));
-  if(!('prepared' in prepared)||prepared.prepared.reviewed.subject.digest!==checkpoint.completed.blueprint?.artifact.blueprint_digest)
+  const prepared=await prepareProductionBlueprint(doc);
+  if(prepared.subject.digest!==checkpoint.completed.blueprint?.artifact.blueprint_digest)
    throw Error('方案尚未通过蓝图制作前的核对。');
   const units=doc.clipMentorAnalysis!.source_breakdown!.units;
   const timing=await blueprintTimingFindings(doc,audition,task.input.voice);

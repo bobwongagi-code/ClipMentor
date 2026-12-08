@@ -9,8 +9,8 @@ const files = [
   'production-stage-effects.ts',
   'production-task-transition.ts',
   'production-review-requirements.ts',
-  'teaching-review-router.ts',
-  'production-teaching-baseline.ts',
+  'stage-v2-blueprint.ts',
+  'stage-output-execution.ts',
   'teaching-baseline-validator.ts',
   'blueprint-review-board-maintenance.ts',
 ];

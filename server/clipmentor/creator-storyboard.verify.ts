@@ -87,115 +87,6 @@ try{
  await assert.rejects(verifyCreatorStoryboardEvidence(local),/storyboard_original_excerpt_changed/,
   'nearby times that could not be a rounding of this frame are still rejected');
  visible.source_range_seconds=[seconds,seconds];
- const {storyboardRowInputFailure,storyboardRowMenu,storyboardRowSchema,storyboardRowWrite}=await import('./production-storyboard-rows');
- const {EDIT_ASSET_TOOL_SCHEMAS}=await import('../../src/agent/tools/schemas/edit-asset-tools');
- const {codexModelInputSchema}=await import('../codex/turn-manager');
- const {default:Ajv}=await import('ajv');
- const offered=storyboardRowSchema(EDIT_ASSET_TOOL_SCHEMAS[0]);
- const nativeSchema=codexModelInputSchema(offered.input_schema);
- assert.match(offered.description,/只填当前行.*最多 2 张.*assetId 由宿主填写/);
- assert(!Object.hasOwn(nativeSchema.properties as object,'assetId'),'Codex is not offered a host-owned asset ID');
- const projected=new Ajv({strict:false}).compile(nativeSchema);
- assert(projected({action:'update',storyboard_row:{row:1,shot_ms:localRow.shot_ms}}));
- assert(projected({action:'update',props:{clipmentorCreatorStoryboard:content}}));
- assert(!projected({action:'update',assetId:'source',storyboard_row:{row:1,shot_ms:'extra'}}));
- assert(!projected({action:'update',props:{clipmentorCreatorStoryboard:content},storyboard_row:{row:1,frame_choices:[1]}}));
- for(const extra of [{assetId:1},{}, {storyboard_row:{row:1,frame_choices:[1,2,3],claim_choices:[]}}]){
-  const request={action:'update',storyboard_row:{row:1,frame_choices:[1,2,3]},...extra};
-  assert(!projected(request));
-  const failure=storyboardRowInputFailure(request);
-  assert.equal(failure?.code,'storyboard_row_frame_limit');
-  assert.match(failure.error,/第 1 行最多选 2 张帧，本次选了 3 张/);
-  if('assetId' in extra)assert.match(failure.error,/assetId 由宿主填写/);
- }
- assert(projected({action:'update',storyboard_row:{row:1,frame_choices:[1,2]}}));
- {
-  const rowDoc=structuredClone(local);
-  delete rowDoc.assets[0].props!.clipmentorCreatorStoryboard;
-  const ledger=rowDoc.clipMentorAnalysis!.source_breakdown!;
-  ledger.segments[0].visible_evidence_ids=[visible.evidence_id];
-  const edge=structuredClone(rowDoc);
-  const point=edge.clipMentorAnalysis!.evidence.find(e=>e.evidence_id===visible.evidence_id)!;
-  point.source_range_seconds=[0,0];
-  const edgeFrame=edge.clipMentorAnalysis!.evidence.find(e=>e.evidence_id===fid)!;
-  edgeFrame.source_frame=0;edgeFrame.time_seconds=0;
-  const startMenu=storyboardRowMenu(edge)!;
-  assert.equal(startMenu.choices[0].max_frame_choices,1,'the first decoded frame belongs to the row that starts there');
-  assert(!storyboardEvidenceInRow([1,1],[0,1]));
-  assert(!storyboardEvidenceInRow([0,1],[1,2]));
-  const binding=storyboardRowMenu(rowDoc)!.bindings[0];
-  const make=(patch:Record<string,unknown>)=>({action:'update',storyboard_row:{row:1,...patch}});
-  const first=storyboardRowWrite(rowDoc,make({shot_ms:localRow.shot_ms}),binding);
-  assert('args' in first&&first.args&&!first.complete);
-  rowDoc.assets[0].props=first.args.props;
-  assert.equal(rowDoc.assets[0].props?.clipmentorCreatorStoryboard,undefined);
-  const cold=JSON.parse(JSON.stringify(rowDoc,(_key,value)=>value&&typeof value==='object'&&!Array.isArray(value)
-   ?Object.fromEntries(Object.entries(value).sort(([a],[b])=>a.localeCompare(b))):value)) as ProjectDoc;
-  assert.equal(storyboardRowMenu(cold)!.choices[0].shot_ms,localRow.shot_ms);
-  assert.equal(storyboardRowMenu(cold)!.choices[0].max_frame_choices,1);
-  const stale=structuredClone(cold);
-  stale.clipMentorAnalysis!.evidence.find(e=>e.evidence_id===visible.evidence_id)!.text+=' Changed observation.';
-  assert.equal(storyboardRowWrite(stale,make({frame_choices:[1]}),binding).failure?.code,'storyboard_row_changed');
-  const outside=storyboardRowWrite(cold,make({frame_choices:[2]}),binding);
-  assert.equal(outside.failure?.code,'storyboard_row_choice');
-  assert(outside.failure&&'choices' in outside.failure);
-  assert.deepEqual(outside.failure.choices.frames,[1]);
-  const finished=storyboardRowWrite(cold,make({information_ms:localRow.information_ms}),binding);
-  assert('args' in finished&&finished.args&&finished.complete);
-  cold.assets[0].props=finished.args.props;
-  assert.deepEqual((await verifyCreatorStoryboardEvidence(cold)).document,local.assets[0].props!.clipmentorCreatorStoryboard);
- }
- for(const {end,next,frame:n} of [
-  {end:116/30,next:undefined,frame:118},
-  {end:3.96,next:undefined,frame:119},
-  {end:2.9,next:3.4,frame:90},
- ]){
-  const gapDoc=structuredClone(local);
-  delete gapDoc.assets[0].props!.clipmentorCreatorStoryboard;
-  const gapAnalysis=gapDoc.clipMentorAnalysis!;
-  const [segment]=gapAnalysis.source_breakdown!.segments;
-  segment.source_range_seconds=[0,end];
-  segment.visible_evidence_ids=[visible.evidence_id];
-  const tail=next===undefined;
-  if(next!==undefined)gapAnalysis.source_breakdown!.segments.push({...segment,segment_id:'later',source_range_seconds:[next,4]});
-  const firstMenu=storyboardRowMenu(gapDoc)!;
-  assert.equal(firstMenu.choices[1].state,'needs_evidence');
-  const first=storyboardRowWrite(gapDoc,{action:'update',storyboard_row:{row:1,shot_ms:'Syot pertama.',
-   information_ms:'Pandangan sebelum jurang.'}},firstMenu.bindings[0]);
-  assert(first.args);
-  gapDoc.assets[0].props=first.args.props;
-  const at=n/gapAnalysis.source.fps;
-  const obs='observation:gap',frameId=obs+':f'+n;
-  gapAnalysis.observations!.push({...gapAnalysis.observations![0],observation_id:obs,
-   requested_times_seconds:[at],frame_evidence_ids:[frameId]});
-  gapAnalysis.evidence.push({...gapAnalysis.evidence.find(e=>e.evidence_id===fid)!,evidence_id:frameId,
-   observation_id:obs,source_frame:n,time_seconds:at});
-  gapAnalysis.evidence.push({...visible,evidence_id:'gap-action',source_range_seconds:[at,at],
-   observation_id:obs,supporting_evidence_ids:[frameId]});
-  const menu=storyboardRowMenu(gapDoc)!;
-  assert.equal(menu.bindings[0],firstMenu.bindings[0]);
-  assert.equal(menu.choices[0].state,'saved');
-  assert.deepEqual(menu.choices[1].frames.map(frame=>frame.frame),[n]);
-  const wrongSource=structuredClone(gapDoc);
-  wrongSource.clipMentorAnalysis!.observations!.at(-1)!.source_hash='b'.repeat(64);
-  assert.equal(storyboardRowMenu(wrongSource)!.choices[1].state,'needs_evidence');
-  const outsideFrame=structuredClone(gapDoc);
-  Object.assign(outsideFrame.clipMentorAnalysis!.evidence.at(-1)!,{
-   observation_id:observationId,source_range_seconds:[seconds,at],supporting_evidence_ids:[fid],
-  });
-  assert.equal(storyboardRowMenu(outsideFrame)!.choices[1].state,'needs_evidence',
-   'an overlapping description cannot borrow a frame from the preceding row');
-  const submit={action:'update',storyboard_row:{row:2,frame_choices:[1],shot_ms:'Syot sambungan.',
-   information_ms:'Produk masih kelihatan.'}};
-  const write=storyboardRowWrite(gapDoc,submit,menu.bindings[1]);
-  assert(write.args);
-  assert.equal(write.complete,tail);
-  gapDoc.assets[0].props=write.args.props;
-  if(tail){
-   const {document}=await verifyCreatorStoryboardEvidence(gapDoc);
-   assert.deepEqual(document.rows.map(row=>row.source_frames),[[1],[n]]);
-  }
- }
  for(const mutate of [
   (record:ProjectDoc)=>{record.clipMentorAnalysis!.observations![0].source_hash='b'.repeat(64);},
   (record:ProjectDoc)=>{record.clipMentorAnalysis!.evidence.at(-1)!.source_frame=999;},
@@ -295,23 +186,15 @@ try{
  analysis.evidence.push({evidence_id:'draft-fixture-action',kind:'visible_action',text:'The product is visible.',source_range_seconds:[0,duration],source_ids:[sourceId],supporting_evidence_ids:[],status:'fixture',observation_method:'fixture',call_status:'succeeded'});
  const draftDocument={source_sha256:analysis.source.sourceContentHash,rows:[{source_range_seconds:[0,duration],source_frames:[0],shot_ms:'Produk kelihatan.',information_ms:'Produk dipaparkan.',visible_evidence_ids:['draft-fixture-action'],claim_evidence_ids:[]}]};
  const write={action:'update',assetId:sourceId,props:{clipmentorCreatorStoryboard:draftDocument}};
- for(const creatorStoryboardDraft of [false,true]){
-  const persistence=new MemoryPersistence(storyboardFixture);
-  const editor=await openHeadlessEditor({projectId,runId:'storyboard-fixture',origin:'http://127.0.0.1:5199',review:{provider:'openai',model:'fixture',origin:'http://127.0.0.1:5199'},
-   creatorStoryboardDraft,persistence,browserConnected:()=>false,fetch:async()=>{throw Error('unexpected request');},effect:async()=>{throw Error('unexpected effect');}});
-  try{
-   const result=await editor.execute('edit_asset',write,'storyboard-draft') as {saved?:boolean;production_gate?:{allowed:boolean}};
-   if(!creatorStoryboardDraft){assert.equal(result.production_gate?.allowed,false);assert.equal(persistence.commitCount,0);continue;}
-   assert.equal(result.saved,true,'the real planning editor must save valid storyboard metadata before copy review');
-   assert.deepEqual(persistence.current.assets[0].props,{marker:'preserve',clipmentorCreatorStoryboard:draftDocument});
-   assert.deepEqual(persistence.current.timelines,storyboardFixture.timelines);
-   assert.deepEqual(persistence.current.clipMentorAnalysis,analysis);
-   await assert.rejects(editor.execute('edit_asset',{...write,name:'changed'},'unrelated-write'),/only_creator_document/);
-   const denied=await editor.execute('clear_timeline',{},'unreviewed-edit') as {production_gate?:{allowed:boolean}};
-   assert.equal(denied.production_gate?.allowed,false);
-   assert.equal(persistence.commitCount,1);
-  }finally{await editor.close();}
- }
+ const persistence=new MemoryPersistence(storyboardFixture);
+ const editor=await openHeadlessEditor({projectId,runId:'storyboard-fixture',origin:'http://127.0.0.1:5199',
+  review:{provider:'openai',model:'fixture',origin:'http://127.0.0.1:5199',apiMode:'responses'},
+  persistence,browserConnected:()=>false,effect:async()=>{throw Error('unexpected effect');}});
+ try{
+  const result=await editor.execute('edit_asset',write,'storyboard-draft') as {production_gate?:{allowed:boolean}};
+  assert.equal(result.production_gate?.allowed,false);
+  assert.equal(persistence.commitCount,0);
+ }finally{await editor.close();}
  await assert.rejects(creatorStoryboard(doc,AbortSignal.abort(Error('cancelled'))),/cancelled/);
  await writeFile(file,'changed');await assert.rejects(creatorStoryboard(doc),/source_changed/);
  const name=deliveryFileName('../JUDYDOLL\r\n','new_contact','video',Date.UTC(2026,10,9,1,2,3));assert.match(name,/JUDYDOLL_视频拆解_新建联达人版_20261109_090203.mp4$/);assert(!/[\r\n/]/.test(name));

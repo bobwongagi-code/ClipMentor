@@ -1,4 +1,3 @@
-import {readProductionRepairContext} from './production-repair-state';
 import saved from '../../src/clipmentor/fixtures/production-saved-projects-20261028.json';
 import assert from 'node:assert/strict';
 import {mkdtemp,rm,unlink,writeFile} from 'node:fs/promises';
@@ -14,7 +13,6 @@ const {executeTool}=await import('../../src/agent/tools');
 const {copyTeachingPacketFromDoc,checkCopyProduction,buildCopyTeachingReviewRequest}=await import('../../src/clipmentor/production-gate');
 const {materializeHandoffVoice}=await import('./handoff-voice.verify-fixture');
 const {currentReviewRepair}=await import('./execution-view');
-const {productionAuthorTaskData}=await import('./stage-author-brief');
 const {reusableVoiceForRequest}=await import('./audio-reuse');
 const {deliverySectionsFromDoc,deliveryAudio}=await import('../../src/clipmentor/delivery-bindings');
 const {default:deliveryFixture}=await import('./fixtures/blueprint-review-board-20261031.json');
@@ -60,13 +58,13 @@ try{
    const p=new MemoryPersistence(d),e=await openHeadlessEditor(opts(p));try{const before=JSON.stringify(p.current);const args=route==='edit_item'?{updates:[{itemId:item.id,durationInFrames:2}]}:{itemId:item.id,durationInFrames:2};const r=await e.execute(route,args,'trim') as {error?:string};assert(r.error);assert.equal(JSON.stringify(p.current),before);}finally{await e.close();}
   }
  });
- await test('point-only teaching failure reaches actual author message unchanged; reviewer remains isolated',async()=>{
+ await test('point-only teaching failure is retained in the repair view; reviewer remains isolated',async()=>{
   const d=doc(),receipt=d.clipMentorAnalysis!.production_copy_review!,packet=await copyTeachingPacketFromDoc(d);
   const originalInput=buildCopyTeachingReviewRequest([{case_id:'isolation',packet}]);
   const point=receipt.teaching_review!.review.units[0].points[0];point.source_support='contradicted';point.reason='POINT_ONLY_REPAIR_SENTINEL';receipt.verdict='needs_revision';receipt.units[0].verdict='needs_revision';receipt.units[0].findings=[];
   const raw=JSON.stringify(receipt),gate=await checkCopyProduction(d,'clipmentor');assert.equal(gate.allowed,false);assert.equal(gate.code,'copy_teaching_review_not_passed');
-  const repair=await currentReviewRepair(d),message=await productionAuthorTaskData({stage:'blueprint',input:{brief:'repair',sourceAssetId:d.clipMentorAnalysis!.source.asset_id},repairContext:readProductionRepairContext({receipt,repair})} as never,d);
-  assert(JSON.stringify(message).includes('POINT_ONLY_REPAIR_SENTINEL'),'must deliver point-level reason, not only the aggregate verdict');
+  const repair=await currentReviewRepair(d);
+  assert(JSON.stringify(repair).includes('POINT_ONLY_REPAIR_SENTINEL'));
   assert.equal(JSON.stringify(receipt),raw,'original verdict is immutable');assert.deepEqual(buildCopyTeachingReviewRequest([{case_id:'isolation',packet:await copyTeachingPacketFromDoc(d)}]),originalInput);
  });
  await test('selected legacy audio with unknown config stops before synthesis effect',async()=>{

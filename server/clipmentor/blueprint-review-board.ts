@@ -25,7 +25,7 @@ import {humanReviewBoardPage} from './blueprint-review-board-human';
 import {contextReviewFrame,frameFloor,matchingContextLabel,inspectReviewReplay,matchesRequiredReviewView,movingWindowFrameBounds,translatedLabels} from './blueprint-review-board-human-context';
 import {deliveryLayoutStages,renderDeliveryLayoutFrames} from './delivery-layout-frames';
 import type {VisualReferenceFrame} from './visual-done-criteria';
-import type {PublishedNarrationDecision} from './production-teaching-baseline';
+import type {PublishedNarrationDecision} from './teaching-baseline-validator';
 import type {SourceReviewView} from '../../shared/clipmentor-handoff';
 import {COPY_REVIEW_IMAGE_LIMIT} from '../../shared/clipmentor-copy-review';
 export type ReviewBoardView='human'|'planner'|'maintenance';

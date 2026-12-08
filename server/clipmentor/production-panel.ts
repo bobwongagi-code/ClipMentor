@@ -57,7 +57,7 @@ import {panelBlueprintConfirmation,readPanelSourceCriteria,readPanelSourceIntake
 import {canResumeFirstGlanceReview,resumeFirstGlanceReview} from './production-blueprint-recovery';
 import {readableSourceObservationDraft} from './production-observation-continuation';
 import {openingMetricImageLimit,readOpeningMetrics,type OpeningMetricsRead} from './production-opening-metrics';
-import type {PublishedNarrationDecision} from './production-teaching-baseline';
+import type {PublishedNarrationDecision} from './teaching-baseline-validator';
 import {assertWholeBlueprintConfirmation,bindBlueprintReview,blueprintReviewEndings,blueprintReviewGroups,panelFeedbackTarget,panelReviewIssue,panelSelectionReviewScope,panelSelectionReviewSummary,PanelReviewIssue} from './production-panel-review';
 import {prepareBlueprintOpinions,type BlueprintOpinionRecord} from './production-blueprint-opinions';
 import {

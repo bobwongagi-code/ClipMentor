@@ -21,7 +21,6 @@ import {canSeedSharedProduction,prepareSharedProduction,queueBlueprintContinuati
 import {publishedProductionParent,readProductionOutputs} from '../clipmentor/production-output-authority';
 import {authorizePreviewRetry} from '../clipmentor/production-preview-retry';
 import {authorizeSourceObservationContinuation} from '../clipmentor/production-observation-continuation';
-import {resumeStoryboardRowWrite} from '../clipmentor/production-storyboard-recovery';
 import {isProjectConnected} from '../external-agent/broker';
 import {canLaunchSharedFollower} from '../clipmentor/production-shared-clock';
 import {resolveUploadFile} from '../media-dir';
@@ -335,18 +334,7 @@ export function clipMentorProductionPlugin(worker:StageWorker=productionStageWor
     if(body.action==='resume'){
      if(task.stage==='blueprint'&&task.sourceObservationContinuation)throw Error('source_observation_continuation_already_authorized');
      const blocked=blueprintRepairNotice(task);
-     if(blocked){
-      const snapshot=await loadOfflineStoredProject(task.projectId);
-      const next=snapshot&&!isProjectConnected(task.projectId)
-       ?resumeStoryboardRowWrite(task,snapshot.doc,snapshot.revision,Date.now()):undefined;
-      if(!next||!snapshot)throw Error(blocked);
-      next.input.author.origin=origin;
-      next.input.reviewer.origin=origin;
-      await saveProductionControl(task,next,productionTaskStore,undefined,snapshot.doc,task.sequence);
-      launch(next);
-      send(202,{taskId:next.taskId,status:'queued'});
-      return;
-     }
+     if(blocked)throw Error(blocked);
      if(!await requeuePanelAuthorCheck(task)){
       if(task.status==='awaiting_blueprint')throw Error('蓝图没有可恢复的自检任务');
       await reconcileBlockedBlueprint(task);

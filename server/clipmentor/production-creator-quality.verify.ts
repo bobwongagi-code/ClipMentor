@@ -1,8 +1,6 @@
 import {applyEndingWords,inheritedEndingWords,isConfirmedEndings,isEndingRequests,unrequestedSpokenCommission} from './production-ending-copy';
 import {panelSpokenReadings,readSpokenAnswers,editorSpokenReadback,recoverReadingSources,spokenReaderDigest,spokenReaderMessage,spokenTeachingComparison} from './production-spoken-readback';
-import {firstCopySchemaForModel} from './production-first-copy';
 import {publicEndingSpeechFor,publicEndingSpeechPending} from './blueprint-review-board-ending';
-import Ajv from 'ajv';
 import {creatorEditingAdvisories,creatorEditingFacts} from './creator-edit-calibration';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
@@ -39,7 +37,7 @@ const placementLabels=['Luar pipi','Sisi batang hidung','Tepi cuping hidung','Ba
 assert(isSpokenViewTour('Mula di luar pipi sebelum beralih ke sisi batang hidung. Seterusnya tengok tepi cuping hidung kemudian bawah mata.',placementLabels));
 assert(!isSpokenViewTour('Mula pilih klip luar pipi atau bawah mata mengikut bahagian. Kemudian pastikan sisi batang hidung atau tepi cuping hidung jelas bersama alat supaya kedudukan tak tertukar.',placementLabels));
 assert(!isSpokenViewTour('Mula di luar pipi kemudian bawah mata.',placementLabels));
-import {teachingSourceEvidence} from './production-teaching-baseline';
+import {teachingSourceEvidence} from '../../src/clipmentor/teaching-source-evidence';
 import {analogyEvidenceWriteFailure} from './teaching-baseline-source';
 import {frozenTeachingTopics,sourceTeachingAdvice} from './production-source-policy';
 
@@ -182,12 +180,6 @@ assert.equal(unrequestedSpokenCommission([{section_id:'performance_opening',line
  assert(publicEndingSpeechPending({...row,lines:row.lines.map(line=>({...line,ms:line.ms+' Komisen dua puluh peratus.'}))},authority));
  assert(publicEndingSpeechPending({...row,lines:row.lines.map(line=>({...line,ms:'Hubungi kami.',zh:'联系合作。',cards:[['Komisen 11%.']]}))},authority));
 }
-const schema=firstCopySchemaForModel({name:'revise_clipmentor_analysis',input_schema:{type:'object'}},{new_contact:invitation});
-const deliverySchema=(schema.input_schema.properties as Row).record.properties.delivery_sections.items;
-const canSubmit=new Ajv({strict:false}).compile(deliverySchema);
-const section={...compact.record.delivery_sections[0],picture:{asset_id:2,description:'海报'}};
-assert(canSubmit(section));assert(!canSubmit({...section,section_id:'existing_partner'}));
-assert(canSubmit({...section,section_id:'existing_partner',line:partner}));
 const spoken=[{unit_id:'hidden-teaching-purpose',decision:'confirmed-choice',lines:[{narration:'Rakam dekat ikut bahagian muka.'}]}];
 assert.deepEqual(spokenReaderMessage(spoken),[{group:1,lines:['Rakam dekat ikut bahagian muka.']}]);
 {
@@ -622,7 +614,7 @@ console.log('Creator quality replay passed: canonical narration, required conclu
 // conclusions, including a pending picture, a false positive and the authorized ending control.
 {
  const {default:receipts}=await import('./fixtures/teaching-layer-receipt-excerpts.json');
- const {checkedNarration,creatorPictureReview,verifyTeachingReadbackPictures,waitingOnTeachingPicture}=await import('./production-teaching-baseline');
+ const {checkedNarration,creatorPictureReview,verifyTeachingReadbackPictures,waitingOnTeachingPicture}=await import('./teaching-baseline-validator');
  const {teachingLayerOrder}=await import('../../src/clipmentor/teaching-layers');
  assert.equal(receipts.originalMisread.check.status,'ok');
  for(const sample of receipts.cases){

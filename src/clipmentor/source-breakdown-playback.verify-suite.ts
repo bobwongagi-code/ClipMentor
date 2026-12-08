@@ -3,8 +3,6 @@ import { readFileSync } from 'node:fs';
 import type { ProjectDoc, TimelineItem } from '../editor/types';
 import { checkSourceBreakdown, copyPreparationReady, prepareSourceBreakdownWrite } from './source-breakdown';
 import { buildCopyTeachingReviewRequest, checkCopyProduction } from './production-gate';
-import {baselineReviewInput} from '../../server/clipmentor/production-teaching-baseline';
-import {teachingBaselineSource} from '../../server/clipmentor/teaching-baseline-source';
 
 export async function verifyRegisteredGroupPlayback(base: ProjectDoc, legacyLineId: string) {
   // Actual saved four-group registration must cross both the project ledger and
@@ -130,12 +128,6 @@ export async function verifyRegisteredGroupPlayback(base: ProjectDoc, legacyLine
   assert.deepEqual(reviewed.packet.units[0].picture_plan?.revisit_plan, {purpose, cuts: expected});
   assert.deepEqual(rawPacket.units[0].picture_plan?.revisit_plan, {purpose, cuts: expected});
   assert.deepEqual(rawPacket.units[0].picture_plan?.registered_revisits, []);
-  const baselineDoc = structuredClone(success.saved);
-  baselineDoc.clipMentorAnalysis!.source_breakdown!.review_scope = {kind: 'full_source', instruction: 'Saved source fixture'};
-  const reviewer = teachingBaselineSource(baselineDoc, {stage: 'copy_review', input: {
-    panelDelivery: {editorialPolicy: 'exemplar-v1'},
-  }} as import('../../server/clipmentor/production-task').ProductionTask, []);
-  assert.deepEqual(baselineReviewInput(reviewer).revisitPlans, [{unit_id: unit.unit_id, purpose, cuts: expected}]);
   const forged = structuredClone(rawPacket);
   forged.units[0].picture_plan!.revisit_plan!.cuts.at(-1)!.from_source_range = [27.833333333333332, 37.266666666666666];
   assert.throws(() => buildCopyTeachingReviewRequest([{case_id: 'forged', packet: forged}]), /picture_plan_revisit_cut_mismatch/);

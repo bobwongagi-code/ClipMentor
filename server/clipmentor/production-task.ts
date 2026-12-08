@@ -39,7 +39,6 @@ import {panelBlueprintRequirementsDigest,productionReviewRequirements} from './p
 export {productionOpeningComparison} from './production-opening-policy';
 import {firstSuspectedGateDefect} from './production-gate-probes';
 import type {BlueprintOpinionRecord} from './production-blueprint-opinions';
-import {stopTeachingWrite} from './production-teaching-edits';
 import {updateProductionRepair,withoutNarrationRepair,withoutReviewRepair,
  withoutPendingBlueprintFeedback,resetBlueprintRepair} from './production-repair-state';
 import {productionStageTransition,pictureRepairPause,withoutProductionStages,
@@ -374,40 +373,12 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
   await published();
   check();
  },
- async checkpointTeachingWriteFailure(failures){
-  if(task.stage!=='blueprint'||failures.epoch!==task.repairs||failures.feedbackUsed!==task.feedbackUsed)
-   throw Error('production_teaching_write_failure_scope_changed');
-  task.teachingWriteFailures=failures;
-  const stop=stopTeachingWrite(failures);
-  if(stop){
-   task.status='blocked';
-   task.error=String(stop);
-   task.projectRevision=failures.second!.revision;
-  }
-  await publishStage();
- },
  async checkpointEditPublication(publication){
   if(task.stage!=='edit'||publication.repairEpoch!==task.repairs||publication.feedbackUsed!==task.feedbackUsed
     ||task.projectRevision!==undefined&&publication.baseRevision!==task.projectRevision)
    throw Error('production_edit_publication_binding_mismatch');
   task.editPublication=structuredClone(publication);
   await publishStage();
- },
- async checkpointTeachingAnalysis(publication){
-  if(task.stage!=='analysis'||!isPanelBlueprintDraft(task)||publication.repairEpoch!==task.repairs
-   ||task.projectRevision!==undefined&&task.projectRevision!==publication.baseRevision)
-   throw Error('production_teaching_analysis_publication_binding_mismatch');
-  task.teachingAnalysisPublication=structuredClone(publication);
-  await publishStage();
- },
- async checkpointBlueprintRepair(publication,scope=task.repairContext?.activeRepair?.teaching_repair_scope){
-  if(task.stage!=='blueprint'||!isPanelBlueprintDraft(task)||publication.repairEpoch!==task.repairs
-   ||publication.baseRevision!==task.projectRevision||!task.repairContext?.activeRepair?.teaching_repair_scope
-   ||publication.scopeDigest!==digestValue(scope))
-   throw Error('production_blueprint_repair_publication_binding_mismatch');
-  // A validated candidate belongs to this epoch even if a pause arrived during its write.
-  await publishStage(undefined,{...task,repairContext:updateProductionRepair(task.repairContext,{activeRepair:{teaching_repair_scope:scope}}),
-   blueprintRepairPublication:structuredClone(publication)});
  },
  };
  let exportNotified=false;
@@ -499,51 +470,6 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
      task.projectRevision=transition.revision;
    }
    if(!result.artifact||Object.keys(result.artifact).length===0)throw new Error('Stage has no verified artifact');
-   if(result.awaitBlueprintFeedback){
-    const blueprint=task.completed.blueprint, requirementsDigest=result.artifact.requirementsDigest;
-    if(task.stage!=='copy_review'||!isPanelBlueprintDraft(task)||!blueprint
-     ||!task.projectRevision||blueprint.artifact.revision!==task.projectRevision||typeof requirementsDigest!=='string'
-     ||!/^[a-f0-9]{64}$/.test(requirementsDigest)
-     ||!panelAuthorCheckMatches(task,task.projectRevision,requirementsDigest,result.artifact))
-     throw Error('human_blueprint_draft_binding_missing');
-    let teachingGuards:EntryPreconditions|undefined;
-    if(task.input.panelDelivery?.editorialPolicy==='exemplar-v1'||task.blueprintOpinions){
-     const {doc,guard}=await checkedHumanBlueprint(task);
-     teachingGuards=[guard];
-     if(task.input.panelDelivery?.editorialPolicy==='exemplar-v1'){
-      const {handoffKey}=await import('./handoff');
-      const policyKey=handoffKey(task.projectId),policyEntry=await getStoredEntry(policyKey);
-      const policy=await productionReviewRequirements(task.projectId);
-      if(panelBlueprintRequirementsDigest(policy)!==requirementsDigest
-       ||(policyEntry.found&&digestValue(policyEntry.value)!==digestValue(policy)))
-       throw Error('human_blueprint_narration_requirements_changed');
-      const {panelNarrationPublication}=await import('./production-teaching-baseline');
-      const pending=result.artifact.blueprint_picture_review_pending;
-      const publication=panelNarrationPublication(doc,task,result.artifact.teaching_baseline_digest,requirementsDigest,
-       Array.isArray(pending)&&pending.every(unit=>typeof unit==='string')?pending:[]);
-      const previous=task.previousBlueprintTeaching;
-      let change=!previous?'首份送审蓝图。':!previous.selection||!previous.narration?'上一版缺少可比对的教学审核记录。'
-       :[previous.selection===publication.teachingSelectionDigest?'选题保持原样':'选题或教学判断有调整',
-         previous.narration===publication.teachingNarrationDigest?'已核口播保持原样':'已核口播有调整'].join('，')+'。';
-      if(previous&&(previous.selection!==publication.teachingSelectionDigest||previous.narration!==publication.teachingNarrationDigest)){
-       const decisions=publication.independentNarrationAnswers.flatMap(answer=>answer.decision?[answer.decision]:[]);
-       if(decisions.length)change+='本版讲的拍摄决定包括'+decisions.slice(0,2).join('、').replace(/[。.!！]+$/u,'')+'。';
-      }
-      Object.assign(result.artifact,publication,{teachingDecisionChange:change});
-      teachingGuards.push({key:policyKey,digest:policyEntry.found?digestValue(policyEntry.value):null});
-     }
-    }
-    const {blueprint_picture_review_pending:_previousPictureReview,...savedDraft}=blueprint.artifact;
-    blueprint.artifact={...savedDraft,...result.artifact};
-    if(task.editorDecisions?.staged?.reviewSubmitted&&result.artifact.authorSelfCheck==='passed'){
-     delete task.editorDecisions.staged;
-     delete task.editorDecisions.change;
-    }
-    task.repairContext=withoutNarrationRepair(task.repairContext);
-    task.status='awaiting_blueprint';
-    await publishStage(teachingGuards);
-    break;
-   }
    let humanApprovalRequired=false;
    let reviewGuards:EntryPreconditions|undefined;
    if(task.input.humanBlueprintReview&&task.stage==='copy_review'){
@@ -582,10 +508,11 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
     task.repairContext=withoutReviewRepair(task.repairContext);
    }
    if(humanApprovalRequired){
+    if(isPanelBlueprintDraft(task)&&task.completed.blueprint)
+     Object.assign(task.completed.blueprint.artifact,result.artifact);
     if(task.editorDecisions?.staged?.reviewSubmitted){
      delete task.editorDecisions.staged;
      delete task.editorDecisions.change;
-     if(task.completed.blueprint)Object.assign(task.completed.blueprint.artifact,result.artifact);
     }
     task.status='awaiting_blueprint';
     await publishStage(reviewGuards);

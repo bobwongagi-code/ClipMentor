@@ -12,7 +12,7 @@ import {sourceSpeech,unitUnknowns,translatedLabels,stageTranslations,overlaps,in
 import type {readBlueprint,lintBlueprint} from '../../src/clipmentor/blueprint-lint';
 import {reviewBoardInteractions} from './blueprint-review-board-page';
 import type {VisualReferenceFrame} from './visual-done-criteria';
-import type {PublishedNarrationDecision} from './production-teaching-baseline';
+import type {PublishedNarrationDecision} from './teaching-baseline-validator';
 type Data=ReturnType<typeof readBlueprint>;
 type Lint=ReturnType<typeof lintBlueprint>;
 const obj=(v:unknown):Record<string,unknown>=>v!==null&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:{};

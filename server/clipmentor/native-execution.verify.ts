@@ -6,7 +6,6 @@ import {productionTeachingPresentation} from './production-teaching-presentation
 import {productionPreviewChapters,productionPreviewCues} from './production-preview-chapters';
 import {stageCuePalette,stageCueTopStripProps} from '../../src/clipmentor/blueprint-picture-notices';
 import {makeDraft} from '../../src/editor/store';
-import {materializeVisualOnlyCopy} from './production-first-copy';
 import type {ProjectDoc} from '../../src/editor/types';
 import bookends from '../../src/agent/tools/fixtures/barely-there-bookend-replacement-20261029.json';
 const hash='a'.repeat(64);
@@ -50,7 +49,18 @@ const project=nativeFixture;
  cut.clipMentorAnalysis!.source.duration_seconds=5;
  cut.assets[0].durationInFrames=150;
  last.coverage[0]={...last.coverage[0],treatment:'visual_only',reason:'Original picture carries the visible detail'};
- const edited=materializeVisualOnlyCopy(cut);
+ const edited=cut;
+ const saved=edited.clipMentorAnalysis!.blueprint.find(unit=>unit.unit_id===last.unit_id)!;
+ const review=saved.internal_review as Record<string,any>;
+ const candidate=review[review.current_script_candidate];
+ candidate.lines=[];
+ const plan=review[review.current_picture_plan];
+ plan.selected_narration=[];
+ const [originalRange]=last.original_source_ranges??[edited.clipMentorAnalysis!.source_breakdown!.segments
+  .find(segment=>segment.segment_id===last.original_segment_ids[0])!.source_range_seconds];
+ plan.phases=[{mode:'original',source_range_seconds:originalRange,picture:'Source evidence'}];
+ last.revisits=[];
+ last.revisit_purpose=null;
  const timeline=edited.timelines[0];
  const original=timeline.items.find(item=>item.id==='original')!;
  original.durationInFrames=60;

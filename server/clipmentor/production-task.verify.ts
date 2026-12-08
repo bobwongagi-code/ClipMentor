@@ -363,79 +363,32 @@ assert.deepEqual(pending.repairContext?.activeRepair?.pending_review_repair,{sta
  assert.equal(saved.repairs,1);
 }
 {
- const unchecked=fresh();
- unchecked.input.humanBlueprintReview=true;
- unchecked.input.panelDelivery={productAssetId:'product',salesAssetId:'sales',ctaAssetId:'cta'};
- await advanceProductionTask(unchecked,async task=>({
-  artifact:{revision:'unchecked-draft'},...(task.stage==='copy_review'?{awaitBlueprintFeedback:true as const}:{}),
- }),store);
- assert.equal(unchecked.status,'blocked','structure-ready draft with no teaching check cannot reach the review board');
- assert.match(unchecked.error??'',/human_blueprint_draft_binding_missing/);
-}
-{
- const task=fresh();task.input.humanBlueprintReview=true;
- task.input.panelDelivery={productAssetId:'product',salesAssetId:'sales',ctaAssetId:'cta'};
- const revision='saved-with-author-diagnostics',requirementsDigest='b'.repeat(64);
- const diagnostics=[{field:'S7.reference[0]',material:'current_author_check_source'}];
- const worker:production.StageWorker=async current=>current.stage==='copy_review'
-  ?{artifact:{revision,requirementsDigest,authorSelfCheck:'passed',authorSelfCheckReferenceIssues:diagnostics,
-   author_self_check_source_digest:'a'.repeat(64),teaching_baseline_digest:'d'.repeat(64)},awaitBlueprintFeedback:true}
-  :{artifact:{revision,blueprint_picture_review_pending:['U-3']}};
- await advanceProductionTask(task,worker,store);
- assert.equal(task.status,'awaiting_blueprint');
- assert.equal(production.panelAuthorCheckMatches(task,revision,requirementsDigest),true);
- assert.equal(production.panelAuthorCheckMatches(task,'another-candidate',requirementsDigest),false);
- assert.deepEqual(task.completed.blueprint?.artifact.authorSelfCheckReferenceIssues,diagnostics);
- assert.equal(task.completed.blueprint?.artifact.blueprint_picture_review_pending,undefined,
-  'publishing an all-clear review of the same saved revision replaces its previous picture findings');
- assert.equal(task.completed.copy_review,undefined,'author diagnostics cannot stand in for independent approval');
- assert.equal(task.attempts.render,0);
-}
-{
  const task=fresh();task.input.humanBlueprintReview=true;
  task.input.panelDelivery={productAssetId:'product',salesAssetId:'sales',ctaAssetId:'cta'};
  const visited:string[]=[];
- const approvedClaims={'U-3':[{kind:'reference',quote:'yang dipakai semalam',line_id:'U3-L1'}]};
- const worker:production.StageWorker=async t=>{
-  visited.push(t.stage);
-  const revision=t.blueprintFeedback?'draft-2':'draft-1';
-  return t.stage==='copy_review'
-   ?{artifact:{revision,approved_claims:approvedClaims,authorSelfCheck:'passed',author_self_check_source_digest:'a'.repeat(64),teaching_baseline_digest:'d'.repeat(64),requirementsDigest:'b'.repeat(64)},awaitBlueprintFeedback:true}
-   :{artifact:{revision}};
+ const requirementsDigest='b'.repeat(64);
+ const worker:production.StageWorker=async current=>{
+  visited.push(current.stage);
+  const revision=current.blueprintFeedback?'draft-2':'draft-1';
+  return {artifact:{revision,requirementsDigest,authorSelfCheck:'passed',author_self_check_source_digest:'a'.repeat(64),
+   teaching_baseline_digest:'d'.repeat(64),blueprint_digest:'d'.repeat(64),panelDeliveryVerified:true,
+   gate:{allowed:true}}};
  };
  await advanceProductionTask(task,worker,store);
  assert.deepEqual(visited,['analysis','blueprint','copy_review']);
  assert.equal(task.status,'awaiting_blueprint');
- assert.equal(task.completed.copy_review,undefined,'presenting a draft must not synthesize a review receipt');
- assert.deepEqual(task.completed.blueprint?.artifact.approved_claims,approvedClaims);
- assert.equal(production.panelAuthorCheckMatches(task,'draft-1','b'.repeat(64)),true);
- assert.equal(production.panelAuthorCheckMatches(task,'draft-2','b'.repeat(64)),false);
- assert.equal(production.panelAuthorCheckMatches(task,'draft-1','c'.repeat(64)),false);
- assert.equal(await production.queueDraftBlueprintFeedback(task,'draft-1','讲解先说看哪里',store),'queued');
+ assert(task.completed.copy_review,'the V2 binding is retained for the exact revision');
+ assert(production.panelAuthorCheckMatches(task,'draft-1',requirementsDigest));
+ assert(!production.panelAuthorCheckMatches(task,'draft-2',requirementsDigest));
+ await production.resolveHumanBlueprint(task,'draft-1','draft-1','讲解先说看哪里',store);
+ assert.equal(task.status,'queued');
  assert.equal(saved.blueprintFeedbackRevision,'draft-1');
- assert.equal(saved.blueprintFeedback,'讲解先说看哪里');
- assert.equal(production.panelAuthorCheckMatches(saved,'draft-1','b'.repeat(64)),false,'content feedback invalidates the previous check');
+ assert(!production.panelAuthorCheckMatches(saved,'draft-1',requirementsDigest));
  await advanceProductionTask(task,worker,store);
  assert.equal(task.status,'awaiting_blueprint');
  assert.equal(task.projectRevision,'draft-2');
- assert.equal(task.attempts.review,0);
  assert.equal(task.attempts.tts,0);
  assert.equal(task.attempts.render,0);
- const output=fresh();output.input.humanBlueprintReview=true;
- output.input.panelDelivery={...task.input.panelDelivery,audience:'existing_partner'};
- await advanceProductionTask(output,worker,store);
- assert.equal(output.status,'blocked','a production child cannot use the draft-only handoff');
- assert.match(output.error??'',/human_blueprint_draft_binding_missing/);
-}
-{
- const missingBaseline=fresh();
- missingBaseline.input.humanBlueprintReview=true;
- missingBaseline.input.panelDelivery={productAssetId:'product',salesAssetId:'sales',ctaAssetId:'cta'};
- await advanceProductionTask(missingBaseline,async task=>({
-  artifact:{revision:'unchecked-baseline',authorSelfCheck:'passed',author_self_check_source_digest:'a'.repeat(64),requirementsDigest:'b'.repeat(64)},
-  ...(task.stage==='copy_review'?{awaitBlueprintFeedback:true as const}:{}),
- }),store);
- assert.equal(missingBaseline.status,'blocked','a passing script check cannot publish a draft with no pre-copy teaching qualification');
 }
 const spoken=fresh();spoken.blueprintFeedback='嗯，第一个片头要成绩和提问。第二个呢，两个片尾一个CTA一个Storyboard。还有人审版不要技术报告，补原话中文。'.repeat(3);
 const rawSpoken=spoken.blueprintFeedback;

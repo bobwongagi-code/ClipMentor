@@ -439,30 +439,3 @@ export function uneditedTeachingTargets(targets:Target[],changes:RecordFields[])
  return targets.filter(target=>!changes.some(change=>change.unit_id===target.unitId
   && (target.action===copy?change.line_id===target.lineId:change.phase_index===target.phaseIndex)));
 }
-
-/** Keep the first failure and terminal pair on the existing task checkpoint. */
-export function recordTeachingWriteFailure(history:TeachingWriteFailures|undefined,epoch:number,feedbackUsed:boolean,
- stage:string,revision:string,request:RecordFields,result:unknown){
- if(!row(result)||!text(result.error))return;
- const offendingFields=Array.isArray(result.fields)?result.fields.filter(text):[];
- const record=row(request.record)?request.record:{};
- const {actor:_actor,reason:_reason,expectedRevision:_revision,...submitted}=request;
- // Extra aliases are the same contract violation. Legitimate distinct
- // locations still have separate attempts.
- const position=record.line_id??record.phase_index;
- const location=text(result.location)?result.location:'组 '+(text(request.id)?request.id:'未选择')+' '+(text(position)||typeof position==='number'?position:'未选择');
- const code=text(result.code)?result.code:result.error;
- const first=history?.epoch===epoch&&history.feedbackUsed===feedbackUsed?history.first:[];
- const key=JSON.stringify([request.action??null,(code==='extra_fields'&&text(result.scope_location))?result.scope_location:location,
-  code,code==='extra_fields'?[]:offendingFields.sort()]);
- const permitted=Array.isArray(result.allowed_fields)?result.allowed_fields.filter(text):teachingEditAllowedFields(request.action);
- const entry={key,stage,revision,request:submitted,failure:{error:result.error,code,location,
-  ...(offendingFields.length?{fields:offendingFields}:{}),allowed_fields:permitted}};
- const repeat=first.find(saved=>saved.key===key);
- return repeat?{epoch,feedbackUsed,first,second:entry}:{epoch,feedbackUsed,first:[...first,entry]};
-}
-
-export function stopTeachingWrite(history:TeachingWriteFailures){
- const failure=history.second?.failure;
- return failure?new Error(repairStop+' '+failure.location+' 同一写入错误第二次出现：'+failure.error):undefined;
-}

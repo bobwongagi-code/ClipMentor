@@ -1,4 +1,3 @@
-import type {TeachingRepairScope} from './production-teaching-repair-scope';
 import type {ProductionRepairContext} from './production-repair-state';
 import type {ProjectDoc} from '../../src/editor/types';
 import type {AnalysisEvidence} from '../../src/clipmentor/analysis';
@@ -103,9 +102,6 @@ export interface StageContext {
  remaining?(kind:EffectKind):number;
  hasEffect?(kind:EffectKind,key:string):boolean;
  checkpointEditPublication?(publication:EditPublication):Promise<void>;
- checkpointTeachingAnalysis?(publication:TeachingAnalysisPublication):Promise<void>;
- checkpointBlueprintRepair?(publication:BlueprintRepairPublication,scope?:TeachingRepairScope):Promise<void>;
- checkpointTeachingWriteFailure?(failures:TeachingWriteFailures):Promise<void>;
 }
-export interface StageResult {artifact:Record<string,unknown>;repair?:'analysis'|'blueprint'|'edit'|'copy_review';pause?:string;awaitBlueprintFeedback?:true}
+export interface StageResult {artifact:Record<string,unknown>;repair?:'analysis'|'blueprint'|'edit'|'copy_review';pause?:string}
 export type StageWorker=(task:ProductionTask,ctx:StageContext)=>Promise<StageResult>;

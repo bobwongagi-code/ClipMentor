@@ -36,6 +36,8 @@ export function exactExcerpt(quote:unknown,source:string):quote is string {
   &&(excerpt===material||quote.length<=500&&material.includes(excerpt));
 }
 
+export type PublishedNarrationDecision=NarrationDecision&{source_evidence_id:string;source_quote:string};
+
 export type NarrationDecision={
  unit_id:string;point_id:string;status:'ok'|'fix'|'unresolved';reason:string;
  decision?:string;viewer_basis?:string;line_id?:string;quote?:string;

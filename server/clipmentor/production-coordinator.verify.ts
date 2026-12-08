@@ -361,8 +361,7 @@ try{
  assert(!productionBoardPhaseIssues(readyFixture).some(issue=>issue.id===unit.unit_id),'valid registered phase is readable');
  plan.phases=[];
  assert(productionBoardPhaseIssues(readyFixture).some(issue=>issue.id===unit.unit_id),'empty current phases fail the actual board reader');
- // Worker control uses the original saved complete project. No media file is
- // opened by blueprint authoring before the first local request.
+ // The current worker rejects a missing uploaded master before reserving a model request.
  const workerId='coordinator-worker';
  await setStoredEntry(`project:${workerId}`,structuredClone(saved.cases[0]!.doc));
  await setStoredEntry(`versions:${workerId}`,[]);
@@ -370,22 +369,16 @@ try{
  const workerTask=taskFor(workerId,workerSnapshot.revision);workerTask.status='running';delete workerTask.error;
  const workerBefore=JSON.stringify((await getStoredEntry(`project:${workerId}`)).value);
  let modelReservations=0;
- const stage:StageContext={signal:new AbortController().signal,effect:async(kind,_key,work)=>{
-  assert.equal(kind,'model','no media/review/render effects allowed');modelReservations++;
-  return work(randomUUID());
+ const stage:StageContext={signal:new AbortController().signal,effect:async()=>{
+  modelReservations++;
+  throw Error('unexpected model reservation');
  }};
- await assert.rejects(productionStageWorker(workerTask,stage),/author_stage_already_attempted/);
+ await assert.rejects(productionStageWorker(workerTask,stage),/blueprint_upload_missing/);
  assert.equal(requests,0);assert.equal(modelReservations,0);
- assert.equal((await loadAgentRuntimeSidecar(workerId)).runs.length,0,'duplicate guard precedes author run creation');
- const positive=structuredClone(workerTask);positive.effects={};
- // AI SDK turns the deliberate nonretryable HTTP 400 into its empty-stream error.
- // The strict wire count/model/path below is the first-call oracle.
- await assert.rejects(productionStageWorker(positive,stage),/No output generated\. Check the stream for errors\./);
- assert.equal(requests,1);assert.equal(modelReservations,1);
- assert.deepEqual(wires,[{path:'/llm/chat/completions',model:'coordinator-fixture-model'}]);
- assert.equal(JSON.stringify((await getStoredEntry(`project:${workerId}`)).value),workerBefore);
- assert.deepEqual((await getStoredEntry(`versions:${workerId}`)).value,[]);
- console.log('PASS real productionStageWorker: same-epoch model effect -> 0 author requests/0 reservations; same task with only prior effect removed -> exactly 1 local fake author request/1 reservation; project unchanged');
+ assert.equal((await loadAgentRuntimeSidecar(workerId)).runs.length,0);
+ assert.equal(JSON.stringify((await getStoredEntry('project:'+workerId)).value),workerBefore);
+ assert.deepEqual((await getStoredEntry('versions:'+workerId)).value,[]);
+ console.log('PASS real productionStageWorker: missing uploaded source produces no request, reservation or project edit');
  console.log('PASS SM07/08 coordinator probe: isolated real store; zero actual provider/Codex/media/render/install');
 }finally{
  globalThis.fetch=previousFetch;

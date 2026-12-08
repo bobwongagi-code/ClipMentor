@@ -5,7 +5,6 @@ import saved from '../../src/clipmentor/fixtures/production-saved-projects-20261
 import type {ProjectDoc} from '../../src/editor/types';
 import {confirmedCopyReviewScopeConflict,currentExecutionView,currentReviewRepair,replayConfirmedCopySuggestion} from './execution-view';
 import {matchMeasuredNarration,registeredAudioBindings} from './production-readiness';
-import {productionAuthorTaskData} from './stage-author-brief';
 import phased from '../../src/agent/tools/fixtures/barely-there-mg-replacement-20261030.json';
 import {deliveryAudio,deliverySectionsFromDoc,deliveryPictureBindings} from '../../src/clipmentor/delivery-sections';
 import {resolveFrozenEditParameters,frozenParameterEdits} from '../../src/clipmentor/execution-parameters';
@@ -38,8 +37,6 @@ assert.deepEqual(current.packet.units[0].picture_plan, (await copyTeachingPacket
 assert(current.packet.units[0].intent_zh);
 assert.equal(JSON.stringify(project),before,'view is read only');
 const task={stage:'edit',input:{brief:'frozen',sourceAssetId:project.clipMentorAnalysis!.source.asset_id}} as ProductionTask;
-assert.deepEqual((await productionAuthorTaskData(task,project)).frozenBlueprint,view);
-assert.deepEqual((await productionAuthorTaskData({...task,stage:'audio'},project)).frozenBlueprint,view,'audio consumes identical facts');
 const wrong=structuredClone(project);(wrong.clipMentorAnalysis!.blueprint[0].internal_review as Record<string,unknown>).current_picture_plan='missing';
 await assert.rejects(currentExecutionView(wrong),/pointer|plan|incomplete/);
 // Same reviewer projection before/after author-side repair data. No criteria or reviewer answers changed.

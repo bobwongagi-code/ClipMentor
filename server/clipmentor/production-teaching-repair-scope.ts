@@ -5,7 +5,7 @@ import {picturePhaseLineIds} from '../../src/clipmentor/blueprint-picture-notice
 import {originalPlaybackRanges,type SourceBreakdown} from '../../src/clipmentor/source-breakdown';
 import {revisionOf} from '../../src/agent/external-edit-session';
 import {digestValue} from '../agent-runs/store-values';
-import type {BaselineReview} from './production-teaching-baseline';
+import type {BaselineReview} from './teaching-baseline-validator';
 import type {BlueprintRepairPublication,ProductionTask} from './production-types';
 import {bridgeCopyMaxSentences,creatorReviewIssues,firstCopySpokenSentences} from './production-creator-quality';
 import {reviewMessages,supplementalWholeFilmFinding} from '../../shared/clipmentor-review-feedback';

@@ -45,26 +45,8 @@ if(!scope.handoffEfficiencyTest){
   const {default:saved}=await import('../../src/clipmentor/fixtures/production-saved-projects-20261028.json');
   const {default:phased}=await import('../../src/agent/tools/fixtures/barely-there-mg-replacement-20261030.json');
   const {currentExecutionView}=await import('./execution-view');
-  const {currentExecutionView:legacyViewRaw,productionAuthorTaskData:oldTaskRaw}=await import('./fixtures/execution-view-before-20261031');
-  const {productionAuthorTaskData}=await import('./stage-author-brief');
-  const assertTaskUnchanged=(actual:any,previous:any)=>{
-   if(actual.stage==='edit'){
-    // Preserve the original protections while allowing the current task to
-    // choose how captions remain readable and how evidence is displayed.
-    for(const protection of previous.goal.slice(previous.goal.indexOf('，')+1).split('。').filter(Boolean)){
-     if(protection.startsWith('需要定格时'))assert(actual.goal.includes('save_clipmentor_source_frame保留来源，不用无关素材'));
-     else if(protection.includes('字幕实底'))assert(actual.goal.includes('让原片和讲解一眼可分，字幕清楚且不盖住正在讲的画面'));
-     else assert(actual.goal.includes(protection),'existing editing protection lost: '+protection);
-    }
-    for(const term of ['edit_item 的 adds','空数组不代表禁止创建','不得把估算当实测','必须带实际 unitId'])assert(actual.goal.includes(term));
-   }else assert.equal(actual.goal,previous.goal);
-   const {goal:actualGoal,...a}=actual,{goal:previousGoal,...b}=previous;
-   assert.deepEqual(a,b);assert.equal(JSON.stringify(a),JSON.stringify(b));
-  };
-
+  const {currentExecutionView:legacyViewRaw}=await import('./fixtures/execution-view-before-20261031');
   const {digestValue}=await import('../agent-runs/store-values');
-  // The frozen efficiency baseline contains the independently fixed frame-rounded
-  // delivery-duration bug. Adjust only that known output, never the current view.
   const measuredBaseline=(view:any,d:ProjectDoc)=>{
    // Deliberate capability-only handoff extension; all prior frozen facts remain compared.
    view.native_text={renderer:'native-text-style-v2',supported_props:['text','fontSize','fontWeight','color','align','paddingX','backgroundColor','backgroundOpacity','textShadow','shadow'],evidence_scope:'capability_only_verify_actual_rendered_pixels'};
@@ -78,8 +60,6 @@ if(!scope.handoffEfficiencyTest){
    const {view_digest,...body}=view;return{...body,view_digest:digestValue(body)};
   };
   const legacyView=async(d:ProjectDoc)=>measuredBaseline(await legacyViewRaw(d),d);
-  const oldTask=async(...args:Parameters<typeof oldTaskRaw>)=>{const value=await oldTaskRaw(...args);if(value.frozenBlueprint)value.frozenBlueprint=measuredBaseline(value.frozenBlueprint,args[1]);return {evidenceInspection:null,...value};};
-
   const {prepareProductionBlueprint,productionBlueprintReadiness,registeredAudioBindings}=await import('./production-readiness');
   const {copyTeachingPacketFromDoc,buildCopyTeachingReviewRequest,checkCopyProduction}=await import('../../src/clipmentor/production-gate');
   const {runtimeProfile}=await import('../runtime-profile');
@@ -88,7 +68,7 @@ if(!scope.handoffEfficiencyTest){
   const count=async(work:()=>Promise<unknown>)=>{obs.counts={};const result=await work();return{result,counts:{...obs.counts}};};
   const test=async(name:string,work:()=>Promise<void>)=>{try{await work();console.log('PASS',name);}catch(e){failures.push(name+': '+String(e));console.error('FAIL',name,String(e));}};
   const doc=()=>structuredClone(saved.cases[0].doc) as unknown as ProjectDoc;
-  const task=(d:ProjectDoc,stage:'audio'|'edit')=>({stage,input:{brief:'Frozen efficiency test',sourceAssetId:d.clipMentorAnalysis!.source.asset_id}} as ProductionTask);
+
 
   await test('saved projects: complete execution values, digest, input and review projection unchanged',async()=>{
    for(const entry of saved.cases){
@@ -138,10 +118,6 @@ if(!scope.handoffEfficiencyTest){
    assert(actual.picture_bindings.length>0,'must exercise actual native-picture bindings');
    for(const section of actual.packet.delivery_sections!)assert(actual.audio.some(a=>a.line_id===section.line.line_id));
    assert.deepEqual(actual,old);assert.equal(JSON.stringify(d),original);
-   for(const stage of ['audio','edit'] as const){
-    const t=task(d,stage),before=await oldTask(t,d),next=await productionAuthorTaskData(t,d);
-    assertTaskUnchanged(next,before);
-   }
    const bad=structuredClone(d),ir=bad.clipMentorAnalysis!.blueprint[0].internal_review as Record<string,unknown>;
    const plan=ir[String(ir.current_picture_plan)] as {delivery_sections:Array<{picture:{sha256:string}}>};
    plan.delivery_sections[0].picture.sha256='f'.repeat(64);
@@ -155,18 +131,6 @@ if(!scope.handoffEfficiencyTest){
     console.log('COUNTS view',JSON.stringify({before:old.counts,after:next.counts}));
     assert.equal(next.counts.copyTeachingPacketFromDoc,1);
     assert(next.counts.deliverySectionsFromDoc<old.counts.deliverySectionsFromDoc);
-   });
-   await test('audio/edit task preparation shares packet and measured bindings without caching approval',async()=>{
-    for(const stage of ['audio','edit'] as const){
-     const d=doc(),t=task(d,stage),old=await count(()=>oldTask(t,d)),next=await count(()=>productionAuthorTaskData(t,d));
-     console.log('COUNTS '+stage,JSON.stringify({before:old.counts,after:next.counts}));
-     const result=next.result as Awaited<ReturnType<typeof productionAuthorTaskData>>;
-     assertTaskUnchanged(result,old.result);
-     assert.deepEqual(result.frozenBlueprint,(old.result as Awaited<ReturnType<typeof oldTask>>).frozenBlueprint);
-     assert.deepEqual(result.blueprintReadiness,(old.result as Awaited<ReturnType<typeof oldTask>>).blueprintReadiness);
-     assert(next.counts.copyTeachingPacketFromDoc<old.counts.copyTeachingPacketFromDoc);
-     assert.equal(next.counts.registeredAudioBindings,1);
-    }
    });
   }
   await test('same object changed between operations, candidate pointer and audio parse never go stale',async()=>{
@@ -186,17 +150,14 @@ if(!scope.handoffEfficiencyTest){
    assert.deepEqual(av,await legacyView(a));assert.deepEqual(bv,await legacyView(b));
    av.audio.splice(0);av.packet.units.splice(0);
    assert.deepEqual(await currentExecutionView(a),await legacyView(a));
-   const t=task(a,'edit');await productionAuthorTaskData(t,a);
    a.clipMentorAnalysis!.production_copy_review!.verdict='needs_revision';
-   const actual=await productionAuthorTaskData(t,a),expected=await oldTask(t,a);
-   assert.deepEqual(actual.blueprintReadiness,expected.blueprintReadiness);
-   assert.equal(actual.blueprintReadiness.ready,false);assert.equal((await checkCopyProduction(a,'clipmentor')).allowed,false);
+   assert.equal((await productionBlueprintReadiness(a)).ready,false);
+   assert.equal((await checkCopyProduction(a,'clipmentor')).allowed,false);
   });
   await test('missing audio and malformed current plan retain error/readiness semantics',async()=>{
    const d=doc();d.assets=d.assets.filter(a=>a.kind!=='audio');
    assert.deepEqual(await currentExecutionView(d),await legacyView(d));
-   const result=await productionAuthorTaskData(task(d,'audio'),d),expected=await oldTask(task(d,'audio'),d);
-   assert.deepEqual(result.blueprintReadiness,expected.blueprintReadiness);assert.equal(result.blueprintReadiness.ready,false);
+   assert.equal((await productionBlueprintReadiness(d)).ready,false);
    const bad=doc();delete bad.clipMentorAnalysis!.source_breakdown;
    assert.equal((await productionBlueprintReadiness(bad)).next,'blueprint');
    await assert.rejects(currentExecutionView(bad));
@@ -204,10 +165,9 @@ if(!scope.handoffEfficiencyTest){
   if(!obs.instrumented){
    const percentile=(v:number[],p:number)=>[...v].sort((a,b)=>a-b)[Math.ceil(v.length*p)-1];
    for(const entry of [...saved.cases,{case_id:'saved-phased-opening-ending',doc:phased.before}]){
-    const d=structuredClone(entry.doc) as unknown as ProjectDoc,t=task(d,'edit');
+    const d=structuredClone(entry.doc) as unknown as ProjectDoc;
     for(const [label,before,after] of [
      ['view',()=>legacyView(d),()=>currentExecutionView(d)],
-     ['task',()=>oldTask(t,d),()=>productionAuthorTaskData(t,d)],
     ] as const){
      for(let i=0;i<4;i++){await before();await after();}
      const old:number[]=[],next:number[]=[];

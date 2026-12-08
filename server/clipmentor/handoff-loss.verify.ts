@@ -16,7 +16,7 @@ import type {HeadlessOptions} from './headless-editor';
 import type {MemoryPersistence as Persistence} from '../external-agent/offline-runtime.verify-fixtures';
 const root=await mkdtemp(join(tmpdir(),'handoff-loss-')),prior=process.env.OPENCHATCUT_DATA_DIR,priorFetch=globalThis.fetch;
 process.env.OPENCHATCUT_DATA_DIR=root;let network=0;globalThis.fetch=async()=>{network++;throw Error('Network forbidden');};
-const {productionAuthorTaskData}=await import('./stage-author-brief');
+const {currentExecutionView}=await import('./execution-view');
 const {productionFeedback}=await import('./production-task');
 const {openHeadlessEditor}=await import('./headless-editor');
 const {materializeHandoffVoice}=await import('./handoff-voice.verify-fixture');
@@ -33,8 +33,10 @@ const options=(p:Persistence,extra:Record<string,unknown>={})=>({projectId,runId
 try{
  await test('product edit and audio consume current packet, identities and measured audio',async()=>{
   const d=doc();
-  for(const stage of ['edit','audio'] as const){const value=await productionAuthorTaskData({stage,input:{brief:'frozen',sourceAssetId:d.clipMentorAnalysis!.source.asset_id}} as ProductionTask,d) as any;
-   assert.equal(value.frozenBlueprint.audio.length,6);assert(value.frozenBlueprint.audio.every((v:any)=>v.assetId&&v.durationSeconds>0&&v.src));assert(value.frozenBlueprint.packet.units[0].intent_zh);}
+  const view=await currentExecutionView(d);
+  assert.equal(view.audio.length,6);
+  assert(view.audio.every(row=>row.status==='reusable'&&row.assetId&&row.durationSeconds>0&&row.src));
+  assert(view.packet.units[0].intent_zh);
  });
  await test('actual collaborative send excludes historical candidates and keeps complete current plan',async()=>{
   const {withSerializedProjectStore}=await import('../plugins/project-store');

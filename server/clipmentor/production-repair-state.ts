@@ -1,7 +1,8 @@
 import type {SourceVideoTask} from '../../shared/clipmentor-source-video';
 import type {currentReviewRepair} from './execution-view';
 import type {bindProductionFeedback} from './production-feedback';
-import type {BaselineReview,TeachingRebuild} from './production-teaching-baseline';
+import type {BaselineReview} from './teaching-baseline-validator';
+import type {TeachingRebuild} from './teaching-baseline-rebuild';
 import type {TeachingRepairScope} from './production-teaching-repair-scope';
 
 type BoundCopyReview = Extract<Awaited<ReturnType<typeof currentReviewRepair>>, {status:'bound'}>;
