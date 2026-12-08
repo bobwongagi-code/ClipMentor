@@ -121,6 +121,36 @@ const peerVoice = await generateV2Blueprint({dossier,product:task.input.product,
 assert.equal(peerVoice.review.status,'revised');
 assert.deepEqual(peerVoice.blueprint.opening,draft.opening);
 
+const directPartnerEnding = {
+  ms:'Lihat gambar produk dan storyboard untuk mula rakam. Kalau nak cuba dulu, ikut rentak video asal.',
+  zh:'参考商品图和分镜开拍。如果想先试一遍，就沿用原片节奏。',
+};
+for (const condition of [
+  {ms:directPartnerEnding.ms, zh:'如果你已经和我们合作过，就参考分镜开拍。'},
+  {ms:'Kalau anda sudah pernah bekerjasama dengan kami, ikut storyboard ini.', zh:directPartnerEnding.zh},
+]) {
+  const firstDraft = {...draft, endings:{...draft.endings, existing_partner:condition}};
+  let requests = 0;
+  const directed = await generateV2Blueprint({dossier, product:task.input.product, brief:task.input.brief,
+    signal:AbortSignal.timeout(5000), request:async(instruction,input)=>{
+      requests++;
+      assert.match(instruction,/分别进入两支独立成片/);
+      assert.match(instruction,/existing_partner.*商品图和原片分镜/);
+      assert.match(instruction,/new_contact.*招募海报/);
+      if (!('首稿代码校验问题' in (input as object))) return firstDraft;
+      const {首稿代码校验问题:issues} = input as {首稿代码校验问题:string[]};
+      assert.equal(issues.length,1);
+      assert.match(issues[0],/^existing_partner:.*条件句/);
+      assert.match(instruction,/发现条件分流句必须返回 revise/);
+      return {verdict:'revise', note:'直接对已合作达人开口。', blueprint:{
+        ...firstDraft, endings:{...firstDraft.endings, existing_partner:directPartnerEnding},
+      }};
+    }});
+  assert.equal(requests,2);
+  assert.equal(directed.review.status,'revised');
+  assert.deepEqual(directed.blueprint.endings,{...draft.endings, existing_partner:directPartnerEnding});
+}
+
 const recoveryTask = {...task, stage:'blueprint' as const, repairs:0, feedbackUsed:false,
   projectRevision:revisionOf(project),input:{...task.input, sourceAssetId:source.id}};
 const recovered = (await bindV2CopyReceipt({doc:mapped,taskId:task.taskId,now:0,review:'revised',

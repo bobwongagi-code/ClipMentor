@@ -57,19 +57,24 @@ const peerVoice = '像和同行指着画面聊天，直接说原作者做了什�
   + '禁用导演命令、镜头报幕和教研或结构套话，如拆解、表达节奏、接住前面的痛点、建立舒适感或信心、收尾时、回扣、这一组、这段、承上启下、结构上，'
   + '以及 bedah rentak、susunan struktur、bahagian penutup。';
 const openingVoice = '开场 hook 双语各用一句短句，直接引出原片第一个抓人动作或具体拍法。成绩由代码接入，不自行报数，也不另加“一起拆解”式过渡。';
+const endingVoice = '两段片尾分别进入两支独立成片，定向发给对应达人。'
+  + '禁止用“如果你已经和我们合作过”或“如果你还没合作过”筛选受众，马来语同样禁用 Kalau/Jika anda sudah pernah bekerjasama 或 Kalau belum bekerjasama 等开场。'
+  + 'existing_partner 直接对已合作达人说，承接前面讲的拍法，请对方参考商品图和原片分镜开拍或沿用节奏。'
+  + 'new_contact 直接发出合作邀约，请对方看画面中的招募海报了解合作方式并联系，不编造海报之外的政策或数字。';
 const drafting = '写给马来西亚带货创作者。素材是证据。按源片顺序选 2–5 组，首组 hook 或 pain_or_hook。'
   + '突出滑停、买家顾虑、怎么引出商品、核心演示以及真实体感，完整保留使用闭环。可以自然合组。'
   + '最多一组 advanced_cta 且必须收尾，购买邀约之外还需核心卖点或痛点回扣、从众理由或组合价值。'
   + peerVoice
   + '马来语正文 7–45 词，中文忠实对应。安心感用 rasa selesa 或 rasa yakin，避开 jaminan 和 dijamin。'
   + '每组保留 1–5 条相邻原话的 ID、中文大意和一张范围内的关键帧 ID。visible_action 只描述那张帧直接可见的状态。'
-  + openingVoice + '写给已合作和新建联创作者的两段简短结尾。'
+  + openingVoice + endingVoice
   + '有人工意见时优先落实。保持锁定组的顺序与内容。preserveDelivery 时可改选中组的口播、画面和回放证据，保持组数、片头和片尾。' + boundary;
 const critique = '只做一轮轻审校。首稿代码校验问题非空时逐项修好并返回 revise。'
-  + '核对四项。① 去掉教研分析腔、结构套话和开场重复过渡，发现即返回 revise。' + peerVoice + openingVoice
+  + '核对五项。① 去掉教研分析腔、结构套话和开场重复过渡，发现即返回 revise。' + peerVoice + openingVoice
   + '反译马来语核对中文，停下滑动用 berhenti skrol，berhenti menonton 是停止观看。'
   + '② 复合促单有没有真实购买邀约和额外理由。③ 是否漏掉从痛点亮包装、报品名或后续用法。'
-  + '④ 画面描述有没有对应帧支持。尊重本轮人工意见和锁定组。没有改善时返回 retain。' + boundary;
+  + '④ 画面描述有没有对应帧支持。⑤ 两段片尾是否直接对各自受众说话，发现条件分流句必须返回 revise。' + endingVoice
+  + '尊重本轮人工意见和锁定组。preserveDelivery 时保留已审片头和片尾。没有改善时返回 retain。' + boundary;
 
 const examples = [
   {source: 'NIUMO', avoid: '你直接切近景，然后摸一次手机。', zh: '他先问夜充会不会伤电池，边充边贴屏回应，观众先对上自己的顾虑才会接着看快充。',
@@ -167,6 +172,12 @@ function v2PeerVoiceErrors({ms, zh}: V2Bilingual) {
     ? ['口播须直接讲原片动作，去掉元分析套话'] : [];
 }
 
+function hasPartnerAudienceCondition({ms, zh}: V2Bilingual) {
+  const chinese = /如果\s*(?:你们?|您)\s*(?:(?:已经|曾经|曾)\s*(?:(?:和|跟|与)我们\s*)?合作|(?:(?:和|跟|与)我们\s*)?合作过)/u;
+  const malay = /\b(?:kalau|jika)\s+(?:(?:anda|korang|awak)\s+)?(?:(?:sudah|dah)\s+(?:pernah\s+)?|pernah\s+)bekerjasama\b/iu;
+  return chinese.test(zh) || malay.test(ms);
+}
+
 export function v2GroupErrors({narration_ms, narration_zh}: Pick<V2Group, 'narration_ms' | 'narration_zh'>) {
   const errors = v2ClaimErrors({ms: narration_ms, zh: narration_zh});
   const words = narration_ms.match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu)?.length ?? 0;
@@ -196,6 +207,9 @@ function validate(raw: unknown, dossier: V2SourceDossier, revision?: V2Revision)
   if (metricNumber.test(blueprint.opening.hook.ms + ' ' + blueprint.opening.hook.zh)) errors.push('开场钩子不可自行填业绩数字');
   if (!revision?.preserveDelivery) {
     errors.push(...v2PeerVoiceErrors(blueprint.opening.hook).map(error => 'opening: ' + error));
+    if (hasPartnerAudienceCondition(blueprint.endings.existing_partner)) {
+      errors.push('existing_partner: 直接对已合作达人开口，去掉按是否合作过筛选受众的条件句');
+    }
   }
   for (const [label, line] of Object.entries({opening: blueprint.opening.hook, ...blueprint.endings})) {
     for (const error of v2ClaimErrors(line)) errors.push(label + ': ' + error);
