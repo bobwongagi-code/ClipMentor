@@ -66,7 +66,8 @@ function fixture(tag:string){return {assets:[{id:'source',kind:'video',src:'/med
 const settle=(p:Promise<any>)=>p.then(value=>({value,error:undefined}),error=>({value:undefined,error}));
 async function until(test:()=>boolean){for(let i=0;i<100;i++){if(test())return;await new Promise(r=>setImmediate(r));}throw Error('barrier not reached');}
 const results:any[]=[];
-const expected=(i:number)=>({bytes:Buffer.from('%PDF-FAKE:'+gates[i].html),preview:Buffer.from('JPEG-FAKE:'+gates[i].html)});
+const expected=(i:number)=>({bytes:Buffer.from('%PDF-FAKE:'+gates[i].html),preview:Buffer.from('JPEG-FAKE:'+gates[i].html),
+ pages:Math.ceil(JSON.parse(gates[i].html).document.rows.length/3)});
 const release=(i:number)=>gates[i].resolve(expected(i));
 async function check(name:string,run:()=>Promise<any>){try{const evidence=await run();results.push({name,status:'PASS',...evidence});}catch(error){results.push({name,status:'RED',error:(error as Error).message});process.exitCode=1;}console.log(JSON.stringify(results.at(-1)));}
 await check('same-content different-path shared render isolation',async()=>{

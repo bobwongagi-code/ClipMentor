@@ -13,6 +13,7 @@ import {runtimeProfile} from '../runtime-profile';
 import {readSourceVideoReceipt} from './source-video';
 import {loadCreatorStoryboardDocument,localStoryboardFrames,verifyV2StoryboardRows} from './creator-storyboard-document';
 import {creatorDocumentHtml,renderCreatorDocument} from './creator-storyboard-pdf';
+import {readBoundStoryboardSamples} from './storyboard-frame-samples';
 
 const hash=(value:string|Buffer)=>createHash('sha256').update(value).digest('hex');
 
@@ -88,7 +89,12 @@ export async function creatorStoryboard(doc:ProjectDoc,signal?:AbortSignal){
    const work=await mkdtemp(join(tmpdir(),'clipmentor-creator-storyboard-'));
    try{
     const images:string[][]=[];
-    for(const [index,row]of document.rows.entries()){
+    const samples=document.rows.flatMap(row=>row.source_samples??[]);
+    if(samples.length){
+     const frames=await readBoundStoryboardSamples(file,work,samples,deadline);
+     for(const row of document.rows)images.push(row.source_samples!.map(sample=>
+      'data:image/jpeg;base64,'+frames.get(sample.pts)!.toString('base64')));
+    }else for(const [index,row]of document.rows.entries()){
      const frames:string[]=[];
      for(const [j,frameNumber]of row.source_frames.entries()){
       deadline.throwIfAborted();
@@ -104,7 +110,7 @@ export async function creatorStoryboard(doc:ProjectDoc,signal?:AbortSignal){
     const result=await renderCreatorDocument(html,deadline);
     // Source identity is rechecked independently for each subscriber below.
     // PDF creation dates change when an identical document is rendered again.
-    return {...result,pages:Math.ceil(document.rows.length/3),inputDigest:key};
+    return {...result,inputDigest:key};
    }finally{await rm(work,{recursive:true,force:true});}
   })();
   running.set(key,job);

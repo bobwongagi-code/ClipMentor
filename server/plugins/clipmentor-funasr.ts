@@ -55,20 +55,27 @@ function parseRequest(v: unknown): SourceRequest {
 
 const collapseAsrSpacing = (value:string) => value.replace(/\s+/gu,' ').trim();
 function alignedAsrSentences(surface:unknown, tokens:SourceWord[]):SourceWord[] {
-  if(typeof surface!=='string'||collapseAsrSpacing(tokens.map(token=>token.text).join(''))!==collapseAsrSpacing(surface))
-    return [];
+  const raw=tokens.map(token=>token.text).join('');
+  if(typeof surface!=='string'||collapseAsrSpacing(raw)!==collapseAsrSpacing(surface))return [];
+  const boundaries=[...new Intl.Segmenter('ms',{granularity:'sentence'}).segment(raw)]
+    .slice(1).map(segment=>segment.index);
   const sentences:SourceWord[]=[];
-  let text='', first:SourceWord|undefined, last:SourceWord|undefined;
+  let text='', first:SourceWord|undefined, last:SourceWord|undefined, offset=0, boundary=0;
   const flush=()=>{
     if(first&&last)sentences.push({text:collapseAsrSpacing(text),start_seconds:first.start_seconds,end_seconds:last.end_seconds});
     text='';first=undefined;last=undefined;
   };
   for(const token of tokens){
+    const firstCharacter=offset+token.text.search(/\S/u);
+    if(firstCharacter>=offset&&boundaries[boundary]<=firstCharacter){
+      flush();
+      while(boundaries[boundary]<=firstCharacter)boundary++;
+    }
     text+=token.text;
+    offset+=token.text.length;
     if(!token.text.trim())continue;
     first??=token;
     last=token;
-    if(/[.!?。！？]+$/u.test(token.text))flush();
   }
   flush();
   return sentences;

@@ -12,10 +12,11 @@ import {productionOpeningComparison} from './production-opening-policy';
 import {assertPanelStoryboardReady} from './production-panel-delivery';
 import {assertConfirmedReviewGroups, panelBlueprintRequirementsDigest, productionReviewRequirements, productionTeachingBrief} from './production-review-requirements';
 import type {ProductionTask, StageWorker} from './production-types';
-import {generateV2Blueprint, type V2Revision} from './v2-blueprint-generator';
+import {generateV2Blueprint, type V2Generation, type V2Revision} from './v2-blueprint-generator';
 import {adaptV2Blueprint, bindV2CopyReceipt, checkedV2CopySubject, prepareV2Delivery, readV2Blueprint} from './v2-doc-adapter';
-import {prepareV2SourceDossier, v2UploadPath} from './v2-source-dossier';
+import {prepareV2SourceDossier, v2UploadPath, type V2SourceDossier} from './v2-source-dossier';
 import {planV2Storyboard} from './v2-storyboard';
+import {runV2StoryboardEffect} from './v2-storyboard-effect';
 import {boundVisualCriteria, plannedVisualCriteria, visualCriteriaPlanApproved} from './visual-done-criteria';
 import {matchesV2VisualPlan, prepareV2VisualPlanReview, type V2VisualPlanBinding} from './v2-visual-plan';
 
@@ -149,21 +150,28 @@ export const runV2BlueprintStage: StageWorker = async (task, stage) => {
       const revision = await v2RevisionForTask(task, doc);
       const needsStoryboard=!!scope&&scope.audience!=='new_contact'&&!revision?.preserveDelivery;
       candidate = {...doc, assets: doc.assets.map(asset => asset.id === source.id ? source : asset)};
-      const dossier = await prepareV2SourceDossier({source, metrics: opening?.results ?? null,
+      const prepare=()=>prepareV2SourceDossier({source,metrics:opening?.results??null,
         signal: stage.signal, previous: doc.clipMentorAnalysis?.source_transcription, needsStoryboard});
       const draftDoc = candidate;
-      const storyboardPlan=needsStoryboard?planV2Storyboard(dossier):undefined;
-      const plannedSections = async (draft:Pick<NonNullable<typeof generation>,'blueprint'|'storyboard'>) =>
-        (await prepareV2Delivery(draftDoc, task, source, dossier, draft, stage.signal)).sections;
-      generation = await stage.effect('model', 'blueprint-v2', () => generateV2Blueprint({
-        dossier, product: task.input.product, brief: task.input.brief, signal: stage.signal, revision, storyboardPlan,
-        visualReview: criteria && !revision?.preserveDelivery ? async draft => {
-          const plan = await prepareV2VisualPlanReview(await plannedSections(draft), criteria, stage.signal, scope?.ctaAssetHash);
-          return plan && {...plan,
-            accepts: async blueprint => matchesV2VisualPlan(await plannedSections({...draft,blueprint}), criteria, plan.planDigest)};
-        } : undefined,
-      }));
-      candidate = await adaptV2Blueprint({doc:draftDoc,task,source,dossier,result:generation,revision,signal:stage.signal});
+      const generate=(dossier:V2SourceDossier,frozenBlueprint?:V2Generation)=>{
+        const plannedSections=async(draft:Pick<V2Generation,'blueprint'|'storyboard'>)=>
+          (await prepareV2Delivery(draftDoc,task,source,dossier,draft,stage.signal)).sections;
+        return generateV2Blueprint({
+          dossier,product:task.input.product,brief:task.input.brief,signal:stage.signal,revision,frozenBlueprint,
+          storyboardPlan:needsStoryboard?planV2Storyboard(dossier):undefined,
+          visualReview:criteria&&!revision?.preserveDelivery?async draft=>{
+            const plan=await prepareV2VisualPlanReview(await plannedSections(draft),criteria,stage.signal,scope?.ctaAssetHash);
+            return plan&&{...plan,accepts:async blueprint=>matchesV2VisualPlan(
+              await plannedSections({...draft,blueprint}),criteria,plan.planDigest)};
+          }:undefined,
+        });
+      };
+      const receipt=needsStoryboard?await runV2StoryboardEffect(stage,digest,prepare,generate):await (async()=>{
+        const dossier=await prepare();
+        return {dossier,generation:await stage.effect('model','blueprint-v2',()=>generate(dossier))};
+      })();
+      generation=receipt.generation;
+      candidate=await adaptV2Blueprint({doc:draftDoc,task,source,dossier:receipt.dossier,result:generation,revision,signal:stage.signal});
     }
     assertConfirmedReviewGroups(task, candidate);
     if (scope && scope.audience !== 'existing_partner') {

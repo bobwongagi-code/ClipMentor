@@ -89,6 +89,12 @@ try {
     {text:'Hello',punctuation:'.',begin_time:0,end_time:100},
   ]}}},0);
   assert.equal(unaligned.sentences,undefined,'an unsupported replacement never enters the display transcript');
+  const decimal=parseFunAsrResponse({output:{sentence:{text:'Minum 1.5 liter. Ulang sekali.',words:[
+    {text:'Minum',begin_time:0,end_time:100},{text:' 1.',begin_time:100,end_time:200},
+    {text:'5',begin_time:200,end_time:300},{text:' liter',punctuation:'.',begin_time:300,end_time:400},
+    {text:' Ulang',begin_time:500,end_time:600},{text:' sekali',punctuation:'.',begin_time:600,end_time:700},
+  ]}}},0);
+  assert.deepEqual(decimal.sentences?.map(s=>s.text),['Minum 1.5 liter.','Ulang sekali.']);
   assert.deepEqual(planAsrChunks(601), [[0, 240], [238, 478], [476, 601]]);
   assert.deepEqual(planAsrChunks(240), [[0, 240]]);
   const first = args(); const result = await transcribeClipMentorSource(first, deps);

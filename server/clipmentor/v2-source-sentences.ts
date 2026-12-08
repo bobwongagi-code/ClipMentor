@@ -2,6 +2,36 @@ import type {SourceTranscription, SourceWord} from '../../shared/clipmentor-asr'
 
 export type V2Window = [number, number];
 export type V2Sentence = {id: string; window: V2Window; text: string};
+export const speechOverlaps = ([start,end]:V2Window,[left,right]:V2Window) => start<right&&end>left;
+
+export function verifiedStoryboardSpeech(asr:SourceTranscription) {
+  const candidates=storyboardSourceSentences(asr);
+  const unavailable=asr.conflicts.map(conflict=>conflict.range_seconds);
+  const sentences:V2Sentence[]=[];
+  const disputed=new Set<string>();
+  const repeated=new Set<string>();
+  for(const [index,sentence] of candidates.entries()){
+    if(unavailable.some(range=>speechOverlaps(sentence.window,range)))disputed.add(sentence.id);
+    for(const prior of candidates.slice(0,index)){
+      if(!speechOverlaps(sentence.window,prior.window))continue;
+      if(prior.text===sentence.text){
+        repeated.add(sentence.id);
+        if(disputed.has(sentence.id)||disputed.has(prior.id)){
+          disputed.add(sentence.id);
+          disputed.add(prior.id);
+        }
+      }else{
+        disputed.add(sentence.id);
+        disputed.add(prior.id);
+      }
+    }
+  }
+  for(const sentence of candidates){
+    if(disputed.has(sentence.id))unavailable.push(sentence.window);
+    else if(!repeated.has(sentence.id))sentences.push(sentence);
+  }
+  return {sentences,unavailable};
+}
 
 export function storyboardSourceSentences(asr:SourceTranscription):V2Sentence[] {
   if(!asr.chunks.length||asr.chunks.some(chunk=>!chunk.display_sentences?.length))

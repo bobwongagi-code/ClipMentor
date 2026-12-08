@@ -13,7 +13,7 @@ import {panelEndingEvidence, panelPartnerPicture, panelSalesEvidence, partnerSto
 import {currentTeachingGroup, teachingCaptionLines} from './production-teaching-edits';
 import type {ProductionTask} from './production-types';
 import {v2ClaimErrors, v2GroupErrors, type V2Bilingual, type V2Blueprint, type V2Generation, type V2Group, type V2Revision} from './v2-blueprint-generator';
-import {v2UploadPath, type V2SourceDossier} from './v2-source-dossier';
+import {v2UploadPath, type V2DossierFacts} from './v2-source-dossier';
 import type {V2Window} from './v2-source-sentences';
 import {bindV2VisualPlan, type V2VisualPlanBinding} from './v2-visual-plan';
 import {prepareV2StoryboardEnding} from './v2-storyboard';
@@ -38,7 +38,7 @@ type V2Unit = AnalysisUnit & {
   };
 };
 
-function quoteEvidence(group: V2Group, dossier: V2SourceDossier, source: Source, unitId: string): AnalysisEvidence[] {
+function quoteEvidence(group: V2Group, dossier: V2DossierFacts, source: Source, unitId: string): AnalysisEvidence[] {
   return group.sentence_ids.map((id, index) => {
     const sentence = dossier.sentences.find(sentence => sentence.id === id)!;
     return {evidence_id: unitId + '-' + id, kind: 'original_claim', status: 'source_asr_not_listening_verified',
@@ -47,7 +47,7 @@ function quoteEvidence(group: V2Group, dossier: V2SourceDossier, source: Source,
   });
 }
 
-function mapGroup(group: V2Group, index: number, dossier: V2SourceDossier, source: Source) {
+function mapGroup(group: V2Group, index: number, dossier: V2DossierFacts, source: Source) {
   const unitId = 'U' + String(index + 1).padStart(2, '0');
   const segmentId = unitId + '-source';
   const pointId = unitId + '-point';
@@ -107,7 +107,7 @@ async function imageBinding(doc: ProjectDoc, id: string, expected: string): Prom
   return {asset_id: id, src: image.src, sha256: expected};
 }
 
-async function buildV2Delivery(doc: ProjectDoc, task: ProductionTask, source: MediaAsset, dossier: V2SourceDossier, draft: V2Blueprint) {
+async function buildV2Delivery(doc: ProjectDoc, task: ProductionTask, source: MediaAsset, dossier: V2DossierFacts, draft: V2Blueprint) {
   const scope = task.input.panelDelivery;
   if (!scope) return {sections: [], evidence: []};
   const {voice} = task.input;
@@ -165,7 +165,7 @@ function replaceV2Row<T>(rows: T[], next: T, key: keyof T) {
   rows[index] = next;
 }
 
-function adaptPreviewGroups(doc: ProjectDoc, draft: V2Blueprint, revision: V2Revision, dossier: V2SourceDossier): ProjectDoc {
+function adaptPreviewGroups(doc: ProjectDoc, draft: V2Blueprint, revision: V2Revision, dossier: V2DossierFacts): ProjectDoc {
   const next = structuredClone(doc);
   const analysis = next.clipMentorAnalysis!;
   const breakdown = analysis.source_breakdown!;
@@ -200,7 +200,7 @@ function adaptPreviewGroups(doc: ProjectDoc, draft: V2Blueprint, revision: V2Rev
   return next;
 }
 
-function v2SourceAnalysis(doc: ProjectDoc, task: ProductionTask, source: MediaAsset, dossier: V2SourceDossier): ClipMentorAnalysis {
+function v2SourceAnalysis(doc: ProjectDoc, task: ProductionTask, source: MediaAsset, dossier: V2DossierFacts): ClipMentorAnalysis {
   const previous = doc.clipMentorAnalysis;
   const {source_hash, duration_seconds, fps} = dossier.transcription;
   return {
@@ -212,7 +212,7 @@ function v2SourceAnalysis(doc: ProjectDoc, task: ProductionTask, source: MediaAs
 }
 
 export async function prepareV2Delivery(
-  doc: ProjectDoc, task: ProductionTask, source: MediaAsset, dossier: V2SourceDossier,
+  doc: ProjectDoc, task: ProductionTask, source: MediaAsset, dossier: V2DossierFacts,
   result: Pick<V2Generation,'blueprint'|'storyboard'>,
   signal: AbortSignal = AbortSignal.timeout(60_000),
 ) {
@@ -227,7 +227,7 @@ export async function prepareV2Delivery(
 }
 
 export async function adaptV2Blueprint(input: {
-  doc: ProjectDoc; task: ProductionTask; source: MediaAsset; dossier: V2SourceDossier;
+  doc: ProjectDoc; task: ProductionTask; source: MediaAsset; dossier: V2DossierFacts;
   result: Pick<V2Generation,'blueprint'|'storyboard'>;
   revision?: V2Revision; signal?: AbortSignal;
 }): Promise<ProjectDoc> {

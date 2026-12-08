@@ -61,7 +61,11 @@ function fixture(tag:string){return {assets:[{id:'source',kind:'video',src:'/med
 const snap=(x:any)=>JSON.stringify(x);
 const settle=(p:Promise<any>)=>p.then(value=>({value,error:undefined}),error=>({value:undefined,error}));
 async function until(test:()=>boolean){for(let i=0;i<100;i++){if(test())return;await new Promise(resolve=>setImmediate(resolve));}throw Error('probe barrier not reached');}
-function expected(index:number){return {bytes:Buffer.from('%PDF-FAKE:'+gates[index].html),preview:Buffer.from('JPEG-FAKE:'+gates[index].html)};}
+function expected(index:number){
+ const {html}=gates[index];
+ return {bytes:Buffer.from('%PDF-FAKE:'+html),preview:Buffer.from('JPEG-FAKE:'+html),
+  pages:Math.ceil(JSON.parse(html).document.rows.length/3)};
+}
 function release(index:number){gates[index].resolve(expected(index));}
 const results:Array<{name:string;status:string;detail?:string}>=[];
 async function check(name:string,run:()=>Promise<void>){try{await run();results.push({name,status:'PASS'});console.log('PASS '+name);}catch(e){const detail=e instanceof Error?e.message:String(e);results.push({name,status:'RED',detail});console.log('RED '+name+': '+detail);}}

@@ -48,7 +48,8 @@ export function panelEndingEvidence(role:'new_contact'|'existing_partner',assetI
 }
 
 export function panelStoryboardTimes(doc:ProjectDoc,content=creatorDocumentFromSourceAsset(doc)){
- return content?content.rows.flatMap(r=>r.source_frames.map(f=>f/doc.clipMentorAnalysis!.source.fps)):[];
+ return content?content.rows.flatMap(r=>r.source_samples?.map(sample=>sample.seconds)
+  ??r.source_frames.map(f=>f/doc.clipMentorAnalysis!.source.fps)):[];
 }
 function storyboardSourceMatches(doc:ProjectDoc,asset:MediaAsset|undefined,times:number[]){
  const source=doc.clipMentorAnalysis?.source;

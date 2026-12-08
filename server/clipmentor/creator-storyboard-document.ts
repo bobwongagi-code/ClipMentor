@@ -4,20 +4,22 @@ import {join} from 'node:path';
 import type {AnalysisEvidence,ClipMentorAnalysis} from '../../src/clipmentor/analysis';
 import type {ProjectDoc} from '../../src/editor/types';
 import {runtimeProfile} from '../runtime-profile';
-import {storyboardSourceSentences,v2SourceSentences} from './v2-source-sentences';
+import {speechOverlaps,storyboardSourceSentences,v2SourceSentences,verifiedStoryboardSpeech} from './v2-source-sentences';
+import type {StoryboardFrameSample} from './storyboard-frame-samples';
 
 /** Content of the separate creator-facing document, never an editable timeline. */
 export interface CreatorStoryboardDocument {
  source_sha256:string;
  title?:string;
  rows:Array<{source_range_seconds:[number,number];source_frames:number[];shot_ms:string;information_ms:string;
-  visible_evidence_ids:string[];claim_evidence_ids:string[]}>;
+  visible_evidence_ids:string[];claim_evidence_ids:string[];source_samples?:StoryboardFrameSample[]}>;
 }
 export const creatorStoryboardFrameLimit=2;
 const hash=(value:unknown)=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 function orderedCreatorDocument({source_sha256,title,rows}:CreatorStoryboardDocument):CreatorStoryboardDocument{
- return {source_sha256,...(title===undefined?{}:{title}),rows:rows.map(({source_range_seconds,source_frames,shot_ms,information_ms,visible_evidence_ids,claim_evidence_ids})=>
-  ({source_range_seconds,source_frames,shot_ms,information_ms,visible_evidence_ids,claim_evidence_ids}))};
+ return {source_sha256,...(title===undefined?{}:{title}),rows:rows.map(({source_range_seconds,source_frames,shot_ms,information_ms,visible_evidence_ids,claim_evidence_ids,source_samples})=>
+  ({source_range_seconds,source_frames,shot_ms,information_ms,visible_evidence_ids,claim_evidence_ids,
+   ...(source_samples?{source_samples:source_samples.map(({pts,seconds,sha256})=>({pts,seconds,sha256}))}:{})}))};
 }
 export function storyboardEvidenceInRow(evidence:readonly number[],row:readonly number[]){
  const [start,end]=evidence;
@@ -64,8 +66,10 @@ export function creatorStoryboardTitle(product:string){
  return name&&name!=='当前商品'&&name!=='未命名商品'?name:'Produk Pilihan';
 }
 
-export function v2StoryboardSpeechText(sentences:readonly string[]){
- return sentences.length?'Petikan suara asal: “'+sentences.join(' ')+'”':'Tiada dialog dalam julat ini.';
+export function v2StoryboardSpeechText(sentences:readonly string[],uncertain=false){
+ const quote=sentences.length?'Petikan suara asal: “'+sentences.join(' ')+'”':'';
+ const notice='Sebahagian petikan suara asal tidak dapat disahkan.';
+ return uncertain?[quote,notice].filter(Boolean).join('\n'):quote||'Tiada dialog dalam julat ini.';
 }
 
 /** Existing frozen cover/PDF hashes still verify against their original text. */
@@ -83,7 +87,9 @@ export function verifyV2StoryboardRows(analysis:ClipMentorAnalysis,document:Crea
   ||asr.fps!==source.fps||asr.duration_seconds!==source.duration_seconds||!asr.words.length)
   throw Error('storyboard_document_v2_transcript_binding_changed');
  const fullSentences=document.title!==undefined;
- const sentences=fullSentences?storyboardSourceSentences(asr):v2SourceSentences(asr.words,asr.duration_seconds);
+ const signedSamples=!!document.rows[0].source_samples;
+ const speech=signedSamples?verifiedStoryboardSpeech(asr):undefined;
+ const sentences=speech?.sentences??(fullSentences?storyboardSourceSentences(asr):v2SourceSentences(asr.words,asr.duration_seconds));
  const evidence=new Map(analysis.evidence.map(entry=>[entry.evidence_id,entry]));
  for(const row of document.rows){
   if(fullSentences){
@@ -94,17 +100,21 @@ export function verifyV2StoryboardRows(analysis:ClipMentorAnalysis,document:Crea
     throw Error('storyboard_document_v2_sentence_binding_changed');
   }
   const frames=new Map<number,string>();
-  for(const id of row.visible_evidence_ids){
+  for(const [index,id] of row.visible_evidence_ids.entries()){
    const entry=evidence.get(id),frame=entry?.source_frame;
+   const sample=row.source_samples?.[index];
+   const seconds=sample?.seconds??(frame===undefined?undefined:frame/source.fps);
    if(!entry||frame===undefined||!row.source_frames.includes(frame)
     ||entry.status!=='structured_blueprint_observation'||entry.observation_method!=='source_frame_contact_sheet'
     ||entry.call_status!=='succeeded'||!entry.source_ids.includes(source.asset_id)
-    ||entry.time_seconds!==frame/source.fps
+    ||entry.time_seconds!==seconds
+    ||sample&&(frame!==row.source_frames[index]||id!=='V2-storyboard-frame-'+sample.pts+'-'+sample.sha256)
     ||!entry.source_range_seconds?.every(time=>time===entry.time_seconds))
     throw Error('storyboard_original_excerpt_changed:'+id);
-   frames.set(frame,entry.text);
+   frames.set(sample?.pts??frame,entry.text);
   }
-  if(row.source_frames.some(frame=>!frames.has(frame)))throw Error('storyboard_document_v2_frame_binding_changed');
+  const frameKeys=row.source_samples?.map(sample=>sample.pts)??row.source_frames;
+  if(frameKeys.some(frame=>!frames.has(frame)))throw Error('storyboard_document_v2_frame_binding_changed');
   const claims=row.claim_evidence_ids.map(id=>{
    const entry=evidence.get(id);
    const sentence=sentences.find(sentence=>sentence.text===entry?.text&&sentence.window[0]===entry.source_range_seconds?.[0]
@@ -113,8 +123,9 @@ export function verifyV2StoryboardRows(analysis:ClipMentorAnalysis,document:Crea
     ||!sentence)throw Error('storyboard_original_excerpt_changed:'+id);
    return sentence.text;
   });
-  const shot=[...new Set(row.source_frames.map(frame=>frames.get(frame)!))].join(' ');
-  const spoken=fullSentences?v2StoryboardSpeechText(claims):frozenV2StoryboardSpeechText(claims[0]);
+  const shot=[...new Set(frameKeys.map(frame=>frames.get(frame)!))].join(' ');
+  const uncertain=speech?.unavailable.some(range=>speechOverlaps(range,row.source_range_seconds));
+  const spoken=fullSentences?v2StoryboardSpeechText(claims,uncertain):frozenV2StoryboardSpeechText(claims[0]);
   if((!fullSentences&&claims.length>1)||row.shot_ms!==shot||row.information_ms!==spoken)
    throw Error('storyboard_document_v2_copy_changed');
  }
@@ -128,13 +139,24 @@ export function validateCreatorDocument(doc:ProjectDoc,value:unknown):CreatorSto
   ||v.title!==creatorStoryboardTitle(a.product.name)))
   throw Error('storyboard_document_title_binding_changed');
  let end=0;
+ const signedSamples=v.rows[0].source_samples!==undefined;
  for(const row of v.rows){
   const range=row.source_range_seconds;
   if(!Array.isArray(range)||range.length!==2||range.some(n=>!Number.isFinite(n))||Math.abs(range[0]-end)>.01
-   ||range[1]<=range[0]||range[1]>a.source.duration_seconds+.01||!Array.isArray(row.source_frames)||!row.source_frames.length||row.source_frames.length>creatorStoryboardFrameLimit||new Set(row.source_frames).size!==row.source_frames.length
-   ||row.source_frames.some(f=>!Number.isSafeInteger(f)||f<0||f/a.source.fps<range[0]||f/a.source.fps>=range[1]))
+   ||range[1]<=range[0]||range[1]>a.source.duration_seconds+.01||!Array.isArray(row.source_frames)||!row.source_frames.length||row.source_frames.length>creatorStoryboardFrameLimit
+   ||row.source_frames.some(f=>!Number.isSafeInteger(f)||f<0))
    throw Error('storyboard_document_range_or_frame_invalid');
-  for(const key of ['shot_ms','information_ms'] as const)if(typeof row[key]!=='string'||!row[key].trim()||row[key].length>1200)
+  if(signedSamples){
+   const samples=row.source_samples;
+   if(!v.title||!Array.isArray(samples)||samples.length!==row.source_frames.length
+    ||samples.some((s,i)=>!s||!Number.isSafeInteger(s.pts)||!Number.isFinite(s.seconds)||s.seconds<range[0]||s.seconds>=range[1]
+      ||typeof s.sha256!=='string'||!/^[a-f0-9]{64}$/u.test(s.sha256)||i>0&&samples[i-1].pts>=s.pts))
+    throw Error('storyboard_document_frame_samples_invalid');
+  }else if(row.source_samples!==undefined||new Set(row.source_frames).size!==row.source_frames.length
+   ||row.source_frames.some(f=>f/a.source.fps<range[0]||f/a.source.fps>=range[1]))
+   throw Error('storyboard_document_range_or_frame_invalid');
+  for(const key of ['shot_ms','information_ms'] as const)if(typeof row[key]!=='string'||!row[key].trim()
+   ||row[key].length>(signedSamples&&key==='information_ms'?5000:1200))
    throw Error('storyboard_document_copy_missing:'+key);
   for(const [key,kind]of [['visible_evidence_ids','visible_action'],['claim_evidence_ids','original_claim']] as const){
    if(!Array.isArray(row[key])||(kind==='visible_action'&&!row[key].length)||new Set(row[key]).size!==row[key].length)throw Error('storyboard_document_evidence_missing');

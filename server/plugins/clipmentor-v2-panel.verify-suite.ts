@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {createHash, randomUUID} from 'node:crypto';
 import {once} from 'node:events';
-import {mkdir, readFile, writeFile} from 'node:fs/promises';
+import {mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {join} from 'node:path';
 import sharp from 'sharp';
@@ -25,14 +25,18 @@ import {advanceProductionTask, createProductionTask} from '../clipmentor/product
 import {productionTaskStore} from '../clipmentor/production-task-store';
 import type {ProductionTask, StageWorker} from '../clipmentor/production-types';
 import {v2RevisionForTask} from '../clipmentor/stage-v2-blueprint';
-import {generateV2Blueprint, type V2Blueprint, type V2Group} from '../clipmentor/v2-blueprint-generator';
+import {generateV2Blueprint, type V2Blueprint, type V2Generation, type V2Group} from '../clipmentor/v2-blueprint-generator';
 import {adaptV2Blueprint, bindV2CopyReceipt} from '../clipmentor/v2-doc-adapter';
 import type {V2SourceDossier} from '../clipmentor/v2-source-dossier';
 import {v2SourceSentences} from '../clipmentor/v2-source-sentences';
 import {planV2Storyboard} from '../clipmentor/v2-storyboard';
+import {extractStoryboardSamples,storyboardSampleFile,storyboardSampleHash} from '../clipmentor/storyboard-frame-samples';
+import {runV2StoryboardEffect} from '../clipmentor/v2-storyboard-effect';
+import {verifyV2StoryboardBoundaries} from '../clipmentor/v2-storyboard-boundaries.verify-suite';
 import {setStoredEntry} from './project-store';
 
 export async function verifyV2PanelReview() {
+  await verifyV2StoryboardBoundaries();
   const projectId = 'v2-ordinary-review';
   const directory = uploadDir();
   await mkdir(directory, {recursive:true});
@@ -55,13 +59,23 @@ export async function verifyV2PanelReview() {
   const words = [{text:'Tengok warna ini.',start_seconds:.3,end_seconds:1.5},
     {text:'Saya tunjuk sekali lagi.',start_seconds:4.2,end_seconds:5.9}];
   const duration = 9.1;
+  const capture = await mkdtemp(join(directory,'v2-review-frames-'));
+  const frames = await (async()=>{
+    try {
+      const times=[0,1,4,5,8,9];
+      const captured=await extractStoryboardSamples(sourceFile,capture,
+        times.map(seconds=>'eq(n,'+seconds*30+')').join('+'),AbortSignal.timeout(10000));
+      return Promise.all(captured.map(async({pts,seconds},index)=>({id:'F0'+index,seconds,frame:seconds*30,
+        sample:{pts,seconds,sha256:storyboardSampleHash(await readFile(storyboardSampleFile(capture,index)))}})));
+    }finally{await rm(capture,{recursive:true,force:true});}
+  })();
   const dossier:V2SourceDossier = {transcription:{schema_version:1,operation_id:randomUUID(),provider:'fun-asr',
     model:FUNASR_MODEL,requested_language:'auto',detected_language:'ms',source_hash:source.sourceContentHash,
     duration_seconds:duration,fps:30,audio:ASR_AUDIO,status:'completed',requests_attempted:1,
     chunks:[{chunk_id:'chunk-1',offset_seconds:0,end_seconds:duration,status:'completed',audio_bytes:100,
       audio_sha256:'a'.repeat(64),words,display_sentences:words,detected_language:'ms'}],words,conflicts:[],issues:[]},
   sentences:v2SourceSentences(words,duration),
-  frames:[0,1,4,5,8,9].map((seconds,index)=>({id:'F0'+index,seconds,frame:seconds*30})),sheets:[],metrics:null};
+  frames,sheets:[],metrics:null};
   const firstGroup:V2Group = {stage:'hook',replay_window:[0,2],sentence_ids:['S01'],quote_zh:'看这个颜色。',
     frame_id:'F01',visible_action:'红色布面充满画面。',design_why_zh:'先让观众看清颜色。',claim_boundary:'只讲这张画面。',
     narration_ms:'Dia tunjuk warna itu dulu supaya penonton nampak warnanya.',narration_zh:'她先让观众看清颜色。'};
@@ -72,6 +86,48 @@ export async function verifyV2PanelReview() {
     endings:{existing_partner:{ms:'Kongsi versi sendiri dengan kami.',zh:'和我们分享你自己拍的版本。'},
       new_contact:{ms:'Mesej kami untuk bincang kerjasama.',zh:'欢迎联系我们聊聊合作。'}},
   };
+  const storyboardPlan=planV2Storyboard(dossier);
+  const storyboard_shots=storyboardPlan.map(({id,frames})=>({id,frame_ids:frames.map(frame=>frame.id),
+    shot_ms:'Warna merah memenuhi bingkai.'}));
+  const storyboard_checks=storyboard_shots.map(({id})=>({id,verdict:'visible'}));
+  const validReview={verdict:'retain',note:'fixture',blueprint,storyboard_checks};
+  const baseGeneration={storyboardPlan,dossier,signal:AbortSignal.timeout(10000),
+    product:{name:'Fixture',category:'fixture'},brief:'fixture'};
+  await assert.rejects(generateV2Blueprint({...baseGeneration,request:async()=>({blueprint,storyboard_shots:[
+    {...storyboard_shots[0],shot_ms:'Produk ini menghilangkan bau selama 24 jam.'},...storyboard_shots.slice(1),
+  ]})}),/blueprint_storyboard_shot_invalid:R1/);
+  await assert.rejects(generateV2Blueprint({...baseGeneration,request:async(_instruction,input)=>{
+    if(!('storyboard_shots' in (input as object)))return {blueprint,storyboard_shots};
+    assert.deepEqual((input as {storyboard_shots:unknown}).storyboard_shots,storyboard_shots);
+    return {...validReview,storyboard_checks:[{id:'R1',verdict:'unsupported'},...storyboard_checks.slice(1)]};
+  }}),/blueprint_storyboard_review_unverified:R1/);
+  const savedResult=await generateV2Blueprint({...baseGeneration,request:async(_instruction,input)=>
+    'storyboard_shots' in (input as object)?validReview:{blueprint,storyboard_shots}});
+  const journal=new Map<string,unknown>();
+  const stage={
+    hasEffect:(_kind:unknown,key:string)=>journal.has(key),
+    async effect<T>(_kind:unknown,key:string,work:(id:string)=>Promise<T>):Promise<T>{
+      if(!journal.has(key))journal.set(key,structuredClone(await work(key)));
+      return structuredClone(journal.get(key)) as T;
+    },
+  };
+  await runV2StoryboardEffect(stage,source.sourceContentHash,async()=>dossier,async()=>savedResult);
+  const noReplay=async()=>{throw Error('unexpected replay after completed effect');};
+  const resumed=await runV2StoryboardEffect(stage,source.sourceContentHash,noReplay,noReplay);
+  assert.deepEqual(resumed.dossier.transcription,dossier.transcription);
+  assert.equal('sheets' in resumed.dossier,false);
+  const previous:V2Generation={blueprint,review:savedResult.review,generationRetries:0};
+  journal.set('blueprint-v2',previous);
+  const recovered=await runV2StoryboardEffect(stage,source.sourceContentHash,async()=>dossier,async(_,frozen)=>{
+    assert.deepEqual(frozen,previous);
+    return generateV2Blueprint({...baseGeneration,frozenBlueprint:frozen,request:async(_instruction,input)=>{
+      if('storyboard_shots' in (input as object))return validReview;
+      assert.equal('source' in (input as object),false,'saved copy is not submitted for regeneration');
+      return {storyboard_shots};
+    }});
+  });
+  assert.deepEqual(recovered.generation.blueprint,blueprint);
+  assert.deepEqual(await runV2StoryboardEffect(stage,source.sourceContentHash,noReplay,noReplay),recovered);
   let origin = '', pending: ProductionTask[] = [], requests = 0;
   const panel = createProductionPanel(task=>pending.push(task),()=>false);
   const server = createServer((req,res)=>{
@@ -104,7 +160,11 @@ export async function verifyV2PanelReview() {
         storyboardPlan:planV2Storyboard(dossier),
         signal:stageSignal,request:async(_instruction,input)=>{
           requests++;
-          if('首稿代码校验问题' in (input as object))return {verdict:'retain',note:'fixture',blueprint:draft};
+          if('storyboard_shots' in (input as object)){
+            const {storyboard_shots}=input as {storyboard_shots:Array<{id:string}>};
+            return {verdict:'retain',note:'fixture',blueprint:draft,
+              storyboard_checks:storyboard_shots.map(({id})=>({id,verdict:'visible'}))};
+          }
           const {storyboard_frames}=input as {storyboard_frames:Array<{id:string;frame_ids:string[]}>};
           return {blueprint:draft,storyboard_shots:storyboard_frames.map(row=>({...row,shot_ms:'Warna merah memenuhi bingkai.'}))};
         }});
@@ -139,7 +199,7 @@ export async function verifyV2PanelReview() {
     await productionTaskStore.save(task);
     await advanceProductionTask(task,worker);
     const initial = await state();
-    assert.equal(initial.status,'awaiting_blueprint');
+    assert.equal(initial.status,'awaiting_blueprint',(await productionTaskStore.load(projectId,task.taskId)).error);
     assert.equal(initial.canConfirmBlueprint,true);
     assert.equal(initial.canSubmitBlueprintOpinions,true);
     assert.notEqual(initial.finalBlueprintReview,true);
