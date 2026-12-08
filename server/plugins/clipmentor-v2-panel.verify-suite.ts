@@ -82,7 +82,8 @@ export async function verifyV2PanelReview() {
   const blueprint:V2Blueprint = {
     opening:{hook:{ms:'Nampak macam mana dia tunjuk warna ini?',zh:'看她怎么把这个颜色亮出来。'}},
     groups:[firstGroup,{...firstGroup,stage:'core_proof',replay_window:[4,6],sentence_ids:['S02'],frame_id:'F03',
-      quote_zh:'我再示范一次。',narration_ms:'Dia ulang tunjuk warna itu supaya penonton dapat tengok sendiri.'}],
+      quote_zh:'我再示范一次。',design_why_zh:'再示范一次，让观众自己确认颜色。',
+      narration_ms:'Dia ulang tunjuk warna itu supaya penonton dapat tengok sendiri.',narration_zh:'她又展示了一次这个颜色。'}],
     endings:{existing_partner:{ms:'Kongsi versi sendiri dengan kami.',zh:'和我们分享你自己拍的版本。'},
       new_contact:{ms:'Mesej kami untuk bincang kerjasama.',zh:'欢迎联系我们聊聊合作。'}},
   };
@@ -211,6 +212,14 @@ export async function verifyV2PanelReview() {
     assert.notEqual(initial.finalBlueprintReview,true);
     assert.equal((await state()).sequence,initial.sequence);
     const html = await openBoard(initial);
+    for (const [index, group] of blueprint.groups.entries()) {
+      const section = html.split(`data-card="group-${index+1}"`)[1].split('</section>')[0];
+      const heading = section.match(/教什么<\/span>(.*?)<\/h2>/u)?.[1];
+      assert.equal(heading,group.design_why_zh);
+      assert.notEqual(heading,group.narration_zh);
+      assert.ok(section.includes(group.narration_zh));
+      assert.ok(!section.includes('原定教学目标'));
+    }
     const saved = (await loadOfflineStoredProject(projectId))!.doc;
     assert.deepEqual(deliverySectionsFromDoc(saved).map(section=>section.section_id),
       ['performance_opening','existing_partner','new_contact']);
