@@ -103,11 +103,11 @@ export class V2TransportError extends Error {
   }
 }
 type Request = (instruction: string, input: unknown, schema: unknown, visualFrames?: Buffer[]) => Promise<unknown>;
-const endpoint = 'https://rootifyaiapi.rootifyglobal.com/v1beta/models/gemini-3.8-flash:generateContent';
 
-function requestStructured(sheets: Buffer[], signal: AbortSignal): Request {
+function requestStructured(sheets: Buffer[], signal: AbortSignal, model: 'gemini-3.8-flash' | 'gemini-3.8-flash-high'): Request {
   const key = getKey('ROOTIFY_GATEWAY_API_KEY');
   if (!key) throw Error('blueprint_model_credential_required');
+  const endpoint = `https://rootifyaiapi.rootifyglobal.com/v1beta/models/${model}:generateContent`;
   const images = sheets.map(sheet => ({inlineData: {mimeType: 'image/jpeg', data: sheet.toString('base64')}}));
   return async (instruction, input, schema, visualFrames = []) => {
     const deadline = AbortSignal.timeout(120000);
@@ -259,7 +259,8 @@ export async function generateV2Blueprint(input: {
   visualReview?: (candidate: Pick<V2Generation,'blueprint'|'storyboard'>) => Promise<V2VisualReview | undefined>;
 }): Promise<V2Generation> {
   const {dossier, product, brief, revision, signal, storyboardPlan, frozenBlueprint} = input;
-  const request = input.request ?? requestStructured(dossier.sheets, signal);
+  const model = storyboardPlan ? 'gemini-3.8-flash-high' : 'gemini-3.8-flash';
+  const request = input.request ?? requestStructured(dossier.sheets, signal, model);
   const source = {product, brief, sentences:dossier.sentences,frames:dossier.frames.map(({id,seconds,frame})=>({id,seconds,frame})),
     duration: dossier.transcription.duration_seconds, metrics: dossier.metrics satisfies V2Metrics | null};
   const storyboardFrames=storyboardPlan?.map(({id,frames})=>({id,frame_ids:frames.map(frame=>frame.id)}));

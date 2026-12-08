@@ -23,6 +23,7 @@ import {assertLocalFeedbackPreservation, bindProductionFeedback, feedbackProject
 import {checkV2ProjectRevision, isSavedV2StageResult, v2CopyAttempt, v2RevisionForTask} from './stage-v2-blueprint';
 import {visualCriteriaPlanApproved} from './visual-done-criteria';
 import {prepareV2VisualPlanReview} from './v2-visual-plan';
+import {getKey, seedKeystore} from '../keystore';
 
 function buildFakeSourceTranscript(): V2SourceDossier {
   const words = [{text:'Tengok sini.',start_seconds:.4,end_seconds:1.4},
@@ -50,6 +51,39 @@ const draft: V2Blueprint = {
 };
 const bad = structuredClone(draft);
 bad.groups[1].narration_ms = 'Dia terus buktikan semua penggunaan akan menjamin hasil yang sama.';
+const originalFetch = globalThis.fetch;
+const originalGatewayKey = getKey('ROOTIFY_GATEWAY_API_KEY');
+const requestedModels: string[] = [];
+const storyboardShots = [{id:'R1', frame_ids:['F001'], shot_ms:'Dia mengangkat gelas.'}];
+const storyboardPlan = [{id:'R1', range:[0, dossier.transcription.duration_seconds] as [number, number],
+  frames:[{...dossier.frames[0], sample:{pts:30, seconds:1, sha256:'a'.repeat(64)}}], sentences:[], uncertain:false}];
+const retained = {verdict:'retain', note:'Retained.', blueprint:draft};
+const modelResponses = [
+  {blueprint:draft, storyboard_shots:storyboardShots},
+  {...retained, storyboard_checks:[{id:'R1', verdict:'visible'}]},
+  draft,
+  retained,
+];
+try {
+  seedKeystore({ROOTIFY_GATEWAY_API_KEY:'storyboard-routing-test'});
+  globalThis.fetch = async url => {
+    const model = /\/models\/([^:]+):generateContent$/u.exec(String(url))?.[1];
+    assert.ok(model);
+    requestedModels.push(model);
+    const output = modelResponses.shift();
+    assert.ok(output);
+    return Response.json({candidates:[{finishReason:'STOP', content:{parts:[{text:JSON.stringify(output)}]}}]});
+  };
+  const input = {dossier, product:{name:'Test', category:'fixture'}, brief:'测试', signal:AbortSignal.timeout(5000)};
+  assert.deepEqual((await generateV2Blueprint({...input, storyboardPlan})).storyboard?.shots, storyboardShots);
+  await generateV2Blueprint(input);
+  assert.deepEqual(requestedModels, [
+    'gemini-3.8-flash-high', 'gemini-3.8-flash-high', 'gemini-3.8-flash', 'gemini-3.8-flash',
+  ]);
+} finally {
+  globalThis.fetch = originalFetch;
+  if (originalGatewayKey) seedKeystore({ROOTIFY_GATEWAY_API_KEY:originalGatewayKey});
+}
 const audit: unknown[] = [];
 let call = 0;
 const result = await generateV2Blueprint({dossier, product:{name:'Test',category:'fixture'}, brief:'测试',
