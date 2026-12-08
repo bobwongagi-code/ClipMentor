@@ -29,6 +29,7 @@ import {generateV2Blueprint, type V2Blueprint, type V2Group} from '../clipmentor
 import {adaptV2Blueprint, bindV2CopyReceipt} from '../clipmentor/v2-doc-adapter';
 import type {V2SourceDossier} from '../clipmentor/v2-source-dossier';
 import {v2SourceSentences} from '../clipmentor/v2-source-sentences';
+import {planV2Storyboard} from '../clipmentor/v2-storyboard';
 import {setStoredEntry} from './project-store';
 
 export async function verifyV2PanelReview() {
@@ -58,7 +59,7 @@ export async function verifyV2PanelReview() {
     model:FUNASR_MODEL,requested_language:'auto',detected_language:'ms',source_hash:source.sourceContentHash,
     duration_seconds:duration,fps:30,audio:ASR_AUDIO,status:'completed',requests_attempted:1,
     chunks:[{chunk_id:'chunk-1',offset_seconds:0,end_seconds:duration,status:'completed',audio_bytes:100,
-      audio_sha256:'a'.repeat(64),words,detected_language:'ms'}],words,conflicts:[],issues:[]},
+      audio_sha256:'a'.repeat(64),words,display_sentences:words,detected_language:'ms'}],words,conflicts:[],issues:[]},
   sentences:v2SourceSentences(words,duration),
   frames:[0,1,4,5,8,9].map((seconds,index)=>({id:'F0'+index,seconds,frame:seconds*30})),sheets:[],metrics:null};
   const firstGroup:V2Group = {stage:'hook',replay_window:[0,2],sentence_ids:['S01'],quote_zh:'看这个颜色。',
@@ -100,9 +101,12 @@ export async function verifyV2PanelReview() {
       const draft = structuredClone(blueprint);
       if(revision)draft.groups[1].narration_zh='她又把颜色亮给大家看。';
       const result = await generateV2Blueprint({dossier,revision,product:current.input.product,brief:current.input.brief,
+        storyboardPlan:planV2Storyboard(dossier),
         signal:stageSignal,request:async(_instruction,input)=>{
           requests++;
-          return '首稿代码校验问题' in (input as object)?{verdict:'retain',note:'fixture',blueprint:draft}:draft;
+          if('首稿代码校验问题' in (input as object))return {verdict:'retain',note:'fixture',blueprint:draft};
+          const {storyboard_frames}=input as {storyboard_frames:Array<{id:string;frame_ids:string[]}>};
+          return {blueprint:draft,storyboard_shots:storyboard_frames.map(row=>({...row,shot_ms:'Warna merah memenuhi bingkai.'}))};
         }});
       candidate = await adaptV2Blueprint({doc:candidate,task:current,source,dossier,result,revision,signal:stageSignal});
       review = result.review.status;
@@ -158,7 +162,20 @@ export async function verifyV2PanelReview() {
     assert.deepEqual(slots.map(slot=>slot.assetId),[partner.picture.layout.attachment.asset_id]);
     const [pdf] = await productionDeliverables(saved,undefined,0,scope);
     assert.equal(pdf.mimeType,'application/pdf');
-    await assertCreatorDocumentPdf(pdf.bytes,['Masa','Shot / aksi','Tengok warna ini.'],1);
+    await assertCreatorDocumentPdf(pdf.bytes,
+      ['Masa','Shot / aksi','Fixture','Warna merah memenuhi bingkai.',
+        'Petikan suara asal: “Tengok warna ini. Saya tunjuk sekali lagi.”','Tiada dialog dalam julat ini.'],1);
+    assert.deepEqual(context.rows.flatMap(row=>row.claim_evidence_ids),['V2-storyboard-C1','V2-storyboard-C2']);
+    const {getDocument}=await import('pdfjs-dist/legacy/build/pdf.mjs');
+    const pdfReader=getDocument({data:new Uint8Array(pdf.bytes),verbosity:0});
+    try {
+      const page=await (await pdfReader.promise).getPage(1);
+      const {items}=await page.getTextContent();
+      const text=items.map(item=>'str'in item?item.str:'').join(' ');
+      assert.doesNotMatch(text,/当前商品|Fun-ASR|Bingkai rakaman asal/u);
+    } finally {
+      await pdfReader.destroy();
+    }
     const mismatched = structuredClone(saved);
     mismatched.clipMentorAnalysis!.source_transcription!.source_hash='1'.repeat(64);
     await assert.rejects(verifyCreatorStoryboardEvidence(mismatched),/v2_transcript_binding_changed/);

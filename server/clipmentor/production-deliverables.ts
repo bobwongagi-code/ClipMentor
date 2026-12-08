@@ -42,9 +42,9 @@ export async function productionAttachmentSlots(doc:ProjectDoc,io={resolve:resol
   if(!sourceInfo?.isFile()||!sourceInfo.size)throw Error('required_delivery_source_unavailable:'+section.section_id);
   if(required&&await sha256File(sourceFile!)!==source.sourceContentHash)
    throw Error('required_delivery_source_changed:'+section.section_id);
-  await loadCreatorStoryboardDocument(doc);
+  const document=await loadCreatorStoryboardDocument(doc);
   outputs.push({sectionId:section.section_id,assetId:asset.id,
-   fileName:deliveryFileName(doc.clipMentorAnalysis!.product.name,undefined,'storyboard',at)});
+   fileName:deliveryFileName(document.title??doc.clipMentorAnalysis!.product.name,undefined,'storyboard',at)});
  }
  return outputs;
 }

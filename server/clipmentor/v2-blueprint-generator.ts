@@ -1,6 +1,7 @@
 import {getKey} from '../keystore';
 import type {V2Metrics, V2SourceDossier} from './v2-source-dossier';
 import type {V2Window} from './v2-source-sentences';
+import type {V2Storyboard, V2StoryboardPlan, V2StoryboardShot} from './v2-storyboard';
 
 const stages = ['hook', 'pain_or_hook', 'core_proof', 'reassurance', 'advanced_cta'] as const;
 export type V2Stage = typeof stages[number];
@@ -47,6 +48,7 @@ export type V2VisualReview = {
 };
 export interface V2Generation {
   blueprint: V2Blueprint;
+  storyboard?: V2Storyboard;
   review: {status: 'retained' | 'revised' | 'unavailable'; note: string};
   generationRetries: number;
   visualReview?: {planDigest: string; checks: V2VisualCheck[]};
@@ -61,6 +63,9 @@ const endingVoice = '两段片尾分别进入两支独立成片，定向发给�
   + '禁止用“如果你已经和我们合作过”或“如果你还没合作过”筛选受众，马来语同样禁用 Kalau/Jika anda sudah pernah bekerjasama 或 Kalau belum bekerjasama 等开场。'
   + 'existing_partner 直接对已合作达人说，承接前面讲的拍法，请对方参考商品图和原片分镜开拍或沿用节奏。'
   + 'new_contact 直接发出合作邀约，请对方看画面中的招募海报了解合作方式并联系，不编造海报之外的政策或数字。';
+const storyboardVoice = '蓝图放进 blueprint，保持上面的原有要求。另为 storyboard_frames 每行返回一条 storyboard_shots，原样保留 id 与 frame_ids。'
+  + 'shot_ms 只看该行标出编号的图，用一到两句简短自然马来语说图里看得见的动作、物品、景别或位置。'
+  + '无需报时间。不得依据台词猜测动作、使用经历、看不出的身份、物品状态或功效。两张图相同可用一句。';
 const drafting = '写给马来西亚带货创作者。素材是证据。按源片顺序选 2–5 组，首组 hook 或 pain_or_hook。'
   + '突出滑停、买家顾虑、怎么引出商品、核心演示以及真实体感，完整保留使用闭环。可以自然合组。'
   + '最多一组 advanced_cta 且必须收尾，购买邀约之外还需核心卖点或痛点回扣、从众理由或组合价值。'
@@ -247,23 +252,43 @@ function validate(raw: unknown, dossier: V2SourceDossier, revision?: V2Revision)
 export async function generateV2Blueprint(input: {
   dossier: V2SourceDossier; product: {name: string; category: string}; brief: string; signal: AbortSignal;
   revision?: V2Revision; request?: Request;
-  visualReview?: (blueprint: V2Blueprint) => Promise<V2VisualReview | undefined>;
+  storyboardPlan?: V2StoryboardPlan;
+  visualReview?: (candidate: Pick<V2Generation,'blueprint'|'storyboard'>) => Promise<V2VisualReview | undefined>;
 }): Promise<V2Generation> {
-  const {dossier, product, brief, revision, signal} = input;
+  const {dossier, product, brief, revision, signal, storyboardPlan} = input;
   const request = input.request ?? requestStructured(dossier.sheets, signal);
   const source = {product, brief, sentences: dossier.sentences, frames: dossier.frames,
     duration: dossier.transcription.duration_seconds, metrics: dossier.metrics satisfies V2Metrics | null};
-  const mainInput = {source, examples, revision};
+  const storyboardFrames=storyboardPlan?.map(({id,frames})=>({id,frame_ids:frames.map(frame=>frame.id)}));
+  const mainInput = {source, examples, revision, ...(storyboardFrames?{storyboard_frames:storyboardFrames}:{})};
+  const mainSchema = storyboardPlan?object({blueprint:blueprintSchema,storyboard_shots:list(
+    object({id:text,frame_ids:list(text,1,2),shot_ms:text}),storyboardPlan.length,storyboardPlan.length)}):blueprintSchema;
+  const instruction=storyboardPlan?drafting+storyboardVoice:drafting;
   let generationRetries = 0;
   let raw: unknown;
-  try {raw = await request(drafting, mainInput, blueprintSchema);}
+  try {raw = await request(instruction, mainInput, mainSchema);}
   catch (error) {
     if (!(error instanceof V2TransportError)) throw error;
     generationRetries = 1;
-    raw = await request(drafting, mainInput, blueprintSchema);
+    raw = await request(instruction, mainInput, mainSchema);
+  }
+  let storyboard:V2Storyboard|undefined;
+  if(storyboardPlan){
+    assertShape(raw,mainSchema as Schema);
+    const authored=raw as {blueprint:V2Blueprint;storyboard_shots:V2StoryboardShot[]};
+    const shots=storyboardPlan.map(({id,frames})=>{
+      const matches=authored.storyboard_shots.filter(shot=>shot.id===id);
+      const shot=matches[0];
+      if(matches.length!==1||shot.frame_ids.join(',')!==frames.map(frame=>frame.id).join(',')
+        ||shot.shot_ms.length>200||/bingkai rakaman asal pada/iu.test(shot.shot_ms)
+        ||v2ClaimErrors({ms:shot.shot_ms,zh:''}).length)throw new V2PayloadError('blueprint_storyboard_shot_invalid:'+id);
+      return {...shot,shot_ms:shot.shot_ms.trim()};
+    });
+    storyboard={rows:storyboardPlan,shots};
+    raw=authored.blueprint;
   }
   const initial = validate(raw, dossier, revision);
-  const visual = await input.visualReview?.(initial.blueprint);
+  const visual = await input.visualReview?.({blueprint:initial.blueprint,storyboard});
   const checkSchema = object({
     id: text, picture_stage: text, answer: {type: 'STRING', enum: ['yes', 'no', 'unknown']}, observation: text,
   });
@@ -293,5 +318,5 @@ export async function generateV2Blueprint(input: {
     review = {status: 'unavailable', note: error instanceof Error ? error.message : String(error)};
   }
   if (final.errors.length) throw new V2PayloadError('blueprint_v2_validation:' + final.errors.join('，'));
-  return {blueprint: final.blueprint, review, generationRetries, ...(visualReview ? {visualReview} : {})};
+  return {blueprint:final.blueprint,review,generationRetries,...(storyboard?{storyboard}:{}),...(visualReview?{visualReview}:{})};
 }

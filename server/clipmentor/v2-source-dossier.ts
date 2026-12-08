@@ -64,6 +64,7 @@ async function frameSheets(path: string, scratch: string, fps: number, signal: A
 
 export async function prepareV2SourceDossier(input: {
   source: MediaAsset; metrics: V2Metrics | null; signal: AbortSignal; previous?: SourceTranscription;
+  needsStoryboard?:boolean;
 }): Promise<V2SourceDossier> {
   const {source, metrics, signal, previous} = input;
   const path = v2UploadPath(source);
@@ -75,7 +76,8 @@ export async function prepareV2SourceDossier(input: {
     const probe = await deps.probe(path);
     if (!(probe.duration > 0 && probe.fps > 0)) throw Error('blueprint_source_clock_invalid');
     const jobs = await Promise.allSettled([
-      previous?.status === 'completed' && previous.source_hash === hash ? previous :
+      previous?.status === 'completed' && previous.source_hash === hash
+        && (!input.needsStoryboard||previous.chunks.length>0&&previous.chunks.every(chunk=>chunk.display_sentences?.length)) ? previous :
         transcribeClipMentorSource({src: source.src, expectedSourceHash: hash, sourceSize: probe.bytes,
           language: 'auto', operationId: randomUUID(), maxRequests: 12},
         {...deps, directory: join(scratch, 'asr')}, signal),

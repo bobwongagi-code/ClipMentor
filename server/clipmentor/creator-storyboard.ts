@@ -36,7 +36,7 @@ export async function verifyCreatorStoryboardEvidence(doc:ProjectDoc,signal?:Abo
  if(!file||asset?.sourceContentHash!==model.source.sourceContentHash||await sha256File(file)!==model.source.sourceContentHash)
   throw Error('storyboard_original_source_changed');
  signal?.throwIfAborted();
- return {model,document,file};
+ return {model:{...model,title:document.title??model.title},document,file};
 }
 
 async function verifyObservedStoryboardRows(

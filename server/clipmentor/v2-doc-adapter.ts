@@ -212,26 +212,29 @@ function v2SourceAnalysis(doc: ProjectDoc, task: ProductionTask, source: MediaAs
 }
 
 export async function prepareV2Delivery(
-  doc: ProjectDoc, task: ProductionTask, source: MediaAsset, dossier: V2SourceDossier, draft: V2Blueprint,
+  doc: ProjectDoc, task: ProductionTask, source: MediaAsset, dossier: V2SourceDossier,
+  result: Pick<V2Generation,'blueprint'|'storyboard'>,
   signal: AbortSignal = AbortSignal.timeout(60_000),
 ) {
   const scope = task.input.panelDelivery;
   const base = {...doc, clipMentorAnalysis: v2SourceAnalysis(doc, task, source, dossier)};
-  const prepared = scope && partnerStoryboardRequired(base, scope)
-    ? await prepareV2StoryboardEnding(base, scope, dossier, signal) : base;
-  const {sections, evidence} = await buildV2Delivery(prepared, task, source, dossier, draft);
+  const needsStoryboard=scope&&partnerStoryboardRequired(base,scope);
+  if(needsStoryboard&&!result.storyboard)throw Error('storyboard_document_v2_shots_missing');
+  const prepared=scope&&result.storyboard?await prepareV2StoryboardEnding(base,scope,result.storyboard,signal):base;
+  const {sections, evidence} = await buildV2Delivery(prepared, task, source, dossier, result.blueprint);
   prepared.clipMentorAnalysis.evidence.push(...evidence);
   return {doc: prepared, sections};
 }
 
 export async function adaptV2Blueprint(input: {
-  doc: ProjectDoc; task: ProductionTask; source: MediaAsset; dossier: V2SourceDossier; result: Pick<V2Generation,'blueprint'>;
+  doc: ProjectDoc; task: ProductionTask; source: MediaAsset; dossier: V2SourceDossier;
+  result: Pick<V2Generation,'blueprint'|'storyboard'>;
   revision?: V2Revision; signal?: AbortSignal;
 }): Promise<ProjectDoc> {
   const {doc, task, source, dossier, result} = input;
   if (input.revision?.preserveDelivery) return adaptPreviewGroups(doc, result.blueprint, input.revision, dossier);
   const previous = doc.clipMentorAnalysis;
-  const {doc: prepared, sections} = await prepareV2Delivery(doc, task, source, dossier, result.blueprint, input.signal);
+  const {doc: prepared, sections} = await prepareV2Delivery(doc, task, source, dossier, result, input.signal);
   const analysis = prepared.clipMentorAnalysis;
   const groups = result.blueprint.groups.map((group, index) => {
     const entry = mapGroup(group, index, dossier, analysis.source);

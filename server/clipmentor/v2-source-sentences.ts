@@ -1,7 +1,29 @@
-import type {SourceWord} from '../../shared/clipmentor-asr';
+import type {SourceTranscription, SourceWord} from '../../shared/clipmentor-asr';
 
 export type V2Window = [number, number];
 export type V2Sentence = {id: string; window: V2Window; text: string};
+
+export function storyboardSourceSentences(asr:SourceTranscription):V2Sentence[] {
+  if(!asr.chunks.length||asr.chunks.some(chunk=>!chunk.display_sentences?.length))
+    throw Error('storyboard_document_v2_surface_transcript_missing');
+  const sentences=asr.chunks.flatMap((chunk,index)=>{
+    const prior=asr.chunks[index-1], next=asr.chunks[index+1];
+    const start=prior?(chunk.offset_seconds+prior.end_seconds)/2:0;
+    const end=next?(next.offset_seconds+chunk.end_seconds)/2:asr.duration_seconds;
+    return chunk.display_sentences!.filter(sentence=>{
+      const middle=(sentence.start_seconds+sentence.end_seconds)/2;
+      return middle>=start&&middle<end;
+    });
+  });
+  const spelling:Record<string,string>={dischase:'discharge',lembab:'lembap'};
+  return sentences.map(({text,start_seconds,end_seconds},index)=>({
+    id:'C'+(index+1),window:[start_seconds,end_seconds],
+    text:text.replace(/\b(?:dischase|lembab)\b/giu,word=>{
+      const normalized=spelling[word.toLowerCase()];
+      return /^[A-Z]/u.test(word)?normalized[0].toUpperCase()+normalized.slice(1):normalized;
+    }),
+  }));
+}
 
 export function v2SourceSentences(words: SourceWord[], duration: number): V2Sentence[] {
   const result: V2Sentence[] = [];
