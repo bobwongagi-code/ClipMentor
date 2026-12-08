@@ -10,10 +10,11 @@ import {bindCopyProductionReview, checkCopyProduction, copyReviewSubject} from '
 import type {SourceBreakdown} from '../../src/clipmentor/source-breakdown';
 import type {MediaAsset, ProjectDoc} from '../../src/editor/types';
 import {panelSalesEvidence} from './production-panel-delivery';
-import {teachingCaptionLines} from './production-teaching-edits';
+import {currentTeachingGroup, teachingCaptionLines} from './production-teaching-edits';
 import type {ProductionTask} from './production-types';
-import {v2GroupErrors, type V2Bilingual, type V2Blueprint, type V2Generation, type V2Group} from './v2-blueprint-generator';
+import {v2ClaimErrors, v2GroupErrors, type V2Bilingual, type V2Blueprint, type V2Generation, type V2Group, type V2Revision} from './v2-blueprint-generator';
 import {v2UploadPath, type V2SourceDossier, type V2Window} from './v2-source-dossier';
+import {bindV2VisualPlan, type V2VisualPlanBinding} from './v2-visual-plan';
 
 type Source = ClipMentorAnalysis['source'];
 type Line = {
@@ -104,23 +105,19 @@ async function imageBinding(doc: ProjectDoc, id: string, expected: string): Prom
   return {asset_id: id, src: image.src, sha256: expected};
 }
 
-async function delivery(doc: ProjectDoc, task: ProductionTask, source: MediaAsset, dossier: V2SourceDossier, draft: V2Blueprint) {
+export async function buildV2Delivery(doc: ProjectDoc, task: ProductionTask, source: MediaAsset, dossier: V2SourceDossier, draft: V2Blueprint) {
   const scope = task.input.panelDelivery;
   if (!scope) return {sections: [], evidence: []};
   const {voice} = task.input;
   if (!voice) throw Error('blueprint_delivery_voice_required');
-  const [product, poster] = await Promise.all([
-    imageBinding(doc, scope.productAssetId, scope.productAssetHash), imageBinding(doc, scope.ctaAssetId, scope.ctaAssetHash),
-  ]);
+  const product = await imageBinding(doc, scope.productAssetId, scope.productAssetHash);
   const metrics = dossier.metrics;
   const sales = metrics && scope.salesAssetHash ? await imageBinding(doc, scope.salesAssetId, scope.salesAssetHash) : undefined;
   const performance = sales ? panelSalesEvidence(source.id, sales.asset_id, metrics!) : null;
   const mediaEvidence = (evidence_id: string, text: string, sourceId: string): AnalysisEvidence => ({
     evidence_id, text, kind: 'operator_supplied', source_ids: [sourceId], supporting_evidence_ids: [], status: 'uploaded_asset_binding',
   });
-  const evidence = [performance ?? mediaEvidence('V2-opening-product', '片头商品图', product.asset_id),
-    mediaEvidence('V2-partner-product', '已合作版整张商品图', product.asset_id),
-    mediaEvidence('V2-new-contact-poster', '新建联版完整上传海报', poster.asset_id)];
+  const evidence = [performance ?? mediaEvidence('V2-opening-product', '片头商品图', product.asset_id)];
   const line = (id: string, content: V2Bilingual): DeliverySection['line'] => ({
     line_id: id + '-voice', narration_ms: content.ms, caption_lines: teachingCaptionLines(content.ms), meaning_zh: content.zh, labels: [],
   });
@@ -137,28 +134,54 @@ async function delivery(doc: ProjectDoc, task: ProductionTask, source: MediaAsse
         source: {asset_id: source.id, src: source.src, sha256: dossier.transcription.source_hash},
         range: [start, Math.min(clock, start + 12)], shade: 0.55, show_sales: !!sales,
         headline: sales ? openingPerformanceHeadlines(metrics!) : [], transition: ['Jom tengok cara dia buat']}}},
-    {section_id: 'existing_partner', kind: 'creator_invitation', line: line('existing_partner', draft.endings.existing_partner),
-      evidence_ids: [evidence[1].evidence_id], voice: {...voice, speed: 1},
-      picture: {...product, description: '整张商品图'}},
-    {section_id: 'new_contact', kind: 'creator_invitation', line: line('new_contact', draft.endings.new_contact),
-      evidence_ids: [evidence[2].evidence_id], voice: {...voice, speed: 1},
-      picture: {...poster, description: '用户上传的完整招募海报', layout: {kind: 'recruitment_card', poster}}},
   ];
+  if (scope.audience !== 'new_contact') {
+    const partner = mediaEvidence('V2-partner-product', '已合作版整张商品图', product.asset_id);
+    evidence.push(partner);
+    sections.push({section_id: 'existing_partner', kind: 'creator_invitation',
+      line: line('existing_partner', draft.endings.existing_partner),
+      evidence_ids: [partner.evidence_id], voice: {...voice, speed: 1},
+      picture: {...product, description: '整张商品图'}});
+  }
+  if (scope.audience !== 'existing_partner') {
+    const poster = await imageBinding(doc, scope.ctaAssetId, scope.ctaAssetHash);
+    const recruitment = mediaEvidence('V2-new-contact-poster', '新建联版完整上传海报', poster.asset_id);
+    evidence.push(recruitment);
+    sections.push({section_id: 'new_contact', kind: 'creator_invitation',
+      line: line('new_contact', draft.endings.new_contact),
+      evidence_ids: [recruitment.evidence_id], voice: {...voice, speed: 1},
+      picture: {...poster, description: '用户上传的完整招募海报', layout: {kind: 'recruitment_card', poster}}});
+  }
   return {sections, evidence};
+}
+
+function adaptPreviewNarration(doc: ProjectDoc, draft: V2Blueprint, revision: V2Revision): ProjectDoc {
+  const next = structuredClone(doc);
+  const analysis = next.clipMentorAnalysis!;
+  for (const [index, unit] of analysis.blueprint.entries()) {
+    if (revision.locked.includes(index)) continue;
+    const group = currentTeachingGroup(next, unit.unit_id);
+    if (group?.lines.length !== 1) throw Error('blueprint_final_feedback_copy_binding:' + unit.unit_id);
+    const {narration_ms, narration_zh} = draft.groups[index];
+    Object.assign(group.lines[0], {narration_ms, zh: narration_zh, caption_lines: teachingCaptionLines(narration_ms)});
+  }
+  analysis.revision++;
+  return next;
 }
 
 export async function adaptV2Blueprint(input: {
   doc: ProjectDoc; task: ProductionTask; source: MediaAsset; dossier: V2SourceDossier; result: V2Generation;
-  retainedIndexes?: number[];
+  revision?: V2Revision;
 }): Promise<ProjectDoc> {
   const {doc, task, source, dossier, result} = input;
+  if (input.revision?.narrationOnly) return adaptPreviewNarration(doc, result.blueprint, input.revision);
   const previous = doc.clipMentorAnalysis;
   const {source_hash, duration_seconds, fps} = dossier.transcription;
   const sourceBinding = {asset_id: source.id, sourceContentHash: source_hash, duration_seconds, fps};
-  const bookends = await delivery(doc, task, source, dossier, result.blueprint);
+  const bookends = await buildV2Delivery(doc, task, source, dossier, result.blueprint);
   const groups = result.blueprint.groups.map((group, index) => {
     const entry = mapGroup(group, index, dossier, sourceBinding);
-    if (!input.retainedIndexes?.includes(index)) return entry;
+    if (!input.revision?.locked.includes(index)) return entry;
     const unit = previous?.blueprint[index] as V2Unit | undefined;
     const sourceUnit = previous?.source_breakdown?.units.find(row => row.unit_id === entry.sourceUnit.unit_id);
     const segment = previous?.source_breakdown?.segments.find(row => row.segment_id === entry.segment.segment_id);
@@ -206,11 +229,7 @@ export async function readV2Blueprint(doc: ProjectDoc): Promise<V2Blueprint> {
   }), endings: {existing_partner: speech('existing_partner'), new_contact: speech('new_contact')}};
 }
 
-export async function bindV2CopyReceipt(input: {
-  doc: ProjectDoc; taskId: string; now: number; review: V2Generation['review']['status'];
-  opening?: OpeningComparisonCriterion; teachingBriefDigest?: string; endingPictureRequired?: boolean;
-}) {
-  const {doc, taskId, now, review, opening, teachingBriefDigest, endingPictureRequired} = input;
+export async function checkedV2CopySubject(doc: ProjectDoc) {
   const analysis = doc.clipMentorAnalysis;
   if (analysis?.import_origin !== 'blueprint_v2') throw Error('blueprint_v2_document_missing');
   const subject = await copyReviewSubject(doc);
@@ -220,11 +239,34 @@ export async function bindV2CopyReceipt(input: {
       if (errors.length) throw Error('blueprint_v2_copy_validation:' + unit.unit_id + ':' + errors.join(','));
     }
   }
+  const openingHook = (analysis.blueprint[0] as V2Unit).v2OpeningHook;
+  if (!openingHook) throw Error('blueprint_v2_opening_missing');
+  const sections = deliverySectionsFromDoc(doc);
+  const bookends = [
+    {id: 'opening.hook', text: openingHook},
+    ...sections.map(section => ({id: section.section_id, text: {ms: section.line.narration_ms, zh: section.line.meaning_zh}})),
+  ];
+  for (const {id, text} of bookends) {
+    const errors = v2ClaimErrors(text);
+    if (errors.length) throw Error('blueprint_v2_copy_validation:' + id + ':' + errors.join(','));
+  }
+  return {analysis, subject, sections};
+}
+
+export async function bindV2CopyReceipt(input: {
+  doc: ProjectDoc; taskId: string; now: number; review: V2Generation['review']['status'];
+  opening?: OpeningComparisonCriterion; teachingBriefDigest?: string; endingPictureRequired?: boolean;
+  visualPlan?: V2VisualPlanBinding;
+}) {
+  const {doc, taskId, now, review, opening, teachingBriefDigest, endingPictureRequired} = input;
+  const {analysis, subject, sections} = await checkedV2CopySubject(doc);
+  const visualReceipt = await bindV2VisualPlan(sections, input.visualPlan);
   const receipt = await bindCopyProductionReview(doc, {
     analysis_revision: subject.revision, content_digest: subject.digest, reviewed_at: now,
     author_run_id: taskId, reviewer_run_id: taskId + ':v2-validation', verdict: 'pass',
     blueprint_validation: {method: 'structured-output', light_review: review},
     units: subject.units.map(unit => ({unit_id: unit.unit_id, candidate_id: unit.candidate_id, verdict: 'pass', findings: []})),
+    ...visualReceipt,
     ...(opening ? {opening_comparison_digest: await handoffDigest(opening)} : {}),
     ...(teachingBriefDigest ? {teaching_brief_digest: teachingBriefDigest} : {}),
     ...(endingPictureRequired ? {ending_picture_contract: 'v1'} : {}),

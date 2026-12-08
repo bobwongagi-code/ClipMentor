@@ -1,14 +1,26 @@
 import assert from 'node:assert/strict';
 import {MemoryPersistence, projectDoc, projectId} from '../external-agent/offline-runtime.verify-fixtures';
 import {openHeadlessEditor} from './headless-editor';
-import {prepareTeachingEdit} from './production-teaching-edits';
+import {prepareTeachingEdit, teachingCaptionLines} from './production-teaching-edits';
 import {randomUUID} from 'node:crypto';
+import {mkdir, mkdtemp, rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import sharp from 'sharp';
+import {sha256File} from '../../shared/node-content-hash';
+import {deliverySectionsFromDoc} from '../../src/clipmentor/delivery-bindings';
+import {digestValue} from '../agent-runs/store-values';
+import {uploadDir} from '../media-dir';
 import {ASR_AUDIO, FUNASR_MODEL} from '../../shared/clipmentor-asr';
 import {checkCopyProduction, copyTeachingPacketFromDoc} from '../../src/clipmentor/production-gate';
 import {generateV2Blueprint, V2PayloadError, V2TransportError, type V2Blueprint} from './v2-blueprint-generator';
 import {adaptV2Blueprint, bindV2CopyReceipt} from './v2-doc-adapter';
 import {v2SourceSentences, type V2SourceDossier} from './v2-source-dossier';
 import type {ProductionTask} from './production-types';
+import {assertLocalFeedbackPreservation} from './production-feedback';
+import {isSavedV2StageResult, v2RevisionForTask} from './stage-v2-blueprint';
+import {visualCriteriaPlanApproved} from './visual-done-criteria';
+import {prepareV2VisualPlanReview} from './v2-visual-plan';
 
 function buildFakeSourceTranscript(): V2SourceDossier {
   const words = [{text:'Tengok sini.',start_seconds:.4,end_seconds:1.4},
@@ -76,6 +88,28 @@ assert.equal(bound.gate.allowed,true);
 const packet = await copyTeachingPacketFromDoc(bound.doc);
 assert.equal(packet.units.length,2);
 assert.deepEqual(packet.units[1].picture_plan?.original_source_ranges,[[4,dossier.transcription.duration_seconds]]);
+const unsafeBookends = structuredClone(draft);
+unsafeBookends.opening.hook = {ms:'Dijamin.',zh:'保证有效。'};
+unsafeBookends.endings.existing_partner = {ms:'Membuang toksin.',zh:'排出毒素。'};
+unsafeBookends.endings.new_contact = {ms:'Terus buktikan.',zh:'直接证明。'};
+const checks = await generateV2Blueprint({dossier, product:task.input.product, brief:task.input.brief,
+  signal:AbortSignal.timeout(5000), request:async (_prompt, input) => {
+    if (!('首稿代码校验问题' in (input as object))) return unsafeBookends;
+    const issues = (input as {首稿代码校验问题:string[]}).首稿代码校验问题;
+    for (const field of ['opening','existing_partner','new_contact']) assert(issues.some(issue => issue.startsWith(field)));
+    assert(!issues.some(issue => issue.includes('7–45')));
+    return {verdict:'revise', note:'仅修正片头和片尾。', blueprint:draft};
+  }});
+assert.equal(checks.review.status,'revised');
+
+const recoveryTask = {...task, stage:'blueprint' as const, input:{...task.input, sourceAssetId:source.id}};
+assert(isSavedV2StageResult(recoveryTask,bound.doc,source.sourceContentHash));
+assert(!isSavedV2StageResult({...recoveryTask,stage:'analysis'},bound.doc,source.sourceContentHash));
+assert(!isSavedV2StageResult({...recoveryTask,taskId:'other-run'},bound.doc,source.sourceContentHash));
+assert(!isSavedV2StageResult(recoveryTask,bound.doc,'b'.repeat(64)));
+assert(!isSavedV2StageResult(recoveryTask,{...bound.doc,
+  clipMentorAnalysis:{...bound.doc.clipMentorAnalysis!,import_origin:undefined}},source.sourceContentHash));
+
 const changed = structuredClone(bound.doc);
 changed.clipMentorAnalysis!.blueprint[0].intent_zh = '编辑改变了教学说明。';
 assert.equal((await checkCopyProduction(changed,'clipmentor')).code,'copy_review_stale');
@@ -98,3 +132,80 @@ try {
   await editor.close();
 }
 console.log('Blueprint V2 · bounded requests, targeted repair, locked groups, tail window, native picture packet, stale receipt and literal editor write');
+
+const scratch = await mkdtemp(join(tmpdir(),'clipmentor-v2-contract-'));
+const previousDataDir = process.env.OPENCHATCUT_DATA_DIR;
+process.env.OPENCHATCUT_DATA_DIR = scratch;
+try {
+  const directory = uploadDir();
+  await mkdir(directory,{recursive:true});
+  const still = async (id: string, background: string) => {
+    const file = join(directory,id + '.png');
+    await sharp({create:{width:4,height:5,channels:3,background}}).png().toFile(file);
+    return {id,name:id,kind:'image' as const,src:'/media/uploads/'+id+'.png',durationInFrames:1,
+      sourceContentHash:await sha256File(file)};
+  };
+  const product = await still('product','#fefefe');
+  const poster = await still('poster','#fadfad');
+  const media = {...project,assets:[source,product,poster]};
+  const panelDelivery = {productAssetId:product.id,productAssetHash:product.sourceContentHash,
+    salesAssetId:'sales',ctaAssetId:poster.id,ctaAssetHash:poster.sourceContentHash};
+  const panel = {...recoveryTask,input:{...recoveryTask.input,panelDelivery,voice:{provider:'minimax',voiceId:'fixture'}}};
+  const adapt = (currentTask: ProductionTask) => adaptV2Blueprint({doc:media,task:currentTask,source,dossier,result});
+  const full = await adapt(panel);
+  assert.deepEqual(deliverySectionsFromDoc(full).map(section => section.section_id),
+    ['performance_opening','existing_partner','new_contact']);
+  for (const audience of ['existing_partner','new_contact'] as const) {
+    const single = {...panel,input:{...panel.input,panelDelivery:{...panelDelivery,audience}}};
+    const version = await adapt(single);
+    const sections = deliverySectionsFromDoc(version);
+    assert.deepEqual(sections.map(section => section.section_id),['performance_opening',audience]);
+    const unsafe = structuredClone(version);
+    const first = unsafe.clipMentorAnalysis!.blueprint[0];
+    const activePlan = first.internal_review as {picture:{delivery_sections:typeof sections}};
+    const unsafeLine = activePlan.picture.delivery_sections[1].line;
+    unsafeLine.narration_ms = unsafeBookends.endings[audience].ms;
+    unsafeLine.caption_lines = teachingCaptionLines(unsafeLine.narration_ms);
+    await assert.rejects(bindV2CopyReceipt({doc:unsafe,taskId:task.taskId,now:0,review:'retained'}),
+      new RegExp('blueprint_v2_copy_validation:' + audience));
+    if (audience !== 'new_contact') continue;
+
+    const criterion = {id:'whole-poster',quote:'整张海报',question:'是否完整保留原海报？',sectionId:audience,
+      pictureStage:'完整招商卡',layout:'recruitment_card' as const,pictureSha256:poster.sourceContentHash,
+      reference:{assetId:poster.id,fileName:'poster.png',seconds:0}};
+    const criteria = {entries:[{criterion,src:poster.src,sha:poster.sourceContentHash}],digest:''};
+    criteria.digest = digestValue(criteria.entries);
+    assert.equal(await prepareV2VisualPlanReview(sections,criteria,AbortSignal.timeout(5000)),undefined);
+    const accepted = await bindV2CopyReceipt({doc:version,taskId:task.taskId,now:0,review:'retained',
+      visualPlan:{criteria}});
+    assert(visualCriteriaPlanApproved(criteria,accepted.doc.clipMentorAnalysis!.production_copy_review));
+    const differentPicture = {...criteria,entries:[{criterion,src:product.src,sha:product.sourceContentHash}]};
+    await assert.rejects(bindV2CopyReceipt({doc:version,taskId:task.taskId,now:0,review:'retained',
+      visualPlan:{criteria:differentPicture}}),/blueprint_visual_poster_not_bound/);
+
+    const final = {kind:'content' as const,unit_ids:['U02'],item_ids:[],output_frames:[[0,60] as [number,number]],
+      preview:{timelineId:version.activeTimelineId,revision:'preview',renderId:'render',facts_digest:'preview'}};
+    const preview = {...single, feedback:'只重写第二组口播',repairContext:{activeRepair:{final_feedback:final}}};
+    const revision = await v2RevisionForTask(preview,version);
+    assert.deepEqual(revision?.locked,[0]);
+    assert.equal(revision?.feedback,preview.feedback);
+    const attempt = structuredClone(draft);
+    attempt.groups[0].narration_ms = 'Dia nak ubah kumpulan pertama walaupun semuanya masih dikunci.';
+    attempt.groups[1].narration_ms = 'Dia minum supaya penonton boleh semak sendiri tepi cawan itu.';
+    attempt.groups[1].replay_window = [3,5];
+    attempt.endings = unsafeBookends.endings;
+    const repaired = await generateV2Blueprint({dossier,product:task.input.product,brief:task.input.brief,revision,
+      signal:AbortSignal.timeout(5000),request:async (_prompt,input) => '首稿代码校验问题' in (input as object)
+        ? {verdict:'retain',note:'已按范围修订。',blueprint:attempt} : attempt});
+    const revisedVersion = await adaptV2Blueprint({doc:version,task:preview,source,dossier,result:repaired,revision});
+    assertLocalFeedbackPreservation(version,revisedVersion,final);
+    const revisedPacket = await copyTeachingPacketFromDoc(revisedVersion);
+    assert.equal(revisedPacket.units[1].lines[0].narration_ms,attempt.groups[1].narration_ms);
+    assert.deepEqual(deliverySectionsFromDoc(revisedVersion),sections);
+  }
+} finally {
+  if (previousDataDir === undefined) delete process.env.OPENCHATCUT_DATA_DIR;
+  else process.env.OPENCHATCUT_DATA_DIR = previousDataDir;
+  await rm(scratch,{recursive:true,force:true});
+}
+console.log('V2 production contracts · preview feedback scope, single-audience ends, visual receipt, bookend claims and recovery identity');
