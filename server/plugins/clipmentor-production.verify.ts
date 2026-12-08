@@ -1463,6 +1463,7 @@ try{
   assert(!productionExecutionActive(projectId,started.taskId)&&!productionExecutionActive(projectId,auxiliary));
   console.log('panel HTTP: ordinary starts freeze both quality switches at v1; a generic task keeps its own input');
  }
+ await (await import('./clipmentor-v2-panel.verify-suite')).verifyV2PanelReview();
  console.log('production cold start: resumes queued/running tasks, reuses a reserved effect, keeps unknown outcomes, skips prior versions, review gates and deleted projects');
  console.log('production HTTP: origin guard, async no-page execution, duplicate launch refusal, canonical artifact cold recovery/read and final human acceptance passed; mocked stages, zero provider calls');
 }finally{release();await flushServerRunPersistence();await new Promise<void>((r,e)=>server.close(err=>err?e(err):r()));resetServerRunStoreForTest();resetAgentRuntimeStoreMemory();resetSharedKvMemory();if(previousData===undefined)delete process.env.OPENCHATCUT_DATA_DIR;else process.env.OPENCHATCUT_DATA_DIR=previousData;await rm(directory,{recursive:true,force:true});}

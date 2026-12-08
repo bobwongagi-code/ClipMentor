@@ -62,7 +62,7 @@ import {assertWholeBlueprintConfirmation,bindBlueprintReview,blueprintReviewEndi
 import {prepareBlueprintOpinions,type BlueprintOpinionRecord} from './production-blueprint-opinions';
 import {
   acceptProductionTask, createProductionTask, productionFeedback, resolveHumanBlueprint, recordTechnicalRecovery,productionOpeningComparison,
-  acceptsDraftBlueprintFeedback, queueDraftBlueprintFeedback,
+  acceptsDraftBlueprintFeedback, blueprintFeedbackBudgetExhausted, queueDraftBlueprintFeedback,
   isPanelBlueprintDraft, panelAuthorCheckMatches, saveProductionControl, sharedPreviewDeliveryHeld,
   pendingBlueprintPause,pendingBlueprintRepairPublication,publishFinalBlueprintRequest,requestBlueprintPause,
   type ProductionTask
@@ -801,7 +801,11 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
         &&!task.blueprintApproval&&!task.repairContext?.activeRepair?.pending_blueprint_feedback&&!running
         &&panelBlueprintProductionAvailable(task,blueprintRevision,panelBlueprintRequirementsDigest(policy))
         &&!needsSourceRequirementsMaintenance(task);
-      if(canConfirmBlueprint&&task&&draft&&!task.blueprintRequests?.final){
+      const opinionsExhausted=task&&blueprintFeedbackBudgetExhausted(task);
+      const finalReviewDue=task?.blueprintRequests?.direction?.adopted||opinionsExhausted;
+      if(task&&draft&&finalReviewDue&&!task.blueprintRequests?.final
+        &&(canConfirmBlueprint||opinionsExhausted&&isPanelBlueprintDraft(task)&&task.status==='awaiting_blueprint'
+          &&task.stage==='copy_review'&&blueprintRevision&&draftChecked(task,blueprintRevision,policy))){
         const next=structuredClone(task);
         publishFinalBlueprintRequest(next,Date.now());
         if(next.blueprintRequests?.final){
@@ -932,7 +936,8 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
           ?{productionDifferences:task.completed.copy_review.artifact.productionDifferences}:{}),
         ...(task.blueprintApproval?{blueprintConfirmed:true}:{}),
         ...(blueprintRevision?{blueprintRevision,boardIdentity:subject?.identity,boardPresentation:draft&&boardPresentation(draft.doc),canApproveBlueprint,reviewGroups:groups,...(editorGroups?{editorGroups:editorGroups.map(({level:_level,...group})=>group)}:{}),
-          canConfirmBlueprint,canSubmitBlueprintOpinions:!task.blueprintRequests?.final&&draftChecked(task,blueprintRevision,policy),
+          canConfirmBlueprint,canSubmitBlueprintOpinions:!task.blueprintRequests?.final&&!finalReviewDue
+            &&draftChecked(task,blueprintRevision,policy),
           ...(blueprintMessage?{blueprintMessage}:{})}:{}),
         ...(task.input.panelDelivery?{dualBlueprint,
           ...(task.input.panelDelivery.audience?{audience:task.input.panelDelivery.audience}:{})}:{}),
@@ -1020,7 +1025,7 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
           projectId, sourceAssetId:source.id, product:{name:typeof name === 'string' && name.trim() ? name.trim() : '当前商品',category:'待核实'},
           openingComparison,...(doneCriteria?{doneCriteria}:{}),
           brief:'说明原作者怎样把购买理由做成观众能看懂的动作。共用片头和教学主体，分别给已合作与新建联达人一段行动结尾。片头保留同款成绩提问意图。先交人审。',
-          panelDelivery:{...((registration&&'endingNarrationRequests' in registration&&registration.endingNarrationRequests)?{endingNarrationRequests:registration.endingNarrationRequests}:{}),productAssetId:product.id,productAssetHash:product.sourceContentHash!,salesAssetId:sales.id,salesAssetHash:sales.sourceContentHash!,ctaAssetId:cta.id,ctaAssetHash:cta.sourceContentHash!,bookends:'layered-v1',...(creatorReference?{creatorReference}:{}),
+          panelDelivery:{...((registration&&'endingNarrationRequests' in registration&&registration.endingNarrationRequests)?{endingNarrationRequests:registration.endingNarrationRequests}:{}),productAssetId:product.id,productAssetHash:product.sourceContentHash!,salesAssetId:sales.id,salesAssetHash:sales.sourceContentHash!,ctaAssetId:cta.id,ctaAssetHash:cta.sourceContentHash!,bookends:'layered-v1',partnerEnding:'product_storyboard_pdf',...(creatorReference?{creatorReference}:{}),
             salesEvidenceId:salesFact.evidence_id,salesEvidenceSha256:createHash('sha256').update(salesFact.text).digest('hex')},
           author:api, reviewer:api, ...(config.backend==='codex'?{authorBackend:'codex' as const,reviewerBackend:'codex' as const}:{}),
           voice:{provider:'minimax',voiceId:'Malay_female_1_v1'},
@@ -1194,6 +1199,10 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
           if(body.action==='approve_blueprint'&&dual)
             throw new PanelReviewIssue('binding',reviewMessages.refreshBoard);
           if (body.action === 'revise_blueprint' && typeof body.text !== 'string' && body.blueprintOpinions===undefined) throw new Error('请填写修改意见');
+          if (body.action === 'revise_blueprint'&&isPanelBlueprintDraft(existing)
+            &&(existing.blueprintRequests?.direction?.adopted||existing.productionChildren?.length
+              ||existing.blueprintRequests?.final&&!blueprintFeedbackBudgetExhausted(existing)))
+            throw new PanelReviewIssue('binding',reviewMessages.refreshBoard);
           if (approving && !previewReviewCredential()) throw Error(missingPreviewReviewCredential);
           const draftFeedback=body.action==='revise_blueprint'&&acceptsDraftBlueprintFeedback(existing,saved.revision)
             &&!!saved.doc.clipMentorAnalysis?.blueprint.length;

@@ -5,15 +5,14 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {promisify} from 'node:util';
 import sharp from 'sharp';
-import type {SourceTranscription, SourceWord} from '../../shared/clipmentor-asr';
+import type {SourceTranscription} from '../../shared/clipmentor-asr';
 import type {MediaAsset} from '../../src/editor/types';
 import {ffmpegBin} from '../media-binaries';
 import {isSafeUploadName, resolveUploadFile} from '../media-dir';
 import {clipMentorAsrDependencies, transcribeClipMentorSource} from '../plugins/clipmentor-funasr';
+import {v2SourceSentences, type V2Sentence} from './v2-source-sentences';
 
 const exec = promisify(execFile);
-export type V2Window = [number, number];
-export type V2Sentence = {id: string; window: V2Window; text: string};
 export type V2SourceFrame = {id: string; seconds: number; frame: number};
 export type V2Metrics = {views: string; units: string; revenue: string};
 export interface V2SourceDossier {
@@ -22,31 +21,6 @@ export interface V2SourceDossier {
   frames: V2SourceFrame[];
   sheets: Buffer[];
   metrics: V2Metrics | null;
-}
-
-export function v2SourceSentences(words: SourceWord[], duration: number): V2Sentence[] {
-  const result: V2Sentence[] = [];
-  let part: SourceWord[] = [];
-  function flush() {
-    if (!part.length) return;
-    const start = part[0].start_seconds;
-    const end = Math.min(duration, Math.max(...part.map(word => word.end_seconds)));
-    if (end > start) result.push({
-      id: 'S' + String(result.length + 1).padStart(2, '0'), window: [start, end],
-      text: part.map(word => word.text).join(' ').replace(/\s+([.,!?;:])/gu, '$1'),
-    });
-    part = [];
-  }
-  for (const word of words) {
-    if (word.start_seconds >= duration) break;
-    const last = part.at(-1);
-    if (last && (word.start_seconds - last.end_seconds >= 0.75 || part.length >= 38)) flush();
-    part.push(word);
-    if (/[.!?。！？]$/u.test(word.text) && part.length >= 3) flush();
-  }
-  flush();
-  if (!result.length) throw Error('blueprint_source_speech_missing');
-  return result;
 }
 
 export function v2UploadPath(asset: MediaAsset): string {

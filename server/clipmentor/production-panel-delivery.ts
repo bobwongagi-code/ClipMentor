@@ -143,8 +143,7 @@ export function panelDeliveryIssues(doc:ProjectDoc,scope:NonNullable<ProductionT
    ?partnerLayout.product.asset_id!==scope.productAssetId||partnerLayout.product.sha256!==scope.productAssetHash?['existing_partner_product_image']
     :panelStoryboardAsset(doc,content)?.id!==partnerLayout.storyboard.asset_id?['existing_partner_storyboard']:[]
    :partnerStoryboardRequired(scope)?['existing_partner_product_image', 'existing_partner_storyboard', 'existing_partner_pdf_binding']
-    :layered&&partner?.picture.asset_id===scope.productAssetId&&partner.picture.sha256===scope.productAssetHash
-     ?[]:!partner||panelStoryboardAsset(doc,content)?.id!==partner.picture.asset_id?['existing_partner_storyboard']:[]),
+    :!partner||panelStoryboardAsset(doc,content)?.id!==partner.picture.asset_id?['existing_partner_storyboard']:[]),
   ...(partnerStoryboardRequired(scope)&&partnerLayout?.kind==='product_storyboard'
    &&panelStoryboardAsset(doc,content)?.id!==partnerLayout.attachment.asset_id?['existing_partner_pdf_binding']:[]),
  ];

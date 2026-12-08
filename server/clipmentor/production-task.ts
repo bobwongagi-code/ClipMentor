@@ -630,7 +630,7 @@ export async function runProductionWithRecovery(task:ProductionTask,worker:Stage
   }finally{clearTimeout(timer);}
  });
 }
-function blueprintFeedbackBudgetExhausted(task:ProductionTask){
+export function blueprintFeedbackBudgetExhausted(task:ProductionTask){
  return task.attempts.model>=task.input.budget.model||Date.now()>=task.createdAt+task.input.budget.maxElapsedMs;
 }
 
@@ -708,7 +708,7 @@ export async function resolveHumanBlueprint(task:ProductionTask,displayedRevisio
 export function acceptsDraftBlueprintFeedback(task:ProductionTask,revision:string){
  return task.input.humanBlueprintReview&&['blueprint','copy_review'].includes(task.stage)
   &&(task.status==='blocked'||task.status==='awaiting_blueprint'
-    &&(revision!==task.projectRevision||!task.completed.copy_review));
+    &&(isPanelBlueprintDraft(task)||revision!==task.projectRevision||!task.completed.copy_review));
 }
 
 export async function queueDraftBlueprintFeedback(task:ProductionTask,revision:string,feedback:unknown,store=productionTaskStore,

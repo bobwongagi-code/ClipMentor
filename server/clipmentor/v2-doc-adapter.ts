@@ -9,12 +9,14 @@ import {
 import {bindCopyProductionReview, checkCopyProduction, copyReviewSubject, type V2CopyAttempt} from '../../src/clipmentor/production-gate';
 import type {SourceBreakdown} from '../../src/clipmentor/source-breakdown';
 import type {MediaAsset, ProjectDoc} from '../../src/editor/types';
-import {panelSalesEvidence} from './production-panel-delivery';
+import {panelEndingEvidence, panelPartnerPicture, panelSalesEvidence, partnerStoryboardRequired} from './production-panel-delivery';
 import {currentTeachingGroup, teachingCaptionLines} from './production-teaching-edits';
 import type {ProductionTask} from './production-types';
 import {v2ClaimErrors, v2GroupErrors, type V2Bilingual, type V2Blueprint, type V2Generation, type V2Group, type V2Revision} from './v2-blueprint-generator';
-import {v2UploadPath, type V2SourceDossier, type V2Window} from './v2-source-dossier';
+import {v2UploadPath, type V2SourceDossier} from './v2-source-dossier';
+import type {V2Window} from './v2-source-sentences';
 import {bindV2VisualPlan, type V2VisualPlanBinding} from './v2-visual-plan';
+import {prepareV2StoryboardEnding} from './v2-storyboard';
 
 type Source = ClipMentorAnalysis['source'];
 type Line = {
@@ -105,7 +107,7 @@ async function imageBinding(doc: ProjectDoc, id: string, expected: string): Prom
   return {asset_id: id, src: image.src, sha256: expected};
 }
 
-export async function buildV2Delivery(doc: ProjectDoc, task: ProductionTask, source: MediaAsset, dossier: V2SourceDossier, draft: V2Blueprint) {
+async function buildV2Delivery(doc: ProjectDoc, task: ProductionTask, source: MediaAsset, dossier: V2SourceDossier, draft: V2Blueprint) {
   const scope = task.input.panelDelivery;
   if (!scope) return {sections: [], evidence: []};
   const {voice} = task.input;
@@ -136,12 +138,17 @@ export async function buildV2Delivery(doc: ProjectDoc, task: ProductionTask, sou
         headline: sales ? openingPerformanceHeadlines(metrics!) : [], transition: ['Jom tengok cara dia buat']}}},
   ];
   if (scope.audience !== 'new_contact') {
-    const partner = mediaEvidence('V2-partner-product', '已合作版整张商品图', product.asset_id);
+    const required = partnerStoryboardRequired(scope);
+    const composition = required ? panelPartnerPicture(doc, scope) : undefined;
+    if (required && !composition) throw Error('required_delivery_output_unbound:existing_partner');
+    const partner = composition
+      ? panelEndingEvidence('existing_partner', [product.asset_id, composition.layout.storyboard.asset_id, composition.asset_id])
+      : mediaEvidence('V2-partner-product', '已合作版整张商品图', product.asset_id);
     evidence.push(partner);
     sections.push({section_id: 'existing_partner', kind: 'creator_invitation',
       line: line('existing_partner', draft.endings.existing_partner),
       evidence_ids: [partner.evidence_id], voice: {...voice, speed: 1},
-      picture: {...product, description: '整张商品图'}});
+      picture: composition ? {...composition, description: 'Produk + Storyboard'} : {...product, description: '整张商品图'}});
   }
   if (scope.audience !== 'existing_partner') {
     const poster = await imageBinding(doc, scope.ctaAssetId, scope.ctaAssetHash);
@@ -196,18 +203,41 @@ function adaptPreviewGroups(doc: ProjectDoc, draft: V2Blueprint, revision: V2Rev
   return next;
 }
 
+function v2SourceAnalysis(doc: ProjectDoc, task: ProductionTask, source: MediaAsset, dossier: V2SourceDossier): ClipMentorAnalysis {
+  const previous = doc.clipMentorAnalysis;
+  const {source_hash, duration_seconds, fps} = dossier.transcription;
+  return {
+    schema_version: 1, analysis_id: previous?.analysis_id ?? randomUUID(), revision: (previous?.revision ?? 0) + 1,
+    source: {asset_id: source.id, sourceContentHash: source_hash, duration_seconds, fps},
+    product: task.input.product, import_origin: 'blueprint_v2', source_transcription: dossier.transcription,
+    transcripts: [], reviews: [], audit: previous?.audit ?? [], evidence: [], points: [], blueprint: [],
+  };
+}
+
+export async function prepareV2Delivery(
+  doc: ProjectDoc, task: ProductionTask, source: MediaAsset, dossier: V2SourceDossier, draft: V2Blueprint,
+  signal: AbortSignal = AbortSignal.timeout(60_000),
+) {
+  const scope = task.input.panelDelivery;
+  const base = {...doc, clipMentorAnalysis: v2SourceAnalysis(doc, task, source, dossier)};
+  const prepared = scope && partnerStoryboardRequired(scope)
+    ? await prepareV2StoryboardEnding(base, scope, dossier, signal) : base;
+  const {sections, evidence} = await buildV2Delivery(prepared, task, source, dossier, draft);
+  prepared.clipMentorAnalysis.evidence.push(...evidence);
+  return {doc: prepared, sections};
+}
+
 export async function adaptV2Blueprint(input: {
-  doc: ProjectDoc; task: ProductionTask; source: MediaAsset; dossier: V2SourceDossier; result: V2Generation;
-  revision?: V2Revision;
+  doc: ProjectDoc; task: ProductionTask; source: MediaAsset; dossier: V2SourceDossier; result: Pick<V2Generation,'blueprint'>;
+  revision?: V2Revision; signal?: AbortSignal;
 }): Promise<ProjectDoc> {
   const {doc, task, source, dossier, result} = input;
   if (input.revision?.preserveDelivery) return adaptPreviewGroups(doc, result.blueprint, input.revision, dossier);
   const previous = doc.clipMentorAnalysis;
-  const {source_hash, duration_seconds, fps} = dossier.transcription;
-  const sourceBinding = {asset_id: source.id, sourceContentHash: source_hash, duration_seconds, fps};
-  const bookends = await buildV2Delivery(doc, task, source, dossier, result.blueprint);
+  const {doc: prepared, sections} = await prepareV2Delivery(doc, task, source, dossier, result.blueprint, input.signal);
+  const analysis = prepared.clipMentorAnalysis;
   const groups = result.blueprint.groups.map((group, index) => {
-    const entry = mapGroup(group, index, dossier, sourceBinding);
+    const entry = mapGroup(group, index, dossier, analysis.source);
     if (!input.revision?.locked.includes(index)) return entry;
     const unit = previous?.blueprint[index] as V2Unit | undefined;
     const sourceUnit = previous?.source_breakdown?.units.find(row => row.unit_id === entry.sourceUnit.unit_id);
@@ -218,23 +248,20 @@ export async function adaptV2Blueprint(input: {
     return {unit: structuredClone(unit), sourceUnit, point, segment, analysisPoint,
       evidence: previous.evidence.filter(item => analysisPoint.evidence_ids.includes(item.evidence_id))};
   });
-  if (bookends.sections.length) {
-    const review = groups[0].unit.internal_review;
-    const picture = review[review.current_picture_plan];
-    picture.delivery_sections = bookends.sections;
-  }
   groups[0].unit.v2OpeningHook = result.blueprint.opening.hook;
-  const analysis: ClipMentorAnalysis = {
-    schema_version: 1, analysis_id: previous?.analysis_id ?? randomUUID(), revision: (previous?.revision ?? 0) + 1,
-    source: sourceBinding, product: task.input.product, import_origin: 'blueprint_v2',
-    source_transcription: dossier.transcription, transcripts: [], reviews: [], audit: previous?.audit ?? [],
-    evidence: [...groups.flatMap(group => group.evidence), ...bookends.evidence],
-    points: groups.map(group => group.analysisPoint), blueprint: groups.map(group => group.unit),
-    source_breakdown: {version: 1, review_scope: {kind: 'full_source', instruction: task.input.brief},
-      segments: groups.map(group => group.segment), points: groups.map(group => group.point),
-      units: groups.map(group => group.sourceUnit)},
+  if (sections.length) {
+    const review = groups[0].unit.internal_review;
+    review[review.current_picture_plan].delivery_sections = sections;
+  }
+  analysis.evidence.unshift(...groups.flatMap(group => group.evidence));
+  analysis.points = groups.map(group => group.analysisPoint);
+  analysis.blueprint = groups.map(group => group.unit);
+  analysis.source_breakdown = {
+    version: 1, review_scope: {kind: 'full_source', instruction: task.input.brief},
+    segments: groups.map(group => group.segment), points: groups.map(group => group.point),
+    units: groups.map(group => group.sourceUnit),
   };
-  return {...doc, clipMentorAnalysis: analysis};
+  return prepared;
 }
 
 export async function readV2Blueprint(doc: ProjectDoc): Promise<V2Blueprint> {

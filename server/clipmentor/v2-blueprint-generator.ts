@@ -1,5 +1,6 @@
 import {getKey} from '../keystore';
-import type {V2Metrics, V2SourceDossier, V2Window} from './v2-source-dossier';
+import type {V2Metrics, V2SourceDossier} from './v2-source-dossier';
+import type {V2Window} from './v2-source-sentences';
 
 const stages = ['hook', 'pain_or_hook', 'core_proof', 'reassurance', 'advanced_cta'] as const;
 export type V2Stage = typeof stages[number];
@@ -52,16 +53,21 @@ export interface V2Generation {
 }
 
 const boundary = '只讲实际可见动作与有归因的原作者口播。单个动作或个例不能写成“直接证明”、terus buktikan 或“受众很广”。禁止把未呈现或未证实的功效、清洁因果写成事实。';
+const peerVoice = '像和同行指着画面聊天，直接说原作者做了什么、哪句关键话和观众为什么愿意接着看。'
+  + '禁用导演命令、镜头报幕和教研或结构套话，如拆解、表达节奏、接住前面的痛点、建立舒适感或信心、收尾时、回扣、这一组、这段、承上启下、结构上，'
+  + '以及 bedah rentak、susunan struktur、bahagian penutup。';
+const openingVoice = '开场 hook 双语各用一句短句，直接引出原片第一个抓人动作或具体拍法。成绩由代码接入，不自行报数，也不另加“一起拆解”式过渡。';
 const drafting = '写给马来西亚带货创作者。素材是证据。按源片顺序选 2–5 组，首组 hook 或 pain_or_hook。'
   + '突出滑停、买家顾虑、怎么引出商品、核心演示以及真实体感，完整保留使用闭环。可以自然合组。'
   + '最多一组 advanced_cta 且必须收尾，购买邀约之外还需核心卖点或痛点回扣、从众理由或组合价值。'
-  + '同事口吻讲原作者怎样做、说了什么及为什么让观众在意。勿写导演命令或镜头报幕。'
+  + peerVoice
   + '马来语正文 7–45 词，中文忠实对应。安心感用 rasa selesa 或 rasa yakin，避开 jaminan 和 dijamin。'
   + '每组保留 1–5 条相邻原话的 ID、中文大意和一张范围内的关键帧 ID。visible_action 只描述那张帧直接可见的状态。'
-  + '开场 hook 双语且不报业绩数字，代码会接入确定的成绩。写给已合作和新建联创作者的两段简短结尾。'
+  + openingVoice + '写给已合作和新建联创作者的两段简短结尾。'
   + '有人工意见时优先落实。保持锁定组的顺序与内容。preserveDelivery 时可改选中组的口播、画面和回放证据，保持组数、片头和片尾。' + boundary;
 const critique = '只做一轮轻审校。首稿代码校验问题非空时逐项修好并返回 revise。'
-  + '核对四项。① 语气是否像同行，反译马来语核对中文，停下滑动用 berhenti skrol，berhenti menonton 是停止观看。'
+  + '核对四项。① 去掉教研分析腔、结构套话和开场重复过渡，发现即返回 revise。' + peerVoice + openingVoice
+  + '反译马来语核对中文，停下滑动用 berhenti skrol，berhenti menonton 是停止观看。'
   + '② 复合促单有没有真实购买邀约和额外理由。③ 是否漏掉从痛点亮包装、报品名或后续用法。'
   + '④ 画面描述有没有对应帧支持。尊重本轮人工意见和锁定组。没有改善时返回 retain。' + boundary;
 
@@ -156,6 +162,11 @@ export function v2ClaimErrors({ms, zh}: V2Bilingual) {
   return errors;
 }
 
+function v2PeerVoiceErrors({ms, zh}: V2Bilingual) {
+  return /一起拆解|拆解原作者的|表达节奏/u.test(zh)||/\b(?:bedah rentak|susunan struktur)\b/iu.test(ms)
+    ? ['口播须直接讲原片动作，去掉元分析套话'] : [];
+}
+
 export function v2GroupErrors({narration_ms, narration_zh}: Pick<V2Group, 'narration_ms' | 'narration_zh'>) {
   const errors = v2ClaimErrors({ms: narration_ms, zh: narration_zh});
   const words = narration_ms.match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu)?.length ?? 0;
@@ -183,6 +194,9 @@ function validate(raw: unknown, dossier: V2SourceDossier, revision?: V2Revision)
     });
   }
   if (metricNumber.test(blueprint.opening.hook.ms + ' ' + blueprint.opening.hook.zh)) errors.push('开场钩子不可自行填业绩数字');
+  if (!revision?.preserveDelivery) {
+    errors.push(...v2PeerVoiceErrors(blueprint.opening.hook).map(error => 'opening: ' + error));
+  }
   for (const [label, line] of Object.entries({opening: blueprint.opening.hook, ...blueprint.endings})) {
     for (const error of v2ClaimErrors(line)) errors.push(label + ': ' + error);
   }
@@ -210,6 +224,7 @@ function validate(raw: unknown, dossier: V2SourceDossier, revision?: V2Revision)
     const frame = dossier.frames.find(frame => frame.id === current.frame_id);
     if (!frame || frame.seconds < a - 1 / fps || frame.seconds >= b) fail('关键帧不在回放窗内');
     v2GroupErrors(current).forEach(fail);
+    if (!revision?.locked.includes(i)) v2PeerVoiceErrors({ms: current.narration_ms, zh: current.narration_zh}).forEach(fail);
   }
   return {blueprint, errors};
 }

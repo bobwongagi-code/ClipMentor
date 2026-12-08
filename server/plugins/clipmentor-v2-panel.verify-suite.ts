@@ -1,0 +1,201 @@
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {createHash, randomUUID} from 'node:crypto';
+import {once} from 'node:events';
+import {mkdir, readFile, writeFile} from 'node:fs/promises';
+import {createServer} from 'node:http';
+import {join} from 'node:path';
+import sharp from 'sharp';
+import {ASR_AUDIO, FUNASR_MODEL} from '../../shared/clipmentor-asr';
+import {sha256File} from '../../shared/node-content-hash';
+import {deliverySectionsFromDoc} from '../../src/clipmentor/delivery-bindings';
+import {projectDoc} from '../external-agent/offline-runtime.verify-fixtures';
+import {loadOfflineStoredProject} from '../external-agent/offline-project-store';
+import {ffmpegBin} from '../media-binaries';
+import {resolveUploadFile, uploadDir} from '../media-dir';
+import {assertCreatorDocumentPdf} from '../clipmentor/creator-storyboard-pdf';
+import {verifyCreatorStoryboardEvidence} from '../clipmentor/creator-storyboard';
+import {creatorDocumentFromSourceAsset} from '../clipmentor/creator-storyboard-document';
+import {renderDeliveryLayoutFrames} from '../clipmentor/delivery-layout-frames';
+import {productionAttachmentSlots, productionDeliverables} from '../clipmentor/production-deliverables';
+import {createProductionPanel} from '../clipmentor/production-panel';
+import {panelDeliveryIssues, verifyPanelPartnerCard} from '../clipmentor/production-panel-delivery';
+import {panelBlueprintRequirementsDigest} from '../clipmentor/production-review-requirements';
+import {advanceProductionTask, createProductionTask} from '../clipmentor/production-task';
+import {productionTaskStore} from '../clipmentor/production-task-store';
+import type {ProductionTask, StageWorker} from '../clipmentor/production-types';
+import {v2RevisionForTask} from '../clipmentor/stage-v2-blueprint';
+import {generateV2Blueprint, type V2Blueprint, type V2Group} from '../clipmentor/v2-blueprint-generator';
+import {adaptV2Blueprint, bindV2CopyReceipt} from '../clipmentor/v2-doc-adapter';
+import type {V2SourceDossier} from '../clipmentor/v2-source-dossier';
+import {v2SourceSentences} from '../clipmentor/v2-source-sentences';
+import {setStoredEntry} from './project-store';
+
+export async function verifyV2PanelReview() {
+  const projectId = 'v2-ordinary-review';
+  const directory = uploadDir();
+  await mkdir(directory, {recursive:true});
+  const sourceName = projectId + '.mp4', sourceFile = join(directory, sourceName);
+  execFileSync(ffmpegBin(), ['-v','error','-f','lavfi','-i','color=c=red:s=96x160:r=30',
+    '-t','9.1','-c:v','libx264','-threads','1',sourceFile]);
+  const source = {id:'v2-orig',src:'/media/uploads/'+sourceName,name:sourceName,kind:'video' as const,
+    width:96,height:160,durationInFrames:273,sourceContentHash:await sha256File(sourceFile)};
+  const still = async (id: string, background: string) => {
+    const file = join(directory,id+'.png');
+    await sharp({create:{width:96,height:160,channels:3,background}}).png().toFile(file);
+    return {id,name:id,src:'/media/uploads/'+id+'.png',kind:'image' as const,
+      width:96,height:160,durationInFrames:1,sourceContentHash:await sha256File(file)};
+  };
+  const [product, poster] = await Promise.all([still('v2-product','#0066aa'),still('v2-poster','#114400')]);
+  await setStoredEntry('project:'+projectId,{...projectDoc(720,1280),assets:[source,product,poster]});
+  const scope = {productAssetId:product.id,productAssetHash:product.sourceContentHash,salesAssetId:'unused-sales',
+    ctaAssetId:poster.id,ctaAssetHash:poster.sourceContentHash,bookends:'layered-v1' as const,
+    partnerEnding:'product_storyboard_pdf' as const};
+  const words = [{text:'Tengok warna ini.',start_seconds:.3,end_seconds:1.5},
+    {text:'Saya tunjuk sekali lagi.',start_seconds:4.2,end_seconds:5.9}];
+  const duration = 9.1;
+  const dossier:V2SourceDossier = {transcription:{schema_version:1,operation_id:randomUUID(),provider:'fun-asr',
+    model:FUNASR_MODEL,requested_language:'auto',detected_language:'ms',source_hash:source.sourceContentHash,
+    duration_seconds:duration,fps:30,audio:ASR_AUDIO,status:'completed',requests_attempted:1,
+    chunks:[{chunk_id:'chunk-1',offset_seconds:0,end_seconds:duration,status:'completed',audio_bytes:100,
+      audio_sha256:'a'.repeat(64),words,detected_language:'ms'}],words,conflicts:[],issues:[]},
+  sentences:v2SourceSentences(words,duration),
+  frames:[0,1,4,5,8,9].map((seconds,index)=>({id:'F0'+index,seconds,frame:seconds*30})),sheets:[],metrics:null};
+  const firstGroup:V2Group = {stage:'hook',replay_window:[0,2],sentence_ids:['S01'],quote_zh:'看这个颜色。',
+    frame_id:'F01',visible_action:'红色布面充满画面。',design_why_zh:'先让观众看清颜色。',claim_boundary:'只讲这张画面。',
+    narration_ms:'Dia tunjuk warna itu dulu supaya penonton nampak warnanya.',narration_zh:'她先让观众看清颜色。'};
+  const blueprint:V2Blueprint = {
+    opening:{hook:{ms:'Nampak macam mana dia tunjuk warna ini?',zh:'看她怎么把这个颜色亮出来。'}},
+    groups:[firstGroup,{...firstGroup,stage:'core_proof',replay_window:[4,6],sentence_ids:['S02'],frame_id:'F03',
+      quote_zh:'我再示范一次。',narration_ms:'Dia ulang tunjuk warna itu supaya penonton dapat tengok sendiri.'}],
+    endings:{existing_partner:{ms:'Kongsi versi sendiri dengan kami.',zh:'和我们分享你自己拍的版本。'},
+      new_contact:{ms:'Mesej kami untuk bincang kerjasama.',zh:'欢迎联系我们聊聊合作。'}},
+  };
+  let origin = '', pending: ProductionTask[] = [], requests = 0;
+  const panel = createProductionPanel(task=>pending.push(task),()=>false);
+  const server = createServer((req,res)=>{
+    const query = new URL(req.url!,origin).searchParams;
+    void panel(projectId,origin,query,req,res,async()=>{
+      const chunks = [];
+      for await(const chunk of req) chunks.push(chunk);
+      return JSON.parse(Buffer.concat(chunks).toString()) as Record<string, unknown>;
+    }).catch(error=>{res.statusCode=500;res.end(String(error));});
+  });
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  const address = server.address();
+  assert(address&&typeof address==='object');
+  origin = 'http://127.0.0.1:'+address.port;
+  const request = (query: Record<string,string>,body?: object) => fetch(origin+'/?'+new URLSearchParams(query),{
+    method:body?'POST':'GET',headers:{Origin:origin,'Sec-Fetch-Site':'same-origin','Content-Type':'application/json'},
+    ...(body?{body:JSON.stringify(body)}:{}),
+  });
+  const state = async () => (await (await request({view:'panel'})).json()).task;
+  const artifact = async (current:ProductionTask, stageSignal:AbortSignal) => {
+    const saved = (await loadOfflineStoredProject(projectId))!;
+    let candidate = saved.doc;
+    let review:'retained'|'revised'|'unavailable' = 'retained';
+    if(current.stage==='blueprint'){
+      const revision = await v2RevisionForTask(current,candidate);
+      const draft = structuredClone(blueprint);
+      if(revision)draft.groups[1].narration_zh='她又把颜色亮给大家看。';
+      const result = await generateV2Blueprint({dossier,revision,product:current.input.product,brief:current.input.brief,
+        signal:stageSignal,request:async(_instruction,input)=>{
+          requests++;
+          return '首稿代码校验问题' in (input as object)?{verdict:'retain',note:'fixture',blueprint:draft}:draft;
+        }});
+      candidate = await adaptV2Blueprint({doc:candidate,task:current,source,dossier,result,revision,signal:stageSignal});
+      review = result.review.status;
+    }
+    const bound = await bindV2CopyReceipt({doc:candidate,taskId:current.taskId,now:1,review});
+    assert(bound.gate.allowed);
+    await setStoredEntry('project:'+projectId,bound.doc);
+    const revision = (await loadOfflineStoredProject(projectId))!.revision;
+    const digest = bound.doc.clipMentorAnalysis!.production_copy_review!.content_digest;
+    return {artifact:{revision,blueprint_digest:digest,requirementsDigest:panelBlueprintRequirementsDigest(null),
+      gate:bound.gate,authorSelfCheck:'passed',panelDeliveryVerified:true,
+      teaching_baseline_digest:digest,author_self_check_source_digest:source.sourceContentHash}};
+  };
+  const worker:StageWorker = (current,ctx) => artifact(current,ctx.signal);
+  const openBoard = async (view: {blueprintRevision:string;boardIdentity:string;boardPresentation?:string}) => {
+    const query = {view:'panel_board',revision:view.blueprintRevision,boardIdentity:view.boardIdentity,
+      ...(view.boardPresentation?{boardPresentation:view.boardPresentation}:{})};
+    const response = await request(query);
+    const html = await response.text();
+    assert.equal(response.status,200,html.slice(0,350));
+    return html;
+  };
+  try {
+    const author = {provider:'openai' as const,model:'fixture',apiMode:'responses' as const,origin};
+    const task = await createProductionTask({projectId,sourceAssetId:source.id,product:{name:'Fixture',category:'fixture'},
+      brief:'fixture',panelDelivery:scope,voice:{provider:'minimax',voiceId:'fixture'},author,reviewer:author,
+      humanBlueprintReview:true,budget:{model:8,review:2,observation:0,tts:4,render:2,maxElapsedMs:120_000,maxRepairs:3}});
+    task.stage='blueprint';
+    task.projectRevision=(await loadOfflineStoredProject(projectId))!.revision;
+    await productionTaskStore.save(task);
+    await advanceProductionTask(task,worker);
+    const initial = await state();
+    assert.equal(initial.status,'awaiting_blueprint');
+    assert.equal(initial.canConfirmBlueprint,true);
+    assert.equal(initial.canSubmitBlueprintOpinions,true);
+    assert.notEqual(initial.finalBlueprintReview,true);
+    assert.equal((await state()).sequence,initial.sequence);
+    const html = await openBoard(initial);
+    const saved = (await loadOfflineStoredProject(projectId))!.doc;
+    const context = creatorDocumentFromSourceAsset(saved)!;
+    assert.equal(context.rows[0].source_range_seconds[0],0);
+    assert.equal(context.rows.at(-1)?.source_range_seconds[1],duration);
+    assert.equal(context.rows.length,2);
+    assert.deepEqual(panelDeliveryIssues(saved,scope),[]);
+    assert(await verifyPanelPartnerCard(saved,scope,context));
+    const partner = deliverySectionsFromDoc(saved).find(section=>section.section_id==='existing_partner')!;
+    assert(partner.picture.layout?.kind==='product_storyboard' && partner.picture.asset_id!==product.id);
+    const pixels = await renderDeliveryLayoutFrames(partner.picture,{resolve:resolveUploadFile,hash:sha256File});
+    assert(html.includes(pixels[0].toString('base64')),'actual human board embeds the composition pixels');
+    const slots = await productionAttachmentSlots(saved,undefined,0,scope);
+    assert.deepEqual(slots.map(slot=>slot.assetId),[partner.picture.layout.attachment.asset_id]);
+    const [pdf] = await productionDeliverables(saved,undefined,0,scope);
+    assert.equal(pdf.mimeType,'application/pdf');
+    await assertCreatorDocumentPdf(pdf.bytes,['Masa','Shot / aksi','Tengok warna ini.'],1);
+    const mismatched = structuredClone(saved);
+    mismatched.clipMentorAnalysis!.source_transcription!.source_hash='1'.repeat(64);
+    await assert.rejects(verifyCreatorStoryboardEvidence(mismatched),/v2_transcript_binding_changed/);
+    const badClaim = structuredClone(saved);
+    badClaim.clipMentorAnalysis!.evidence.find(row=>row.evidence_id===context.rows[0].claim_evidence_ids[0])!.text='Unbound claim.';
+    await assert.rejects(verifyCreatorStoryboardEvidence(badClaim),/storyboard_original_excerpt_changed/);
+    const original = await readFile(sourceFile);
+    try {
+      await writeFile(sourceFile,Buffer.concat([original,Buffer.from('tampered')]));
+      await assert.rejects(verifyCreatorStoryboardEvidence(saved),/storyboard_original_source_changed/);
+    } finally {
+      await writeFile(sourceFile,original);
+    }
+    const opinion = await request({view:'panel'},{action:'revise_blueprint',revision:initial.blueprintRevision,
+      boardIdentity:initial.boardIdentity,boardPresentation:initial.boardPresentation,
+      text:'请把第二组的说明写得更短。',feedbackTarget:{scope:'group',unitId:'U02'}});
+    assert.equal(opinion.status,200,await opinion.clone().text());
+    const [queued] = pending;
+    assert.equal(queued.status,'queued');
+    assert.equal(queued.stage,'blueprint');
+    assert.deepEqual(queued.blueprintFeedbackUnitIds,['U02']);
+    pending = [];
+    await advanceProductionTask(queued,worker);
+    const revised = await state();
+    assert.equal(revised.status,'awaiting_blueprint');
+    assert.equal(revised.canConfirmBlueprint,true);
+    assert.notEqual(revised.blueprintRevision,initial.blueprintRevision);
+    assert.match(await openBoard(revised),/她又把颜色亮给大家看/);
+    const confirmation = await request({view:'panel'},{action:'produce_versions',revision:revised.blueprintRevision,
+      boardIdentity:revised.boardIdentity,boardPresentation:revised.boardPresentation,blueprintReview:{scope:'whole_blueprint'}});
+    assert.equal(confirmation.status,200,await confirmation.clone().text());
+    const confirmed = await productionTaskStore.load(projectId,task.taskId);
+    assert.deepEqual(confirmed.productionChildren?.map(item=>item.audience),['existing_partner','new_contact']);
+    assert(confirmed.blueprintRequests?.final);
+    assert.equal(requests,4,'one production generation and one light review on each of two rounds');
+    assert.equal(pdf.sha256,createHash('sha256').update(pdf.bytes).digest('hex'));
+    console.log('V2 panel: first opinions, scoped regeneration, human confirmation, both outputs and native storyboard PDF passed.');
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>(resolve=>server.close(()=>resolve()));
+  }
+}

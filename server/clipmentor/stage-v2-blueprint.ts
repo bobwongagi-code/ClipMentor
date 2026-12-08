@@ -12,7 +12,7 @@ import {productionOpeningComparison} from './production-opening-policy';
 import {assertConfirmedReviewGroups, panelBlueprintRequirementsDigest, productionReviewRequirements, productionTeachingBrief} from './production-review-requirements';
 import type {ProductionTask, StageWorker} from './production-types';
 import {generateV2Blueprint, type V2Revision} from './v2-blueprint-generator';
-import {adaptV2Blueprint, bindV2CopyReceipt, buildV2Delivery, checkedV2CopySubject, readV2Blueprint} from './v2-doc-adapter';
+import {adaptV2Blueprint, bindV2CopyReceipt, checkedV2CopySubject, prepareV2Delivery, readV2Blueprint} from './v2-doc-adapter';
 import {prepareV2SourceDossier, v2UploadPath} from './v2-source-dossier';
 import {boundVisualCriteria, plannedVisualCriteria, visualCriteriaPlanApproved} from './visual-done-criteria';
 import {matchesV2VisualPlan, prepareV2VisualPlanReview, type V2VisualPlanBinding} from './v2-visual-plan';
@@ -148,8 +148,12 @@ export const runV2BlueprintStage: StageWorker = async (task, stage) => {
       candidate = {...doc, assets: doc.assets.map(asset => asset.id === source.id ? source : asset)};
       const dossier = await prepareV2SourceDossier({source, metrics: opening?.results ?? null,
         signal: stage.signal, previous: doc.clipMentorAnalysis?.source_transcription});
+      const draftDoc = candidate;
+      const adapt = (blueprint: V2Revision['current']) => adaptV2Blueprint({
+        doc: draftDoc, task, source, dossier, result: {blueprint}, revision, signal: stage.signal,
+      });
       const plannedSections = async (blueprint: V2Revision['current']) =>
-        (await buildV2Delivery(candidate, task, source, dossier, blueprint)).sections;
+        (await prepareV2Delivery(draftDoc, task, source, dossier, blueprint, stage.signal)).sections;
       generation = await stage.effect('model', 'blueprint-v2', () => generateV2Blueprint({
         dossier, product: task.input.product, brief: task.input.brief, signal: stage.signal, revision,
         visualReview: criteria && !revision?.preserveDelivery ? async blueprint => {
@@ -158,7 +162,7 @@ export const runV2BlueprintStage: StageWorker = async (task, stage) => {
             accepts: async proposed => matchesV2VisualPlan(await plannedSections(proposed), criteria, plan.planDigest)};
         } : undefined,
       }));
-      candidate = await adaptV2Blueprint({doc: candidate, task, source, dossier, result: generation, revision});
+      candidate = await adapt(generation.blueprint);
     }
     assertConfirmedReviewGroups(task, candidate);
     if (scope && scope.audience !== 'existing_partner') {

@@ -4,6 +4,7 @@ import {join} from 'node:path';
 import type {AnalysisEvidence,ClipMentorAnalysis} from '../../src/clipmentor/analysis';
 import type {ProjectDoc} from '../../src/editor/types';
 import {runtimeProfile} from '../runtime-profile';
+import {v2SourceSentences} from './v2-source-sentences';
 
 /** Content of the separate creator-facing document, never an editable timeline. */
 export interface CreatorStoryboardDocument {
@@ -55,6 +56,35 @@ export function localStoryboardFrames(analysis:ClipMentorAnalysis,evidence:Analy
   return n;
  });
  return frames.every(n=>n!==undefined)?frames:undefined;
+}
+
+export function verifyV2StoryboardRows(analysis:ClipMentorAnalysis,document:CreatorStoryboardDocument){
+ const {source,source_transcription:asr}=analysis;
+ if(asr?.status!=='completed'||asr.provider!=='fun-asr'||asr.source_hash!==source.sourceContentHash
+  ||asr.fps!==source.fps||asr.duration_seconds!==source.duration_seconds||!asr.words.length)
+  throw Error('storyboard_document_v2_transcript_binding_changed');
+ const sentences=v2SourceSentences(asr.words,asr.duration_seconds);
+ const evidence=new Map(analysis.evidence.map(entry=>[entry.evidence_id,entry]));
+ for(const row of document.rows){
+  const frames=new Set<number>();
+  for(const id of row.visible_evidence_ids){
+   const entry=evidence.get(id),frame=entry?.source_frame;
+   if(!entry||frame===undefined||!row.source_frames.includes(frame)
+    ||entry.status!=='structured_blueprint_observation'||entry.observation_method!=='source_frame_contact_sheet'
+    ||entry.call_status!=='succeeded'||!entry.source_ids.includes(source.asset_id)
+    ||entry.time_seconds!==frame/source.fps
+    ||!entry.source_range_seconds?.every(time=>time===entry.time_seconds))
+    throw Error('storyboard_original_excerpt_changed:'+id);
+   frames.add(frame);
+  }
+  if(row.source_frames.some(frame=>!frames.has(frame)))throw Error('storyboard_document_v2_frame_binding_changed');
+  for(const id of row.claim_evidence_ids){
+   const entry=evidence.get(id);
+   if(!entry||entry.status!=='source_asr_not_listening_verified'||!entry.source_ids.includes(source.asset_id)
+    ||!sentences.some(sentence=>sentence.text===entry.text&&sentence.window[0]===entry.source_range_seconds?.[0]
+     &&sentence.window[1]===entry.source_range_seconds[1]))throw Error('storyboard_original_excerpt_changed:'+id);
+  }
+ }
 }
 
 export function validateCreatorDocument(doc:ProjectDoc,value:unknown):CreatorStoryboardDocument{

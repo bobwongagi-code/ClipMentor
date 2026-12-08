@@ -11,7 +11,7 @@ import {resolveProductAsset} from '../product-assets';
 import {extractOneFrame} from '../plugins/extract-frames';
 import {runtimeProfile} from '../runtime-profile';
 import {readSourceVideoReceipt} from './source-video';
-import {loadCreatorStoryboardDocument,localStoryboardFrames} from './creator-storyboard-document';
+import {loadCreatorStoryboardDocument,localStoryboardFrames,verifyV2StoryboardRows} from './creator-storyboard-document';
 import {creatorDocumentHtml,renderCreatorDocument} from './creator-storyboard-pdf';
 
 const hash=(value:string|Buffer)=>createHash('sha256').update(value).digest('hex');
@@ -28,11 +28,25 @@ export async function verifyCreatorStoryboardEvidence(doc:ProjectDoc,signal?:Abo
  signal?.throwIfAborted();
  const model=creatorStoryboardSource(doc),asset=doc.assets.find(a=>a.id===model.source.asset_id);
  const document=await loadCreatorStoryboardDocument(doc);
+ const analysis=doc.clipMentorAnalysis!;
+ if(analysis.import_origin==='blueprint_v2')verifyV2StoryboardRows(analysis,document);
+ else await verifyObservedStoryboardRows(analysis,document);
+ const name=asset?.src.startsWith('/media/uploads/')?asset.src.slice('/media/uploads/'.length):'';
+ const file=asset?.kind==='video'&&isSafeUploadName(name)?resolveUploadFile(name):null;
+ if(!file||asset?.sourceContentHash!==model.source.sourceContentHash||await sha256File(file)!==model.source.sourceContentHash)
+  throw Error('storyboard_original_source_changed');
+ signal?.throwIfAborted();
+ return {model,document,file};
+}
+
+async function verifyObservedStoryboardRows(
+ analysis:NonNullable<ProjectDoc['clipMentorAnalysis']>,document:Awaited<ReturnType<typeof loadCreatorStoryboardDocument>>,
+){
  const receipts=new Map<string,Awaited<ReturnType<typeof readSourceVideoReceipt>>>();
  const ids=new Set(document.rows.flatMap(r=>[...r.visible_evidence_ids,...r.claim_evidence_ids]));
- const originalEvidence=doc.clipMentorAnalysis!.evidence.filter(e=>ids.has(e.evidence_id));
+ const originalEvidence=analysis.evidence.filter(e=>ids.has(e.evidence_id));
  for(const evidence of originalEvidence){
-  const equivalent=doc.clipMentorAnalysis!.evidence.filter(e=>e.kind===evidence.kind&&e.text===evidence.text&&e.call_status!=='failed'
+  const equivalent=analysis.evidence.filter(e=>e.kind===evidence.kind&&e.text===evidence.text&&e.call_status!=='failed'
    &&JSON.stringify(e.source_range_seconds)===JSON.stringify(evidence.source_range_seconds));
   const text=evidence.observation_method==='saved_source_video_model_receipt'
    ?evidence.text.replace(/^模型听音记录（可能含概述，非逐字核准）：/u,''):evidence.text;
@@ -41,27 +55,21 @@ export async function verifyCreatorStoryboardEvidence(doc:ProjectDoc,signal?:Abo
   const normal=(text:string)=>text.normalize('NFKC').replace(/…/g,'...').replace(/\s+/g,' ').trim();
   let verified=false;
   for(const id of claim.sourceIds){
-   if(id===model.source.asset_id||!/^[a-zA-Z0-9_-]{1,160}$/.test(id))continue;
+   if(id===analysis.source.asset_id||!/^[a-zA-Z0-9_-]{1,160}$/.test(id))continue;
    let receipt=receipts.get(id);
    try{if(!receipt){const record=JSON.parse(await readFile(join(directory,id+'.json'),'utf8'));receipt=await readSourceVideoReceipt(id,record.projectId,{directory});receipts.set(id,receipt);}}
    catch{continue;} // Sources are an unordered set; one bad reference cannot hide a valid receipt.
-   if(receipt.source_hash!==model.source.sourceContentHash||receipt.result?.validation.status!=='valid')continue;
+   if(receipt.source_hash!==analysis.source.sourceContentHash||receipt.result?.validation.status!=='valid')continue;
    if(receipt.result.raw_observation.windows.flatMap(w=>w.evidence).some(e=>Math.abs(e.start_seconds-claim.range[0])<.01
     &&Math.abs(e.end_seconds-claim.range[1])<.01&&normal(evidence.kind==='visible_action'?e.visible:e.audible).includes(normal(claim.text)))){verified=true;break;}
   }
   if(!verified){
-   const frames=localStoryboardFrames(doc.clipMentorAnalysis!,evidence);
+   const frames=localStoryboardFrames(analysis,evidence);
    const rows=document.rows.filter(row=>row.visible_evidence_ids.includes(evidence.evidence_id));
    if(!frames||!rows.every(row=>row.source_frames.some(n=>frames.includes(n))))
     throw Error(`storyboard_original_excerpt_changed:${evidence.evidence_id}`);
   }
  }
- const name=asset?.src.startsWith('/media/uploads/')?asset.src.slice('/media/uploads/'.length):'';
- const file=asset?.kind==='video'&&isSafeUploadName(name)?resolveUploadFile(name):null;
- if(!file||asset?.sourceContentHash!==model.source.sourceContentHash||await sha256File(file)!==model.source.sourceContentHash)
-  throw Error('storyboard_original_source_changed');
- signal?.throwIfAborted();
- return {model,document,file};
 }
 
 const running=new Map<string,Promise<{bytes:Buffer;preview:Buffer;pages:number;inputDigest:string}>>();

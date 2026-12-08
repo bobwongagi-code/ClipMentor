@@ -16,7 +16,8 @@ import {ASR_AUDIO, FUNASR_MODEL} from '../../shared/clipmentor-asr';
 import {checkCopyProduction, copyTeachingPacketFromDoc} from '../../src/clipmentor/production-gate';
 import {generateV2Blueprint, V2PayloadError, V2TransportError, type V2Blueprint} from './v2-blueprint-generator';
 import {adaptV2Blueprint, bindV2CopyReceipt} from './v2-doc-adapter';
-import {v2SourceSentences, type V2SourceDossier} from './v2-source-dossier';
+import type {V2SourceDossier} from './v2-source-dossier';
+import {v2SourceSentences} from './v2-source-sentences';
 import type {ProductionTask} from './production-types';
 import {assertLocalFeedbackPreservation, bindProductionFeedback, feedbackProjectDigest} from './production-feedback';
 import {checkV2ProjectRevision, isSavedV2StageResult, v2CopyAttempt, v2RevisionForTask} from './stage-v2-blueprint';
@@ -102,6 +103,23 @@ const checks = await generateV2Blueprint({dossier, product:task.input.product, b
     return {verdict:'revise', note:'仅修正片头和片尾。', blueprint:draft};
   }});
 assert.equal(checks.review.status,'revised');
+
+const reportVoice = structuredClone(draft);
+reportVoice.opening.hook = {ms:'Jom bedah rentak dia.',zh:'我们一起拆解原作者的表达节奏。'};
+reportVoice.groups[1].narration_zh = '现在我们一起拆解她的表达节奏。';
+const peerVoice = await generateV2Blueprint({dossier,product:task.input.product,brief:task.input.brief,
+  signal:AbortSignal.timeout(5000),request:async(instruction,input)=>{
+    assert.match(instruction,/指着画面聊天/);
+    assert.match(instruction,/开场 hook 双语各用一句短句/);
+    if(!('首稿代码校验问题' in (input as object)))return reportVoice;
+    const {首稿代码校验问题:issues}=input as {首稿代码校验问题:string[]};
+    assert(issues.some(issue=>issue.startsWith('opening:')&&issue.includes('元分析')));
+    assert(issues.some(issue=>issue.startsWith('第 2 组')&&issue.includes('元分析')));
+    assert.match(instruction,/发现即返回 revise/);
+    return {verdict:'revise',note:'改成指着画面讲。',blueprint:draft};
+  }});
+assert.equal(peerVoice.review.status,'revised');
+assert.deepEqual(peerVoice.blueprint.opening,draft.opening);
 
 const recoveryTask = {...task, stage:'blueprint' as const, repairs:0, feedbackUsed:false,
   projectRevision:revisionOf(project),input:{...task.input, sourceAssetId:source.id}};
