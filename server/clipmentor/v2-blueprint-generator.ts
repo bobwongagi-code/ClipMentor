@@ -3,6 +3,7 @@ import type {V2Metrics, V2SourceDossier} from './v2-source-dossier';
 import type {V2Window} from './v2-source-sentences';
 import {sameStoryboardFrameIds, type V2Storyboard, type V2StoryboardPlan, type V2StoryboardShot} from './v2-storyboard-plan';
 import {v2OpeningQuestion} from './v2-opening';
+import {v2ClaimErrors} from './v2-copy-claims';
 import {teachingCopyKey} from '../../src/clipmentor/teaching-selection';
 
 const stages = ['hook', 'pain_or_hook', 'core_proof', 'reassurance', 'advanced_cta'] as const;
@@ -137,17 +138,6 @@ function assertShape(value: unknown, schema: Schema, path = '$'): void {
   throw new V2PayloadError('blueprint_schema:' + path);
 }
 
-export function v2ClaimErrors({ms, zh}: V2Bilingual) {
-  const errors: string[] = [];
-  if (/\b(?:terus buktikan|jaminan|dijamin|terbukti|menyembuhkan|merawat)\b/iu.test(ms)
-    || /直接证明|受众很广|经证实|保证有效|治愈/u.test(zh)) errors.push('口播有未经证实的外推或保证');
-  if (/\b(?:keluarkan|membuang|mengeluarkan)\s+toksin\b/iu.test(ms)
-    && !/\b(?:kata|katanya|menurut|dakwa)\b/iu.test(ms)) errors.push('功效口播缺少原作者归因');
-  if (/排毒|排出(?:体内)?毒素|消除异味/u.test(zh)
-    && !/原作者|她说|他说|自述|转述/u.test(zh)) errors.push('中文功效口播缺少原作者归因');
-  return errors;
-}
-
 function v2PeerVoiceErrors({ms, zh}: V2Bilingual) {
   const errors: string[] = [];
   if (/一起拆解|拆解原作者的|表达节奏/u.test(zh)||/\b(?:bedah rentak|susunan struktur)\b/iu.test(ms)) {
@@ -220,6 +210,8 @@ function validate(raw: unknown, dossier: V2SourceDossier, product: {name: string
     || blueprint.groups.filter(group => group.stage === 'advanced_cta').length > 1)) errors.push('复合 CTA 最多 1 组且位于末组');
   const {duration_seconds: duration, fps} = dossier.transcription;
   const clamp = (n: number) => Math.max(0, Math.min(duration, n));
+  const snapStart = (n: number) => clamp(Math.floor(n * fps + 1e-7) / fps);
+  const snapEnd = (n: number) => n >= duration ? duration : clamp(Math.ceil(n * fps - 1e-7) / fps);
   let prior = -1;
   for (const [i, current] of blueprint.groups.entries()) {
     const fail = (message: string) => errors.push('第 ' + (i + 1) + ' 组 ' + message);
@@ -229,14 +221,22 @@ function validate(raw: unknown, dossier: V2SourceDossier, product: {name: string
     else {
       const first = dossier.sentences[indexes[0]], last = dossier.sentences[indexes.at(-1)!];
       if (first.window[0] > end + 2 || last.window[1] < start - 2) fail('原话与回放窗不相邻');
-      current.replay_window = [clamp(Math.floor(Math.min(start, first.window[0]) * fps + 1e-7) / fps),
-        clamp(Math.ceil(Math.max(end, last.window[1]) * fps - 1e-7) / fps)];
+      current.replay_window = [
+        snapStart(Math.min(start, first.window[0])),
+        snapEnd(Math.max(end, last.window[1])),
+      ];
     }
-    const [a, b] = current.replay_window;
-    if (end <= start || b <= a || a < prior) fail('回放窗为空或逆序');
-    prior = a;
     const frame = dossier.frames.find(frame => frame.id === current.frame_id);
-    if (!frame || frame.seconds < a - 1 / fps || frame.seconds >= b) fail('关键帧不在回放窗内');
+    const [alignedStart, stop] = current.replay_window;
+    // Keep the selected evidence inside the actual playback window when it falls on the preceding frame.
+    const earliest = Math.max(prior, alignedStart - 1 / fps);
+    if (frame && frame.seconds < alignedStart && frame.seconds >= earliest) {
+      current.replay_window[0] = Math.min(frame.seconds, snapStart(frame.seconds));
+    }
+    const [from] = current.replay_window;
+    if (end <= start || stop <= from || from < prior) fail('回放窗为空或逆序');
+    if (!frame || frame.seconds < from || frame.seconds >= stop) fail('关键帧不在回放窗内');
+    prior = from;
     v2GroupErrors(current).forEach(fail);
     if (!revision?.locked.includes(i)) v2TeachingErrors(current).forEach(fail);
   }

@@ -27,6 +27,7 @@ import {prepareV2VisualPlanReview} from './v2-visual-plan';
 import {getKey, seedKeystore} from '../keystore';
 import {planReviewBoards} from './blueprint-review-board';
 import {panelOpeningComparison} from './production-panel-delivery';
+import {v2OpeningQuestion} from './v2-opening';
 
 function buildFakeSourceTranscript(): V2SourceDossier {
   const words = [{text:'Tengok sini.',start_seconds:.4,end_seconds:1.4},
@@ -257,6 +258,12 @@ assert.deepEqual(peerVoice.blueprint.opening.hook,{
   ms:'Sama-sama rakam video Test, kenapa video ni lebih buat orang berhenti skrol dan rasa nak beli?',
   zh:'同样都是拍Test，为什么这支视频更能让人停下来看，还愿意下单？',
 });
+const localOpening = v2OpeningQuestion({name:'桌面支架',category:'aksesori meja'});
+assert.match(localOpening.ms,/^Sama-sama rakam video aksesori meja,/u);
+assert.match(localOpening.zh,/^同样都是拍桌面支架，/u);
+const promotionalTitle = v2OpeningQuestion({name:'Dijamin berkesan',category:'aksesori meja'});
+assert.match(promotionalTitle.ms,/^Sama-sama rakam video aksesori meja,/u);
+assert.doesNotMatch(promotionalTitle.zh,/Dijamin/u);
 const visualCopyDefects = structuredClone(draft);
 visualCopyDefects.groups[0].narration_zh = '然后，她举起杯子，让大家知道可以看哪里。';
 visualCopyDefects.groups[0].design_why_zh = '然后她举起杯子让大家知道可以看哪里';
@@ -285,6 +292,31 @@ assert.ok((gallery.replayFrames??gallery.frames).some(sample=>sample.frame===30&
   'review must show the selected evidence frame at its registered source time');
 assert.equal((gallery.replayFrames??gallery.frames).length,3);
 assert.doesNotMatch(panelOpeningComparison().quote,/一起看看|一起拆解/u);
+
+const leadingFrameTime = 3.98;
+const timingDossier = {...dossier, frames:dossier.frames.map(frame => frame.id === 'F002'
+  ? {...frame, seconds:leadingFrameTime, frame:119} : frame)};
+const edgeDraft = await generateV2Blueprint({
+  dossier:timingDossier, product:task.input.product, brief:task.input.brief, signal:AbortSignal.timeout(5000),
+  request:async (_instruction, input) => '首稿代码校验问题' in (input as object) ? retained : draft,
+});
+const recheckedEdge = await generateV2Blueprint({
+  dossier:timingDossier, product:task.input.product, brief:task.input.brief, signal:AbortSignal.timeout(5000),
+  request:async (_instruction, input) => '首稿代码校验问题' in (input as object)
+    ? {...retained, verdict:'revise', blueprint:edgeDraft.blueprint} : draft,
+});
+assert.equal(recheckedEdge.review.status,'revised');
+assert.deepEqual(recheckedEdge.blueprint.groups[1].replay_window,edgeDraft.blueprint.groups[1].replay_window,
+  'normalizing a reviewed window again must preserve the snapped bounds');
+const snappedLeadingStart = 119 / 30;
+assert.equal(edgeDraft.blueprint.groups[1].replay_window[0],snappedLeadingStart);
+const edgeDoc = await adaptV2Blueprint({doc:project,task,source,dossier:timingDossier,result:edgeDraft});
+const edgeBoard = planReviewBoards({value:edgeDoc,sha256:digestValue(edgeDoc),hashMode:'file',assertUnchanged:async()=>{}});
+const edgeGallery = edgeBoard.plans[0].rows.find(row => row.unit_id === 'U02' && row.stage === 'explanation')!;
+assert.equal(edgeGallery.range?.[0],snappedLeadingStart);
+assert.ok((edgeGallery.replayFrames ?? edgeGallery.frames).some(sample => sample.seconds === leadingFrameTime),
+  'a teaching frame accepted at the start edge must also appear in the human gallery');
+
 const numericSpoiler = structuredClone(draft);
 numericSpoiler.opening.hook = {ms:'Kenapa dia angkat gelas sebelum catat RM999?',zh:'为什么她先举杯才有 RM999 营收？'};
 await assert.rejects(generateV2Blueprint({dossier,product:task.input.product,brief:task.input.brief,
@@ -401,6 +433,9 @@ try {
     assert(sections[0].picture.layout?.kind==='original_underlay'&&!sections[0].picture.layout.show_sales);
     assert.match(sections[0].picture.description,/商品图/u);
     const metrics={views:'1.2m',units:'3.4k',revenue:'RM56.7k'};
+    await assert.rejects(adaptV2Blueprint({doc:media,task:single,source,dossier:{...dossier,metrics},result}),
+      /blueprint_opening_metrics_unbound/);
+
     const performanceTask={...single,input:{...single.input,panelDelivery:{...panelDelivery,
       salesAssetId:sales.id,salesAssetHash:sales.sourceContentHash}}};
     const performance=await adaptV2Blueprint({doc:media,task:performanceTask,source,dossier:{...dossier,metrics},result});

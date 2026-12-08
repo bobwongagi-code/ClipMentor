@@ -37,13 +37,13 @@ export function v2UploadPath(asset: MediaAsset): string {
 async function captureFrames(path: string, scratch: string, fps: number, signal: AbortSignal) {
   const metadata = await extractStoryboardSamples(path, scratch,
     'isnan(prev_selected_t)+gte(t-prev_selected_t,2)+gt(scene,0.35)', signal);
-  if (!metadata.length || metadata.some(({displayTime}) => !Number.isFinite(displayTime) || displayTime < 0)) {
+  if (!metadata.length || metadata.some(({seconds}) => !Number.isFinite(seconds) || seconds < 0)) {
     throw Error('blueprint_source_frames_missing');
   }
-  return Promise.all(metadata.map(async ({displayTime, pts, seconds}, index) => {
+  return Promise.all(metadata.map(async ({pts, seconds}, index) => {
     const bytes = await readFile(storyboardSampleFile(scratch, index));
     const frame: V2SourceFrame = {
-      id: 'F' + String(index + 1).padStart(3, '0'), seconds: displayTime, frame: Math.round(displayTime * fps),
+      id: 'F' + String(index + 1).padStart(3, '0'), seconds, frame: Math.round(seconds * fps),
       sample: {pts, seconds, sha256: storyboardSampleHash(bytes)},
     };
     return {frame, bytes};

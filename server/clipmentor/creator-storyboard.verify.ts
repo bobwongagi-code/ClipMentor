@@ -35,6 +35,13 @@ function verifyOpeningFrames() {
     'opening captures the sustained first beat across both a flash frame and a later cut');
   assert.deepEqual(plan[1].frames.map(frame=>frame.id),['F006'],
     'a row can use its first frame alone when the only second sample is near the tail');
+  const sparse = [2.6,2.733333,4,8,10].map((seconds,index) => ({
+    id:'F00'+(index+1),seconds,frame:Math.round(seconds*30),
+    sample:{pts:Math.round(seconds*30),seconds,sha256:'a'.repeat(64)},
+  }));
+  assert.deepEqual(planV2Storyboard({frames:sparse,transcription})[0].frames.map(frame=>frame.id), ['F002'],
+    'when the first third contains only a flash, use the next sustained frame still within the row');
+
 }
 
 try{

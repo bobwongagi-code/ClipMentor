@@ -12,11 +12,12 @@ import type {MediaAsset, ProjectDoc} from '../../src/editor/types';
 import {panelEndingEvidence, panelPartnerPicture, panelSalesEvidence, partnerStoryboardRequired} from './production-panel-delivery';
 import {currentTeachingGroup, teachingCaptionLines} from './production-teaching-edits';
 import type {ProductionTask} from './production-types';
-import {v2ClaimErrors, v2GroupErrors, type V2Bilingual, type V2Blueprint, type V2Generation, type V2Group, type V2Revision} from './v2-blueprint-generator';
+import {v2GroupErrors, type V2Bilingual, type V2Blueprint, type V2Generation, type V2Group, type V2Revision} from './v2-blueprint-generator';
 import {v2UploadPath, type V2DossierFacts} from './v2-source-dossier';
 import type {V2Window} from './v2-source-sentences';
 import {bindV2VisualPlan, type V2VisualPlanBinding} from './v2-visual-plan';
 import {v2OpeningQuestion} from './v2-opening';
+import {v2ClaimErrors} from './v2-copy-claims';
 import {prepareV2StoryboardEnding} from './v2-storyboard';
 
 type Source = ClipMentorAnalysis['source'];
@@ -115,7 +116,11 @@ async function buildV2Delivery(doc: ProjectDoc, task: ProductionTask, source: Me
   if (!voice) throw Error('blueprint_delivery_voice_required');
   const product = await imageBinding(doc, scope.productAssetId, scope.productAssetHash);
   const metrics = dossier.metrics;
-  const sales = metrics && scope.salesAssetHash ? await imageBinding(doc, scope.salesAssetId, scope.salesAssetHash) : undefined;
+  let sales: PictureAsset | undefined;
+  if (metrics) {
+    if (!scope.salesAssetHash) throw Error('blueprint_opening_metrics_unbound');
+    sales = await imageBinding(doc, scope.salesAssetId, scope.salesAssetHash);
+  }
   const performance = sales ? panelSalesEvidence(source.id, sales.asset_id, metrics!) : null;
   const mediaEvidence = (evidence_id: string, text: string, sourceId: string): AnalysisEvidence => ({
     evidence_id, text, kind: 'operator_supplied', source_ids: [sourceId], supporting_evidence_ids: [], status: 'uploaded_asset_binding',

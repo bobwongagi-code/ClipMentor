@@ -1,10 +1,12 @@
 import type {V2Metrics} from './v2-source-dossier';
+import {v2ClaimErrors} from './v2-copy-claims';
 
 export function v2OpeningQuestion(product: {name: string; category: string}, metrics?: V2Metrics | null) {
-  const subject = [product.name, product.category].map(value => value.trim()).find(value =>
-    value && !/当前商品|待核|内部名称|[\r\n。！？!?；;]/u.test(value));
-  const msSubject = subject && !/\p{Script=Han}/u.test(subject) ? subject : 'produk sejenis';
-  const zhSubject = subject || '这类商品';
+  const subjects = [product.name, product.category].map(value => value.trim()).filter(value =>
+    value && !/当前商品|待核|内部名称|[\r\n。！？!?；;]/u.test(value)
+      && !v2ClaimErrors({ms:value, zh:value}).length);
+  const msSubject = subjects.find(subject => !/\p{Script=Han}/u.test(subject)) ?? 'produk sejenis';
+  const zhSubject = subjects[0] ?? '这类商品';
   const msLead = `Sama-sama rakam video ${msSubject}, kenapa video ni`;
   const zhLead = `同样都是拍${zhSubject}，为什么这支视频`;
 

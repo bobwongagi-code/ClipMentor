@@ -14,13 +14,14 @@ export function sameStoryboardFrameIds(first: readonly string[], second: readonl
 
 function representativeFrames(inside: SampledFrame[], [start, end]: V2Window, opening: boolean) {
   const cutoff = start + (end - start) / (opening ? 3 : 2);
-  const early = inside.filter(({sample}, index) => {
-    // The opening can start with a sub-quarter-second insert before its sustained visual hook.
+  // The opening can start with a sub-quarter-second insert before its sustained visual hook.
+  const sustained = opening ? inside.filter(({sample}, index) => {
     const nextTime = inside[index + 1]?.sample.seconds ?? end;
-    return sample.seconds <= cutoff && (!opening || nextTime - sample.seconds >= 0.25);
-  });
+    return nextTime - sample.seconds >= 0.25;
+  }) : inside;
+  const early = sustained.filter(({sample}) => sample.seconds <= cutoff);
   if (early.length > 1) return [early[0], early.at(-1)!];
-  return (early.length ? early : inside).slice(0, 1);
+  return [sustained[0] ?? inside[0]];
 }
 
 export function planV2Storyboard(dossier: Pick<V2DossierFacts, 'transcription' | 'frames'>): V2StoryboardPlan {
