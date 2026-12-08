@@ -146,11 +146,16 @@ const peerVoice = await generateV2Blueprint({dossier,product:task.input.product,
   signal:AbortSignal.timeout(5000),request:async(instruction,input)=>{
     assert.match(instruction,/指着画面聊天/);
     assert.match(instruction,/开场 hook 双语各用一句短句/);
+    assert.match(instruction,/画中画、贴图、截图/u);
+    assert.match(instruction,/消费者口碑、评价反馈、资质或检测认证图/u);
+    assert.match(instruction,/核对图出现时原作者在说什么、做什么/u);
+    assert.match(instruction,/装饰性或脱节的图直接跳过/u);
+    assert.match(instruction,/禁止把图当成真实性、普遍效果或因果的实证/u);
     if(!('首稿代码校验问题' in (input as object)))return reportVoice;
     const {首稿代码校验问题:issues}=input as {首稿代码校验问题:string[]};
     assert(issues.some(issue=>issue.startsWith('opening:')&&issue.includes('元分析')));
     assert(issues.some(issue=>issue.startsWith('第 2 组')&&issue.includes('元分析')));
-    assert.match(instruction,/发现即返回 revise/);
+    assert.match(instruction,/硬夸无关配图或把叠加图说成实证。发现即返回 revise/u);
     return {verdict:'revise',note:'改成指着画面讲。',blueprint:draft};
   }});
 assert.equal(peerVoice.review.status,'revised');
