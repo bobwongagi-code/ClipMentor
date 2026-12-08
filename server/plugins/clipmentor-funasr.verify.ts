@@ -72,6 +72,23 @@ try {
   assert.equal(parseFunAsrResponse({ output: { sentence: { words: [
     { text: 'hello', begin_time: 0, end_time: 200 }, { text: ' ', begin_time: 200, end_time: 250 },
   ] } } }, 0).words.length, 1, 'provider whitespace separators are not spoken words');
+  const surface = parseFunAsrResponse({output:{sentence:{text:'Lepas pakai. Orang perempuan.',words:[
+    {text:'Lep',begin_time:0,end_time:80}, {text:'as',begin_time:80,end_time:200},
+    {text:' pak',begin_time:200,end_time:300}, {text:'ai',punctuation:'.',begin_time:300,end_time:450},
+    {text:' ',begin_time:450,end_time:500},
+    {text:'Or',begin_time:500,end_time:600}, {text:'ang',begin_time:600,end_time:700},
+    {text:' per',begin_time:700,end_time:800}, {text:'emp',begin_time:800,end_time:900},
+    {text:'uan',punctuation:'.',begin_time:900,end_time:1000},
+  ]}}},10);
+  assert.deepEqual(surface.sentences,[
+    {text:'Lepas pakai.',start_seconds:10,end_seconds:10.45},
+    {text:'Orang perempuan.',start_seconds:10.5,end_seconds:11},
+  ]);
+  assert.deepEqual(surface.words.map(word=>word.text),['Lep','as','pak','ai','Or','ang','per','emp','uan']);
+  const unaligned=parseFunAsrResponse({output:{sentence:{text:'Added words.',words:[
+    {text:'Hello',punctuation:'.',begin_time:0,end_time:100},
+  ]}}},0);
+  assert.equal(unaligned.sentences,undefined,'an unsupported replacement never enters the display transcript');
   assert.deepEqual(planAsrChunks(601), [[0, 240], [238, 478], [476, 601]]);
   assert.deepEqual(planAsrChunks(240), [[0, 240]]);
   const first = args(); const result = await transcribeClipMentorSource(first, deps);

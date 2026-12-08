@@ -14,6 +14,8 @@ export interface AsrChunk {
   audio_bytes: number;
   audio_sha256: string;
   words: SourceWord[];
+  /** Punctuation and word boundaries reconstructed from the same provider tokens. */
+  display_sentences?: SourceWord[];
   detected_language: string | null;
   request_id?: string;
   http_status?: number;
@@ -58,6 +60,7 @@ export function isSourceTranscription(v: unknown): v is SourceTranscription {
       && num(c.offset_seconds) && num(c.end_seconds) && c.end_seconds > c.offset_seconds
       && (typeof c.status === 'string' && ['completed', 'failed', 'not_requested'].includes(c.status)) && num(c.audio_bytes)
       && c.audio_bytes <= ASR_MAX_BYTES && hash(c.audio_sha256) && words(c.words)
+      && (c.display_sentences === undefined || words(c.display_sentences) && c.display_sentences.length > 0)
       && (c.detected_language === null || typeof c.detected_language === 'string')
       && (c.request_id === undefined || typeof c.request_id === 'string') && (c.error === undefined || typeof c.error === 'string')
       && (c.http_status === undefined || (Number.isInteger(c.http_status) && Number(c.http_status) >= 100 && Number(c.http_status) <= 599))

@@ -53,26 +53,57 @@ function parseRequest(v: unknown): SourceRequest {
   return v as unknown as SourceRequest;
 }
 
-/** Provider words stay untouched except for ms→seconds and the declared chunk offset. */
-export function parseFunAsrResponse(value: unknown, offset: number): { words: SourceWord[]; language: string | null; requestId?: string; separators: number } {
+const collapseAsrSpacing = (value:string) => value.replace(/\s+/gu,' ').trim();
+function alignedAsrSentences(surface:unknown, tokens:SourceWord[]):SourceWord[] {
+  if(typeof surface!=='string'||collapseAsrSpacing(tokens.map(token=>token.text).join(''))!==collapseAsrSpacing(surface))
+    return [];
+  const sentences:SourceWord[]=[];
+  let text='', first:SourceWord|undefined, last:SourceWord|undefined;
+  const flush=()=>{
+    if(first&&last)sentences.push({text:collapseAsrSpacing(text),start_seconds:first.start_seconds,end_seconds:last.end_seconds});
+    text='';first=undefined;last=undefined;
+  };
+  for(const token of tokens){
+    text+=token.text;
+    if(!token.text.trim())continue;
+    first??=token;
+    last=token;
+    if(/[.!?。！？]+$/u.test(token.text))flush();
+  }
+  flush();
+  return sentences;
+}
+
+/** Keep the existing timestamp tokens and separately preserve the provider's text boundaries. */
+export function parseFunAsrResponse(value: unknown, offset: number) {
   if (!object(value) || value.code || !object(value.output)) throw new Error('Invalid Fun-ASR response');
   const output = object(value.output.output) ? value.output.output : value.output;
   const sentences = Array.isArray(output.sentence) ? output.sentence : object(output.sentence) ? [output.sentence] : [];
   const words: SourceWord[] = [];
+  const displaySentences:SourceWord[][]=[];
   let separators = 0;
   for (const sentence of sentences) {
     if (!object(sentence) || !Array.isArray(sentence.words)) throw new Error('Fun-ASR word timestamps missing');
+    const tokens:SourceWord[]=[];
     for (const word of sentence.words) {
       if (!object(word) || typeof word.text !== 'string') throw new Error('Invalid Fun-ASR word entry');
-      if (!word.text.trim()) { separators++; continue; }
+      if (!word.text.trim()) {
+        separators++;
+        tokens.push({text:word.text,start_seconds:offset,end_seconds:offset});
+        continue;
+      }
       if (typeof word.begin_time !== 'number' || !Number.isFinite(word.begin_time) || word.begin_time < 0
         || typeof word.end_time !== 'number' || !Number.isFinite(word.end_time) || word.end_time < word.begin_time) throw new Error('Invalid Fun-ASR word timestamps');
-      words.push({ text: word.text.trim(), start_seconds: offset + word.begin_time / 1000, end_seconds: offset + word.end_time / 1000 });
+      const timed={text:word.text.trim(),start_seconds:offset+word.begin_time/1000,end_seconds:offset+word.end_time/1000};
+      words.push(timed);
+      tokens.push({...timed,text:word.text+(typeof word.punctuation==='string'?word.punctuation:'')});
     }
+    displaySentences.push(alignedAsrSentences(sentence.text,tokens));
   }
   if (!words.length) throw new Error('Fun-ASR word timestamps missing');
   const requestId = value.request_id ?? output.request_id;
   return { words, separators, language: typeof output.language === 'string' ? output.language : null,
+    sentences:displaySentences.every(rows=>rows.length>0)?displaySentences.flat():undefined,
     ...(typeof requestId === 'string' ? { requestId } : {}) };
 }
 
@@ -188,6 +219,7 @@ async function runSourceTranscription(request:SourceRequest,deps:Dependencies,si
         stage = 'json'; const body: unknown = await response.json();
         stage = 'timestamps'; const parsed = parseFunAsrResponse(body, chunk.offset_seconds);
         chunk.words = parsed.words; chunk.detected_language = parsed.language; chunk.request_id = parsed.requestId;
+        if(parsed.sentences)chunk.display_sentences=parsed.sentences;
         chunk.separator_entries_skipped = parsed.separators;
         chunk.status = 'completed';
         delete chunk.error; delete chunk.failure_stage;
@@ -261,6 +293,7 @@ async function recoverSavedAsr(original:SourceTranscription,ledger:string,origin
    if(boundArchive&&saved.scope_sha256!==chunkArchiveScope(parent.configuration,original,chunk))continue;
    const parsed=parseFunAsrResponse(JSON.parse(saved.text),chunk.offset_seconds);
    chunk.words=parsed.words;chunk.detected_language=parsed.language;chunk.request_id=parsed.requestId;chunk.separator_entries_skipped=parsed.separators;
+   if(parsed.sentences)chunk.display_sentences=parsed.sentences;
    chunk.status='completed';delete chunk.error;delete chunk.failure_stage;
    result.issues=result.issues.filter(i=>i!==`${chunk.chunk_id}:provider_request_failed_or_invalid_timestamps`);recovered=true;
   }catch{signal?.throwIfAborted();/* Invalid/missing original remains failed; never regenerate. */}
@@ -279,7 +312,8 @@ function validSavedAsr(value:unknown):value is SourceTranscription{
  if(!isSourceTranscription(value))return false;
  if(new Set(value.chunks.map(c=>c.chunk_id)).size!==value.chunks.length
   ||value.chunks.some(c=>!/^chunk-[1-9][0-9]{0,2}$/.test(c.chunk_id)||c.end_seconds>value.duration_seconds
-   ||c.words.some(w=>w.start_seconds<c.offset_seconds||w.end_seconds>c.end_seconds))
+   ||c.words.some(w=>w.start_seconds<c.offset_seconds||w.end_seconds>c.end_seconds)
+   ||c.display_sentences?.some(s=>s.start_seconds<c.offset_seconds||s.end_seconds>c.end_seconds))
   ||value.words.some(w=>w.end_seconds>value.duration_seconds)
   ||value.chunks.filter(c=>c.status!=='not_requested').length!==value.requests_attempted)return false;
  const completed=value.chunks.filter(c=>c.status==='completed').length;
@@ -293,6 +327,7 @@ function safeSavedAsr(value:SourceTranscription):SourceTranscription{
   duration_seconds:value.duration_seconds,fps:value.fps,audio:{...ASR_AUDIO},status:value.status,requests_attempted:value.requests_attempted,
   chunks:value.chunks.map(c=>({chunk_id:c.chunk_id,offset_seconds:c.offset_seconds,end_seconds:c.end_seconds,status:c.status,
    audio_bytes:c.audio_bytes,audio_sha256:c.audio_sha256,words:c.words.map(word),detected_language:c.detected_language,
+   ...(c.display_sentences?{display_sentences:c.display_sentences.map(word)}:{}),
    ...(c.request_id===undefined?{}:{request_id:c.request_id}),...(c.http_status===undefined?{}:{http_status:c.http_status}),
    ...(c.failure_stage===undefined?{}:{failure_stage:c.failure_stage}),...(c.separator_entries_skipped===undefined?{}:{separator_entries_skipped:c.separator_entries_skipped}),
    ...(c.error?{error:'provider_request_failed_or_invalid_timestamps'}:{})})),words:value.words.map(word),
