@@ -73,6 +73,14 @@ export interface CopyUnitJudgment {
   /** Historical receipts remain readable; current release requires both planned group layers. */
   group_checks?: GroupReview;
 }
+export type V2CopyAttempt = {
+  stage: 'blueprint' | 'copy_review';
+  base_revision: string | null;
+  repairs: number;
+  feedback_used: boolean;
+  feedback_digest: string;
+};
+
 export interface CopyProductionReview {
   scope: 'copy_and_planned_picture_only';
   protocol: string;
@@ -93,7 +101,7 @@ export interface CopyProductionReview {
   visual_criteria_digest?: string;
   visual_criteria_checks?: Array<{id:string;answer:'yes'|'no'|'unknown';observation:string;picture_stage:string}>;
   /** Blueprint V2 certifies source and document bindings only. Human approval remains task-owned. */
-  blueprint_validation?: {method:'structured-output'; light_review:'retained'|'revised'|'unavailable'};
+  blueprint_validation?: {method:'structured-output'; light_review:'retained'|'revised'|'unavailable'; attempt?: V2CopyAttempt};
 }
 type Row = Record<string, unknown>;
 const row = (v: unknown): v is Row => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -269,6 +277,14 @@ export function assessGroupReview(v: unknown, unit?: TeachingPacket['units'][num
   }
   return { verdict: combinedVerdict([v.L2.verdict, ...(v.group_reviews ?? []).map(g => g.L2.verdict)]), layer: 'L2' as const };
 }
+function isV2CopyAttempt(value: unknown): value is V2CopyAttempt {
+  return row(value) && (value.stage === 'blueprint' || value.stage === 'copy_review')
+    && (value.base_revision === null || text(value.base_revision))
+    && Number.isSafeInteger(value.repairs) && Number(value.repairs) >= 0
+    && typeof value.feedback_used === 'boolean'
+    && typeof value.feedback_digest === 'string' && /^[a-f0-9]{64}$/.test(value.feedback_digest);
+}
+
 export function isCopyProductionReview(v: unknown): v is CopyProductionReview {
   return row(v) && v.scope === 'copy_and_planned_picture_only' && text(v.protocol)
     && (v.shared_body_review===undefined||row(v.shared_body_review)&&text(v.shared_body_review.reviewer_run_id)
@@ -277,7 +293,8 @@ export function isCopyProductionReview(v: unknown): v is CopyProductionReview {
     && (v.l1_evidence_contract === undefined || v.l1_evidence_contract === 'v1')
     && (v.blueprint_validation === undefined || row(v.blueprint_validation)
       && v.blueprint_validation.method === 'structured-output'
-      && ['retained','revised','unavailable'].includes(String(v.blueprint_validation.light_review)))
+      && ['retained','revised','unavailable'].includes(String(v.blueprint_validation.light_review))
+      && (v.blueprint_validation.attempt === undefined || isV2CopyAttempt(v.blueprint_validation.attempt)))
     && (v.opening_comparison_digest === undefined || typeof v.opening_comparison_digest === 'string' && /^[a-f0-9]{64}$/.test(v.opening_comparison_digest))
     && (v.ending_picture_contract === undefined || v.ending_picture_contract === 'v1')
     && (v.teaching_brief_digest === undefined || typeof v.teaching_brief_digest === 'string' && /^[a-f0-9]{64}$/.test(v.teaching_brief_digest))

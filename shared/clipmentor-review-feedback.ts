@@ -41,6 +41,7 @@ export const reviewMessages={
   choicesRetained:'现有讲解已保留。选题变更需由你决定。',
   openingPaused:'片头画面时长不够，制作已暂停。',
   bothPreviews:'两个版本中相同的片段需要一起核对。',
+  sharedContentFeedbackLocked:'这两版已共用正文，当前成片不能单独修改讲解或回放安排。',
   reviewPaused:'成片复核暂未完成。',
   updated:'请刷新后查看当前版本。',
   sameIssue:'本次修改已暂停，当前版本仍可查看。',

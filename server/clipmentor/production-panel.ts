@@ -29,7 +29,7 @@ import { isSafeUploadName, resolveUploadFile, serveDiskFile } from '../media-dir
 import { loadReviewBoardInput, renderReviewBoards } from './blueprint-review-board';
 import { reviewBoardArtifactRoot } from './blueprint-review-board-artifacts';
 import {representativeTeachingExcerpt,renderTeachingExcerpt,verifyTeachingExcerptAsset,TEACHING_EXCERPT_MAX_BYTES} from './blueprint-teaching-excerpt';
-import { productionFeedbackAnchor,matchesExportedPreviewProject } from './production-feedback';
+import { productionFeedbackAnchor,matchesExportedPreviewProject,sharedContentFeedbackLocked } from './production-feedback';
 import {blueprintNotices,opinionClarificationText,reviewMessages} from '../../shared/clipmentor-review-feedback';
 import { panelDeliveryIssues,panelDeliveryFindings,declaredPanelOpening,panelOpeningComparison,panelSalesEvidence,panelPartnerCardIssue,assertPanelDeliveryReady } from './production-panel-delivery';
 import {createBlueprintContinuations,queueBlueprintContinuations} from './production-continuation';
@@ -1338,8 +1338,9 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
           }
           else {
             if(existing.feedbackUsed)throw new PanelReviewIssue('content',reviewMessages.feedbackUsed);
-            if (!previewReviewCredential()) throw Error(missingPreviewReviewCredential);
             const target=panelFeedbackTarget(body.feedbackTarget,blueprintReviewGroups(saved.doc),true);
+            if(sharedContentFeedbackLocked(existing,target.kind)) throw new PanelReviewIssue('content',reviewMessages.sharedContentFeedbackLocked);
+            if (!previewReviewCredential()) throw Error(missingPreviewReviewCredential);
             const anchor=await productionFeedbackAnchor(existing,saved.doc);
             releaseSlot=reserveSlot(existing.blueprintApproval?.sourceProjectId??projectId);
             await productionFeedback(existing,{kind:target.kind,text:body.text,preview:anchor.preview,unit_ids:target.unitIds??[],item_ids:[],

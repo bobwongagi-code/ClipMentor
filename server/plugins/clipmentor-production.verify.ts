@@ -1090,11 +1090,22 @@ try{
  const feedbackOriginalSave=productionTaskStore.save;
  const reverseFeedback=productionFeedback(structuredClone(reverseBeforeProducer),{kind:'content',text:'只核片尾说明',preview:reverseAnchor.preview,unit_ids:[],item_ids:[]},
   {...productionTaskStore,async save(t,conditions){if(!feedbackHeld){feedbackHeld=true;feedbackSaveEntered();await feedbackSaveRelease;}await feedbackOriginalSave(t,conditions);}},reverseProducerDoc);
- try{await feedbackSaveWait;await prepareSharedProduction(batch[1]);releaseFeedbackSave();await reverseFeedback;}
- finally{releaseFeedbackSave();await reverseFeedback.catch(()=>undefined);}
+ try{
+  await feedbackSaveWait;await prepareSharedProduction(batch[1]);releaseFeedbackSave();
+  await assert.rejects(reverseFeedback,/已共用正文/);
+ }finally{releaseFeedbackSave();await reverseFeedback.catch(()=>undefined);}
  const reverseSaved=await productionTaskStore.load(batch[0].projectId,batch[0].taskId);
  assert.equal(reverseSaved.sharedProduction?.prepared,true,'a late feedback control must keep the newly published shared-body protection');
- assert.equal(reverseSaved.feedbackUsed,true);assert.equal(reverseSaved.stage,'blueprint');
+ assert.equal(reverseSaved.feedbackUsed,false);
+ assert.equal(reverseSaved.status,'awaiting_review');
+ const sharedPanelFeedback=await fetch(`${origin}/api/clipmentor/production-task?view=panel&projectId=${reverseSaved.projectId}`,{
+  method:'POST',headers:{Origin:origin,'Sec-Fetch-Site':'same-origin','Content-Type':'application/json'},
+  body:JSON.stringify({action:'revise_preview',renderId:reverseAnchor.preview.renderId,text:'重写正文',
+   feedbackTarget:{scope:'whole',confirmed:true}}),
+ });
+ assert.equal(sharedPanelFeedback.status,409);
+ assert.match(JSON.stringify(await sharedPanelFeedback.json()),/已共用正文/);
+ assert.deepEqual(await productionTaskStore.load(reverseSaved.projectId,reverseSaved.taskId),reverseSaved);
  for(const before of [reverseBeforeProducer,reverseBeforeFollower]){const now=await productionTaskStore.load(before.projectId,before.taskId);before.sequence=now.sequence;before.updatedAt=now.updatedAt;await productionTaskStore.save(before);}
  await setStoredEntry('project:'+batch[1].projectId,reverseBeforeDoc);Object.assign(batch[1],structuredClone(reverseBeforeFollower));
  // Feedback has always ignored editor-only selection. Preserve that semantic

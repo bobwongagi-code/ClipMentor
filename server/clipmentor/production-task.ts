@@ -1,3 +1,4 @@
+import {reviewMessages} from '../../shared/clipmentor-review-feedback';
 import type {
   EffectKind, EntryPreconditions, ProductionInput, ProductionTask,
   StageContext, StageWorker, TaskStore,
@@ -31,7 +32,7 @@ import {assertFinalPreviewEvidence} from './production-preview-facts';
 import {productionDeadline} from './production-preview-retry';
 import {matchingSharedPreviewProblem} from './production-shared-review';
 import {productionDeliverables} from './production-deliverables';
-import {feedbackProjectDigest,matchesExportedPreviewProject} from './production-feedback';
+import {feedbackProjectDigest,matchesExportedPreviewProject,sharedContentFeedbackLocked} from './production-feedback';
 import {sha256File} from '../../shared/node-content-hash';
 import {verifyProductionOutput} from './production-format';
 import {resolveUploadFile,isSafeUploadName} from '../media-dir';
@@ -735,6 +736,7 @@ export async function saveProductionControl(base:ProductionTask,next:ProductionT
   const {updatedAt:_at,sequence:_sequence,sharedProduction:_shared,...rest}=task;
   return digestValue(rest);
  };
+ const feedbackKind=!base.feedbackUsed&&next.feedbackUsed?next.repairContext?.activeRepair?.final_feedback?.kind:undefined;
  let contention:unknown=new Error('agent_runtime_precondition_changed');
  for(let attempt=0;attempt<3;attempt++){
   const key=agentRuntimeKey(base.projectId,await currentAgentSessionGeneration(base.projectId)),entry=await getStoredEntry(key);
@@ -745,6 +747,7 @@ export async function saveProductionControl(base:ProductionTask,next:ProductionT
   }
   const current=await productionTaskStore.load(base.projectId,base.taskId);
   if((expectedSequence!==undefined&&current.sequence!==expectedSequence)||subject(current)!==subject(base))throw Error('production_control_subject_changed');
+  if(sharedContentFeedbackLocked(current,feedbackKind))throw Error(reviewMessages.sharedContentFeedbackLocked);
   const a=base.sharedProduction,b=current.sharedProduction;
   if(a&&b&&(a.projectId!==b.projectId||a.taskId!==b.taskId||a.prepared&&b.prepared&&(a.endFrame!==b.endFrame||a.digest!==b.digest)))throw Error('shared_producer_binding_changed');
   const marker=b?.prepared?b:a?.prepared?a:b??a;

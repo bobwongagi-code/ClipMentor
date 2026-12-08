@@ -12,13 +12,33 @@ import type {V2Generation, V2VisualReview} from './v2-blueprint-generator';
 export type V2VisualPlanBinding = {
   criteria: BoundVisualCriteria;
   review?: V2Generation['visualReview'];
+  poster?: {assetId: string; sha256: string};
   previous?: {criteria: BoundVisualCriteria; sections: DeliverySection[]; receipt: CopyProductionReview};
 };
 
 const layoutIO = {resolve: resolveUploadFile, hash: sha256File};
 
+// Only an explicit whole-image obligation can be proved by identity and layout.
+const posterName = '(?:(?:用户)?(?:上传|提供)的|原版的?|原)?(?:招商卡|招募海报|海报|CTA海报)';
+const wholePoster = new RegExp(
+  '^(?:(?:完整(?:地)?|原样|整张|不裁切地)(?:保留|展示|显示|呈现)' + posterName
+    + '|' + posterName + '(?:是否)?(?:完整(?:地)?|原样|整张|不裁切地)(?:保留|展示|显示|呈现))$',
+  'iu',
+);
+function isWholePosterRequirement(value: string, question: boolean) {
+  const text = value.trim().replace(/[？?。.!！]+$/u, '');
+  const obligation = question ? text.replace(/^(?:实际)?(?:画面|成片)?(?:是否|有没有|能否)?/u, '') : text;
+  return wholePoster.test(obligation) || !question && /^(?:整张|完整)(?:原|上传的)?(?:海报|招商卡|招募海报)$/u.test(obligation);
+}
+
 function plannedPictures(sections: readonly DeliverySection[], criteria: BoundVisualCriteria) {
   assertVisualCriteriaPlan(criteria, sections);
+  for (const {criterion} of criteria.entries) {
+    if (criterion.layout === 'recruitment_card'
+      && (!isWholePosterRequirement(criterion.quote, false) || !isWholePosterRequirement(criterion.question, true))) {
+      throw Error('blueprint_visual_poster_content_review_forbidden:' + criterion.id);
+    }
+  }
   return criteria.entries.map(entry => ({
     entry, section: sections.find(section => section.section_id === entry.criterion.sectionId)!,
   }));
@@ -63,7 +83,7 @@ export function matchesV2VisualPlan(
 
 export async function bindV2VisualPlan(sections: DeliverySection[], input?: V2VisualPlanBinding) {
   if (!input) return {};
-  const {criteria, review, previous} = input;
+  const {criteria, review, previous, poster} = input;
   const pictures = plannedPictures(sections, criteria);
   const priorApproved = previous && visualCriteriaPlanApproved(previous.criteria, previous.receipt);
   const observed = review?.planDigest === pictureDigest(pictures) ? review?.checks : undefined;
@@ -74,10 +94,12 @@ export async function bindV2VisualPlan(sections: DeliverySection[], input?: V2Vi
     const reference = resolveUploadFile(entry.src.slice('/media/uploads/'.length));
     if (!reference || await sha256File(reference) !== entry.sha) throw Error('blueprint_visual_reference_changed:' + id);
     if (layout === 'recruitment_card') {
-      if (!isFixedRecruitmentPoster(section) || section.picture.crop || section.picture.display
-        || section.picture.sha256 !== entry.sha) {
+      if (!poster || !isFixedRecruitmentPoster(section) || section.picture.crop || section.picture.display
+        || section.picture.asset_id !== poster.assetId || section.picture.sha256 !== poster.sha256) {
         throw Error('blueprint_visual_poster_not_bound:' + id);
       }
+      const upload = resolveUploadFile(section.picture.src.slice('/media/uploads/'.length));
+      if (!upload || await sha256File(upload) !== poster.sha256) throw Error('blueprint_visual_poster_not_bound:' + id);
       checks.push({id, answer: 'yes', picture_stage: pictureStage, observation: '已核对上传海报哈希与无裁切整图展示。'});
       continue;
     }

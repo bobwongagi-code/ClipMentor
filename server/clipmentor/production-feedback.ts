@@ -1,6 +1,7 @@
 import {checkSourceBreakdown,contiguousPlaybackRuns,nativeExecutionMapping} from '../../src/clipmentor/source-breakdown';
 import {deliverySectionsFromDoc} from '../../src/clipmentor/delivery-bindings';
 import type {ProjectDoc} from '../../src/editor/types';
+import {reviewMessages} from '../../shared/clipmentor-review-feedback';
 import type {ProductionTask} from './production-task';
 import {copyTeachingPacketFromDoc,copyReviewSubject} from '../../src/clipmentor/production-gate';
 import {revisionOf} from '../../src/agent/external-edit-session';
@@ -59,6 +60,10 @@ type FrameRange=[number,number];
 const contained=(ranges:FrameRange[],item:{startFrame:number;durationInFrames:number})=>
  ranges.some(([start,end])=>item.startFrame>=start&&item.startFrame+item.durationInFrames<=end);
 
+export function sharedContentFeedbackLocked(task: ProductionTask, kind: unknown) {
+ return kind==='content' && task.sharedProduction?.prepared===true;
+}
+
 /** Bind once against the actual exported snapshot, before a feedback checkpoint is changed. */
 export async function bindProductionFeedback(task:ProductionTask,doc:ProjectDoc,input:unknown){
  if(!row(input)||Object.keys(input).some(k=>!['text','kind','preview','unit_ids','item_ids','output_range_seconds'].includes(k))||typeof input.text!=='string'||!input.text.trim()||input.text.length>8000
@@ -66,12 +71,19 @@ export async function bindProductionFeedback(task:ProductionTask,doc:ProjectDoc,
   ||!Array.isArray(input.unit_ids)||!Array.isArray(input.item_ids)
   ||![...input.unit_ids,...input.item_ids].every(x=>typeof x==='string'&&x.trim())
   ||new Set(input.unit_ids).size!==input.unit_ids.length||new Set(input.item_ids).size!==input.item_ids.length)throw new Error('feedback_binding_required');
+ if(sharedContentFeedbackLocked(task,input.kind))throw Error(reviewMessages.sharedContentFeedbackLocked);
  const bound=await productionFeedbackAnchor(task,doc);
  const preview=input.preview;
  if(Object.keys(preview).length!==4||Object.entries(bound.preview).some(([k,v])=>preview[k]!==v))throw new Error('feedback_preview_stale');
  const t=doc.timelines.find(t=>t.id===doc.activeTimelineId)!;
  const units=doc.clipMentorAnalysis!.source_breakdown!.units;
- const unitIds=input.unit_ids as string[];
+ const requestedUnits=input.unit_ids as string[];
+ const v2Content=input.kind==='content'&&doc.clipMentorAnalysis?.import_origin==='blueprint_v2';
+ const unitIds=v2Content&&!requestedUnits.length
+  ?units.filter(unit=>!task.editorDecisions?.locks[unit.unit_id]).map(unit=>unit.unit_id)
+  :requestedUnits;
+ if(v2Content&&(!unitIds.length||unitIds.some(id=>task.editorDecisions?.locks[id])))
+  throw Error('请只选择未锁定的组，或先解除涉及组的锁定。');
  if(unitIds.some(id=>!units.some(u=>u.unit_id===id))||input.item_ids.some(id=>!t.items.some(i=>i.id===id)))throw new Error('feedback_target_missing');
  const ids=new Set<string>(input.item_ids as string[]);
  const ranges:FrameRange[]=[];
@@ -108,6 +120,36 @@ export async function bindProductionFeedback(task:ProductionTask,doc:ProjectDoc,
  return {text:input.text,kind:input.kind,preview:bound.preview,saved_revision:bound.saved_revision,blueprint:{revision:bound.blueprint.revision,digest:bound.blueprint.digest},
   unit_ids:unitIds,item_ids:[...ids],output_frames:ranges,authority:'final_feedback_not_new_content_approval'};
 }
+function protectedV2Source(doc: ProjectDoc, groups: readonly string[]) {
+ const analysis=doc.clipMentorAnalysis!;
+ const ledger=analysis.source_breakdown!;
+ const selected=new Set(groups);
+ const keptUnits=ledger.units.filter(unit=>!selected.has(unit.unit_id));
+ const editUnits=ledger.units.filter(unit=>selected.has(unit.unit_id));
+ const pointIds=(units:typeof ledger.units)=>new Set(units.flatMap(unit=>unit.coverage.map(point=>point.point_id)));
+ const keptPointIds=pointIds(keptUnits),editPointIds=pointIds(editUnits);
+ const keptPoints=ledger.points.filter(point=>!editPointIds.has(point.point_id)||keptPointIds.has(point.point_id));
+ const editPoints=ledger.points.filter(point=>!keptPoints.includes(point));
+ const segmentIds=(units:typeof ledger.units,points:typeof ledger.points)=>new Set([
+  ...units.flatMap(unit=>[...unit.original_segment_ids,...unit.explanation_segment_ids]),
+  ...points.flatMap(point=>point.segment_ids),
+ ]);
+ const keptSegmentIds=segmentIds(keptUnits,keptPoints),editSegmentIds=segmentIds(editUnits,editPoints);
+ const keptSegments=ledger.segments.filter(segment=>!editSegmentIds.has(segment.segment_id)||keptSegmentIds.has(segment.segment_id));
+ const keptAnalysisPoints=analysis.points.filter(point=>!selected.has(point.unit_id)||keptPointIds.has(point.point_id));
+ const evidenceIds=(segments:typeof ledger.segments,points:typeof analysis.points)=>new Set([
+  ...segments.flatMap(segment=>[...segment.visible_evidence_ids,...segment.claim_evidence_ids,...segment.interpretation_evidence_ids]),
+  ...points.flatMap(point=>point.evidence_ids),
+ ]);
+ const keptEvidence=evidenceIds(keptSegments,keptAnalysisPoints);
+ for(const section of deliverySectionsFromDoc(doc))for(const id of section.evidence_ids)keptEvidence.add(id);
+ const editEvidence=evidenceIds(ledger.segments.filter(segment=>!keptSegments.includes(segment)),
+  analysis.points.filter(point=>!keptAnalysisPoints.includes(point)));
+ return {source:analysis.source,transcription:analysis.source_transcription,
+  ledger:{...ledger,units:keptUnits,points:keptPoints,segments:keptSegments},
+  points:keptAnalysisPoints,evidence:analysis.evidence.filter(item=>!editEvidence.has(item.evidence_id)||keptEvidence.has(item.evidence_id))};
+}
+
 export function assertLocalFeedbackPreservation(before:ProjectDoc,after:ProjectDoc,feedback:Row|undefined){
  if(!feedback)return;
  const execution=feedback.kind==='execution',groups=Array.isArray(feedback.unit_ids)?feedback.unit_ids:[];
@@ -123,12 +165,14 @@ export function assertLocalFeedbackPreservation(before:ProjectDoc,after:ProjectD
  }else{
   const prior=before.clipMentorAnalysis,current=after.clipMentorAnalysis;
   const protectedUnits=(analysis:typeof prior)=>analysis?.blueprint.filter(unit=>!groups.includes(unit.unit_id));
+  const v2=prior?.import_origin==='blueprint_v2'&&current?.import_origin==='blueprint_v2'
+   &&prior.source_breakdown&&current.source_breakdown;
   if(!same(prior?.blueprint.map(unit=>unit.unit_id),current?.blueprint.map(unit=>unit.unit_id))
    ||!same(protectedUnits(prior),protectedUnits(current))
-   ||!same(prior?.source_breakdown,current?.source_breakdown)
+   ||(v2?!same(protectedV2Source(before,groups),protectedV2Source(after,groups)):!same(prior?.source_breakdown,current?.source_breakdown))
    ||!same(deliverySectionsFromDoc(before),deliverySectionsFromDoc(after)))
    throw new Error('feedback_changed_unaffected_blueprint');
-  if(prior?.evidence.some(e=>!same(e,current?.evidence.find(other=>other.evidence_id===e.evidence_id))))
+  if(!v2&&prior?.evidence.some(e=>!same(e,current?.evidence.find(other=>other.evidence_id===e.evidence_id))))
    throw new Error('feedback_changed_source_evidence');
  }
  const scoped=(i:ProjectDoc['timelines'][number]['items'][number])=>execution?allowed.has(i.id):contained(ranges,i);

@@ -8,6 +8,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import sharp from 'sharp';
 import {sha256File} from '../../shared/node-content-hash';
+import {revisionOf} from '../../src/agent/external-edit-session';
 import {deliverySectionsFromDoc} from '../../src/clipmentor/delivery-bindings';
 import {digestValue} from '../agent-runs/store-values';
 import {uploadDir} from '../media-dir';
@@ -17,8 +18,8 @@ import {generateV2Blueprint, V2PayloadError, V2TransportError, type V2Blueprint}
 import {adaptV2Blueprint, bindV2CopyReceipt} from './v2-doc-adapter';
 import {v2SourceSentences, type V2SourceDossier} from './v2-source-dossier';
 import type {ProductionTask} from './production-types';
-import {assertLocalFeedbackPreservation} from './production-feedback';
-import {isSavedV2StageResult, v2RevisionForTask} from './stage-v2-blueprint';
+import {assertLocalFeedbackPreservation, bindProductionFeedback, feedbackProjectDigest} from './production-feedback';
+import {checkV2ProjectRevision, isSavedV2StageResult, v2CopyAttempt, v2RevisionForTask} from './stage-v2-blueprint';
 import {visualCriteriaPlanApproved} from './visual-done-criteria';
 import {prepareV2VisualPlanReview} from './v2-visual-plan';
 
@@ -29,7 +30,7 @@ function buildFakeSourceTranscript(): V2SourceDossier {
   return {transcription:{schema_version:1,operation_id:randomUUID(),provider:'fun-asr',model:FUNASR_MODEL,requested_language:'auto',
     detected_language:'ms',source_hash:'a'.repeat(64),duration_seconds:duration,fps:30,audio:ASR_AUDIO,status:'completed',
     requests_attempted:1,chunks:[],words,conflicts:[],issues:[]},sentences:v2SourceSentences(words,duration),
-    frames:[{id:'F001',seconds:1,frame:30},{id:'F002',seconds:5,frame:150}],sheets:[],metrics:null};
+    frames:[{id:'F001',seconds:1,frame:30},{id:'F002',seconds:5,frame:150},{id:'F003',seconds:6,frame:180}],sheets:[],metrics:null};
 }
 
 const dossier = buildFakeSourceTranscript();
@@ -102,13 +103,31 @@ const checks = await generateV2Blueprint({dossier, product:task.input.product, b
   }});
 assert.equal(checks.review.status,'revised');
 
-const recoveryTask = {...task, stage:'blueprint' as const, input:{...task.input, sourceAssetId:source.id}};
-assert(isSavedV2StageResult(recoveryTask,bound.doc,source.sourceContentHash));
-assert(!isSavedV2StageResult({...recoveryTask,stage:'analysis'},bound.doc,source.sourceContentHash));
-assert(!isSavedV2StageResult({...recoveryTask,taskId:'other-run'},bound.doc,source.sourceContentHash));
-assert(!isSavedV2StageResult(recoveryTask,bound.doc,'b'.repeat(64)));
-assert(!isSavedV2StageResult(recoveryTask,{...bound.doc,
-  clipMentorAnalysis:{...bound.doc.clipMentorAnalysis!,import_origin:undefined}},source.sourceContentHash));
+const recoveryTask = {...task, stage:'blueprint' as const, repairs:0, feedbackUsed:false,
+  projectRevision:revisionOf(project),input:{...task.input, sourceAssetId:source.id}};
+const recovered = (await bindV2CopyReceipt({doc:mapped,taskId:task.taskId,now:0,review:'revised',
+  attempt:v2CopyAttempt(recoveryTask)})).doc;
+assert(await isSavedV2StageResult(recoveryTask,recovered,source.sourceContentHash));
+assert.equal(await checkV2ProjectRevision(recoveryTask,revisionOf(recovered),recovered,source.sourceContentHash),true);
+assert(!await isSavedV2StageResult({...recoveryTask,stage:'copy_review'},recovered,source.sourceContentHash));
+assert(!await isSavedV2StageResult({...recoveryTask,taskId:'other-run'},recovered,source.sourceContentHash));
+assert(!await isSavedV2StageResult(recoveryTask,recovered,'b'.repeat(64)));
+for (const change of [
+  {projectRevision:'another-base'}, {feedbackUsed:true}, {repairs:1},
+  {blueprintFeedback:'new intent'},
+]) assert(!await isSavedV2StageResult({...recoveryTask,...change},recovered,source.sourceContentHash));
+assert(!await isSavedV2StageResult(recoveryTask,bound.doc,source.sourceContentHash), 'a receipt without a saved attempt cannot recover');
+const editedTimeline = structuredClone(recovered);
+editedTimeline.timelines[0].name += ' · external edit';
+const newFeedback = {...recoveryTask,projectRevision:revisionOf(recovered),repairs:1,blueprintFeedback:'修改第二组',
+  blueprintFeedbackRepair:1};
+assert.notEqual(revisionOf(editedTimeline),newFeedback.projectRevision);
+assert.equal((await checkCopyProduction(editedTimeline,'clipmentor')).allowed,true);
+await assert.rejects(checkV2ProjectRevision(newFeedback,revisionOf(editedTimeline),editedTimeline,source.sourceContentHash),
+  /production_project_revision_conflict/);
+const wrongSubject = structuredClone(recovered);
+wrongSubject.clipMentorAnalysis!.blueprint[0].intent_zh += '外部变化。';
+assert(!await isSavedV2StageResult(recoveryTask,wrongSubject,source.sourceContentHash));
 
 const changed = structuredClone(bound.doc);
 changed.clipMentorAnalysis!.blueprint[0].intent_zh = '编辑改变了教学说明。';
@@ -146,7 +165,7 @@ try {
       sourceContentHash:await sha256File(file)};
   };
   const product = await still('product','#fefefe');
-  const poster = await still('poster','#fadfad');
+  const poster = await still('poster','#000000');
   const media = {...project,assets:[source,product,poster]};
   const panelDelivery = {productAssetId:product.id,productAssetHash:product.sourceContentHash,
     salesAssetId:'sales',ctaAssetId:poster.id,ctaAssetHash:poster.sourceContentHash};
@@ -172,27 +191,35 @@ try {
 
     const criterion = {id:'whole-poster',quote:'整张海报',question:'是否完整保留原海报？',sectionId:audience,
       pictureStage:'完整招商卡',layout:'recruitment_card' as const,pictureSha256:poster.sourceContentHash,
-      reference:{assetId:poster.id,fileName:'poster.png',seconds:0}};
-    const criteria = {entries:[{criterion,src:poster.src,sha:poster.sourceContentHash}],digest:''};
-    criteria.digest = digestValue(criteria.entries);
+      reference:{assetId:product.id,fileName:'product.png',seconds:0}};
+    const makeCriteria = (entries: Array<{criterion:typeof criterion;src:string;sha:string}>) =>
+      ({entries,digest:digestValue(entries)});
+    const criteria = makeCriteria([{criterion,src:product.src,sha:product.sourceContentHash}]);
+    const binding = {assetId:poster.id,sha256:poster.sourceContentHash};
     assert.equal(await prepareV2VisualPlanReview(sections,criteria,AbortSignal.timeout(5000)),undefined);
     const accepted = await bindV2CopyReceipt({doc:version,taskId:task.taskId,now:0,review:'retained',
-      visualPlan:{criteria}});
+      visualPlan:{criteria,poster:binding}});
     assert(visualCriteriaPlanApproved(criteria,accepted.doc.clipMentorAnalysis!.production_copy_review));
-    const differentPicture = {...criteria,entries:[{criterion,src:product.src,sha:product.sourceContentHash}]};
     await assert.rejects(bindV2CopyReceipt({doc:version,taskId:task.taskId,now:0,review:'retained',
-      visualPlan:{criteria:differentPicture}}),/blueprint_visual_poster_not_bound/);
+      visualPlan:{criteria,poster:{...binding,sha256:product.sourceContentHash}}}),/blueprint_visual_poster_not_bound/);
+    const contentCriterion = {...criterion,question:'是否完整保留原海报，并且有两行白字？',
+      reference:{assetId:poster.id,fileName:'poster.png',seconds:0}};
+    const blackPosterCriteria = makeCriteria([{criterion:contentCriterion,src:poster.src,sha:poster.sourceContentHash}]);
+    await assert.rejects(bindV2CopyReceipt({doc:version,taskId:task.taskId,now:0,review:'retained',
+      visualPlan:{criteria:blackPosterCriteria,poster:binding}}),/blueprint_visual_poster_content_review_forbidden/);
 
     const final = {kind:'content' as const,unit_ids:['U02'],item_ids:[],output_frames:[[0,60] as [number,number]],
       preview:{timelineId:version.activeTimelineId,revision:'preview',renderId:'render',facts_digest:'preview'}};
-    const preview = {...single, feedback:'只重写第二组口播',repairContext:{activeRepair:{final_feedback:final}}};
+    const preview = {...single, feedback:'只重写第二组口播和回放',repairContext:{activeRepair:{final_feedback:final}}};
     const revision = await v2RevisionForTask(preview,version);
     assert.deepEqual(revision?.locked,[0]);
     assert.equal(revision?.feedback,preview.feedback);
     const attempt = structuredClone(draft);
     attempt.groups[0].narration_ms = 'Dia nak ubah kumpulan pertama walaupun semuanya masih dikunci.';
     attempt.groups[1].narration_ms = 'Dia minum supaya penonton boleh semak sendiri tepi cawan itu.';
-    attempt.groups[1].replay_window = [3,5];
+    attempt.groups[1].replay_window = [3,6.7];
+    attempt.groups[1].frame_id = 'F003';
+    attempt.groups[1].visible_action = '她把杯子放回桌面。';
     attempt.endings = unsafeBookends.endings;
     const repaired = await generateV2Blueprint({dossier,product:task.input.product,brief:task.input.brief,revision,
       signal:AbortSignal.timeout(5000),request:async (_prompt,input) => '首稿代码校验问题' in (input as object)
@@ -201,7 +228,42 @@ try {
     assertLocalFeedbackPreservation(version,revisedVersion,final);
     const revisedPacket = await copyTeachingPacketFromDoc(revisedVersion);
     assert.equal(revisedPacket.units[1].lines[0].narration_ms,attempt.groups[1].narration_ms);
+    assert.deepEqual(revisedPacket.units[1].picture_plan?.original_source_ranges,[[3,6.7]]);
+    assert.equal(revisedVersion.clipMentorAnalysis!.evidence.find(row=>row.evidence_id==='U02-frame')?.source_frame,180);
+    assert.deepEqual(revisedVersion.clipMentorAnalysis!.blueprint[0],version.clipMentorAnalysis!.blueprint[0]);
     assert.deepEqual(deliverySectionsFromDoc(revisedVersion),sections);
+    const vandalized = structuredClone(revisedVersion);
+    vandalized.clipMentorAnalysis!.evidence.find(row=>row.evidence_id==='U01-frame')!.text='改动未选组证据';
+    assert.throws(()=>assertLocalFeedbackPreservation(version,vandalized,final),/feedback_changed_unaffected_blueprint/);
+
+    const whole = {...preview,repairContext:{activeRepair:{final_feedback:{...final,unit_ids:[]}}}};
+    const wholeRevision = await v2RevisionForTask(whole,version);
+    assert.deepEqual(wholeRevision?.locked,[]);
+    const wholeResult = await generateV2Blueprint({dossier,product:task.input.product,brief:task.input.brief,
+      revision:wholeRevision,signal:AbortSignal.timeout(5000),request:async (_prompt,input) => '首稿代码校验问题' in (input as object)
+        ? {verdict:'retain',note:'按整片范围修订。',blueprint:attempt} : attempt});
+    const wholeVersion = await adaptV2Blueprint({doc:version,task:whole,source,dossier,result:wholeResult,revision:wholeRevision});
+    const wholePacket = await copyTeachingPacketFromDoc(wholeVersion);
+    assert.equal(wholePacket.units[0].lines[0].narration_ms,attempt.groups[0].narration_ms);
+    assert.deepEqual(wholePacket.units[1].picture_plan?.original_source_ranges,[[3,6.7]]);
+    assert.deepEqual(deliverySectionsFromDoc(wholeVersion),sections);
+    const wholeWithLock = {...whole,editorDecisions:{locks:{U01:'fixture'}}};
+    assert.deepEqual((await v2RevisionForTask(wholeWithLock,version))?.locked,[0]);
+    const edited = structuredClone(version);
+    edited.clipMentorAnalysis!.source_breakdown!.units.forEach((unit,index)=>{
+      unit.placement={timeline_id:edited.activeTimelineId,
+        original_frames:[index*60,index*60+30],explanation_frames:[index*60+30,index*60+60]};
+    });
+    const exportRevision=revisionOf(edited);
+    const previewFacts={revision:exportRevision,renderId:'fixture-render',facts_digest:'d'.repeat(64),timelineId:edited.activeTimelineId};
+    const previewTask={...wholeWithLock,completed:{export:{at:0,
+      artifact:{...previewFacts,feedback_project_digest:feedbackProjectDigest(edited)}}}};
+    const normalized=await bindProductionFeedback(previewTask,edited,{
+      kind:'content',text:'整片修改，遵守锁组',preview:previewFacts,unit_ids:[],item_ids:[],
+    });
+    assert.deepEqual(normalized.unit_ids,['U02']);
+    assert.deepEqual(normalized.output_frames,[[60,120]]);
+
   }
 } finally {
   if (previousDataDir === undefined) delete process.env.OPENCHATCUT_DATA_DIR;

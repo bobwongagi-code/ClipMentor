@@ -34,8 +34,8 @@ export interface V2Revision {
   current: V2Blueprint;
   /** Zero-based groups whose source, picture and copy must stay intact. */
   locked: number[];
-  /** Preview feedback can change the selected narration, with the saved edit as its anchor. */
-  narrationOnly?: true;
+  /** Preview revisions keep the group positions and the reviewed delivery sections. */
+  preserveDelivery?: true;
 }
 export type V2VisualCheck = {id: string; picture_stage: string; answer: 'yes' | 'no' | 'unknown'; observation: string};
 export type V2VisualReview = {
@@ -59,7 +59,7 @@ const drafting = '写给马来西亚带货创作者。素材是证据。按源�
   + '马来语正文 7–45 词，中文忠实对应。安心感用 rasa selesa 或 rasa yakin，避开 jaminan 和 dijamin。'
   + '每组保留 1–5 条相邻原话的 ID、中文大意和一张范围内的关键帧 ID。visible_action 只描述那张帧直接可见的状态。'
   + '开场 hook 双语且不报业绩数字，代码会接入确定的成绩。写给已合作和新建联创作者的两段简短结尾。'
-  + '有人工意见时优先落实。保持锁定组的顺序与内容。narrationOnly 时只改选中组的马中口播，保留组数、证据、片头和片尾。' + boundary;
+  + '有人工意见时优先落实。保持锁定组的顺序与内容。preserveDelivery 时可改选中组的口播、画面和回放证据，保持组数、片头和片尾。' + boundary;
 const critique = '只做一轮轻审校。首稿代码校验问题非空时逐项修好并返回 revise。'
   + '核对四项。① 语气是否像同行，反译马来语核对中文，停下滑动用 berhenti skrol，berhenti menonton 是停止观看。'
   + '② 复合促单有没有真实购买邀约和额外理由。③ 是否漏掉从痛点亮包装、报品名或后续用法。'
@@ -169,19 +169,16 @@ function validate(raw: unknown, dossier: V2SourceDossier, revision?: V2Revision)
   const blueprint = structuredClone(raw) as V2Blueprint;
   const errors: string[] = [];
   if (revision) {
-    if ((revision.locked.length || revision.narrationOnly) && blueprint.groups.length !== revision.current.groups.length) {
+    if ((revision.locked.length || revision.preserveDelivery) && blueprint.groups.length !== revision.current.groups.length) {
       errors.push('范围返修须保持组数');
     }
-    if (revision.narrationOnly) {
+    if (revision.preserveDelivery) {
       blueprint.opening = revision.current.opening;
       blueprint.endings = revision.current.endings;
     }
     blueprint.groups = blueprint.groups.map((group, i) => {
       const prior = revision.current.groups[i];
       if (revision.locked.includes(i)) return structuredClone(prior);
-      if (revision.narrationOnly && prior) {
-        return {...structuredClone(prior), narration_ms: group.narration_ms, narration_zh: group.narration_zh};
-      }
       return group;
     });
   }

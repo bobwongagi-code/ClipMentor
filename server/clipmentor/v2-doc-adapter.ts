@@ -6,7 +6,7 @@ import type {AnalysisEvidence, AnalysisUnit, ClipMentorAnalysis} from '../../src
 import {
   deliverySectionsFromDoc, openingPerformanceHeadlines, type DeliverySection,
 } from '../../src/clipmentor/delivery-bindings';
-import {bindCopyProductionReview, checkCopyProduction, copyReviewSubject} from '../../src/clipmentor/production-gate';
+import {bindCopyProductionReview, checkCopyProduction, copyReviewSubject, type V2CopyAttempt} from '../../src/clipmentor/production-gate';
 import type {SourceBreakdown} from '../../src/clipmentor/source-breakdown';
 import type {MediaAsset, ProjectDoc} from '../../src/editor/types';
 import {panelSalesEvidence} from './production-panel-delivery';
@@ -155,16 +155,43 @@ export async function buildV2Delivery(doc: ProjectDoc, task: ProductionTask, sou
   return {sections, evidence};
 }
 
-function adaptPreviewNarration(doc: ProjectDoc, draft: V2Blueprint, revision: V2Revision): ProjectDoc {
+function replaceV2Row<T>(rows: T[], next: T, key: keyof T) {
+  const index = rows.findIndex(row => row[key] === next[key]);
+  if (index < 0) throw Error('blueprint_final_feedback_group_binding:' + String(next[key]));
+  rows[index] = next;
+}
+
+function adaptPreviewGroups(doc: ProjectDoc, draft: V2Blueprint, revision: V2Revision, dossier: V2SourceDossier): ProjectDoc {
   const next = structuredClone(doc);
   const analysis = next.clipMentorAnalysis!;
+  const breakdown = analysis.source_breakdown!;
+  if (draft.groups.length !== analysis.blueprint.length) throw Error('blueprint_final_feedback_group_count');
+  const replaceEvidence = new Set<string>();
+  const updatedEvidence: AnalysisEvidence[] = [];
   for (const [index, unit] of analysis.blueprint.entries()) {
     if (revision.locked.includes(index)) continue;
-    const group = currentTeachingGroup(next, unit.unit_id);
-    if (group?.lines.length !== 1) throw Error('blueprint_final_feedback_copy_binding:' + unit.unit_id);
-    const {narration_ms, narration_zh} = draft.groups[index];
-    Object.assign(group.lines[0], {narration_ms, zh: narration_zh, caption_lines: teachingCaptionLines(narration_ms)});
+    const previous = currentTeachingGroup(next, unit.unit_id);
+    const entry = mapGroup(draft.groups[index], index, dossier, analysis.source);
+    if (!previous || entry.unit.unit_id !== unit.unit_id) throw Error('blueprint_final_feedback_group_binding:' + unit.unit_id);
+    const oldPoint = analysis.points.find(point => point.point_id === entry.analysisPoint.point_id);
+    if (!oldPoint) throw Error('blueprint_final_feedback_group_binding:' + unit.unit_id);
+    for (const id of oldPoint.evidence_ids) replaceEvidence.add(id);
+    updatedEvidence.push(...entry.evidence);
+    // The picture phases and their evidence change with the group. Existing
+    // delivery and stage cues still refer to the same group and narration ID.
+    const picture = entry.unit.internal_review.picture;
+    for (const key of ['delivery_sections', 'viewer_stage_cues'] as const) {
+      if (Object.hasOwn(previous.plan, key)) Object.assign(picture, {[key]: previous.plan[key]});
+    }
+    const opening = (unit as V2Unit).v2OpeningHook;
+    if (opening) entry.unit.v2OpeningHook = opening;
+    analysis.blueprint[index] = entry.unit;
+    replaceV2Row(breakdown.units, entry.sourceUnit, 'unit_id');
+    replaceV2Row(breakdown.segments, entry.segment, 'segment_id');
+    replaceV2Row(breakdown.points, entry.point, 'point_id');
+    replaceV2Row(analysis.points, entry.analysisPoint, 'point_id');
   }
+  analysis.evidence = [...analysis.evidence.filter(item => !replaceEvidence.has(item.evidence_id)), ...updatedEvidence];
   analysis.revision++;
   return next;
 }
@@ -174,7 +201,7 @@ export async function adaptV2Blueprint(input: {
   revision?: V2Revision;
 }): Promise<ProjectDoc> {
   const {doc, task, source, dossier, result} = input;
-  if (input.revision?.narrationOnly) return adaptPreviewNarration(doc, result.blueprint, input.revision);
+  if (input.revision?.preserveDelivery) return adaptPreviewGroups(doc, result.blueprint, input.revision, dossier);
   const previous = doc.clipMentorAnalysis;
   const {source_hash, duration_seconds, fps} = dossier.transcription;
   const sourceBinding = {asset_id: source.id, sourceContentHash: source_hash, duration_seconds, fps};
@@ -257,6 +284,7 @@ export async function bindV2CopyReceipt(input: {
   doc: ProjectDoc; taskId: string; now: number; review: V2Generation['review']['status'];
   opening?: OpeningComparisonCriterion; teachingBriefDigest?: string; endingPictureRequired?: boolean;
   visualPlan?: V2VisualPlanBinding;
+  attempt?: V2CopyAttempt;
 }) {
   const {doc, taskId, now, review, opening, teachingBriefDigest, endingPictureRequired} = input;
   const {analysis, subject, sections} = await checkedV2CopySubject(doc);
@@ -264,7 +292,7 @@ export async function bindV2CopyReceipt(input: {
   const receipt = await bindCopyProductionReview(doc, {
     analysis_revision: subject.revision, content_digest: subject.digest, reviewed_at: now,
     author_run_id: taskId, reviewer_run_id: taskId + ':v2-validation', verdict: 'pass',
-    blueprint_validation: {method: 'structured-output', light_review: review},
+    blueprint_validation: {method: 'structured-output', light_review: review, ...(input.attempt ? {attempt: input.attempt} : {})},
     units: subject.units.map(unit => ({unit_id: unit.unit_id, candidate_id: unit.candidate_id, verdict: 'pass', findings: []})),
     ...visualReceipt,
     ...(opening ? {opening_comparison_digest: await handoffDigest(opening)} : {}),

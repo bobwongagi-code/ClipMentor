@@ -1,6 +1,6 @@
 import {handoffDigest} from '../../shared/clipmentor-handoff';
 import {sha256File} from '../../shared/node-content-hash';
-import {checkCopyProduction, copyReviewSubject} from '../../src/clipmentor/production-gate';
+import {checkCopyProduction, copyReviewSubject, type V2CopyAttempt} from '../../src/clipmentor/production-gate';
 import type {ProjectDoc} from '../../src/editor/types';
 import {deliverySectionsFromDoc, isFixedRecruitmentPoster} from '../../src/clipmentor/delivery-bindings';
 import {digestValue} from '../agent-runs/store-values';
@@ -23,24 +23,52 @@ export async function v2RevisionForTask(task: ProductionTask, doc: ProjectDoc): 
   const feedback = preview ? final.text ?? task.feedback :
     task.blueprintFeedbackRepair === task.repairs ? task.blueprintFeedback : undefined;
   if (!feedback) return;
-  const targets = preview ? final.unit_ids : task.blueprintFeedbackUnitIds;
+  const requested = preview ? final.unit_ids : task.blueprintFeedbackUnitIds;
+  const targets = requested?.length ? requested : undefined;
   const current = await readV2Blueprint(doc);
   const units = doc.clipMentorAnalysis!.blueprint;
-  if (preview && (!targets?.length || targets.some(id => !units.some(unit => unit.unit_id === id)))) {
+  if (preview && targets?.some(id => !units.some(unit => unit.unit_id === id))) {
     throw Error('blueprint_final_feedback_targets_required');
   }
   const locked = units.flatMap((unit, index) =>
     task.editorDecisions?.locks[unit.unit_id] || targets && !targets.includes(unit.unit_id) ? [index] : []);
   if (preview && locked.length === units.length) throw Error('blueprint_final_feedback_targets_locked');
-  return {feedback, current, locked, ...(preview ? {narrationOnly: true} : {})};
+  return {feedback, current, locked, ...(preview ? {preserveDelivery: true} : {})};
 }
 
-export function isSavedV2StageResult(task: ProductionTask, doc: ProjectDoc, sourceHash?: string) {
+export function v2CopyAttempt(task: ProductionTask): V2CopyAttempt {
+  if (task.stage !== 'blueprint' && task.stage !== 'copy_review') throw Error('blueprint_v2_stage_invalid');
+  return {
+    stage: task.stage, base_revision: task.projectRevision ?? null, repairs: task.repairs,
+    feedback_used: task.feedbackUsed,
+    feedback_digest: digestValue({
+      blueprint: task.blueprintFeedback, units: task.blueprintFeedbackUnitIds,
+      final: task.repairContext?.activeRepair?.final_feedback, text: task.feedback,
+      locks: task.editorDecisions?.locks,
+    }),
+  };
+}
+
+export async function isSavedV2StageResult(task: ProductionTask, doc: ProjectDoc, sourceHash?: string) {
   const analysis = doc.clipMentorAnalysis;
-  return (task.stage === 'blueprint' || task.stage === 'copy_review') && !!sourceHash && analysis?.import_origin === 'blueprint_v2'
-    && analysis.production_copy_review?.blueprint_validation?.method === 'structured-output'
-    && analysis.production_copy_review.author_run_id === task.taskId
-    && analysis.source.asset_id === task.input.sourceAssetId && analysis.source.sourceContentHash === sourceHash;
+  const receipt = analysis?.production_copy_review;
+  const attempt = receipt?.blueprint_validation?.attempt;
+  if ((task.stage !== 'blueprint' && task.stage !== 'copy_review') || !sourceHash
+    || analysis?.import_origin !== 'blueprint_v2' || receipt?.blueprint_validation?.method !== 'structured-output'
+    || receipt.author_run_id !== task.taskId || !attempt || digestValue(attempt) !== digestValue(v2CopyAttempt(task))
+    || analysis.source.asset_id !== task.input.sourceAssetId || analysis.source.sourceContentHash !== sourceHash) return false;
+  try {
+    const subject = await copyReviewSubject(doc);
+    return subject.revision === receipt.analysis_revision && subject.digest === receipt.content_digest;
+  } catch {
+    return false;
+  }
+}
+
+export async function checkV2ProjectRevision(task: ProductionTask, revision: string, doc: ProjectDoc, sourceHash?: string) {
+  if (!task.projectRevision || revision === task.projectRevision) return false;
+  if (!await isSavedV2StageResult(task, doc, sourceHash)) throw Error('production_project_revision_conflict');
+  return true;
 }
 
 async function reviewedVisualPlan(
@@ -80,10 +108,7 @@ export const runV2BlueprintStage: StageWorker = async (task, stage) => {
   try {
     const doc = editor.getDoc();
     const fileSource = doc.assets.find(asset => asset.kind === 'video' && asset.id === task.input.sourceAssetId);
-    const conflict = !!task.projectRevision && editor.revision !== task.projectRevision;
-    if (conflict && !isSavedV2StageResult(task, doc, fileSource?.sourceContentHash)) {
-      throw Error('production_project_revision_conflict');
-    }
+    const conflict = await checkV2ProjectRevision(task, editor.revision, doc, fileSource?.sourceContentHash);
     if (!fileSource) throw Error('blueprint_source_missing');
     if (task.input.panelDelivery) assertProductionCanvas(doc);
     let digest: string;
@@ -127,7 +152,7 @@ export const runV2BlueprintStage: StageWorker = async (task, stage) => {
         (await buildV2Delivery(candidate, task, source, dossier, blueprint)).sections;
       generation = await stage.effect('model', 'blueprint-v2', () => generateV2Blueprint({
         dossier, product: task.input.product, brief: task.input.brief, signal: stage.signal, revision,
-        visualReview: criteria && !revision?.narrationOnly ? async blueprint => {
+        visualReview: criteria && !revision?.preserveDelivery ? async blueprint => {
           const plan = await prepareV2VisualPlanReview(await plannedSections(blueprint), criteria, stage.signal, scope?.ctaAssetHash);
           return plan && {...plan,
             accepts: async proposed => matchesV2VisualPlan(await plannedSections(proposed), criteria, plan.planDigest)};
@@ -158,8 +183,9 @@ export const runV2BlueprintStage: StageWorker = async (task, stage) => {
     const prior = candidate.clipMentorAnalysis?.production_copy_review;
     const review = generation?.review.status ?? prior?.blueprint_validation?.light_review ?? 'unavailable';
     const bound = await bindV2CopyReceipt({doc: candidate, taskId: task.taskId, review, opening, endingPictureRequired,
-      teachingBriefDigest, now: !generation && prior ? prior.reviewed_at : Date.now(),
-      visualPlan: criteria ? {criteria, previous, review: generation?.visualReview} : undefined});
+      teachingBriefDigest, attempt: v2CopyAttempt(task), now: !generation && prior ? prior.reviewed_at : Date.now(),
+      visualPlan: criteria ? {criteria, previous, review: generation?.visualReview,
+        poster: scope && {assetId: scope.ctaAssetId, sha256: scope.ctaAssetHash}} : undefined});
     await stage.assertCurrent?.();
     if (digestValue(bound.doc) !== digestValue(doc)) {
       editor.context.commands.applyDoc(bound.doc);
