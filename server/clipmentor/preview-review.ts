@@ -11,7 +11,8 @@ export const INLINE_REQUEST_MAX_BYTES = VIDEO_REQUEST_MAX_BYTES;
 export const PREVIEW_REVIEW_MODEL = 'gemini-3.8-flash';
 export const PREVIEW_REVIEW_ENDPOINT = `https://rootifyaiapi.rootifyglobal.com/v1beta/models/${PREVIEW_REVIEW_MODEL}:generateContent`;
 // Five focus points plus unit receipts exceeded 8192 shared thought/output tokens in a real run.
-export const PREVIEW_REVIEW_MAX_OUTPUT_TOKENS = 16_384;
+// Keep new continuous preview reviews aligned with the Blueprint V2 output budget.
+export const PREVIEW_REVIEW_MAX_OUTPUT_TOKENS = 12_288;
 export const PREVIEW_REVIEW_VERSION = 'teaching-evidence-v1';
 
 export interface PreviewFocus {
@@ -252,8 +253,9 @@ export function previewAlignmentRepairPause(previous:unknown,current:unknown):st
   if(Array.isArray(previous)&&previewAlignmentFindingKeys(current).some(key=>previous.includes(key)))return 'preview_blueprint_alignment_no_progress';
 }
 
-export const previewReviewFormats=['claim-receipts','story-evidence','bounded-thinking','decision-first','compact','original'] as const;
+export const previewReviewFormats=['claim-receipts-12288','claim-receipts','story-evidence','bounded-thinking','decision-first','compact','original'] as const;
 export type PreviewReviewFormat=(typeof previewReviewFormats)[number];
+const previewOutputTokens=(format:PreviewReviewFormat)=>format==='claim-receipts-12288'?PREVIEW_REVIEW_MAX_OUTPUT_TOKENS:16_384;
 
 function previewReviewShell(part: ReturnType<typeof videoInput>['part'], input: PreviewReviewInput, format:PreviewReviewFormat) {
   const clean = validatePreviewReviewInput(input);
@@ -276,7 +278,7 @@ function previewReviewShell(part: ReturnType<typeof videoInput>['part'], input: 
   const claimInstruction=clean.speech_windows===undefined?'':('\n'+claimEvidenceInstruction+
     '\n每个 continuity 单元填 claims 数组，逐项写 {point_id,kind}，覆盖本单元每个问题，可为同题分列多项。若已有 approved_claims，逐条照录 quote、kind 和已指定的 anchor；纯教学建议可将 point_id 放在 teaching_only_points 数组，沿用教学判断。另从实际成片判断口播所指对象是否须在起声时已经可见，若是，新增 timing/speech_onset 判项，不能用蓝图的入点、存在或回指判词代替本次成片核对。时序题另填 anchor 为 source_entry 或 speech_onset。以口播起声为条件时，从 speech_windows 选本句候选，在所附实际视频连续播放候选前后，先听到原话，再看起声当下和随后。reported_word 是已绑定录音的词时标。sentence_candidate 仅为独立录音中唯一顺序匹配的句子候选，必须亲耳确认 opening 的开头，歧义待核。不要把后来出现、音轨排期或切点当起声。每个 speech_onset 项填 reference_index、onset_seconds（照录）、heard_quote（从起声开始听到的原词，重复开头须引到可区分为止）、start_seconds、end_seconds（连续观看范围）、at_onset、later（分别写实际画面）。起声附件是实际导出相邻采样点之间的每个原生帧，按行从左至右，onset_frame 指示实际起声所在帧。缺附件或分辨率不足留待核。source_entry 仅检查 source_entries 中与本句原片窗匹配的实际入点，填 start_seconds、end_seconds、at_entry；没有入点附件或看不清则待核。已有 earlier_playback 的回指须在原视频中核实各处，填写 earlier_observations 数组，每项给 output_seconds 和实际 observed；定位缺失待核。在当前教学 evidence 中给实际画面观察。不能确认原词、位置或画面精度，或缺所需声画，teaching 填 insufficient_evidence。');
   // Previously reserved requests must still reconstruct their exact wire fingerprint.
-  const claimReceipts=format==='claim-receipts';
+  const claimReceipts=format==='claim-receipts'||format==='claim-receipts-12288';
   const storyEvidence=claimReceipts||format==='story-evidence';
   const boundedThinking=storyEvidence||format==='bounded-thinking';
   const storyInstruction=storyEvidence&&clean.claim_review
@@ -295,7 +297,7 @@ function previewReviewShell(part: ReturnType<typeof videoInput>['part'], input: 
     '\n使用紧凑 JSON，无 Markdown 或额外说明。先在每个判断中填 status，再写一句 reasoning，再给必要证据。observed 只写区分现象所需的一句话。承接只给最近的前后证据，删除重复举例。所有组、跨组和整片检查必须齐全。对于 not_supported，给实际成片时间、对象和可复核的内容差异。无法定位就填 insufficient_evidence。保持引文原样。':instruction;
   const shell = { contents: [{ role: 'user', parts: [
     part, { text: responseInstruction + claimInstruction + storyInstruction + receiptShape },
-  ] }], generationConfig: { maxOutputTokens: PREVIEW_REVIEW_MAX_OUTPUT_TOKENS, temperature: 0, responseMimeType: 'application/json',
+  ] }], generationConfig: { maxOutputTokens: previewOutputTokens(format), temperature: 0, responseMimeType: 'application/json',
     ...(boundedThinking?{thinkingConfig:{thinkingLevel:'LOW' as const}}:{}) } };
   for(const {base64,...criterion} of criteria??[])shell.contents[0].parts.push({text:JSON.stringify(criterion)},
     {inlineData:{mimeType:'image/jpeg',data:base64}} as typeof shell.contents[0]['parts'][number]);
@@ -318,7 +320,7 @@ export function previewReviewIdentity(sha256:string, bytes:number, input:Preview
   const {shell,clean,instruction}=previewReviewShell({inlineData:{mimeType:'video/mp4',data:''},videoMetadata:{fps:5}},input,format);
   if(Buffer.byteLength(JSON.stringify(shell))+4*Math.ceil(bytes/3)>INLINE_REQUEST_MAX_BYTES)throw Error('Preview exceeds bounded inline request size');
   return {input:clean,video_sha256:sha256,input_sha256:hash(JSON.stringify(clean)),instruction_sha256:hash(instruction),version:PREVIEW_REVIEW_VERSION,
-    logical_request_sha256:videoRequestDigest(shell,{sha256,bytes})};
+    logical_request_sha256:videoRequestDigest(shell,{sha256,bytes}),max_output_tokens:shell.generationConfig.maxOutputTokens};
 }
 export function buildPreviewReviewRequest(video: VideoInput, input: PreviewReviewInput, format:PreviewReviewFormat=previewReviewFormats[0]) {
   const media=videoInput(video),{shell,clean,instruction}=previewReviewShell(media.part,input,format);
@@ -327,7 +329,8 @@ export function buildPreviewReviewRequest(video: VideoInput, input: PreviewRevie
   const thinkingLevel=shell.generationConfig.thinkingConfig?.thinkingLevel;
   return { body, input: clean, video_sha256: media.sha256, input_sha256: hash(JSON.stringify(clean)),
     instruction_sha256: hash(instruction), request_sha256: hash(body), version: PREVIEW_REVIEW_VERSION,
-    media_transfer: media.receipt, ...(thinkingLevel?{thinking_level:thinkingLevel}:{}) };
+    media_transfer: media.receipt, max_output_tokens:shell.generationConfig.maxOutputTokens,
+    ...(thinkingLevel?{thinking_level:thinkingLevel}:{}) };
 }
 
 type PreviewWireMetadata=Omit<ReturnType<typeof buildPreviewReviewRequest>,'body'|'input'>;
@@ -580,7 +583,7 @@ export function interpretPreviewResponse(response:{status:number;body:unknown},r
     video_sha256: request.video_sha256, input_sha256: request.input_sha256,
     instruction_sha256: request.instruction_sha256, request_sha256: request.request_sha256,
     media_transfer: request.media_transfer,
-    generation_options: { maxOutputTokens: PREVIEW_REVIEW_MAX_OUTPUT_TOKENS, fps: 5, temperature: 0,
+    generation_options: { maxOutputTokens: request.max_output_tokens, fps: 5, temperature: 0,
       ...(request.thinking_level?{thinkingLevel:request.thinking_level}:{}) },
     raw_public_judgment: raw, judgment,
     usage: response.body.usageMetadata, finish_reasons: finishes, requests_attempted: 1,

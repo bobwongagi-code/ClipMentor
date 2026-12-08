@@ -59,13 +59,16 @@ const request = JSON.parse(built.body);
 const priorRequest=buildPreviewReviewRequest(video,input,'decision-first');
 const priorPayload=JSON.parse(priorRequest.body);
 assert.deepEqual(request.contents,priorPayload.contents,'the original full video, 5 fps, references and review instructions stay identical');
-assert.deepEqual(request.generationConfig,{...priorPayload.generationConfig,thinkingConfig:{thinkingLevel:'LOW'}});
+assert.deepEqual(request.generationConfig,{...priorPayload.generationConfig,maxOutputTokens:12_288,thinkingConfig:{thinkingLevel:'LOW'}});
 assert.equal(built.input_sha256,priorRequest.input_sha256);
 assert.notEqual(previewReviewIdentity(built.video_sha256,video.length,input).logical_request_sha256,
   previewReviewIdentity(built.video_sha256,video.length,input,'decision-first').logical_request_sha256);
 assert.deepEqual(Buffer.from(request.contents[0].parts[0].inlineData.data, 'base64'), Buffer.from(video));
 assert.equal(request.contents[0].parts[0].fileData, undefined);
-assert.equal(request.generationConfig.maxOutputTokens, 16_384);
+assert.equal(request.generationConfig.maxOutputTokens, 12_288);
+const savedClaimRequest=buildPreviewReviewRequest(video,input,'claim-receipts');
+assert.equal(JSON.parse(savedClaimRequest.body).generationConfig.maxOutputTokens,16_384);
+assert.notEqual(savedClaimRequest.request_sha256,built.request_sha256);
 assert.throws(() => buildPreviewReviewRequest(new Uint8Array(75_000_001), input), /size/);
 assert.throws(() => buildPreviewReviewRequest(new Uint8Array(), input), /size/);
 assert.throws(() => validatePreviewReviewInput({ ...input, points: [...input.points, ...input.points] }), /duplicate/);
@@ -246,7 +249,7 @@ console.log('Film origin: exact first-unit scope, empty/zero boundary markers, r
   assert.match(savedWire.body,/heard_quote 已唯一引完整现行句时，只交一次/);
   assert.match(newWire.body,/个人体感、画面演示与实测/);
   assert.doesNotMatch(oldWire.body,/个人体感、画面演示与实测/);
-  assert.equal(buildPreviewReviewRequest(video,input,'bounded-thinking').request_sha256,built.request_sha256,
+  assert.equal(buildPreviewReviewRequest(video,input,'bounded-thinking').request_sha256,savedClaimRequest.request_sha256,
     'historical unversioned tasks keep their original wire request');
 
   assert.equal(judge(discovered,[heardOnly]).status,'pass','NIUMO: a uniquely heard whole sentence can identify its own unfrozen claim');

@@ -16,13 +16,14 @@ import { runtimeProfile } from '../runtime-profile';
 import { atomicWriteFile } from '../plugins/project-store-durable';
 import { getKey } from '../keystore';
 import { ffprobeBin } from '../media-binaries';
-import { INLINE_REQUEST_MAX_BYTES, PREVIEW_REVIEW_MODEL, PREVIEW_REVIEW_MAX_OUTPUT_TOKENS } from './preview-review';
+import { INLINE_REQUEST_MAX_BYTES, PREVIEW_REVIEW_MODEL } from './preview-review';
 import { inspectSourceObservation, SourceObservationValidationError } from './source-video-validation';
 export { inspectSourceObservation, validateSourceObservation } from './source-video-validation';
 import { postSourceVideoTransport, safeSourceTransportDiagnostic, SourceVideoTransportError } from './source-video-transport';
 import {isResumablePreparation,publishOperationPreparation,tryLocalOperationLock} from './local-operation-lock';
 const VERSION = 'source-continuous-observation-v1';
 const MATERIAL_VERSION = 'source-continuous-observation-v2';
+const SOURCE_OBSERVATION_MAX_OUTPUT_TOKENS = 16_384;
 const hash = (v: string | Uint8Array) => createHash('sha256').update(v).digest('hex');
 const object = (v: unknown): v is Record<string, any> => !!v && typeof v === 'object' && !Array.isArray(v);
 const text = (v: unknown): v is string => typeof v === 'string' && !!v.trim();
@@ -153,7 +154,7 @@ export function buildSourceVideoRequest(video: VideoInput, request: SourceVideoR
 每个boundary_seconds各返回一次。只对goals包含material_continuity的context各返回一个contexts记录。各项证据必须落在所属观察上下文范围；句界证据须覆盖指定时刻的前后。heard必须附真正听辨的原语言短片段，不翻译冒充原话；unclear/silence的quote用null。无法根据原话判断完整句时选uncertain，不能凭静默、嘴形或动作结束断言句子结束；没有任何可听原话时不得判sentence_boundary/inside_speech。time_uncertainty如实说明，不编造逐帧精度。若上下文仍不够或听不清，记录未知及缺口，不延展或猜句界。material_ranges仅是证据支持的候选范围，不是自动可用/可剪；区分单手、托触和真实同时双手背同框，区分过程、人物与拿盒。允许sequence/material_ranges为空，但须说明证据不足。不要声称已经听过拟配旁白、验证成片承接或批准文稿。\n` : '';
   const concise=legacyPrompt||input.observation_task?'':'\n逐窗只保留支持该出入点或口播判断的一项关键证据。若同窗确有变化影响判断，再留一项。observed_sequence、endpoint 和逐句 reason 各用一个短句，不抄计划、长段听写或重复其他窗已说过的依据。没有足够证据用未知，保留全部窗口 ID。';
   const body = {contents:[{role:'user',parts:[media.part,{text:instruction+taskInstruction+concise}]}],
-    generationConfig:{maxOutputTokens:PREVIEW_REVIEW_MAX_OUTPUT_TOKENS,temperature:0,responseMimeType:'application/json'}};
+    generationConfig:{maxOutputTokens:SOURCE_OBSERVATION_MAX_OUTPUT_TOKENS,temperature:0,responseMimeType:'application/json'}};
   if (Buffer.byteLength(JSON.stringify(body)) > INLINE_REQUEST_MAX_BYTES) throw new Error('Source exceeds inline bound; no implicit encoding or split');
   return {body:JSON.stringify(body), input, input_sha256:hash(JSON.stringify(input)), logical_request_sha256:videoRequestDigest(body,media,mimeType), media_transfer:media.receipt};
 }
