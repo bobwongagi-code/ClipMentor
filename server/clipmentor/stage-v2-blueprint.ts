@@ -160,8 +160,8 @@ export const runV2BlueprintStage: StageWorker = async (task, stage) => {
           storyboardPlan:dossier.storyboardPlan,
           visualReview:criteria&&!revision?.preserveDelivery?async draft=>{
             const plan=await prepareV2VisualPlanReview(await plannedSections(draft),criteria,stage.signal,scope?.ctaAssetHash);
-            return plan&&{...plan,accepts:async blueprint=>matchesV2VisualPlan(
-              await plannedSections({...draft,blueprint}),criteria,plan.planDigest)};
+            return plan&&{...plan,accepts:async candidate=>matchesV2VisualPlan(
+              await plannedSections(candidate),criteria,plan.planDigest)};
           }:undefined,
         });
       };

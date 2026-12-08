@@ -6,14 +6,14 @@ import {
 } from './creator-storyboard-document';
 import {createPanelStoryboard, preparePanelPartnerCard} from './production-panel-delivery';
 import type {ProductionTask} from './production-types';
-import type {V2Storyboard} from './v2-storyboard-plan';
+import {sameStoryboardFrameIds, type V2Storyboard} from './v2-storyboard-plan';
 
 function storyboardRows(source:ClipMentorAnalysis['source'], storyboard:V2Storyboard){
   const {asset_id:sourceId}=source;
   const evidence:AnalysisEvidence[]=[];
   const rows:CreatorStoryboardDocument['rows']=storyboard.rows.map(({id,range,frames,sentences,uncertain},index)=>{
     const shot=storyboard.shots[index];
-    if(shot?.id!==id||shot.frame_ids.join(',')!==frames.map(frame=>frame.id).join(','))
+    if (shot?.id !== id || !sameStoryboardFrameIds(shot.frame_ids, frames.map(frame => frame.id)))
       throw Error('storyboard_document_v2_shot_binding_changed:'+id);
     const visible=frames.map(({frame,sample:{pts,seconds,sha256}}):AnalysisEvidence=>{
       return {

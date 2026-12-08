@@ -8,6 +8,10 @@ export type V2StoryboardPlan = readonly StoryboardRow[];
 export type V2StoryboardShot = {id:string; frame_ids:string[]; shot_ms:string};
 export type V2Storyboard = {rows:V2StoryboardPlan; shots:V2StoryboardShot[]};
 
+export function sameStoryboardFrameIds(first: readonly string[], second: readonly string[]) {
+  return first.length === second.length && first.every((id, index) => id === second[index]);
+}
+
 function representativeFrames(inside: SampledFrame[], [start, end]: V2Window, opening: boolean) {
   const cutoff = start + (end - start) / (opening ? 3 : 2);
   const early = inside.filter(({sample}, index) => {

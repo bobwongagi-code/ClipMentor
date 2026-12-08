@@ -90,7 +90,7 @@ export async function verifyV2PanelReview() {
   const storyboardPlan=planV2Storyboard(dossier);
   const storyboard_shots=storyboardPlan.map(({id,frames})=>({id,frame_ids:frames.map(frame=>frame.id),
     shot_ms:'Warna merah memenuhi bingkai.'}));
-  const storyboard_checks=storyboard_shots.map(({id,frame_ids})=>({id,frame_ids,verdict:'visible'}));
+  const storyboard_checks=storyboard_shots.map(({id,frame_ids})=>({id,frame_ids,verdict:'visible',replacement_ms:[]}));
   const validReview={verdict:'retain',note:'fixture',blueprint,storyboard_checks};
   const baseGeneration={storyboardPlan,dossier,signal:AbortSignal.timeout(10000),
     product:{name:'Fixture',category:'fixture'},brief:'fixture'};
@@ -168,12 +168,16 @@ export async function verifyV2PanelReview() {
         signal:stageSignal,request:async(_instruction,input)=>{
           requests++;
           if('storyboard_shots' in (input as object)){
-            const {storyboard_shots}=input as {storyboard_shots:Array<{id:string}>};
+            const {storyboard_shots}=input as {storyboard_shots:Array<{id:string;frame_ids:string[]}>};
             return {verdict:'retain',note:'fixture',blueprint:draft,
-              storyboard_checks:storyboard_shots.map(({id,frame_ids})=>({id,frame_ids,verdict:'visible'}))};
+              storyboard_checks:storyboard_shots.map(({id,frame_ids}) => id === 'R2'
+                ? {id,frame_ids,verdict:'corrected',replacement_ms:['Latar merah kelihatan pada skrin.']}
+                : {id,frame_ids,verdict:'visible',replacement_ms:[]})};
           }
           const {storyboard_frames}=input as {storyboard_frames:Array<{id:string;frame_ids:string[]}>};
-          return {blueprint:draft,storyboard_shots:storyboard_frames.map(({id,frame_ids})=>({id,frame_ids,shot_ms:'Warna merah memenuhi bingkai.'}))};
+          return {blueprint:draft,storyboard_shots:storyboard_frames.map(({id,frame_ids}) => ({
+            id,frame_ids,shot_ms:id === 'R2' ? 'Tangan kanan muncul di skrin.' : 'Warna merah memenuhi bingkai.',
+          }))};
         }});
       candidate = await adaptV2Blueprint({doc:candidate,task:current,source,dossier,result,revision,signal:stageSignal});
       review = result.review.status;
@@ -227,6 +231,7 @@ export async function verifyV2PanelReview() {
     assert.equal(context.rows[0].source_range_seconds[0],0);
     assert.equal(context.rows.at(-1)?.source_range_seconds[1],duration);
     assert.equal(context.rows.length,2);
+    assert.equal(context.rows[1].shot_ms,'Latar merah kelihatan pada skrin.');
     assert.deepEqual(panelDeliveryIssues(saved,scope),[]);
     assert(await verifyPanelPartnerCard(saved,scope,context));
     const partner = deliverySectionsFromDoc(saved).find(section=>section.section_id==='existing_partner')!;
@@ -238,7 +243,7 @@ export async function verifyV2PanelReview() {
     const [pdf] = await productionDeliverables(saved,undefined,0,scope);
     assert.equal(pdf.mimeType,'application/pdf');
     await assertCreatorDocumentPdf(pdf.bytes,
-      ['Masa','Shot / aksi','Fixture','Warna merah memenuhi bingkai.',
+      ['Masa','Shot / aksi','Fixture','Warna merah memenuhi bingkai.','Latar merah kelihatan pada skrin.',
         'Petikan suara asal: “Tengok warna ini. Saya tunjuk sekali lagi.”','Tiada dialog dalam julat ini.'],1);
     assert.deepEqual(context.rows.flatMap(row=>row.claim_evidence_ids),['V2-storyboard-C1','V2-storyboard-C2']);
     const {getDocument}=await import('pdfjs-dist/legacy/build/pdf.mjs');
@@ -247,7 +252,7 @@ export async function verifyV2PanelReview() {
       const page=await (await pdfReader.promise).getPage(1);
       const {items}=await page.getTextContent();
       const text=items.map(item=>'str'in item?item.str:'').join(' ');
-      assert.doesNotMatch(text,/当前商品|Fun-ASR|Bingkai rakaman asal/u);
+      assert.doesNotMatch(text,/当前商品|Fun-ASR|Bingkai rakaman asal|Tangan kanan muncul/u);
     } finally {
       await pdfReader.destroy();
     }

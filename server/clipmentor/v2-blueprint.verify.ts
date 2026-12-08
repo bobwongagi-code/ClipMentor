@@ -14,7 +14,8 @@ import {digestValue} from '../agent-runs/store-values';
 import {uploadDir} from '../media-dir';
 import {ASR_AUDIO, FUNASR_MODEL} from '../../shared/clipmentor-asr';
 import {checkCopyProduction, copyTeachingPacketFromDoc} from '../../src/clipmentor/production-gate';
-import {generateV2Blueprint, V2PayloadError, V2TransportError, type V2Blueprint} from './v2-blueprint-generator';
+import {generateV2Blueprint, type V2Blueprint} from './v2-blueprint-generator';
+import {V2PayloadError, V2TransportError} from './v2-model-request';
 import {adaptV2Blueprint, bindV2CopyReceipt} from './v2-doc-adapter';
 import type {V2SourceDossier} from './v2-source-dossier';
 import {v2SourceSentences} from './v2-source-sentences';
@@ -57,13 +58,15 @@ const originalFetch = globalThis.fetch;
 const originalGatewayKey = getKey('ROOTIFY_GATEWAY_API_KEY');
 const requestedModels: string[] = [];
 const modelInputs: unknown[] = [];
+const originalTimeout = AbortSignal.timeout;
+const requestTimeouts: number[] = [];
 const storyboardShots = [{id:'R1', frame_ids:['F001'], shot_ms:'Dia mengangkat gelas.'}];
 const storyboardPlan = [{id:'R1', range:[0, dossier.transcription.duration_seconds] as [number, number],
   frames:[{...dossier.frames[0], sample:{pts:30, seconds:1, sha256:'a'.repeat(64)}}], sentences:[], uncertain:false}];
 const retained = {verdict:'retain', note:'Retained.', blueprint:draft};
 const modelResponses = [
   {blueprint:draft, storyboard_shots:storyboardShots},
-  {...retained, storyboard_checks:[{id:'R1', frame_ids:['F001'], verdict:'visible'}]},
+  {...retained, storyboard_checks:[{id:'R1', frame_ids:['F001'], verdict:'visible', replacement_ms:[]}]},
   draft,
   retained,
 ];
@@ -81,26 +84,100 @@ try {
     assert.ok(output);
     return Response.json({candidates:[{finishReason:'STOP', content:{parts:[{text:JSON.stringify(output)}]}}]});
   };
-  const input = {dossier, product:{name:'Test', category:'fixture'}, brief:'测试', signal:AbortSignal.timeout(5000)};
+  const input = {dossier, product:{name:'Test', category:'fixture'}, brief:'测试', signal:originalTimeout(5000)};
+  AbortSignal.timeout = milliseconds => {
+    requestTimeouts.push(milliseconds);
+    return originalTimeout(milliseconds);
+  };
   assert.deepEqual((await generateV2Blueprint({...input, storyboardPlan})).storyboard?.shots, storyboardShots);
   await generateV2Blueprint(input);
   assert.deepEqual(requestedModels, Array(4).fill('gemini-3.8-flash'));
+  assert.deepEqual(requestTimeouts,[180_000,120_000,180_000,120_000]);
+  const scriptedFailure = async (statuses: number[]) => {
+    const initial = statuses.length;
+    globalThis.fetch = async () => {
+      const status = statuses.shift();
+      assert.ok(status, 'transport retried beyond its budget');
+      return status === 200
+        ? Response.json({candidates:[{finishReason:'STOP', content:{parts:[{text:JSON.stringify(modelResponsesForTest)}]}}]})
+        : new Response(null,{status});
+    };
+    await assert.rejects(generateV2Blueprint({...input, storyboardPlan}), new RegExp('Blueprint (?:draft|review) HTTP'));
+    assert.equal(statuses.length, 0, 'transport closed after ' + initial + ' expected requests');
+  };
+  const modelResponsesForTest = {blueprint:draft, storyboard_shots:storyboardShots};
+  await scriptedFailure([408,503]);
+  await scriptedFailure([401]);
+  await scriptedFailure([200,503]);
+  let sends = 0;
+  const controller = new AbortController();
+  globalThis.fetch = async () => {
+    sends++;
+    controller.abort(new Error('fixture cancelled'));
+    return new Response(null,{status:503});
+  };
+  await assert.rejects(generateV2Blueprint({...input, signal:controller.signal}), /fixture cancelled/);
+  assert.equal(sends, 1, 'cancellation never consumes the retry');
+
   const binding = [{id:'R1', source_range_seconds:storyboardPlan[0].range, frame_ids:['F001']}];
   for (const modelInput of modelInputs.slice(0, 2)) {
     assert.deepEqual((modelInput as {storyboard_frames:unknown}).storyboard_frames, binding);
   }
 } finally {
   globalThis.fetch = originalFetch;
+  AbortSignal.timeout = originalTimeout;
   if (originalGatewayKey) seedKeystore({ROOTIFY_GATEWAY_API_KEY:originalGatewayKey});
 }
-// A matching row ID cannot authorize visual evidence from a different frame.
-await assert.rejects(generateV2Blueprint({
+const retainedShot = {id:'R1', frame_ids:['F001'], verdict:'visible', replacement_ms:[]};
+const correctedShot = {...retainedShot, verdict:'corrected', replacement_ms:['Gelas diangkat ke paras dada.']};
+const storyboardReviewInput = {
   dossier, storyboardPlan, product:{name:'Test', category:'fixture'}, brief:'测试',
   signal:AbortSignal.timeout(5000),
+};
+const reviewStoryboard = (check: unknown, changes: Partial<typeof storyboardReviewInput> = {}) => {
+  let requests = 0;
+  return generateV2Blueprint({...storyboardReviewInput, ...changes, request:async (_instruction, input) => {
+    assert.ok(++requests <= 2, 'a correction must fit in the same visual review');
+    return 'storyboard_shots' in (input as object)
+      ? {...retained, storyboard_checks:[check]} : {blueprint:draft, storyboard_shots:storyboardShots};
+  }});
+};
+assert.deepEqual((await reviewStoryboard(correctedShot)).storyboard?.shots,
+  [{...storyboardShots[0], shot_ms:correctedShot.replacement_ms[0]}]);
+for (const check of [
+  {...retainedShot, frame_ids:['F002']},
+  {...correctedShot, frame_ids:['F002']},
+  {...correctedShot, verdict:'unsupported'},
+  {...correctedShot, replacement_ms:[]},
+  {...correctedShot, replacement_ms:[storyboardShots[0].shot_ms]},
+  {...correctedShot, replacement_ms:['Produk ini dijamin menghilangkan kesan.']},
+  {...retainedShot, replacement_ms:['Gelas diangkat ke paras dada.']},
+]) await assert.rejects(reviewStoryboard(check), /blueprint_storyboard_review_unverified:R1/);
+
+let checkedFinalPicture = false;
+await assert.rejects(generateV2Blueprint({...storyboardReviewInput,
   request:async (_instruction, input) => 'storyboard_shots' in (input as object)
-    ? {...retained, storyboard_checks:[{id:'R1', frame_ids:['F002'], verdict:'visible'}]}
+    ? {...retained, storyboard_checks:[correctedShot],
+      visual_checks:[{id:'partner',picture_stage:'start',answer:'yes',observation:'Fixture.'}]}
     : {blueprint:draft, storyboard_shots:storyboardShots},
-}), /blueprint_storyboard_review_unverified:R1/);
+  visualReview:async () => ({images:[],planDigest:'fixture',stages:[{id:'partner',pictureStage:'start',question:'Fixture?'}],
+    accepts:async candidate => {
+      checkedFinalPicture = true;
+      assert.equal(candidate.storyboard?.shots[0].shot_ms,correctedShot.replacement_ms[0]);
+      return false;
+    }}),
+}), /blueprint_storyboard_visual_plan_changed/);
+assert(checkedFinalPicture, 'an approved picture digest cannot be transferred to a changed storyboard');
+const secondFrame = {...dossier.frames[1], sample:{pts:150, seconds:5, sha256:'b'.repeat(64)}};
+const twoFramePlan = [{...storyboardPlan[0], frames:[...storyboardPlan[0].frames, secondFrame]}];
+const mergedIds = {...storyboardShots[0], frame_ids:['F001,F002']};
+for (const fromReviewer of [false, true]) {
+  await assert.rejects(generateV2Blueprint({...storyboardReviewInput, storyboardPlan:twoFramePlan,
+    request:async (_instruction, input) => 'storyboard_shots' in (input as object)
+      ? {...retained, storyboard_checks:[{...retainedShot, frame_ids:mergedIds.frame_ids}]}
+      : {blueprint:draft, storyboard_shots:[fromReviewer ? {...mergedIds, frame_ids:['F001','F002']} : mergedIds]},
+  }), fromReviewer ? /blueprint_storyboard_review_unverified:R1/ : /blueprint_storyboard_shot_invalid:R1/);
+}
 const audit: unknown[] = [];
 let call = 0;
 const result = await generateV2Blueprint({dossier, product:{name:'Test',category:'fixture'}, brief:'测试',
