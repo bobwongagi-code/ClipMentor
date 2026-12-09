@@ -4,8 +4,8 @@ import type {ProjectDoc} from '../../src/editor/types';
 import type {AgentToolSchema} from '../../src/agent/tool-schema';
 import {currentPicturePhases,picturePhaseLineIds} from '../../src/clipmentor/blueprint-picture-notices';
 import {checkSourceBreakdown,groupedPlaybackRelations,PicturePlanIssue,registerGroupedPlayback} from '../../src/clipmentor/source-breakdown';
-import {segmentWords} from '../../src/captions/segmenter';
-import {CAPTION_MAX_CHARS_PER_LINE} from '../../src/captions/types';
+import {teachingCaptionLines} from '../../src/clipmentor/teaching-caption-cards';
+export {teachingCaptionLines} from '../../src/clipmentor/teaching-caption-cards';
 import {digestValue} from '../agent-runs/store-values';
 import type {TeachingRepairScope} from './production-teaching-repair-scope';
 
@@ -331,14 +331,6 @@ function pictureContent(plan:RecordFields){
 function withoutCopyText(line:RecordFields){
  const {narration_ms:_narration,zh:_zh,caption_lines:_captions,...rest}=line;
  return rest;
-}
-
-export function teachingCaptionLines(narration:string){
- // Keep spoken counts and their Malay units together when the host paginates a draft.
- const words=narration.trim().replace(/\s+/gu,' ').match(/(?<!\S)\d[\d.,]*[kKmM]?\s+(?:unit|tontonan|ringgit)\b[^\s]*|\S+/giu)??[];
- if(!words.length)return [];
- const starts=segmentWords(words.map(text=>({text})),{maxCharsPerLine:CAPTION_MAX_CHARS_PER_LINE*2,wordsPerPage:10});
- return starts.map((start,index)=>words.slice(start,starts[index+1]).join(' '));
 }
 
 export function prepareTeachingEdit(before:ProjectDoc,args:RecordFields,targets:Target[],pictureChoices?:PictureChoices){

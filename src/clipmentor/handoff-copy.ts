@@ -4,13 +4,19 @@ import type { AgentContext } from '../agent/context';
 import { captionsOnTrack, defaultTrackId, resolveTrackId } from '../editor/types';
 import { resolveCaptionWords, resolveCaptionWordIndices, resolveCaptionWordRefs, applyWordOverrides } from '../captions/resolve';
 import { applyDisplayTextEntries } from '../agent/tools/captions-word-overrides';
+import { teachingCaptionLines } from './teaching-caption-cards';
 
 const normalized = (value: string) => value.replace(/\s+/gu, ' ').trim();
 /** Exact frozen text accounting only. Does not judge language or raster/code-generated text. */
 export function assertHandoffCopy(name: string, args: Record<string, unknown>, ctx: AgentContext): void {
   const allowed = new Set<string>();
   const add = (v: unknown) => { if (typeof v === 'string' && normalized(v)) allowed.add(normalized(v)); };
-  for (const unit of ctx.getDoc().clipMentorAnalysis?.blueprint ?? []) {
+  const doc = ctx.getDoc();
+  const mobile = doc.clipMentorAnalysis?.import_origin === 'blueprint_v2';
+  const addCards = (speech: unknown) => {
+    if (mobile && typeof speech === 'string') teachingCaptionLines(speech).forEach(add);
+  };
+  for (const unit of doc.clipMentorAnalysis?.blueprint ?? []) {
     const internal = (unit as unknown as Record<string, unknown>).internal_review;
     if (!handoffRecord(internal)) continue;
     const candidate = internal[String(internal.current_script_candidate)];
@@ -18,6 +24,7 @@ export function assertHandoffCopy(name: string, args: Record<string, unknown>, c
     const group: string[] = [];
     for (const line of candidate.lines.filter(handoffRecord)) {
       add(line.narration_ms);
+      addCards(line.narration_ms);
       if (Array.isArray(line.caption_lines)) {
         line.caption_lines.forEach(add);
         const joined = line.caption_lines.filter(v => typeof v === 'string').join(' ');
@@ -45,8 +52,9 @@ export function assertHandoffCopy(name: string, args: Record<string, unknown>, c
       if (Array.isArray(cues.revisit)) cues.revisit.filter(handoffRecord).forEach(v => add(v.text));
     }
   }
-  for(const s of deliverySectionsFromDoc(ctx.getDoc())){
+  for(const s of deliverySectionsFromDoc(doc)){
     add(s.line.narration_ms);s.line.caption_lines.forEach(add);add(s.line.caption_lines.join(' '));s.line.labels.forEach(add);
+    addCards(s.line.narration_ms);
     // The production gate checks the current review before this guard. Exact
     // structured visual copy is frozen too; prose and old plans are excluded.
     const layout=s.picture.layout;

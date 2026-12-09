@@ -8,6 +8,7 @@ import {digestValue} from '../agent-runs/store-values';
 import { stat } from 'node:fs/promises';
 import { isSafeUploadName, resolveUploadFile } from '../media-dir';
 import { sha256File } from '../../shared/node-content-hash';
+import {productionCaptionTrack} from './production-caption-cards';
 
 /** Structural binding only. Neither this nor a successful render certifies teaching quality. */
 export async function verifyProductionNarration(doc:ProjectDoc,voice?:{provider:string;voiceId:string}){
@@ -154,6 +155,18 @@ async function preparedBlueprintReadiness(doc:ProjectDoc,prepared:Awaited<Return
 function executionCaptionCheck(doc:ProjectDoc,expected:string){
  const timeline=doc.timelines.find(t=>t.id===doc.activeTimelineId);
  const cards:Array<{start:number;text:string}>=[];
+ const mobile=timeline?.items.filter(item=>item.track===productionCaptionTrack)??[];
+ if(timeline&&mobile.length){
+  const readable=mobile.every(item=>item.kind==='text'
+   && !timeline.tracks?.[item.track]?.hidden && item.transform?.opacity!==0
+   && typeof item.props?.text==='string' && item.props.text.split('\n').length<=2
+   && Number(item.props.fontSize)>=Math.round(34*timeline.width/720));
+  if(!readable)return {status:'mismatch' as const,scope:'native_caption_cards',card_count:mobile.length};
+  const flat=(text:string)=>text.replace(/\s+/gu,' ').trim();
+  const actual=mobile.toSorted((a,b)=>a.startFrame-b.startFrame).map(item=>item.props!.text).join(' ');
+  return {status:flat(actual)===flat(expected)?'matches' as const:'mismatch' as const,
+   scope:'native_caption_cards',card_count:mobile.length};
+ }
  for(const item of timeline?.items??[]){
   if(item.kind!=='motion-graphic'||timeline?.tracks?.[item.track]?.hidden||item.transform?.opacity===0)continue;
   if((item.srcInFrame??0)!==0||(item.playbackRate??1)!==1)return {status:'unverified' as const,reason:'caption_card_clock_unverified'};

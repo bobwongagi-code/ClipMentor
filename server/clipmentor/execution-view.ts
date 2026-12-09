@@ -6,6 +6,8 @@ import {handoffAssetsOf} from '../../shared/clipmentor-handoff';
 import {matchMeasuredNarration,createProductionPreparation} from './production-readiness';
 import {digestValue} from '../agent-runs/store-values';
 import {createSpeechAnchorReader} from './word-anchors';
+import {teachingCaptionLines} from '../../src/clipmentor/teaching-caption-cards';
+import {captionCardTiming} from './production-caption-cards';
 import {NATIVE_TEXT_STYLE_VERSION,NATIVE_TEXT_PROPS} from '../../shared/native-text-style';
 import {sourceRelationsShape} from '../../src/clipmentor/source-alignment';
 import {requiresOriginalPlaybackAudio} from '../../src/clipmentor/source-breakdown';
@@ -85,11 +87,13 @@ async function executionView(doc:ProjectDoc,prepared:Awaited<ReturnType<typeof c
    const match=section?(()=>{const v=deliveryAudio(doc,section);return{assetId:v.asset.id,durationSeconds:Number(section.voice.existing_audio?.durationSeconds??(v.asset.props?.generation as Record<string,unknown>|undefined)?.durationSeconds??v.frames/t.fps)};})():matchMeasuredNarration([line],doc.assets,voice,bindings)[0];
    const asset=doc.assets.find(x=>x.id===match.assetId)!;
    const registered=bindings.find(b=>b.lineId===line.line_id&&b.assetId===match.assetId&&b.text===line.narration_ms);
-   const anchors=await readAnchors(asset,line.narration_ms,match.durationSeconds,t,line.caption_lines);
+   const pages=a.import_origin==='blueprint_v2'?teachingCaptionLines(line.narration_ms):undefined;
+   const anchors=await readAnchors(asset,line.narration_ms,match.durationSeconds,t,pages??line.caption_lines);
    return {line_id:line.line_id,status:'reusable' as const,text:line.narration_ms,...match,src:asset.src,
     asset_identity:handoffAssetsOf([asset])[0],configuration:Object.fromEntries(['provider','voiceId','speed','pitch','volume','languageBoost','sampleRate','channel','audioFormat'].flatMap(key=>{const value=(asset.props?.generation as Record<string,unknown>|undefined)?.[key]??registered?.[key]??(section?.voice as unknown as Record<string,unknown>|undefined)?.[key];return value===undefined?[]:[[key,value]];})),
     audio_sha256:asset.sourceContentHash??registered?.audioSha256??section?.voice.existing_audio?.sha256??null,
     measurement_source:asset.props?.generation?'asset_generation':section?'delivery_binding':'measured_audio_binding',
+    ...(pages?{caption_cards:captionCardTiming(pages,match.durationSeconds,anchors)}:{}),
     ...(anchors?{speech_anchors:anchors}:{})};
   }catch(error){return {line_id:line.line_id,status:'missing_or_unverified' as const,reason:String(error)};}
  }));

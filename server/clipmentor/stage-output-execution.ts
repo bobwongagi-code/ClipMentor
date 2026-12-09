@@ -22,12 +22,17 @@ import {
 } from './stage-audio-edit-export';
 import {openProductionStageProject} from './stage-project-session';
 import {boundVisualCriteria} from './visual-done-criteria';
+import {applyProductionCaptionCards} from './production-caption-cards';
 
 type Editor = Awaited<ReturnType<typeof openProductionStageProject>>['editor'];
 const editTools = new Set(['read_clipmentor_analysis', 'load_skill', 'edit_item', 'edit_asset',
   'view_asset_frames', 'view_timeline_frames', 'save_clipmentor_source_frame']);
 const forbiddenEditTools = new Set(['revise_clipmentor_analysis', 'submit_voice', 'observe_clipmentor_source',
   'observe_clipmentor_source_video', 'submit_render_job', 'track_export']);
+
+const mobileTeaching = '逐卡放置 execution.audio[].caption_cards。秒数相对本条配音起点，按项目帧率换算；保留卡内换行和原文，'
+  + '禁止把分页合成整段字幕。手机竖屏用 720p 字号 36、700 粗体、深色半透明底、左右留白，等比适配 1080p。'
+  + '字幕在中下部安全区，避开顶部阶段条、原片自带字幕和底部播放器。';
 
 async function authorEdit(task: ProductionTask, stage: StageContext, editor: Editor, reflow: boolean) {
   const doc = editor.getDoc();
@@ -36,6 +41,7 @@ async function authorEdit(task: ProductionTask, stage: StageContext, editor: Edi
   const run = createRun({projectId: task.projectId, sessionGeneration: await currentAgentSessionGeneration(task.projectId),
     backend, provider: author.provider, model: author.model, context: {productionTaskId: task.taskId, stage: 'edit'}});
   const execution = await currentExecutionView(doc, task.input.voice);
+  const mobile = doc.clipMentorAnalysis?.import_origin === 'blueprint_v2' && !reflow;
   const tools = canonicalServerRunToolCatalog(false, true).filter(tool =>
     !forbiddenEditTools.has(tool.name) && (editTools.has(tool.name) || isExternalServerDirectTool(tool.name)));
   await executeRun(run, {backend, provider: author.provider, model: author.model, openAiApiMode: author.apiMode,
@@ -43,9 +49,10 @@ async function authorEdit(task: ProductionTask, stage: StageContext, editor: Edi
     origin: author.origin, tools, ...(authorBackend === 'codex' ? {localProductionCodex: true as const} : {}),
     instructions: '只执行已审蓝图和实测音频。源片原声正常播放，讲解回看视频静音。按现行逐句源窗、旁白时长和字幕原文组装原生实例。'
       + '配音以 execution.audio 中对应 line_id 的音频资产、实测时长和已审文字为准。仅在 speech_anchors 为 ready 时采用词级锚点，'
-      + '其余配音按已审句与整句实测时长放置字幕，禁止编造词级时间戳。'
+      + '禁止编造词级时间戳。'
       + '仅可对原片素材查询转写，禁止对生成配音调用 read_transcript 或 find_transcript。'
       + '用 edit_item 的 adds 在空时间线创建实例，用已有实例差异适配精修。各段版面竖屏清楚。片头沿用已审原片和成绩图，片尾完整保留已审图片。'
+      + (mobile ? mobileTeaching : '')
       + '若图像时长不足，使用已登记同组证据，不慢放、循环或扩展到未审源窗。按实际组合帧自查，不改稿或自行导出。'
       + (reflow ? '保留所有实例和源窗，只将画布与排版恢复至 9:16。' : ''),
     messages: [{role: 'user', content: JSON.stringify({execution, feedback: task.repairContext?.activeRepair?.final_feedback,
@@ -55,6 +62,16 @@ async function authorEdit(task: ProductionTask, stage: StageContext, editor: Edi
       execute: (name, args, id) => editor.execute(name, args, id)},
   });
   if (run.status !== 'completed') throw Error(run.error ?? 'production_edit_author_failed');
+  if (mobile) {
+    const lines = [...execution.packet.units.flatMap(unit=>unit.lines),
+      ...(execution.packet.delivery_sections??[]).map(section=>section.line)];
+    const captions = execution.audio.flatMap(audio => {
+      if (audio.status !== 'reusable' || !audio.caption_cards) return [];
+      const line = lines.find(entry=>entry.line_id===audio.line_id)!;
+      return [{...audio,caption_cards:audio.caption_cards,approvedCaptions:line.caption_lines,labels:line.labels}];
+    });
+    editor.context.commands.applyDoc(applyProductionCaptionCards(editor.getDoc(),captions));
+  }
   return run.id;
 }
 
