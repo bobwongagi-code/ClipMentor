@@ -7,7 +7,9 @@ import {productionPreviewChapters,productionPreviewCues} from './production-prev
 import {stageCuePalette,stageCueTopStripProps} from '../../src/clipmentor/blueprint-picture-notices';
 import {makeDraft} from '../../src/editor/store';
 import {teachingCaptionLines} from '../../src/clipmentor/teaching-caption-cards';
-import {applyProductionCaptionCards,captionCardTiming,productionCaptionTrack} from './production-caption-cards';
+import {applyProductionCaptionCards,captionCardTiming,mobileCaptionIssues,productionCaptionTrack} from './production-caption-cards';
+import {teachingPictureIssues} from './production-teaching-checks';
+import type {TeachingPacket} from '../../src/clipmentor/production-gate';
 import type {SpeechAnchors} from './word-anchors';
 import type {ProjectDoc} from '../../src/editor/types';
 import bookends from '../../src/agent/tools/fixtures/barely-there-bookend-replacement-20261029.json';
@@ -49,6 +51,7 @@ const project=nativeFixture;
  Object.assign(cut.assets.find(asset=>asset.id==='a1')!.props!.generation!,{text:narration});
  const textBase={kind:'text' as const,track:'V2',startFrame:120,durationInFrames:90};
  tl.items.push({...textBase,id:'old-caption',props:{text:narration}},
+  {...textBase,id:'old-partial-caption',props:{text:'Dia angkat barang itu perlahan,'}},
   {...textBase,id:'key-label',durationInFrames:30,props:{text:'Fokus bahagian tepi'}});
  const visual=tl.items.find(item=>item.id==='ref')!;
  visual.transform={scale:1.1};
@@ -57,8 +60,9 @@ const project=nativeFixture;
  other.props={...other.props,sourceSeconds:1.4};
  cut.assets.push(other);
  tl.items.push({...visual,id:'ref-detail',sourceAssetId:other.id,src:other.src,startFrame:170,durationInFrames:10});
- const next=applyProductionCaptionCards(cut,[{line_id:'L1',assetId:'a1',text:narration,durationSeconds:3,
-  caption_cards:cards,approvedCaptions:pages,labels:['Fokus bahagian tepi']}]);
+ const plans=[{line_id:'L1',assetId:'a1',text:narration,durationSeconds:3,
+  caption_cards:cards,approvedCaptions:pages,labels:['Fokus bahagian tepi']}];
+ const next=applyProductionCaptionCards(cut,plans);
  const items=next.timelines[0].items;
  const placed=items.filter(i=>i.track===productionCaptionTrack);
  assert.equal(flat(placed.map(i=>i.props!.text).join(' ')),narration);
@@ -66,11 +70,44 @@ const project=nativeFixture;
   && (!k||i.startFrame===placed[k-1].startFrame+placed[k-1].durationInFrames)));
  assert.equal(placed.at(-1)!.startFrame+placed.at(-1)!.durationInFrames,210);
  assert(!items.some(i=>i.id==='old-caption'));
+ assert(!items.some(i=>i.id==='old-partial-caption'));
  assert.equal(items.find(i=>i.id==='key-label')?.props?.backgroundColor,'#FFD861');
  assert.deepEqual(nativeExecutionMapping(next).issues,[]);
  const presentation=productionTeachingPresentation(next).units[0];
  assert.equal(presentation.matchedCaptionCards,cards.length);
  assert.equal(presentation.sourceStills.length,2);
+ assert.deepEqual(mobileCaptionIssues(next.timelines[0],plans),[]);
+ const mistimed=structuredClone(next.timelines[0]);
+ mistimed.items.find(i=>i.id===placed[1].id)!.startFrame--;
+ assert(mobileCaptionIssues(mistimed,plans).some(issue=>issue.id===placed[1].id));
+ const duplicated=structuredClone(next.timelines[0]);
+ duplicated.items.push({...textBase,id:'extra',props:{text:'Dia angkat barang itu perlahan,'}});
+ assert(mobileCaptionIssues(duplicated,plans).some(issue=>issue.code==='mobile_caption_duplicate'));
+ const noPages=structuredClone(next.timelines[0]);
+ noPages.items=noPages.items.filter(item=>item.track!==productionCaptionTrack);
+ assert(mobileCaptionIssues(noPages,plans).length>=placed.length);
+ const switchedOff={...next.timelines[0],captionsHidden:true};
+ assert(mobileCaptionIssues(switchedOff,plans).some(issue=>issue.code==='mobile_caption_track_mismatch'));
+ const shared=structuredClone(next);
+ shared.timelines[0].items.push({...textBase,id:'stage-title',props:{text:'Original',placement:'top_strip'}});
+ const sharedBefore=shared.timelines[0];
+ const ending='Hubungi kami.';
+ const edited=applyProductionCaptionCards(shared,[...plans,{line_id:'ending-voice',assetId:'a2',text:ending,
+  durationSeconds:2,caption_cards:captionCardTiming([ending],2),approvedCaptions:[ending],labels:[]}],210).timelines[0];
+ assert.deepEqual(edited.items.filter(item=>item.startFrame<210),sharedBefore.items.filter(item=>item.startFrame<210));
+ assert.deepEqual(edited.trackOrder,sharedBefore.trackOrder);
+ assert.deepEqual(edited.tracks,sharedBefore.tracks);
+ assert(edited.items.some(item=>item.track===productionCaptionTrack&&item.startFrame===210&&item.props?.text===ending));
+
+ const {bindings}=nativeExecutionMapping(next);
+ next.clipMentorAnalysis!.import_origin='blueprint_v2';
+ const packet={units:[{unit_id:'U1',lines:[{line_id:'L1',narration_ms:narration,labels:['Fokus bahagian tepi']}],
+  picture_plan:{execution_plan:{content:{phases:[{mode:'explanation',picture:'freeze_overlay · hold the source picture'}]}}}}]} as unknown as TeachingPacket;
+ assert.deepEqual(teachingPictureIssues(next,packet,bindings),[]);
+ const replayOnly=bindings.filter(binding=>!['ref','ref-detail'].includes(binding.item_id));
+ assert(teachingPictureIssues(next,packet,replayOnly).some(issue=>issue.code==='teaching_picture_technique_missing'));
+ next.timelines[0].items.find(item=>item.id==='key-label')!.startFrame=0;
+ assert(teachingPictureIssues(next,packet,bindings).some(issue=>issue.code==='teaching_callout_missing'));
 }
 {
  const pages=['Lihat gambar ini','Banding dua sudut'];

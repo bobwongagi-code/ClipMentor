@@ -3,6 +3,7 @@ import type {HandoffPolicy} from '../../shared/clipmentor-handoff';
 import {sha256File} from '../../shared/node-content-hash';
 import {checkCopyProduction,copyTeachingPacketFromDoc} from '../../src/clipmentor/production-gate';
 import {frozenParameterEdits} from '../../src/clipmentor/execution-parameters';
+import {checkSourceBreakdown} from '../../src/clipmentor/source-breakdown';
 import {revisionOf} from '../../src/agent/external-edit-session';
 import {migrateProjectDoc} from '../../src/persist/projectStore';
 import type {ProjectDoc} from '../../src/editor/types';
@@ -26,6 +27,7 @@ import {productionTeachingPresentation} from './production-teaching-presentation
 import type {ProductionTask,StageContext,StageResult} from './production-types';
 import {previewBlueprintAlignmentDigest,previewReviewRepairBlock} from './preview-review';
 import {collectSavedPreviewVisualEvidence} from './preview-visual-evidence';
+import {hasMobileTeaching,verifyTeachingEdit} from './production-teaching-checks';
 
 type StageEditor=Awaited<ReturnType<typeof openHeadlessEditor>>;
 
@@ -35,8 +37,13 @@ function approvedClaimContract(task:ProductionTask, scenes:ReturnType<typeof pro
 }
 
 export async function runProductionExport(task:ProductionTask,editor:Awaited<ReturnType<typeof openHeadlessEditor>>,doc:ProjectDoc,signal:AbortSignal):Promise<StageResult>{
- await verifyProductionNarrationFiles(doc,task.input.voice);
+ const measured=await verifyProductionNarrationFiles(doc,task.input.voice);
  const packet=await copyTeachingPacketFromDoc(doc);
+ if(hasMobileTeaching(doc,packet)){
+  const binding=checkSourceBreakdown(doc,true);
+  if(binding.status!=='structurally_ready')throw Error('Actual sequence mapping incomplete: '+JSON.stringify(binding.issues).slice(0,1600));
+  await verifyTeachingEdit(doc,packet,binding.bindings,measured);
+ }
  const facts=productionPreviewFacts(doc,editor.context.getState(),packet,{claimReview:task.input.blueprintGeneration?.claimReview});
  const alignmentDigest=previewBlueprintAlignmentDigest(productionPreviewReviewInput(doc,facts.input,packet,approvedClaimContract(task,facts.executionManifest.scenes)));
  const exportedRevision=editor.revision,factsDigest=previewFactsDigest(facts);

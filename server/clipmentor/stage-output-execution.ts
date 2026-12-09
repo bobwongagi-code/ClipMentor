@@ -22,7 +22,7 @@ import {
 } from './stage-audio-edit-export';
 import {openProductionStageProject} from './stage-project-session';
 import {boundVisualCriteria} from './visual-done-criteria';
-import {applyProductionCaptionCards} from './production-caption-cards';
+import {applyProductionCaptionCards,productionCaptionTrack} from './production-caption-cards';
 
 type Editor = Awaited<ReturnType<typeof openProductionStageProject>>['editor'];
 const editTools = new Set(['read_clipmentor_analysis', 'load_skill', 'edit_item', 'edit_asset',
@@ -30,14 +30,14 @@ const editTools = new Set(['read_clipmentor_analysis', 'load_skill', 'edit_item'
 const forbiddenEditTools = new Set(['revise_clipmentor_analysis', 'submit_voice', 'observe_clipmentor_source',
   'observe_clipmentor_source_video', 'submit_render_job', 'track_export']);
 
-const mobileTeaching = '逐卡放置 execution.audio[].caption_cards。秒数相对本条配音起点，按项目帧率换算；保留卡内换行和原文，'
-  + '禁止把分页合成整段字幕。手机竖屏用 720p 字号 36、700 粗体、深色半透明底、左右留白，等比适配 1080p。'
-  + '字幕在中下部安全区，避开顶部阶段条、原片自带字幕和底部播放器。'
+const mobileTeaching = '宿主按 execution.audio[].caption_cards 放置唯一的分页口播字幕层。'
+  + '秒数相对对应配音起点。剪辑只另放已审短标签，不另建口播字幕轨、不把口播文字烧进图层。'
+  + '为画面中下部字幕预留空间，避免原片自带字与短标签堆叠。'
   + '讲解必须执行本组 explanation.picture 的已审教学剪法，不能整段平铺静音原片。'
   + '画中画、贴图和口碑图用 save_clipmentor_source_frame 截本组证据帧，清晰停留，适度放大或用柔和边框突出，避免用箭头指敏感细节。'
   + '连续展示按原顺序用两到三张本组已登记的关键动作帧，或结合短回看与定格。局部放大或并排对照只取本组已审源窗。'
   + '执行 line.labels 的短标签，匹配讲到该动作的时段，用黄底黑字卡，位置在分页字幕上方，与原片文字错开。'
-  + '先建立原声与讲解时间线、实际定格画面、已审短标签和完整片尾，再逐卡核对。';
+  + '建立原声、讲解、实际定格、已审短标签和完整片尾后，核对所有配音位置。';
 
 async function authorEdit(task: ProductionTask, stage: StageContext, editor: Editor, reflow: boolean) {
   const doc = editor.getDoc();
@@ -46,9 +46,13 @@ async function authorEdit(task: ProductionTask, stage: StageContext, editor: Edi
   const run = createRun({projectId: task.projectId, sessionGeneration: await currentAgentSessionGeneration(task.projectId),
     backend, provider: author.provider, model: author.model, context: {productionTaskId: task.taskId, stage: 'edit'}});
   const execution = await currentExecutionView(doc, task.input.voice);
-  const mobile = doc.clipMentorAnalysis?.import_origin === 'blueprint_v2' && !reflow;
+  const sharedEnd=task.sharedProduction?.prepared?task.sharedProduction.endFrame:undefined;
+  const timeline=doc.timelines.find(entry=>entry.id===doc.activeTimelineId)!;
+  const mobile = doc.clipMentorAnalysis?.import_origin === 'blueprint_v2' && !reflow
+    && (sharedEnd===undefined||!!timeline.tracks?.[productionCaptionTrack]);
   const tools = canonicalServerRunToolCatalog(false, true).filter(tool =>
-    !forbiddenEditTools.has(tool.name) && (editTools.has(tool.name) || isExternalServerDirectTool(tool.name)));
+    !forbiddenEditTools.has(tool.name) && !(mobile&&tool.name==='edit_captions')
+    && (editTools.has(tool.name) || isExternalServerDirectTool(tool.name)));
   await executeRun(run, {backend, provider: author.provider, model: author.model, openAiApiMode: author.apiMode,
     cacheMode: 'short', maxOutputTokens: 8192, autonomousAcceptance: false, maxAcceptanceIterations: 1,
     origin: author.origin, tools, ...(authorBackend === 'codex' ? {localProductionCodex: true as const} : {}),
@@ -75,7 +79,7 @@ async function authorEdit(task: ProductionTask, stage: StageContext, editor: Edi
       const line = lines.find(entry=>entry.line_id===audio.line_id)!;
       return [{...audio,caption_cards:audio.caption_cards,approvedCaptions:line.caption_lines,labels:line.labels}];
     });
-    editor.context.commands.applyDoc(applyProductionCaptionCards(editor.getDoc(),captions));
+    editor.context.commands.applyDoc(applyProductionCaptionCards(editor.getDoc(),captions,sharedEnd));
   }
   return run.id;
 }

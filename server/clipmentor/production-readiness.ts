@@ -8,7 +8,7 @@ import {digestValue} from '../agent-runs/store-values';
 import { stat } from 'node:fs/promises';
 import { isSafeUploadName, resolveUploadFile } from '../media-dir';
 import { sha256File } from '../../shared/node-content-hash';
-import {productionCaptionTrack} from './production-caption-cards';
+import {verifyTeachingEdit} from './production-teaching-checks';
 
 /** Structural binding only. Neither this nor a successful render certifies teaching quality. */
 export async function verifyProductionNarration(doc:ProjectDoc,voice?:{provider:string;voiceId:string}){
@@ -155,18 +155,6 @@ async function preparedBlueprintReadiness(doc:ProjectDoc,prepared:Awaited<Return
 function executionCaptionCheck(doc:ProjectDoc,expected:string){
  const timeline=doc.timelines.find(t=>t.id===doc.activeTimelineId);
  const cards:Array<{start:number;text:string}>=[];
- const mobile=timeline?.items.filter(item=>item.track===productionCaptionTrack)??[];
- if(timeline&&mobile.length){
-  const readable=mobile.every(item=>item.kind==='text'
-   && !timeline.tracks?.[item.track]?.hidden && item.transform?.opacity!==0
-   && typeof item.props?.text==='string' && item.props.text.split('\n').length<=2
-   && Number(item.props.fontSize)>=Math.round(34*timeline.width/720));
-  if(!readable)return {status:'mismatch' as const,scope:'native_caption_cards',card_count:mobile.length};
-  const flat=(text:string)=>text.replace(/\s+/gu,' ').trim();
-  const actual=mobile.toSorted((a,b)=>a.startFrame-b.startFrame).map(item=>item.props!.text).join(' ');
-  return {status:flat(actual)===flat(expected)?'matches' as const:'mismatch' as const,
-   scope:'native_caption_cards',card_count:mobile.length};
- }
  for(const item of timeline?.items??[]){
   if(item.kind!=='motion-graphic'||timeline?.tracks?.[item.track]?.hidden||item.transform?.opacity===0)continue;
   if((item.srcInFrame??0)!==0||(item.playbackRate??1)!==1)return {status:'unverified' as const,reason:'caption_card_clock_unverified'};
@@ -190,8 +178,8 @@ function executionCaptionCheck(doc:ProjectDoc,expected:string){
 
 /** Saved execution facts, not a self-reported checklist or rendered quality verdict. */
 export async function productionExecutionReport(before:ProjectDoc,saved:ProjectDoc,voice?:{provider:string;voiceId:string}){
- const expected=await prepareProductionBlueprint(before),actual=await prepareProductionBlueprint(saved);
- if(expected.subject.digest!==actual.subject.digest)throw new Error('execution_blueprint_changed');
+ const expected=await prepareProductionBlueprint(before),actual=await createProductionPreparation(saved);
+ if(expected.subject.digest!==actual.reviewed.subject.digest)throw new Error('execution_blueprint_changed');
  const audio=await verifyProductionNarration(before,voice);
  const protectedIds=[before.clipMentorAnalysis!.source.asset_id,...audio.map(a=>a.assetId)];
  const identity=(asset:MediaAsset|undefined)=>asset?{id:asset.id,kind:asset.kind,src:asset.src,durationInFrames:asset.durationInFrames,
@@ -201,7 +189,8 @@ export async function productionExecutionReport(before:ProjectDoc,saved:ProjectD
  const diff=await diffDeliveryCheck(before,saved);
  const delivery=expected.packet.delivery_sections??[];
  const expectedCaptions=[...delivery.filter(s=>s.kind==='performance_opening').flatMap(s=>s.line.caption_lines),...expected.packet.units.flatMap(u=>u.lines.flatMap(l=>l.caption_lines)),...delivery.filter(s=>s.kind==='creator_invitation').flatMap(s=>s.line.caption_lines)].join(' ');
- const captions=executionCaptionCheck(saved,expectedCaptions);
+ const captions=await verifyTeachingEdit(saved,actual.rawPacket,verification.binding.bindings,verification.narration)
+  ??executionCaptionCheck(saved,expectedCaptions);
  if(captions.status==='mismatch')throw new Error('execution_caption_text_mismatch');
  return {blueprint:expected.subject,narration:verification.narration,actual_source_bindings:verification.binding.bindings,
   differences:diff,captions,remaining_checks:['normal_speed_continuous_viewing','visual_readability','teaching_value','native_language_final_acceptance',...(captions.status==='unverified'?['caption_text_not_mechanically_verified']:[])],complete_film_accepted:false};

@@ -58,6 +58,22 @@ const draft: V2Blueprint = {
 };
 const bad = structuredClone(draft);
 bad.groups[1].narration_ms = 'Dia terus buktikan semua penggunaan akan menjamin hasil yang sama.';
+{
+  const wrong = structuredClone(draft);
+  wrong.groups[0].visual_emphasis.detail = '定格 F002。';
+  wrong.groups[0].callout_labels = ['Fokus tepi gelas','Fokus tepi gelas'];
+  const repaired = await generateV2Blueprint({
+    dossier,product:{name:'Test',category:'fixture'},brief:'测试',signal:AbortSignal.timeout(5000),
+    request:async (_instruction,input)=>{
+      if(!('首稿代码校验问题' in (input as object)))return wrong;
+      const errors=(input as {首稿代码校验问题:string[]}).首稿代码校验问题;
+      assert(errors.some(error=>error.includes('已审回放窗')));
+      assert(errors.some(error=>error.includes('短标签须彼此区分')));
+      return {verdict:'revise',note:'把画面和短标签留在本组。',blueprint:draft};
+    },
+  });
+  assert.equal(repaired.review.status,'revised');
+}
 const originalFetch = globalThis.fetch;
 const originalGatewayKey = getKey('ROOTIFY_GATEWAY_API_KEY');
 const requestedModels: string[] = [];

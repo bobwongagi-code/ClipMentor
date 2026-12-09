@@ -5,6 +5,7 @@ import {sameStoryboardFrameIds, type V2Storyboard, type V2StoryboardPlan, type V
 import {v2OpeningQuestion} from './v2-opening';
 import {v2ClaimErrors} from './v2-copy-claims';
 import {teachingCopyKey} from '../../src/clipmentor/teaching-selection';
+import {teachingCaptionLines} from '../../src/clipmentor/teaching-caption-cards';
 
 const stages = ['hook', 'pain_or_hook', 'core_proof', 'reassurance', 'advanced_cta'] as const;
 const visualTechniques = ['freeze_overlay', 'action_steps', 'closeup_focus', 'split_compare'] as const;
@@ -161,11 +162,16 @@ function v2PeerVoiceErrors({ms, zh}: V2Bilingual) {
 
 function v2TeachingErrors(group: V2Group) {
   const errors = v2PeerVoiceErrors({ms: group.narration_ms, zh: group.narration_zh});
+  const captionCopy=new Set(teachingCaptionLines(group.narration_ms).map(teachingCopyKey));
+  const seenLabels=new Set<string>();
   for (const label of group.callout_labels) {
     const words = label.match(/[\p{L}]+(?:[-’'][\p{L}]+)*/gu)?.length ?? 0;
     if (words < 2 || words > 5 || /[\p{N}\p{Script=Han}\r\n]/u.test(label) || Array.from(label).length > 36)
       errors.push('画面短标签须为 2–5 个马来语词，不含数字或换行');
     errors.push(...v2ClaimErrors({ms:label,zh:''}));
+    const key=teachingCopyKey(label);
+    if(captionCopy.has(key)||seenLabels.has(key))errors.push('画面短标签须彼此区分，并与分页字幕区分');
+    seenLabels.add(key);
   }
   if (Array.from(group.visual_emphasis.detail).length > 240) errors.push('教学剪法说明须简短');
   if (teachingCopyKey(group.design_why_zh) === teachingCopyKey(group.narration_zh)) {
@@ -187,6 +193,8 @@ export function v2GroupErrors({narration_ms, narration_zh}: Pick<V2Group, 'narra
   const errors = v2ClaimErrors({ms: narration_ms, zh: narration_zh});
   const words = narration_ms.match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu)?.length ?? 0;
   if (words < 7 || words > 45) errors.push('马来语口播需为 7–45 词');
+  if(teachingCaptionLines(narration_ms).some(page=>Array.from(page).length>48))
+    errors.push('口播有无法原样放进分页字幕的超长词，请在蓝图人审前处理');
   return errors;
 }
 
@@ -255,7 +263,12 @@ function validate(raw: unknown, dossier: V2SourceDossier, product: {name: string
     if (!frame || frame.seconds < from || frame.seconds >= stop) fail('关键帧不在回放窗内');
     prior = from;
     v2GroupErrors(current).forEach(fail);
-    if (!revision?.locked.includes(i)) v2TeachingErrors(current).forEach(fail);
+    if (!revision?.locked.includes(i)) {
+      v2TeachingErrors(current).forEach(fail);
+      const namedFrames=current.visual_emphasis.detail.match(/\bF\d{2,4}\b/gu)??[];
+      if(namedFrames.some(id=>!dossier.frames.some(candidate=>candidate.id===id&&candidate.seconds>=from&&candidate.seconds<stop)))
+        fail('教学剪法引用的关键帧必须来自该组已审回放窗');
+    }
   }
   if (!revision?.preserveDelivery) blueprint.opening.hook = v2OpeningQuestion(product);
   return {blueprint, errors};
