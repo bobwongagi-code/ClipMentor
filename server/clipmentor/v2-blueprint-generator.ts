@@ -1,4 +1,4 @@
-import {reviewReplayContext, unreadExchange, viewingWords} from './v2-viewing-evidence';
+import {locateExchangePayoff, reviewReplayContext, unreadExchange, viewingWords} from './v2-viewing-evidence';
 import {optionalViewingNotes, viewingBoundary, hasEmptyResultClaim} from './v2-viewing-notes';
 import {sentenceThrough, type ReviewedReplayEnd} from './v2-replay-end';
 import {checkCalloutEvidence} from './v2-callout-evidence';
@@ -104,7 +104,14 @@ const storyboardVoice = '为 storyboard_frames 每行返回一条 storyboard_sho
   + '先写第一张绑定帧可见的主体或动作，只有第二张绑定帧显示不同动作才补一句。用自然马来语。'
   + `建议不超过 140 字符，硬上限 ${storyboardShotMaxLength} 字符（含空格）。`
   + '无需报时间，左右手、动作方向和前后变化看不清就省略。不得依据台词猜测动作、使用经历、身份、状态或功效。';
-const drafting = viewingBoundary + '看片笔记提供候选，并非剪辑边界。unread_exchange 是两条笔记之间漏读的对白，所附视频如为节选，以原片绝对时间 range 定位。先判断这句让前一人物的态度或前一演示的意义发生什么变化，有转折就补进前组的引用、回放和两种口播。自己听完整段来回，尤其留意嘴上仍在质疑却用褒义词形容的首次改口；在换话题前收住。引用仍填 S 句号；可以在本句最后一个要保留的完整 W 词尾收住回放和译文。选中一段问答时，检查紧接着的原话，连到说话者首次改口或回应落地，跳过下个话题。' + '人审指定回放终点时，严格使用 reviewedQuotes 中截止该时刻的原话与时间，义译、讲解均不得带入后文。'
+type ExchangeRead = {closing_quote:string; reading:'reframes'|'same_meaning'|'unclear'; observation:string};
+const exchangeListening = '先听 unread_exchange 的原声，依次填 exchange_read，再写蓝图。'
+  + '先逐字摘 closing_quote：从换题处往回越过重复的追问，找最后一次给这件事添了新意思的评价或顶回去的回话。摘能在词表中唯一定位的连续原词。'
+  + '即使你觉得立场没变也先摘原话，听不到相关对白才填 none。歌曲和无关购买话题不用摘。'
+  + '再读潜台词：措辞和语气可以相反；两人一方盘问、另一方用不同评价顶回去，也能构成关系反差，无须同一人改口。'
+  + 'reading 判断这半句有无给原来的态度或价值判断添一层意思，observation 对照谁先说什么、后来用了什么措辞。'
+  + '若选了这个互动，不能只播抛问而删掉使对手戏成立的答话。说话人有疑义时用两句原话的对照讲清，不认领给某个人。收在有用的回话词尾，下一话题留在窗外。';
+const drafting = viewingBoundary + '看片笔记提供候选。引用填 S 句号，可以在本句要保留的完整 W 词尾收住回放和译文。' + '人审指定回放终点时，严格使用 reviewedQuotes 中截止该时刻的原话与时间，义译、讲解均不得带入后文。'
   + '写给马来西亚带货创作者。素材是证据。按源片顺序选 2–5 组，首组 hook 或 pain_or_hook。'
   + coreHighlights + visualTechnique + teachingPicture
   + '突出滑停、买家顾虑、怎么引出商品、核心演示以及真实体感，完整保留使用闭环。可以自然合组。'
@@ -117,7 +124,7 @@ const drafting = viewingBoundary + '看片笔记提供候选，并非剪辑边�
   + '有人工意见时优先落实。保持锁定组的顺序与内容。preserveDelivery 时可改选中组的口播、画面和回放证据，保持组数、片头和片尾。' + boundary;
 const critique = viewingBoundary
   + '逐组比对 replay_context 的收句和下一句完整原词。cut_before_payoff 指出收在已观察到的回应之前的候选窗。'
-  + '若下一句仍在同一场景同一话题，检查有无边埋怨边肯定的原话，先保留这第一次变化再切题。'
+  + 'exchange_read 记录了初稿对漏听段的逐句判断。先独立读 closing_quote 再判断 reading 是否合理。一人改口或两人评价相反都可能构成转折；发话人不清时保留有据的对话顺序，不强行归因。该互动入选时，对照原话词尾、回放和双语旁白，漏掉第二层意思须 revise。无可定位引文不编造。'
   + '短片按较长单版估时，预计超过180秒须优先合并重复组或缩短旁白，保留必要转折。'
   + 'previous_overlap_seconds 是引用句对齐后的实际重复回放，沿用同一句只推迟起点无效。'
   + '冗长伴唱带来的重复可合组，仍有独立亮点再留下一组。'
@@ -338,10 +345,18 @@ export async function generateV2Blueprint(input: {
   const omitted = viewingNotes && !revision ? unreadExchange(viewingNotes.teaching_turns,dossier.sentences,words) : undefined;
   const mainInput=frozenBlueprint?{storyboard_frames:storyboardFrames}
     :{source,examples,revision,reviewedQuotes,viewingNotes,unread_exchange:omitted,...(storyboardFrames?{storyboard_frames:storyboardFrames}:{})};
-  const mainSchema=storyboardPlan?object({...(frozenBlueprint?{}:{blueprint:blueprintSchema}),storyboard_shots:list(
-    object({id:text,frame_ids:list(text,1,2),shot_ms:text}),storyboardPlan.length,storyboardPlan.length)}):blueprintSchema;
-  const instruction=frozenBlueprint?storyboardVoice
-    :storyboardPlan?drafting+'蓝图放进 blueprint，保持原有要求。'+storyboardVoice:drafting;
+  const wrapper = !!(storyboardPlan || omitted);
+  const fields = {
+    ...(omitted ? {exchange_read:{...object({
+      closing_quote:text, reading:{type:'STRING',enum:['reframes','same_meaning','unclear']}, observation:text,
+    }),propertyOrdering:['closing_quote','reading','observation']}} : {}),
+    ...(frozenBlueprint ? {} : {blueprint:blueprintSchema}),
+    ...(storyboardPlan ? {storyboard_shots:list(object({id:text,frame_ids:list(text,1,2),shot_ms:text}),
+      storyboardPlan.length,storyboardPlan.length)} : {}),
+  };
+  const mainSchema = wrapper ? {...object(fields),propertyOrdering:Object.keys(fields)} : blueprintSchema;
+  const instruction = (frozenBlueprint ? '' : (omitted ? exchangeListening : '') + drafting)
+    + (storyboardPlan ? storyboardVoice : '');
   let generationRetries = 0;
   let raw: unknown;
   try {raw = await request(instruction, mainInput, mainSchema, undefined, 'draft',omitted?.range);}
@@ -351,20 +366,30 @@ export async function generateV2Blueprint(input: {
     raw = await request(instruction, mainInput, mainSchema, undefined, 'draft');
   }
   let storyboard = input.reviewedStoryboard;
-  if(storyboardPlan){
+  let hearing:ExchangeRead | undefined;
+  if (wrapper) {
     assertShape(raw,mainSchema as Schema);
-    const authored=raw as {blueprint?:V2Blueprint;storyboard_shots:V2StoryboardShot[]};
-    const shots=storyboardPlan.map(({id,frames})=>{
-      const matches=authored.storyboard_shots.filter(shot=>shot.id===id);
-      const shot=matches[0];
-      if (matches.length !== 1 || !sameStoryboardFrameIds(shot.frame_ids, frames.map(frame => frame.id))
-        || !validStoryboardCopy(shot.shot_ms)) throw new V2PayloadError('blueprint_storyboard_shot_invalid:' + id);
-      return {...shot,shot_ms:shot.shot_ms.trim()};
-    });
-    storyboard={rows:storyboardPlan,shots};
-    raw=authored.blueprint;
+    const authored = raw as {blueprint?:V2Blueprint; storyboard_shots?:V2StoryboardShot[]; exchange_read?:ExchangeRead};
+    raw = authored.blueprint;
+    hearing = authored.exchange_read;
+    if (storyboardPlan && authored.storyboard_shots) {
+      const authoredShots = authored.storyboard_shots;
+      const shots=storyboardPlan.map(({id,frames})=>{
+        const matches=authoredShots.filter(shot=>shot.id===id);
+        const shot=matches[0];
+        if (matches.length !== 1 || !sameStoryboardFrameIds(shot.frame_ids, frames.map(frame => frame.id))
+          || !validStoryboardCopy(shot.shot_ms)) throw new V2PayloadError('blueprint_storyboard_shot_invalid:' + id);
+        return {...shot,shot_ms:shot.shot_ms.trim()};
+      });
+      storyboard={rows:storyboardPlan,shots};
+    }
   }
   const initial=frozenBlueprint?{blueprint:frozenBlueprint.blueprint,errors:[],needsLabelReview:false}:validate(raw,dossier,product,revision,words);
+  const payoff = hearing && omitted && locateExchangePayoff(omitted.words,hearing.closing_quote);
+  const reviewedTurns = viewingNotes?.teaching_turns.map(turn =>
+    hearing?.reading === 'reframes' && payoff && omitted && turn.window[0] === omitted.previous[0] && turn.window[1] === omitted.previous[1]
+      ? {window:[turn.window[0],payoff.window[1]] as const,payoff_anchor:payoff.id}
+      : turn) ?? [];
   const visual = await input.visualReview?.({blueprint:initial.blueprint,storyboard});
   const checkSchema = object({
     id: text, picture_stage: text, answer: {type: 'STRING', enum: ['yes', 'no', 'unknown']}, observation: text,
@@ -390,8 +415,9 @@ export async function generateV2Blueprint(input: {
         + '没有足够可见内容可写时记 unsupported，replacement_ms 留空。逐行原样返回 id 和 frame_ids。':'');
     const reviewed = initial.blueprint;
     const reviewCopy = frozenBlueprint ? {} : {source,revision,reviewedQuotes,viewingNotes,blueprint:reviewed,
+      ...(hearing && omitted ? {exchange_read:{...hearing, payoff, previous:omitted.previous}} : {}),
       replay_context:reviewReplayContext(reviewed.groups,words,dossier.sentences,v2OpeningQuestion(product,dossier.metrics).ms,
-        Object.values(reviewed.endings).map(ending=>ending.ms),viewingNotes?.teaching_turns ?? []),
+        Object.values(reviewed.endings).map(ending=>ending.ms),reviewedTurns),
     };
     const result = await request(instruction, {...reviewCopy,
       首稿代码校验问题:initial.errors,visual_stages:visual?.stages,

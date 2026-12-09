@@ -49,7 +49,7 @@ export function reviewReplayContext(groups:readonly {replay_window:[number,numbe
       const through = nextSentence?.window[1] ?? sentences.at(-1)?.window[1] ?? end;
       const previousEnd = i ? groups[i-1].replay_window[1] : start;
       return {
-        cut_before_payoff:turns.filter(t => start <= t.window[0] && t.window[0] < end && end < t.window[1]).map(t=>t.payoff_anchor),
+        cut_before_payoff:turns.filter(t => t.window[0] < end && end < t.window[1]).map(t=>t.payoff_anchor),
         previous_overlap_seconds:Math.max(0,Math.min(previousEnd,end)-start),
         last_words:words.filter(w => w.window[0] >= start && w.window[1] <= end).slice(-8),
         following_words:words.filter(w => w.window[1] > end && w.window[0] < through),
@@ -58,17 +58,39 @@ export function reviewReplayContext(groups:readonly {replay_window:[number,numbe
   };
 }
 
-// Re-listen to a complete source utterance the notes skipped before starting the next teaching point.
+// A response in the gap may start or finish inside a registered sentence. Only offer complete timed words.
 export function unreadExchange(turns:readonly {window:readonly [number,number]}[], sentences:V2Sentence[], words:V2Sentence[]) {
   const ordered = [...turns].sort((a,b)=>a.window[0]-b.window[0]);
-  let heardThrough = 0;
-  for (const [index,turn] of ordered.entries()) {
-    const skipped = sentences.find(s => s.window[0] >= heardThrough && s.window[1] <= turn.window[0]);
-    if (index > 0 && skipped) {
-      const range:[number,number] = [heardThrough,skipped.window[1]];
-      return {range, sentence_id:skipped.id,
-        speech:words.filter(w=>w.window[0]>=range[0] && w.window[1]<=range[1]).map(w=>w.text).join(' ') || skipped.text};
+  let previous:readonly [number,number] | undefined;
+  for (const {window} of ordered) {
+    if (previous && previous[1] < window[0]) {
+      const start = previous[1];
+      const next = sentences.find(s => s.window[0] >= start);
+      const range:[number,number] = [start,Math.min(window[0],next?.window[1] ?? window[0])];
+      const anchors = words.filter(w => w.window[0] >= start && w.window[1] <= range[1]);
+      if (anchors.length) return {range, words:anchors, previous};
     }
-    heardThrough = Math.max(heardThrough,turn.window[1]);
+    if (!previous || window[1] > previous[1]) previous = window;
   }
+}
+
+// A quoted payoff must identify one occurrence in the gap. Ambiguous or invented quotes have no timestamp.
+export function locateExchangePayoff(words:V2Sentence[], quote:string) {
+  const tokens = (s:string) => s.normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  const target = tokens(quote).join(' ');
+  if (!target || quote === 'none') return;
+  let match:V2Sentence | undefined;
+  for (let start=0; start<words.length; start++) {
+    let excerpt='';
+    for (let end=start; end<words.length; end++) {
+      excerpt = [excerpt,...tokens(words[end].text)].filter(Boolean).join(' ');
+      if (excerpt === target) {
+        if (match) return;
+        match=words[end];
+        break;
+      }
+      if (!target.startsWith(excerpt+' ')) break;
+    }
+  }
+  return match;
 }

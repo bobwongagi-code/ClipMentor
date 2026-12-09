@@ -20,8 +20,9 @@ export function requestV2Structured(sheets: Buffer[], signal: AbortSignal, media
   if (!key) throw Error('blueprint_model_credential_required');
   const endpoint = 'https://rootifyaiapi.rootifyglobal.com/v1beta/models/gemini-3.8-flash:generateContent';
   const images = sheets.map(sheet => ({inlineData: {mimeType: 'image/jpeg', data: sheet.toString('base64')}}));
-  type MediaPart = {fileData:{mimeType:string; fileUri:string};videoMetadata?:{startOffset:string;endOffset:string}} | {inlineData:{mimeType:string; data:string}};
-  let heardVideo:Extract<MediaPart,{fileData:unknown}> | undefined;
+  type MediaPart = ({fileData:{mimeType:string;fileUri:string}} | {inlineData:{mimeType:string;data:string}})
+    & {videoMetadata?:{startOffset:string;endOffset:string}};
+  let heardMedia:MediaPart | undefined;
   function* viewingInputs(value:ViewingMedia): Generator<MediaPart> {
     if (value.videoUrl) yield {fileData:{mimeType:'video/mp4',fileUri:value.videoUrl}};
     if (value.video) yield {inlineData:{mimeType:'video/mp4',data:value.video.toString('base64')}};
@@ -76,7 +77,7 @@ export function requestV2Structured(sheets: Buffer[], signal: AbortSignal, media
         if (deadline.aborted) break;
         try {
           const result = await send(instruction,input,schema,frames,phase,part,deadline);
-          if ('fileData' in part) heardVideo = part;
+          heardMedia = part;
           return result;
         } catch (error) {
           signal.throwIfAborted();
@@ -87,11 +88,11 @@ export function requestV2Structured(sheets: Buffer[], signal: AbortSignal, media
       }
       throw new UnsupportedMedia('blueprint_viewing_inputs_unavailable');
     }
-    if (phase === 'draft' && heardVideo) {
-      const part = heardVideo;
-      heardVideo = undefined; // Any existing draft transport retry uses the verified transcript and frames.
+    if (phase === 'draft' && heardMedia && listeningWindow) {
+      const part = heardMedia;
+      heardMedia = undefined; // Any existing draft transport retry uses the verified transcript and frames.
       try {
-        const videoMetadata = listeningWindow && {
+        const videoMetadata = 'inlineData' in part && part.inlineData.mimeType === 'audio/mp3' ? undefined : {
           startOffset:listeningWindow[0].toFixed(3)+'s',endOffset:listeningWindow[1].toFixed(3)+'s',
         };
         return await send(instruction,input,schema,frames,phase,{...part,videoMetadata});

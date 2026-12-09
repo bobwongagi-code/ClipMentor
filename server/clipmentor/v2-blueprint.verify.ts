@@ -26,7 +26,7 @@ import {StoryboardReviewError} from './v2-storyboard-review';
 import {createProductionStageEffects} from './production-stage-effects';
 import {matchReviewedStoryboard} from './v2-storyboard-effect';
 import {reviewedReplayEnd, sentenceThrough} from './v2-replay-end';
-import {reviewReplayContext, unreadExchange, viewingWords} from './v2-viewing-evidence';
+import {locateExchangePayoff, reviewReplayContext, unreadExchange, viewingWords} from './v2-viewing-evidence';
 import {optionalViewingNotes, readViewingNotes} from './v2-viewing-notes';
 import {prepareViewingMedia} from './v2-viewing-media';
 import {v2SourceSentences} from './v2-source-sentences';
@@ -237,7 +237,9 @@ try {
   assert.equal(context.cuts[1].previous_overlap_seconds,1);
   assert.equal(context.longest_estimated_seconds,9);
   const omitted = unreadExchange([{window:[0,1]},{window:[4,6]}],listeningDossier.sentences,viewingWords(speech));
-  assert.deepEqual(omitted,{range:[1,3.5],sentence_id:'S01',speech:'Betul ke? Ya.'});
+  assert.deepEqual(omitted,{range:[1,3.5],words:viewingWords(speech),previous:[0,1]});
+  const partial = unreadExchange([{window:[0,2]},{window:[4,6]}],listeningDossier.sentences,viewingWords(speech));
+  assert.deepEqual(partial?.words.map(w=>w.text),['Ya.']);
   assert.equal(unreadExchange([{window:[0,4]},{window:[3,6]}],listeningDossier.sentences,viewingWords(speech)),undefined);
   const authored = await generateV2Blueprint({dossier:listeningDossier,product:{name:'Test',category:'fixture'},
     signal:new AbortController().signal,brief:'测试',request:async(_instruction,input,_schema,_frames,phase)=>{
@@ -255,6 +257,34 @@ try {
     {setup_anchor:'S01',turn_anchor:'F002',payoff_anchor:'F002',observation:'先提问，另一人接话时改口。'},
     {setup_anchor:'F002',turn_anchor:'F003',payoff_anchor:'F003',observation:'先摆在一起，再分开比较。'},
   ]};
+  const gapNotes = {...notes,teaching_turns:[
+    {setup_anchor:'F001',turn_anchor:'W2',payoff_anchor:'W2',observation:'同伴问她。'},
+    notes.teaching_turns[1],
+  ]};
+  const reviewGap = () => generateV2Blueprint({
+    dossier:{...listeningDossier,viewingMedia:media},product:{name:'Test',category:'fixture'},
+    signal:AbortSignal.timeout(5000),brief:'测试',storyboardPlan,
+    request:async (_instruction,input,_schema,_frames,phase)=>{
+      if (phase==='notes') return gapNotes;
+      if (phase==='draft') return {exchange_read:{closing_quote:'ya',reading:'reframes',observation:'她回答 Ya。'},
+        blueprint:scopedDraft,storyboard_shots:storyboardShots};
+      const checked=input as {exchange_read:{payoff:{id:string;window:number[]}};
+        replay_context:{cuts:{cut_before_payoff:string[]}[]}};
+      assert.deepEqual(checked.replay_context.cuts[0].cut_before_payoff,['W3']);
+      assert.deepEqual(checked.exchange_read.payoff.window,[3,3.5]);
+      const changed=structuredClone(scopedDraft);
+      changed.groups[0].replay_window=[0,3.5];
+      return {verdict:'revise',note:'补回原声回答',blueprint:changed,
+        storyboard_checks:[{id:'R1',frame_ids:['F001'],verdict:'visible',replacement_ms:[]}]};
+    },
+  });
+  const repairedGap=await reviewGap();
+  assert.deepEqual(repairedGap.blueprint.groups[0].replay_window,[0,3.5]);
+  assert.deepEqual(repairedGap.storyboard?.shots,storyboardShots);
+  assert.ok(!('exchange_read' in repairedGap.blueprint));
+  assert.equal(locateExchangePayoff(viewingWords(speech),'ke? Ya.')?.id,'W3');
+  assert.equal(locateExchangePayoff(viewingWords(speech),'Tak tahu'),undefined);
+  assert.equal(locateExchangePayoff([...viewingWords(speech),...viewingWords(speech)],'ya'),undefined);
   const signal = AbortSignal.timeout(5000);
   assert.equal(await prepareViewingMedia('',181,'',async()=>{throw Error('unexpected encode');},signal),undefined);
   await assert.rejects(readViewingNotes(dossier,async()=>({...notes,teaching_turns:[
@@ -280,9 +310,6 @@ try {
       if (expire && mediaTypes.includes('r2')) {
         expire.abort();
         throw Error('viewing budget expired');
-      }
-      if (rejected.includes('draft-url') && requests.length === 2 && mediaTypes.includes('r2')) {
-        return new Response('file URI cannot be fetched',{status:400});
       }
       if (mediaTypes.some((type:string)=>rejected.includes(type))) return new Response('cannot read media',{status:415});
       const fields=body.generationConfig.responseSchema.properties;
@@ -314,8 +341,26 @@ try {
     assert.equal(sentParts[0].find(p=>p.fileData)?.videoMetadata,undefined);
     assert.deepEqual(sentParts[1].find(p=>p.fileData)?.videoMetadata,{startOffset:'1.000s',endOffset:'3.500s'});
     assert.ok(sentParts[2].every(p=>!p.fileData && !p.videoMetadata));
-    await run(true,[],[['r2'],['r2'],[]]);
-    await run(true,['draft-url'],[['r2'],['r2'],[],[]]);
+    for (const input of [{video:media.video},{audio:media.audio}]) {
+      const request = requestV2Structured([],signal,input);
+      await request('',{}, {},undefined,'notes');
+      await request('',{}, {},undefined,'draft',[1,3.5]);
+      const part = sentParts.at(-1)?.[1];
+      assert.ok(part && 'inlineData' in part);
+      assert.equal(part.videoMetadata?.endOffset,input.video ? '3.500s' : undefined);
+    }
+    const attempts:string[]=[];
+    globalThis.fetch=async (_url,init)=>{
+      const parts=JSON.parse(String(init?.body)).contents[0].parts;
+      attempts.push(parts.some((p:{fileData?:object})=>p.fileData) ? 'url' : 'frames');
+      return attempts.length===2 ? new Response('cannot read media',{status:400})
+        : Response.json({candidates:[{finishReason:'STOP',content:{parts:[{text:'{}'}]}}]});
+    };
+    const rejectedUrl=requestV2Structured([],signal,{videoUrl:'https://media.invalid/example'});
+    await rejectedUrl('',{}, {},undefined,'notes');
+    await rejectedUrl('',{}, {},undefined,'draft',[1,3.5]);
+    assert.deepEqual(attempts,['url','url','frames']);
+    await run(true,[],[['r2'],[],[]]);
     await run(false,[],[['video/mp4'],[],[]]);
     await run(true,['r2','video/mp4'],[['r2'],['video/mp4'],['audio/mp3'],[],[]]);
     await run(true,['r2','video/mp4','audio/mp3'],[['r2'],['video/mp4'],['audio/mp3'],[],[]]);
