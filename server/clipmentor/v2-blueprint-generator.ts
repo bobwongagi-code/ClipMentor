@@ -1,3 +1,5 @@
+import {reviewReplayContext, unreadExchange, viewingWords} from './v2-viewing-evidence';
+import {optionalViewingNotes, viewingBoundary, hasEmptyResultClaim} from './v2-viewing-notes';
 import {sentenceThrough, type ReviewedReplayEnd} from './v2-replay-end';
 import {checkCalloutEvidence} from './v2-callout-evidence';
 import {requestV2Structured, V2PayloadError, V2TransportError, type V2ModelRequest} from './v2-model-request';
@@ -68,7 +70,8 @@ export interface V2Generation {
   visualReview?: {planDigest: string; checks: V2VisualCheck[]};
 }
 
-const boundary = '只讲实际可见动作与有归因的原作者口播。单个动作或个例不能写成“直接证明”、terus buktikan 或“受众很广”。禁止把未呈现或未证实的功效、清洁因果写成事实。';
+const boundary = '同组原声语气、表情或问答顺序能够定位的试探、调侃、态度与价格预期反差，保留并归于具体人物。'
+  + '物理动作只写画面中确实发生的；价格或促销只引同组画面或原话明确给出的信息。成分、功效与因果不得超出核实事实。分镜 shot_ms 只描述绑定帧内肉眼可见的物件、动作和状态。单个动作或个例不能写成“直接证明”、terus buktikan 或“受众很广”。禁止把未呈现或未证实的功效、清洁因果写成事实。';
 const peerVoice = '像和同行指着画面聊天，原声保留当事人的即时反应、语气反转和真实经历。旁白只补原话没讲清的动作顺序、用途或可复拍做法，不报幕。'
   + '每组最多一句直接动作提示，须有同组证据、具体物件或角色、先后顺序和目的。禁空泛命令、训话、镜头报幕和教研或结构套话，如拆解、表达节奏、接住前面的痛点、建立舒适感或信心、收尾时、回扣、这一组、这段、承上启下、结构上，'
   + '以及 bedah rentak、susunan struktur、bahagian penutup。'
@@ -101,7 +104,7 @@ const storyboardVoice = '为 storyboard_frames 每行返回一条 storyboard_sho
   + '先写第一张绑定帧可见的主体或动作，只有第二张绑定帧显示不同动作才补一句。用自然马来语。'
   + `建议不超过 140 字符，硬上限 ${storyboardShotMaxLength} 字符（含空格）。`
   + '无需报时间，左右手、动作方向和前后变化看不清就省略。不得依据台词猜测动作、使用经历、身份、状态或功效。';
-const drafting = '人审指定回放终点时，严格使用 reviewedQuotes 中截止该时刻的原话与时间，义译、讲解均不得带入后文。'
+const drafting = viewingBoundary + '看片笔记提供候选，并非剪辑边界。unread_exchange 是两条笔记之间漏读的对白，所附视频如为节选，以原片绝对时间 range 定位。先判断这句让前一人物的态度或前一演示的意义发生什么变化，有转折就补进前组的引用、回放和两种口播。自己听完整段来回，尤其留意嘴上仍在质疑却用褒义词形容的首次改口；在换话题前收住。引用仍填 S 句号；可以在本句最后一个要保留的完整 W 词尾收住回放和译文。选中一段问答时，检查紧接着的原话，连到说话者首次改口或回应落地，跳过下个话题。' + '人审指定回放终点时，严格使用 reviewedQuotes 中截止该时刻的原话与时间，义译、讲解均不得带入后文。'
   + '写给马来西亚带货创作者。素材是证据。按源片顺序选 2–5 组，首组 hook 或 pain_or_hook。'
   + coreHighlights + visualTechnique + teachingPicture
   + '突出滑停、买家顾虑、怎么引出商品、核心演示以及真实体感，完整保留使用闭环。可以自然合组。'
@@ -112,7 +115,15 @@ const drafting = '人审指定回放终点时，严格使用 reviewedQuotes 中�
   + 'design_why_zh 写一句 15–30 字左右的教学要点，点明可复用的拍法或解决的转化问题，禁止用“吸引注意力”“增强可信度”等泛标签代替具体判断，避免复述口播。'
   + openingVoice + endingVoice
   + '有人工意见时优先落实。保持锁定组的顺序与内容。preserveDelivery 时可改选中组的口播、画面和回放证据，保持组数、片头和片尾。' + boundary;
-const critique = '只做一轮轻审校，直接输出结构化结果。只修有明确依据的问题，首稿代码校验问题非空时逐项修好并返回 revise。'
+const critique = viewingBoundary
+  + '逐组比对 replay_context 的收句和下一句完整原词。cut_before_payoff 指出收在已观察到的回应之前的候选窗。'
+  + '若下一句仍在同一场景同一话题，检查有无边埋怨边肯定的原话，先保留这第一次变化再切题。'
+  + '短片按较长单版估时，预计超过180秒须优先合并重复组或缩短旁白，保留必要转折。'
+  + 'previous_overlap_seconds 是引用句对齐后的实际重复回放，沿用同一句只推迟起点无效。'
+  + '冗长伴唱带来的重复可合组，仍有独立亮点再留下一组。'
+  + '若只播了发问、漏了紧接着的首次态度反转，须 revise，补全引用、回放窗和双语讲解，遇到新话题就收住。'
+  + '分镜核验只看该行绑定帧。语气解读有同组锚点即保留；没有新信息的形式组应并回首组。'
+  + '只做一轮轻审校，直接输出结构化结果。只修有明确依据的问题，首稿代码校验问题非空时逐项修好并返回 revise。'
   + '核对五项。① 去掉教研分析腔、结构套话和开场重复过渡，发现即返回 revise。按每种语言分别检查，每组直接动作提示超过一句须改写并返回 revise。' + peerVoice + openingVoice
   + '按原语境反译马来语核对中文，发现中马语义偏差、词不达意或明显翻译腔，必须返回 revise 修正。'
   + '停下滑动用 berhenti skrol，berhenti menonton 是停止观看。'
@@ -212,7 +223,7 @@ export function v2GroupErrors({narration_ms, narration_zh}: Pick<V2Group, 'narra
 }
 
 const metricNumber = /(?:\bRM\s*\d|\d+(?:[.,]\d+)?\s*(?:[KM]\b|万|亿|次播放|件售出)|(?:播放量|销量|营收|tontonan|terjual)\s*\d)/iu;
-function validate(raw: unknown, dossier: V2SourceDossier, product: {name: string; category: string}, revision?: V2Revision) {
+function validate(raw: unknown, dossier: V2SourceDossier, product: {name: string; category: string}, revision?: V2Revision, words:ReturnType<typeof viewingWords> = []) {
   assertShape(raw, blueprintSchema as Schema);
   const blueprint = structuredClone(raw) as V2Blueprint;
   const errors: string[] = [];
@@ -264,7 +275,10 @@ function validate(raw: unknown, dossier: V2SourceDossier, product: {name: string
       const first = dossier.sentences[indexes[0]], last = dossier.sentences[indexes.at(-1)!];
       if (first.window[0] > end + 2 || last.window[1] < start - 2) fail('原话与回放窗不相邻');
       if (!revision?.locked.includes(i)) {
-        const stop = bound ? snapStart(end) : snapEnd(Math.max(end, last.window[1]));
+        const wordEnd = words.find(word => word.window[1] >= last.window[0] && word.window[1] <= end
+          && end - word.window[1] < 1/fps);
+        const quoteEnd = wordEnd ? end : Math.max(end,last.window[1]);
+        const stop = bound ? snapStart(end) : snapEnd(quoteEnd);
         current.replay_window = [snapStart(Math.min(start, first.window[0])),stop];
       }
     }
@@ -279,6 +293,8 @@ function validate(raw: unknown, dossier: V2SourceDossier, product: {name: string
     if (end <= start || stop <= from || from < prior) fail('回放窗为空或逆序');
     if (!frame || frame.seconds < from || frame.seconds >= stop) fail('关键帧不在回放窗内');
     prior = from;
+    if (!revision?.locked.includes(i) && [current.design_why_zh,current.narration_zh,current.narration_ms].some(hasEmptyResultClaim))
+      fail('用可复拍的动作、语气和信息顺序替换无依据的传播或成交评语');
     v2GroupErrors(current).forEach(fail);
     if (!revision?.locked.includes(i)) {
       const quotes = dossier.sentences.filter(sentence => current.sentence_ids.includes(sentence.id))
@@ -305,8 +321,9 @@ export async function generateV2Blueprint(input: {
   visualReview?: (candidate: Pick<V2Generation,'blueprint'|'storyboard'>) => Promise<V2VisualReview | undefined>;
 }): Promise<V2Generation> {
   const {dossier, product, brief, revision, signal, storyboardPlan, frozenBlueprint} = input;
-  const request = input.request ?? requestV2Structured(dossier.sheets, signal);
-  const source = {product, brief, sentences:dossier.sentences,frames:dossier.frames.map(({id,seconds,frame})=>({id,seconds,frame})),
+  const request = input.request ?? requestV2Structured(dossier.sheets, signal, frozenBlueprint ? undefined : dossier.viewingMedia);
+  const words = frozenBlueprint ? [] : viewingWords(dossier.transcription);
+  const source = {product, brief, words, sentences:dossier.sentences,frames:dossier.frames.map(({id,seconds,frame})=>({id,seconds,frame})),
     duration: dossier.transcription.duration_seconds, metrics: dossier.metrics satisfies V2Metrics | null};
   const storyboardFrames = storyboardPlan?.map(({id, range, frames}) => ({
     id, source_range_seconds: range, frame_ids: frames.map(frame => frame.id),
@@ -317,15 +334,17 @@ export async function generateV2Blueprint(input: {
     sentence: dossier.sentences.filter(s => s.window[0] < seconds && seconds < s.window[1])
       .map(s => sentenceThrough(s,seconds,dossier.transcription.words)),
   }));
+  const viewingNotes = frozenBlueprint ? undefined : await optionalViewingNotes(dossier,request,signal,words);
+  const omitted = viewingNotes && !revision ? unreadExchange(viewingNotes.teaching_turns,dossier.sentences,words) : undefined;
   const mainInput=frozenBlueprint?{storyboard_frames:storyboardFrames}
-    :{source,examples,revision,reviewedQuotes,...(storyboardFrames?{storyboard_frames:storyboardFrames}:{})};
+    :{source,examples,revision,reviewedQuotes,viewingNotes,unread_exchange:omitted,...(storyboardFrames?{storyboard_frames:storyboardFrames}:{})};
   const mainSchema=storyboardPlan?object({...(frozenBlueprint?{}:{blueprint:blueprintSchema}),storyboard_shots:list(
     object({id:text,frame_ids:list(text,1,2),shot_ms:text}),storyboardPlan.length,storyboardPlan.length)}):blueprintSchema;
   const instruction=frozenBlueprint?storyboardVoice
     :storyboardPlan?drafting+'蓝图放进 blueprint，保持原有要求。'+storyboardVoice:drafting;
   let generationRetries = 0;
   let raw: unknown;
-  try {raw = await request(instruction, mainInput, mainSchema, undefined, 'draft');}
+  try {raw = await request(instruction, mainInput, mainSchema, undefined, 'draft',omitted?.range);}
   catch (error) {
     if (!(error instanceof V2TransportError)) throw error;
     generationRetries = 1;
@@ -345,7 +364,7 @@ export async function generateV2Blueprint(input: {
     storyboard={rows:storyboardPlan,shots};
     raw=authored.blueprint;
   }
-  const initial=frozenBlueprint?{blueprint:frozenBlueprint.blueprint,errors:[],needsLabelReview:false}:validate(raw,dossier,product,revision);
+  const initial=frozenBlueprint?{blueprint:frozenBlueprint.blueprint,errors:[],needsLabelReview:false}:validate(raw,dossier,product,revision,words);
   const visual = await input.visualReview?.({blueprint:initial.blueprint,storyboard});
   const checkSchema = object({
     id: text, picture_stage: text, answer: {type: 'STRING', enum: ['yes', 'no', 'unknown']}, observation: text,
@@ -369,7 +388,11 @@ export async function generateV2Blueprint(input: {
         + '原句完整可见则记 visible，replacement_ms 留空。若原句有无证据细节，只用本行原帧写一句修正句，'
         + '重新核对修正句中的每个动作、物品与状态，确认全部可见且保留首张帧的重点后，记 corrected，replacement_ms 只填该句。'
         + '没有足够可见内容可写时记 unsupported，replacement_ms 留空。逐行原样返回 id 和 frame_ids。':'');
-    const reviewCopy=frozenBlueprint?{}:{source,revision,reviewedQuotes,blueprint:initial.blueprint};
+    const reviewed = initial.blueprint;
+    const reviewCopy = frozenBlueprint ? {} : {source,revision,reviewedQuotes,viewingNotes,blueprint:reviewed,
+      replay_context:reviewReplayContext(reviewed.groups,words,dossier.sentences,v2OpeningQuestion(product,dossier.metrics).ms,
+        Object.values(reviewed.endings).map(ending=>ending.ms),viewingNotes?.teaching_turns ?? []),
+    };
     const result = await request(instruction, {...reviewCopy,
       首稿代码校验问题:initial.errors,visual_stages:visual?.stages,
       ...(storyboardPlan?{storyboard_frames:storyboardFrames,storyboard_shots:storyboard!.shots}:{})},schema,visual?.images,'review');
@@ -379,7 +402,7 @@ export async function generateV2Blueprint(input: {
       storyboard_checks?: StoryboardCheck[];
     };
     const reviewedStoryboard = storyboardPlan ? applyStoryboardReview(storyboard!, storyboard_checks!) : storyboard;
-    const proposed = verdict === 'revise' && !frozenBlueprint ? validate(blueprint, dossier, product, revision) : null;
+    const proposed = verdict === 'revise' && !frozenBlueprint ? validate(blueprint, dossier, product, revision,words) : null;
     if (proposed && !proposed.errors.length
       && (!visual || await visual.accepts({blueprint:proposed.blueprint, storyboard:reviewedStoryboard}))) {
       final = proposed;

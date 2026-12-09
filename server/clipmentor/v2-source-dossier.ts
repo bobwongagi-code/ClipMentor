@@ -11,6 +11,7 @@ import {clipMentorAsrDependencies, transcribeClipMentorSource} from '../plugins/
 import {v2SourceSentences, type V2Sentence} from './v2-source-sentences';
 import {extractStoryboardSamples,storyboardSampleFile,storyboardSampleHash,type StoryboardFrameSample} from './storyboard-frame-samples';
 
+import {prepareViewingMedia, type ViewingMedia} from './v2-viewing-media';
 import {planV2Storyboard, type V2StoryboardPlan} from './v2-storyboard-plan';
 
 export type V2SourceFrame = {id: string; seconds: number; frame: number; sample?:StoryboardFrameSample};
@@ -23,6 +24,7 @@ export interface V2DossierFacts {
 }
 export interface V2SourceDossier extends V2DossierFacts {
   sheets: Buffer[];
+  viewingMedia?: ViewingMedia;
   storyboardPlan?: V2StoryboardPlan;
 }
 
@@ -100,10 +102,12 @@ export async function prepareV2SourceDossier(input: {
           language: 'auto', operationId: randomUUID(), maxRequests: 12},
         {...deps, directory: join(scratch, 'asr')}, signal),
       captureFrames(path, scratch, probe.fps, signal),
+      prepareViewingMedia(path, probe.duration, scratch, deps.encode, signal),
     ]);
-    const [audio, picture] = jobs;
+    const [audio, picture, media] = jobs;
     if (audio.status === 'rejected') throw audio.reason;
     if (picture.status === 'rejected') throw picture.reason;
+    if (media.status === 'rejected') throw media.reason;
     const transcription = audio.value;
     if (transcription.status !== 'completed') throw Error('blueprint_source_asr_incomplete:' + transcription.issues.join(','));
     if (await deps.hash(path) !== hash) throw Error('blueprint_source_hash_changed');
@@ -111,7 +115,7 @@ export async function prepareV2SourceDossier(input: {
     const storyboardPlan = input.needsStoryboard ? planV2Storyboard({transcription, frames}) : undefined;
     const sheets = await frameSheets(picture.value, storyboardPlan);
     return {transcription, sentences: v2SourceSentences(transcription.words, transcription.duration_seconds),
-      frames, sheets, metrics, storyboardPlan};
+      frames, sheets, viewingMedia:media.value, metrics, storyboardPlan};
   } finally {
     await rm(scratch, {recursive: true, force: true});
   }

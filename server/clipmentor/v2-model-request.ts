@@ -1,3 +1,4 @@
+import type {ViewingMedia} from './v2-viewing-media';
 import {getKey} from '../keystore';
 
 export class V2PayloadError extends Error {}
@@ -8,33 +9,47 @@ export class V2TransportError extends Error {
     this.reason = reason;
   }
 }
-type RequestPhase = 'draft' | 'review';
+type RequestPhase = 'notes' | 'draft' | 'review';
 export type V2ModelRequest = (instruction: string, input: unknown, schema: unknown,
-  visualFrames: Buffer[] | undefined, phase: RequestPhase) => Promise<unknown>;
+  visualFrames: Buffer[] | undefined, phase: RequestPhase, listeningWindow?:readonly [number,number]) => Promise<unknown>;
 
-const requestTimeoutMs = {draft: 180_000, review: 120_000} satisfies Record<RequestPhase, number>;
+const requestTimeoutMs = {notes:75_000, draft: 180_000, review: 120_000} satisfies Record<RequestPhase, number>;
 
-export function requestV2Structured(sheets: Buffer[], signal: AbortSignal): V2ModelRequest {
+export function requestV2Structured(sheets: Buffer[], signal: AbortSignal, media?:ViewingMedia): V2ModelRequest {
   const key = getKey('ROOTIFY_GATEWAY_API_KEY');
   if (!key) throw Error('blueprint_model_credential_required');
   const endpoint = 'https://rootifyaiapi.rootifyglobal.com/v1beta/models/gemini-3.8-flash:generateContent';
   const images = sheets.map(sheet => ({inlineData: {mimeType: 'image/jpeg', data: sheet.toString('base64')}}));
-  return async (instruction, input, schema, visualFrames = [], phase) => {
+  type MediaPart = {fileData:{mimeType:string; fileUri:string};videoMetadata?:{startOffset:string;endOffset:string}} | {inlineData:{mimeType:string; data:string}};
+  let heardVideo:Extract<MediaPart,{fileData:unknown}> | undefined;
+  function* viewingInputs(value:ViewingMedia): Generator<MediaPart> {
+    if (value.videoUrl) yield {fileData:{mimeType:'video/mp4',fileUri:value.videoUrl}};
+    if (value.video) yield {inlineData:{mimeType:'video/mp4',data:value.video.toString('base64')}};
+    if (value.audio) yield {inlineData:{mimeType:'audio/mp3',data:value.audio.toString('base64')}};
+  }
+  class UnsupportedMedia extends Error {}
+  const send = async (instruction:string, input:unknown, schema:unknown, visualFrames:Buffer[], phase:RequestPhase, part?:MediaPart, deadline=AbortSignal.timeout(requestTimeoutMs[phase])) => {
+    const hasVideo = part && ('fileData' in part || part.inlineData.mimeType === 'video/mp4');
     signal.throwIfAborted();
-    const deadline = AbortSignal.timeout(requestTimeoutMs[phase]);
     try {
       const response = await fetch(endpoint, {method: 'POST', redirect: 'error',
         signal: AbortSignal.any([signal, deadline]),
         headers: {'Content-Type': 'application/json', 'x-goog-api-key': key},
         body: JSON.stringify({systemInstruction: {parts: [{text: instruction}]},
-          contents: [{role: 'user', parts: [{text: JSON.stringify(input)}, ...images,
+          contents: [{role: 'user', parts: [{text: JSON.stringify(input)}, ...(phase === 'notes' && hasVideo ? [] : images),
+            ...(part ? [part] : []),
             ...visualFrames.map(image => ({inlineData: {mimeType: 'image/jpeg', data: image.toString('base64')}}))]}],
           generationConfig: {responseMimeType: 'application/json', responseSchema: schema,
-            temperature: 0.25, maxOutputTokens: 12288, thinkingConfig: {thinkingLevel: 'LOW'}}}),
+            temperature: 0.25, maxOutputTokens: phase === 'notes' ? 4096 : 12288, thinkingConfig: {thinkingLevel: 'LOW'}}}),
       });
       const failure = `Blueprint ${phase} HTTP ${response.status}`;
       if (response.status === 408) throw new V2TransportError('timeout', failure);
       if (response.status >= 500 && response.status < 600) throw new V2TransportError('http_5xx', failure);
+      if (part && (response.status === 413 || response.status === 415 ||
+          'fileData' in part && [400,403,404,422].includes(response.status) || response.status === 400 &&
+          /media|mime|video|audio|payload|too large|size limit/i.test(await response.text()))) {
+        throw new UnsupportedMedia(failure);
+      }
       if (!response.ok) throw Error(failure);
       const data = await response.json();
       const candidate = data?.candidates?.[0];
@@ -53,5 +68,38 @@ export function requestV2Structured(sheets: Buffer[], signal: AbortSignal): V2Mo
       }
       throw error;
     }
+  };
+  return async (instruction,input,schema,frames=[],phase,listeningWindow) => {
+    if (phase === 'notes' && media) {
+      const deadline = AbortSignal.timeout(requestTimeoutMs.notes);
+      for (const part of viewingInputs(media)) {
+        if (deadline.aborted) break;
+        try {
+          const result = await send(instruction,input,schema,frames,phase,part,deadline);
+          if ('fileData' in part) heardVideo = part;
+          return result;
+        } catch (error) {
+          signal.throwIfAborted();
+          if (!(error instanceof UnsupportedMedia || error instanceof V2TransportError || error instanceof TypeError)) throw error;
+          const route = 'fileData' in part ? 'signed video' : part.inlineData.mimeType;
+          console.warn('ClipMentor viewing input unavailable',route,error.name);
+        }
+      }
+      throw new UnsupportedMedia('blueprint_viewing_inputs_unavailable');
+    }
+    if (phase === 'draft' && heardVideo) {
+      const part = heardVideo;
+      heardVideo = undefined; // Any existing draft transport retry uses the verified transcript and frames.
+      try {
+        const videoMetadata = listeningWindow && {
+          startOffset:listeningWindow[0].toFixed(3)+'s',endOffset:listeningWindow[1].toFixed(3)+'s',
+        };
+        return await send(instruction,input,schema,frames,phase,{...part,videoMetadata});
+      } catch (error) {
+        signal.throwIfAborted();
+        if (!(error instanceof UnsupportedMedia || error instanceof TypeError)) throw error;
+      }
+    }
+    return send(instruction,input,schema,frames,phase);
   };
 }

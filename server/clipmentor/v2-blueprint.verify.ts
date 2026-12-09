@@ -19,13 +19,16 @@ import {uploadDir} from '../media-dir';
 import {ASR_AUDIO, FUNASR_MODEL} from '../../shared/clipmentor-asr';
 import {checkCopyProduction, copyTeachingPacketFromDoc} from '../../src/clipmentor/production-gate';
 import {generateV2Blueprint, type V2Blueprint} from './v2-blueprint-generator';
-import {V2PayloadError, V2TransportError} from './v2-model-request';
+import {requestV2Structured, V2PayloadError, V2TransportError} from './v2-model-request';
 import {adaptV2Blueprint, bindV2CopyReceipt} from './v2-doc-adapter';
 import type {V2SourceDossier} from './v2-source-dossier';
 import {StoryboardReviewError} from './v2-storyboard-review';
 import {createProductionStageEffects} from './production-stage-effects';
 import {matchReviewedStoryboard} from './v2-storyboard-effect';
 import {reviewedReplayEnd, sentenceThrough} from './v2-replay-end';
+import {reviewReplayContext, unreadExchange, viewingWords} from './v2-viewing-evidence';
+import {optionalViewingNotes, readViewingNotes} from './v2-viewing-notes';
+import {prepareViewingMedia} from './v2-viewing-media';
 import {v2SourceSentences} from './v2-source-sentences';
 import type {ProductionTask} from './production-types';
 import {assertLocalFeedbackPreservation, bindProductionFeedback, feedbackProjectDigest} from './production-feedback';
@@ -205,6 +208,125 @@ try {
   globalThis.fetch = originalFetch;
   AbortSignal.timeout = originalTimeout;
   if (originalGatewayKey) seedKeystore({ROOTIFY_GATEWAY_API_KEY:originalGatewayKey});
+}
+{
+  const tokens = [
+    {text:'Be',start_seconds:1,end_seconds:1.2}, {text:'tul',start_seconds:1.2,end_seconds:1.6},
+    {text:'ke',start_seconds:1.7,end_seconds:2}, {text:'Ya',start_seconds:3,end_seconds:3.5},
+  ];
+  const speech = {...dossier.transcription,words:tokens,chunks:[{
+    chunk_id:'a',offset_seconds:0,end_seconds:4,status:'completed' as const,words:tokens,
+    audio_bytes:200,audio_sha256:'a'.repeat(64),request_id:null,detected_language:'ms',
+    display_sentences:[{text:'Betul ke? Ya.',start_seconds:1,end_seconds:3.5}]}]};
+  assert.deepEqual(viewingWords(speech).map(({text,window})=>[text,window]), [
+    ['Betul',[1,1.6]],['ke?',[1.7,2]],['Ya.',[3,3.5]],
+  ]);
+  assert.deepEqual(viewingWords({...speech,conflicts:[{range_seconds:[1,4],chunk_ids:['a','b']}]}),[]);
+  const scopedDraft = structuredClone(draft);
+  scopedDraft.groups[0].replay_window = [0,2];
+  const listeningDossier = {...dossier,transcription:speech, sentences:[
+    {id:'S01',text:'Betul ke? Ya.',window:[1,3.5] as [number,number]},dossier.sentences[1],
+  ]};
+  const longReply = Array.from({length:23},(_,i)=>({id:'W'+i,text:'ok',window:[i,i+1] as [number,number]}));
+  const context = reviewReplayContext([{replay_window:[0,2],narration_ms:'satu dua'},
+    {replay_window:[1,4],narration_ms:'satu dua'}],longReply,[
+      {id:'S01',window:[0,2],text:'Soalan.'},{id:'S02',window:[2,23],text:'Jawapan.'},
+    ],'satu dua',['satu','satu dua tiga empat'],[{window:[0,22],payoff_anchor:'W21'}]);
+  assert.deepEqual(context.cuts[0].cut_before_payoff,['W21']);
+  assert.equal(context.cuts[0].following_words.at(-1)?.id,'W22');
+  assert.equal(context.cuts[1].previous_overlap_seconds,1);
+  assert.equal(context.longest_estimated_seconds,9);
+  const omitted = unreadExchange([{window:[0,1]},{window:[4,6]}],listeningDossier.sentences,viewingWords(speech));
+  assert.deepEqual(omitted,{range:[1,3.5],sentence_id:'S01',speech:'Betul ke? Ya.'});
+  assert.equal(unreadExchange([{window:[0,4]},{window:[3,6]}],listeningDossier.sentences,viewingWords(speech)),undefined);
+  const authored = await generateV2Blueprint({dossier:listeningDossier,product:{name:'Test',category:'fixture'},
+    signal:new AbortController().signal,brief:'测试',request:async(_instruction,input,_schema,_frames,phase)=>{
+      if (phase==='draft') return scopedDraft;
+      const review = input as {replay_context:{cuts:{following_words:{text:string}[]}[];longest_estimated_seconds:number}};
+      assert.equal(review.replay_context.cuts[0].following_words[0].text,'Ya.');
+      assert.ok(review.replay_context.longest_estimated_seconds > 6);
+      const repaired=structuredClone(scopedDraft);
+      repaired.groups[0].replay_window[1]=3.5;
+      return {verdict:'revise',note:'保留回答。',blueprint:repaired};
+    }});
+  assert.equal(authored.blueprint.groups[0].replay_window[1],3.5);
+  const media = {video:Buffer.from('video'),audio:Buffer.from('audio')};
+  const notes = {format_hook:'',teaching_turns:[
+    {setup_anchor:'S01',turn_anchor:'F002',payoff_anchor:'F002',observation:'先提问，另一人接话时改口。'},
+    {setup_anchor:'F002',turn_anchor:'F003',payoff_anchor:'F003',observation:'先摆在一起，再分开比较。'},
+  ]};
+  const signal = AbortSignal.timeout(5000);
+  assert.equal(await prepareViewingMedia('',181,'',async()=>{throw Error('unexpected encode');},signal),undefined);
+  await assert.rejects(readViewingNotes(dossier,async()=>({...notes,teaching_turns:[
+    {...notes.teaching_turns[0],turn_anchor:'absent'},notes.teaching_turns[1]]})),/viewing_anchor_invalid/);
+  const longSentence={...dossier,sentences:[{id:'S01',window:[0,6] as [number,number],text:'Satu soalan.'}]};
+  await assert.rejects(readViewingNotes(longSentence,async()=>({...notes,teaching_turns:[
+    {...notes.teaching_turns[0],setup_anchor:'F002',turn_anchor:'S01',payoff_anchor:'F001'},notes.teaching_turns[1]]})),
+  /viewing_anchor_invalid/);
+  await assert.rejects(readViewingNotes(dossier,async()=>({...notes,format_hook:'制造强烈共鸣'})),/viewing_notes_invalid/);
+  await assert.rejects(readViewingNotes(dossier,async()=>({...notes,format_hook:'One shot. Another shot.'})),/viewing_notes_invalid/);
+  assert.equal(await optionalViewingNotes({...dossier,viewingMedia:media},async()=>({}),signal),undefined);
+  await assert.rejects(optionalViewingNotes({...dossier,viewingMedia:media},async()=>({}),
+    AbortSignal.abort(Error('cancel notes'))),/cancel notes/);
+  await assert.rejects(readViewingNotes(dossier,async()=>({...notes,teaching_turns:[
+    {...notes.teaching_turns[0],observation:'这么讲观众更想点进去看看。'},notes.teaching_turns[1]]})),/viewing_turn_invalid/);
+  const run = async (url:boolean, rejected:string[], expected:string[][], expire?:AbortController) => {
+    const requests:string[][]=[];
+    globalThis.fetch = async (_url,init) => {
+      const body=JSON.parse(String(init?.body));
+      const parts=body.contents[0].parts;
+      const mediaTypes=parts.slice(1).map((p:{fileData?:unknown; inlineData?:{mimeType:string}})=>p.fileData ? 'r2' : p.inlineData?.mimeType);
+      requests.push(mediaTypes);
+      if (expire && mediaTypes.includes('r2')) {
+        expire.abort();
+        throw Error('viewing budget expired');
+      }
+      if (rejected.includes('draft-url') && requests.length === 2 && mediaTypes.includes('r2')) {
+        return new Response('file URI cannot be fetched',{status:400});
+      }
+      if (mediaTypes.some((type:string)=>rejected.includes(type))) return new Response('cannot read media',{status:415});
+      const fields=body.generationConfig.responseSchema.properties;
+      const data=JSON.parse(parts[0].text);
+      if (!fields.format_hook) {
+        if (expire || rejected.includes('audio/mp3')) assert.equal(data.viewingNotes,undefined);
+        else assert.equal(data.viewingNotes.teaching_turns[0].window[1],5);
+      }
+      const output=fields.format_hook?notes:fields.storyboard_shots?{blueprint:draft,storyboard_shots:storyboardShots}:
+        {...retained,storyboard_checks:[{id:'R1',frame_ids:['F001'],verdict:'visible',replacement_ms:[]}]};
+      return Response.json({candidates:[{finishReason:'STOP',content:{parts:[{text:JSON.stringify(output)}]}}]});
+    };
+    const result=await generateV2Blueprint({dossier:{...dossier,viewingMedia:{...media,videoUrl:url?'https://media.invalid/example':undefined}},product:{name:'Test',category:'fixture'},
+      brief:'测试',signal,storyboardPlan});
+    assert.deepEqual(result.storyboard?.shots,storyboardShots);
+    assert.deepEqual(requests,expected);
+  };
+  try {
+    seedKeystore({ROOTIFY_GATEWAY_API_KEY:'media-routing-test'});
+    const sentParts:{fileData?:{fileUri:string};videoMetadata?:{startOffset:string;endOffset:string}}[][]=[];
+    globalThis.fetch=async (_url,init)=>{
+      sentParts.push(JSON.parse(String(init?.body)).contents[0].parts);
+      return Response.json({candidates:[{finishReason:'STOP',content:{parts:[{text:'{}'}]}}]});
+    };
+    const scopedRequest=requestV2Structured([Buffer.from('frame')],signal,{...media,videoUrl:'https://media.invalid/example'});
+    await scopedRequest('',{}, {},undefined,'notes');
+    await scopedRequest('',{}, {},undefined,'draft',[1,3.5]);
+    await scopedRequest('',{}, {},undefined,'review');
+    assert.equal(sentParts[0].find(p=>p.fileData)?.videoMetadata,undefined);
+    assert.deepEqual(sentParts[1].find(p=>p.fileData)?.videoMetadata,{startOffset:'1.000s',endOffset:'3.500s'});
+    assert.ok(sentParts[2].every(p=>!p.fileData && !p.videoMetadata));
+    await run(true,[],[['r2'],['r2'],[]]);
+    await run(true,['draft-url'],[['r2'],['r2'],[],[]]);
+    await run(false,[],[['video/mp4'],[],[]]);
+    await run(true,['r2','video/mp4'],[['r2'],['video/mp4'],['audio/mp3'],[],[]]);
+    await run(true,['r2','video/mp4','audio/mp3'],[['r2'],['video/mp4'],['audio/mp3'],[],[]]);
+    const expired = new AbortController();
+    AbortSignal.timeout = ms => ms === 75_000 ? expired.signal : originalTimeout(ms);
+    await run(true,[],[['r2'],[],[]],expired);
+  } finally {
+    AbortSignal.timeout = originalTimeout;
+    globalThis.fetch=originalFetch;
+    if (originalGatewayKey) seedKeystore({ROOTIFY_GATEWAY_API_KEY:originalGatewayKey});
+  }
 }
 const retainedShot = {id:'R1', frame_ids:['F001'], verdict:'visible', replacement_ms:[]};
 const correctedShot = {...retainedShot, verdict:'corrected', replacement_ms:['Gelas diangkat ke paras dada.']};
