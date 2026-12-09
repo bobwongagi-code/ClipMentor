@@ -149,6 +149,18 @@ const project=nativeFixture;
  const packet={units:[{unit_id:'U1',lines:[{line_id:'L1',narration_ms:narration,labels:['Fokus bahagian tepi']}],
   picture_plan:{execution_plan:{content:{phases:[{mode:'explanation',picture:'freeze_overlay · hold the source picture'}]}}}}]} as unknown as TeachingPacket;
  assert.deepEqual(teachingPictureIssues(next,packet,bindings,plans),[]);
+ const spokenLabel = structuredClone(next);
+ const spokenLine = (spokenLabel.clipMentorAnalysis!.blueprint[0].internal_review as typeof lesson).copy.lines[0];
+ spokenLine.labels = ['bahagian tepi', 'Model A-1'];
+ const callout = spokenLabel.timelines[0].items.find(item => item.id === 'key-label')!;
+ callout.props!.text = 'bahagian tepi';
+ spokenLabel.timelines[0].items.push({...callout, id:'different-code', props:{text:'Model A.1'}});
+ const readback = productionPreviewCues(spokenLabel,9)!.groups[0].lines[0].cues;
+ assert.deepEqual(readback,[{text:'bahagian tepi',seconds:4}],
+   'locate an approved callout spoken in the narration, and preserve punctuation in identifiers');
+ callout.track = productionCaptionTrack;
+ assert.deepEqual(productionPreviewCues(spokenLabel,9)!.groups[0].lines[0].cues,[],
+   'a mobile subtitle alone cannot locate a teaching callout');
  const sameCopy=structuredClone(next);
  Object.assign(sameCopy.assets.find(asset=>asset.id==='a2')!.props!.generation!,{text:narration});
  sameCopy.timelines[0].items.find(item=>item.id==='key-label')!.startFrame=210;
@@ -199,6 +211,14 @@ const project=nativeFixture;
  label.durationInFrames = shot.durationInFrames;
  moving.timelines[0].items.push({...label,id:'overlapping-label'});
  assert(teachingPictureIssues(moving,actionPacket,replayOnly,plans).some(issue=>issue.code==='teaching_callout_overlap'));
+ const overlapping=moving.timelines[0].items.at(-1)!;
+ overlapping.startFrame = shot.startFrame - 2;
+ overlapping.durationInFrames = 6;
+ assert(teachingPictureIssues(moving,actionPacket,replayOnly,plans).some(issue=>issue.code==='teaching_callout_overlap'),
+   'a brief callout crossing the voice boundary is still visible beside the approved one');
+ overlapping.durationInFrames = 2;
+ assert.deepEqual(teachingPictureIssues(moving,actionPacket,replayOnly,plans),[],
+   'a label that exits on entry of the next label does not overlap it');
  moving.timelines[0].items.pop();
  const three=structuredClone(actionPacket);
  three.units=['U1','U2','U3'].map(unit_id=>({...actionPacket.units[0],unit_id}));

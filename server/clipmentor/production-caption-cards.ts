@@ -7,7 +7,7 @@ import {isNativeTextTopStrip} from '../../shared/native-text-style';
 
 export type CaptionCard = {text: string; start_seconds: number; end_seconds: number};
 export const productionCaptionTrack = 'clipmentor-mobile-captions';
-const flat = (text: string) => text.replace(/\s+/gu,' ').trim();
+export const timelineTextKey = (text: unknown) => typeof text === 'string' ? text.replace(/\s+/gu,' ').trim() : '';
 
 /** Times are relative to the measured voice, never an inferred word clock. */
 export function captionCardTiming(pages: string[], duration: number, anchors?: SpeechAnchors): CaptionCard[] {
@@ -20,7 +20,7 @@ export function captionCardTiming(pages: string[], duration: number, anchors?: S
       return measured.map(({text,start_seconds,end_seconds}) => ({text,start_seconds,end_seconds}));
     }
   }
-  const weights = pages.map(text => Array.from(flat(text)).length);
+  const weights = pages.map(text => Array.from(timelineTextKey(text)).length);
   const total = weights.reduce((sum,n) => sum+n,0);
   let elapsed = 0, weight = 0;
   return pages.map((text,index) => {
@@ -78,16 +78,16 @@ function lineCardFrames(timeline: Timeline, voice: TimelineItem, line: PlannedCa
 }
 
 function narrationText(text: string, line: PlannedCards) {
-  return !!text && (line.approvedCaptions.some(caption => flat(caption) === text)
-    || ` ${flat(line.text)} `.includes(` ${text} `));
+  return !!text && (line.approvedCaptions.some(caption => timelineTextKey(caption) === text)
+    || ` ${timelineTextKey(line.text)} `.includes(` ${text} `));
 }
 
 function competingCaption(item:TimelineItem,voice:TimelineItem,line:PlannedCards){
   if(item.kind!=='text'||item.track===productionCaptionTrack||item.props?.placement==='top_strip'
     ||item.startFrame>=voice.startFrame+voice.durationInFrames||item.startFrame+item.durationInFrames<=voice.startFrame)
     return false;
-  const text=typeof item.props?.text==='string'?flat(item.props.text):'';
-  return !line.labels.some(label=>flat(label)===text)&&narrationText(text,line);
+  const text=timelineTextKey(item.props?.text);
+  return !line.labels.some(label=>timelineTextKey(label)===text)&&narrationText(text,line);
 }
 
 function captionCardStyle(canvasWidth: number) {
@@ -177,15 +177,15 @@ export function applyProductionCaptionCards(doc: ProjectDoc, lines: PlannedCards
     const voice = measuredVoiceItem(timeline,line.assetId);
     if (!voice || voice.startFrame < editableFrom) continue;
     const end = voice.startFrame + voice.durationInFrames;
-    const labels = new Set(line.labels.map(flat));
+    const labels = new Set(line.labels.map(timelineTextKey));
     for (const item of timeline.items) {
       if (item.kind !== 'text' || item.startFrame < editableFrom || item.props?.placement === 'top_strip'
         || item.startFrame >= end || item.startFrame + item.durationInFrames <= voice.startFrame) continue;
-      const text = typeof item.props?.text === 'string' ? flat(item.props.text) : '';
+      const text = timelineTextKey(item.props?.text);
       if (labels.has(text)) callouts.add(item.id);
       else if (competingCaption(item,voice,line)) replaced.add(item.id);
     }
-    if (flat(line.caption_cards.map(card => card.text).join(' ')) !== flat(line.text))
+    if (timelineTextKey(line.caption_cards.map(card => card.text).join(' ')) !== timelineTextKey(line.text))
       throw Error('production_caption_text_mismatch:'+line.line_id);
     const frames=lineCardFrames(timeline,voice,line);
     for (const [index, card] of line.caption_cards.entries()) {

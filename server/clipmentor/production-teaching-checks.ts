@@ -2,11 +2,10 @@ import type {TeachingPacket} from '../../src/clipmentor/production-gate';
 import type {checkSourceBreakdown} from '../../src/clipmentor/source-breakdown';
 import type {ProjectDoc,Timeline,TimelineItem} from '../../src/editor/types';
 import {effectivePreviewTransform,previewCandidateGeometry} from '../../src/components/preview/previewTransform';
-import {measuredVoiceItem,mobileCaptionIssues,productionCaptionTrack,readMobileCaptionPlans} from './production-caption-cards';
+import {measuredVoiceItem,mobileCaptionIssues,productionCaptionTrack,readMobileCaptionPlans,timelineTextKey} from './production-caption-cards';
 
 type SourceBindings=ReturnType<typeof checkSourceBreakdown>['bindings'];
 type MeasuredVoice={lineId:string;assetId:string;durationSeconds:number};
-const flat=(text:unknown)=>typeof text==='string'?text.replace(/\s+/gu,' ').trim():'';
 const techniques=['freeze_overlay','action_steps','closeup_focus','split_compare'] as const;
 const end=(item:TimelineItem)=>item.startFrame+item.durationInFrames;
 const overlapFrames = (a: TimelineItem, b: TimelineItem) =>
@@ -46,6 +45,10 @@ export function teachingPictureIssues(doc:ProjectDoc,packet:TeachingPacket,bindi
   const minFrames=Math.max(1,Math.round(timeline.fps*.4));
   const byLine = new Map(voiceBindings.map(binding =>
     [binding.line_id, measuredVoiceItem(timeline,binding.assetId)] as const));
+  const approvedLabels = new Set(packet.units.flatMap(unit => unit.lines.flatMap(line => line.labels.map(timelineTextKey))));
+  const callouts = timeline.items.filter(item => item.kind === 'text' && item.track !== productionCaptionTrack
+    && item.props?.placement !== 'top_strip' && approvedLabels.has(timelineTextKey(item.props?.text))
+    && visible(item) && canAppearOnCanvas(timeline,item)).sort((a,b) => a.startFrame-b.startFrame);
   let dynamicGroups = 0;
   return packet.units.flatMap(unit=>{
     const technique=emphasis(unit);
@@ -63,20 +66,22 @@ export function teachingPictureIssues(doc:ProjectDoc,packet:TeachingPacket,bindi
       && overlapFrames(a,b)>=minFrames
       && ((a.transform?.x??0)!==(b.transform?.x??0)||(a.transform?.y??0)!==(b.transform?.y??0))));
     const issues: Array<{code:string;id:string;targets:string[]}> = [];
-    const labelsOnScreen: TimelineItem[] = [];
+    const spans = new Set<TimelineItem>();
     for(const line of unit.lines){
       const voice = byLine.get(line.line_id);
-      const callouts=timeline.items.filter(item=>item.kind==='text'&&visible(item)&&canAppearOnCanvas(timeline,item)
-        && item.track!==productionCaptionTrack&&item.props?.placement!=='top_strip'
-        && voice && item.startFrame>=voice.startFrame && end(item)<=end(voice)
-        && item.durationInFrames>=minFrames && line.labels.some(label => flat(label) === flat(item.props?.text)));
-      labelsOnScreen.push(...callouts);
-      const labels=new Set(callouts.map(item=>flat(item.props?.text)));
-      const missing=line.labels.filter(label=>!labels.has(flat(label)));
+      const expected = new Set(line.labels.map(timelineTextKey));
+      const located = callouts.filter(item => voice && item.startFrame >= voice.startFrame && end(item) <= end(voice)
+        && item.durationInFrames >= minFrames && expected.has(timelineTextKey(item.props?.text)));
+      for (const item of located) spans.add(item);
+      const labels = new Set(located.map(item => timelineTextKey(item.props?.text)));
+      const missing=line.labels.filter(label=>!labels.has(timelineTextKey(label)));
       if(missing.length)issues.push({code:'teaching_callout_missing',id:line.line_id,targets:missing});
     }
-    const spans = [...new Set(labelsOnScreen)].sort((a,b)=>a.startFrame-b.startFrame);
-    if (spans.some((item,index)=>index>0 && item.startFrame<end(spans[index-1]))) {
+    const overlaps = groupVoices.some(voice => {
+      const shown = callouts.filter(item => overlapFrames(item,voice) > 0);
+      return shown.some((item,index) => index > 0 && item.startFrame < end(shown[index-1]));
+    });
+    if (overlaps) {
       issues.push({code:'teaching_callout_overlap',id:unit.unit_id,targets:unit.lines.flatMap(line=>line.labels)});
     }
     let implemented: boolean;
@@ -96,7 +101,7 @@ export function teachingPictureIssues(doc:ProjectDoc,packet:TeachingPacket,bindi
           break;
         }
         const required = Math.min(shot.durationInFrames, Math.max(minFrames, Math.round(shot.durationInFrames * 0.5)));
-        const covered = spans.reduce((total, label) => total + overlapFrames(shot, label), 0);
+        const covered = [...spans].reduce((total, label) => total + overlapFrames(shot, label), 0);
         implemented = covered >= required;
         if (implemented) {
           dynamicGroups++;

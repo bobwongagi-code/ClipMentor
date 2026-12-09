@@ -1,6 +1,7 @@
 import {picturePlanStageCues,stageCueTopStripProps} from '../../src/clipmentor/blueprint-picture-notices';
 import {contiguousPlaybackRuns,nativeExecutionMapping} from '../../src/clipmentor/source-breakdown';
 import {captionTrackEntries,type ProjectDoc,type TimelineItem} from '../../src/editor/types';
+import {productionCaptionTrack,timelineTextKey} from './production-caption-cards';
 import {matchMeasuredNarration,registeredAudioBindings} from './production-readiness';
 
 type Row=Record<string,unknown>;
@@ -18,6 +19,7 @@ export function productionTeachingPresentation(doc:ProjectDoc,options:{apply?:bo
  const a=doc.clipMentorAnalysis;
  const timeline=doc.timelines.find(t=>t.id===doc.activeTimelineId);
  if(!a?.source_breakdown||!timeline)return {doc,units:[]};
+ const mobileCaptions=!!timeline.tracks?.[productionCaptionTrack];
  const captions=captionTrackEntries(timeline);
  const captionsOff=timeline.captionsHidden===true
   ||(timeline.captionsHidden===undefined&&captions.length>0&&captions.every(entry=>!entry.captions?.enabled));
@@ -61,7 +63,7 @@ export function productionTeachingPresentation(doc:ProjectDoc,options:{apply?:bo
    if(typeof line.narration_ms!=='string')continue;
    if(Array.isArray(line.labels))for(const label of line.labels){
     if(typeof label!=='string'||!normalized(label))continue;
-    labels.add(normalized(label));
+    labels.add(timelineTextKey(label));
     plannedLabels.push({lineId:String(line.id),text:label});
    }
    const narration=line.narration_ms;
@@ -109,17 +111,19 @@ export function productionTeachingPresentation(doc:ProjectDoc,options:{apply?:bo
    const phase=contains(original,start,end)?'original':contains(explanationCueWindows,start,end)?'explanation':undefined;
    const phaseLabel=phase==='original'?words===normalized(record(cues.original).text)
     :entries(cues.revisit).some(cue=>words===normalized(cue.text));
-   const caption=[...audioByLine.values()].some(({words:approved,span})=>
+   const key=timelineTextKey(item.props?.text);
+   const isCallout=labels.has(key)&&item.track!==productionCaptionTrack;
+   const caption=(!mobileCaptions||item.track===productionCaptionTrack)&&[...audioByLine.values()].some(({words:approved,span})=>
     start<span[1]&&end>span[0]&&approved.some(text=>text===words||words.includes(' ')&&` ${text} `.includes(` ${words} `)));
-   if(!captionsOff&&labels.has(words)&&!phaseLabel&&!caption&&item.props?.placement!=='top_strip'){
+   if(!captionsOff&&isCallout&&!phaseLabel&&!caption&&item.props?.placement!=='top_strip'){
     const intersections:Window[]=explanation.flatMap(([a,b])=>Math.max(a,start)<Math.min(b,end)
      ?[[Math.max(a,start),Math.min(b,end)] as Window]:[]);
-    if(intersections.length)labelWindows.set(words,[...labelWindows.get(words)??[],...intersections]);
+    if(intersections.length)labelWindows.set(key,[...labelWindows.get(key)??[],...intersections]);
    }
    if(!phase)continue;
-   if(phase==='explanation'&&!captionsOff&&caption&&!labels.has(words))captionCount++;
+   if(phase==='explanation'&&!captionsOff&&caption&&!isCallout)captionCount++;
    if(!phaseLabel)continue;
-   if(caption||labels.has(words)){
+   if(caption||isCallout){
     ambiguousTitles.add(words);
     if(item.props?.placement!=='top_strip')continue;
    }
@@ -134,9 +138,9 @@ export function productionTeachingPresentation(doc:ProjectDoc,options:{apply?:bo
   // embedded in a picture, visual coverage and word timing need visual/audio review.
   const labelReadback=plannedLabels.map(({lineId,text})=>{
    const voice=audioByLine.get(lineId)?.span;
-   const words=normalized(text);
-   const shared=options.previewReadback&&plannedLabels.some(candidate=>candidate.lineId!==lineId&&normalized(candidate.text)===words);
-   const shown=(labelWindows.get(words)??[]).filter(([start,end])=>!shared||voice&&start<voice[1]&&end>voice[0]).toSorted(([a],[b])=>a-b);
+   const key=timelineTextKey(text);
+   const shared=options.previewReadback&&plannedLabels.some(candidate=>candidate.lineId!==lineId&&timelineTextKey(candidate.text)===key);
+   const shown=(labelWindows.get(key)??[]).filter(([start,end])=>!shared||voice&&start<voice[1]&&end>voice[0]).toSorted(([a],[b])=>a-b);
    return {lineId,text,voiceWindow:voice?seconds(voice):null,textWindows:shown.map(seconds),
     timing:!voice?'voice_unbound':!shown.length?'native_text_unlocated'
      :shown.some(([start,end])=>start<voice[1]&&end>voice[0])?'overlaps_voice':'elsewhere_in_explanation'};
