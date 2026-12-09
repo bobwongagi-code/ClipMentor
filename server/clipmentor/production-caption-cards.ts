@@ -3,6 +3,7 @@ import type {TeachingPacket} from '../../src/clipmentor/production-gate';
 import {captionTrackEntries,timelineTrackIds,type ProjectDoc,type Timeline,type TimelineItem} from '../../src/editor/types';
 import {resolveCaptionWords} from '../../src/captions/resolve';
 import {createSpeechAnchorReader,type SpeechAnchors} from './word-anchors';
+import {isNativeTextTopStrip} from '../../shared/native-text-style';
 
 export type CaptionCard = {text: string; start_seconds: number; end_seconds: number};
 export const productionCaptionTrack = 'clipmentor-mobile-captions';
@@ -89,23 +90,41 @@ function competingCaption(item:TimelineItem,voice:TimelineItem,line:PlannedCards
   return !line.labels.some(label=>flat(label)===text)&&narrationText(text,line);
 }
 
-function sameCaptionCard(item:TimelineItem,card:CaptionCard,frames:ReturnType<typeof lineCardFrames>[number],timeline:Timeline) {
+function captionCardStyle(canvasWidth: number) {
+  const scale = canvasWidth / 720;
+  const edge = Math.max(1, Math.round(2 * scale));
+  const offsets = [
+    [-edge, 0], [edge, 0], [0, -edge], [0, edge],
+    [-edge, -edge], [edge, -edge], [-edge, edge], [edge, edge],
+  ];
+  return {
+    align: 'center', fontSize: Math.round(36 * scale), fontWeight: 700, color: '#FFFFFF',
+    backgroundOpacity: 0, paddingX: Math.round(42 * scale),
+    textShadow: offsets.map(([x, y]) => `${x}px ${y}px 0 #000`).join(', '),
+  };
+}
+
+function sameCaptionCard(
+  item: TimelineItem, card: CaptionCard, frames: ReturnType<typeof lineCardFrames>[number],
+  timeline: Timeline, frozenPaint: boolean,
+) {
   const props=item.props;
-  const scale=timeline.width/720;
   const transform=item.transform;
+  const {backgroundOpacity,textShadow,...typography}=captionCardStyle(timeline.width);
   return item.kind==='text' && item.startFrame===frames.startFrame && item.durationInFrames===frames.durationInFrames
     && card.text.split('\n').length<=2 && Array.from(card.text).length<=48
     && item.width===timeline.width && item.height===timeline.height && !item.zoom
+    && !isNativeTextTopStrip(props)
     && transform?.y===25 && !transform.x && !transform.rotation && !transform.crop
     && [transform.scale,transform.scaleX,transform.scaleY,transform.opacity].every(value=>value===undefined||value===1)
     && !Object.values(item.keyframes??{}).some(frames=>frames?.length)
-    && props?.text===card.text && props.fontSize===Math.round(36*scale) && props.fontWeight===700
-    && props.align==='center' && props.color==='#FFFFFF' && props.backgroundColor==='#121212'
-    && props.backgroundOpacity===.82 && props.paddingX===Math.round(42*scale);
+    && props?.text===card.text
+    && Object.entries(typography).every(([key,value])=>props[key]===value)
+    && (frozenPaint || props.backgroundOpacity===backgroundOpacity && props.textShadow===textShadow);
 }
 
 /** Compare each saved text instance to the same frame schedule used to place it. */
-export function mobileCaptionIssues(timeline: Timeline, lines: PlannedCards[]) {
+export function mobileCaptionIssues(timeline: Timeline, lines: PlannedCards[], frozenPaintThrough = 0) {
   const saved=timeline.items.filter(item=>item.track===productionCaptionTrack);
   const issues:{code:string;id:string}[]=[];
   const expected=new Set<string>();
@@ -118,11 +137,12 @@ export function mobileCaptionIssues(timeline: Timeline, lines: PlannedCards[]) {
       continue;
     }
     const frames=lineCardFrames(timeline,voice,line);
+    const frozenPaint=voice.startFrame+voice.durationInFrames<=frozenPaintThrough;
     for(const [index,card] of line.caption_cards.entries()){
       const id='clipmentor-caption-'+line.line_id+'-'+index;
       expected.add(id);
       const item=saved.find(entry=>entry.id===id);
-      if(!item || !sameCaptionCard(item,card,frames[index],timeline))
+      if(!item || !sameCaptionCard(item,card,frames[index],timeline,frozenPaint))
         issues.push({code:'mobile_caption_card_mismatch',id});
     }
     for(const item of timeline.items)
@@ -152,6 +172,7 @@ export function applyProductionCaptionCards(doc: ProjectDoc, lines: PlannedCards
   const callouts = new Set<string>();
   const cards: TimelineItem[] = [];
   const scale = timeline.width / 720;
+  const style = captionCardStyle(timeline.width);
   for (const line of lines) {
     const voice = voiceItem(timeline,line.assetId);
     if (!voice || voice.startFrame < editableFrom) continue;
@@ -172,8 +193,7 @@ export function applyProductionCaptionCards(doc: ProjectDoc, lines: PlannedCards
         id:'clipmentor-caption-'+line.line_id+'-'+index, kind:'text', name:card.text, track,
         ...frames[index],
         width:timeline.width,height:timeline.height,transform:{y:25},
-        props:{text:card.text,align:'center',fontSize:Math.round(36*scale),fontWeight:700,color:'#FFFFFF',
-          backgroundColor:'#121212',backgroundOpacity:.82,paddingX:Math.round(42*scale)},
+        props:{text:card.text,...style},
       });
     }
   }

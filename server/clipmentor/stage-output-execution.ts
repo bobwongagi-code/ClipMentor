@@ -31,7 +31,8 @@ const forbiddenEditTools = new Set(['revise_clipmentor_analysis', 'submit_voice'
   'observe_clipmentor_source_video', 'submit_render_job', 'track_export']);
 
 const openingUnderlay = '片头 original_underlay 用已审原片正常速度铺满片头配音，在上面放独立黑色 solid（color: "#000000"，transform.opacity 等于 layout.shade），'
-  + '禁用视频亮度或滤镜压暗替代。绑定的成绩图或商品图放在遮罩上方。无显式 picture.display 时，两层都从第 0 帧入场，'
+  + '禁用视频亮度或滤镜压暗替代。show_sales 或 show_product 为 true 时，对应的绑定成绩图或商品图放在遮罩上方；'
+  + '两项都未启用时不放前景图。需要前景图且无显式 picture.display 时，两层都从第 0 帧入场，'
   + '在配音结束前约 0.8–1.5 秒同帧退场，留原片承接过渡；有显式 picture.display 时严格执行已审区间，遮罩覆盖其全部。'
   + '遮罩及前景图均不得添加 keyframes，过渡用原生淡出或干切。无成绩不放成绩卡或成绩标题。';
 

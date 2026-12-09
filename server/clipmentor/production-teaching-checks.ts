@@ -86,11 +86,13 @@ export function hasMobileTeaching(doc:ProjectDoc,packet:TeachingPacket){
       || !!doc.timelines.find(t=>t.id===doc.activeTimelineId)?.tracks?.[productionCaptionTrack]);
 }
 
-export async function verifyTeachingEdit(doc:ProjectDoc,packet:TeachingPacket,bindings:SourceBindings,measured:MeasuredVoice[]){
+export async function verifyTeachingEdit(
+ doc:ProjectDoc,packet:TeachingPacket,bindings:SourceBindings,measured:MeasuredVoice[],frozenPaintThrough?:number,
+){
   if(!hasMobileTeaching(doc,packet))return;
   const timeline=doc.timelines.find(t=>t.id===doc.activeTimelineId)!;
   const plans=await readMobileCaptionPlans(doc,packet,measured);
-  const issues=[...mobileCaptionIssues(timeline,plans),...teachingPictureIssues(doc,packet,bindings)];
+  const issues=[...mobileCaptionIssues(timeline,plans,frozenPaintThrough),...teachingPictureIssues(doc,packet,bindings)];
   if(issues.length)throw Error('Actual sequence mapping incomplete: '+JSON.stringify(issues).slice(0,1600));
   return {status:'matches' as const,scope:'native_caption_cards',card_count:plans.reduce((n,line)=>n+line.caption_cards.length,0)};
 }

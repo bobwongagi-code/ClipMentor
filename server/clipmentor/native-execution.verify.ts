@@ -13,6 +13,7 @@ import {applyProductionCaptionCards,captionCardTiming,mobileCaptionIssues,produc
 import {teachingPictureIssues} from './production-teaching-checks';
 import type {TeachingPacket} from '../../src/clipmentor/production-gate';
 import type {SpeechAnchors} from './word-anchors';
+import {nativeTextStyle} from '../../shared/native-text-style';
 import {timelineTrackIds,type ProjectDoc} from '../../src/editor/types';
 import bookends from '../../src/agent/tools/fixtures/barely-there-bookend-replacement-20261029.json';
 const hash='a'.repeat(64);
@@ -83,6 +84,9 @@ const project=nativeFixture;
  assert.equal(flat(placed.map(i=>i.props!.text).join(' ')),narration);
  assert(placed.every((i,k)=>i.props?.fontSize===36&&i.props?.fontWeight===700
   && (!k||i.startFrame===placed[k-1].startFrame+placed[k-1].durationInFrames)));
+ assert(placed.every(i=>i.props?.backgroundOpacity===0 && i.props.color==='#FFFFFF'
+  && nativeTextStyle(i.props).backgroundColor===undefined));
+ assert.match(nativeTextStyle(placed[0].props!).textShadow,/-2px 0px 0 #000, 2px 0px 0 #000/);
  assert.equal(placed.at(-1)!.startFrame+placed.at(-1)!.durationInFrames,210);
  assert(!items.some(i=>i.id==='old-caption'));
  assert(!items.some(i=>i.id==='old-partial-caption'));
@@ -92,6 +96,21 @@ const project=nativeFixture;
  assert.equal(presentation.matchedCaptionCards,cards.length);
  assert.equal(presentation.sourceStills.length,2);
  assert.deepEqual(mobileCaptionIssues(next.timelines[0],plans),[]);
+ const restyled=structuredClone(next.timelines[0]);
+ const restyledCard=restyled.items.find(i=>i.id===placed[0].id)!;
+ Object.assign(restyledCard.props!,{backgroundColor:'#121212',backgroundOpacity:.82});
+ assert(mobileCaptionIssues(restyled,plans).some(issue=>issue.id===restyledCard.id));
+ restyledCard.props!.backgroundOpacity=0;
+ restyledCard.props!.textShadow='none';
+ assert(mobileCaptionIssues(restyled,plans).some(issue=>issue.id===restyledCard.id));
+ restyledCard.props={...placed[0].props,placement:'top_strip'};
+ assert(mobileCaptionIssues(restyled,plans).some(issue=>issue.id===restyledCard.id),
+  'top-strip rendering would remove the outline and move the card');
+ const fullHd=applyProductionCaptionCards({...cut,timelines:[{...tl,width:1080,height:1920}]},plans).timelines[0];
+ const fullHdCard=fullHd.items.find(i=>i.id===placed[0].id)!;
+ assert.equal(fullHdCard.props!.fontSize,54);
+ assert.match(nativeTextStyle(fullHdCard.props!).textShadow,/-3px 0px 0 #000/);
+ assert.deepEqual(mobileCaptionIssues(fullHd,plans),[]);
  const mistimed=structuredClone(next.timelines[0]);
  mistimed.items.find(i=>i.id===placed[1].id)!.startFrame--;
  assert(mobileCaptionIssues(mistimed,plans).some(issue=>issue.id===placed[1].id));
@@ -107,12 +126,23 @@ const project=nativeFixture;
  shared.timelines[0].items.push({...textBase,id:'stage-title',props:{text:'Original',placement:'top_strip'}});
  const sharedBefore=shared.timelines[0];
  const ending='Hubungi kami.';
- const edited=applyProductionCaptionCards(shared,[...plans,{line_id:'ending-voice',assetId:'a2',text:ending,
-  durationSeconds:2,caption_cards:captionCardTiming([ending],2),approvedCaptions:[ending],labels:[]}],210).timelines[0];
+ const bothPlans=[...plans,{line_id:'ending-voice',assetId:'a2',text:ending,
+  durationSeconds:2,caption_cards:captionCardTiming([ending],2),approvedCaptions:[ending],labels:[]}];
+ for(const item of sharedBefore.items.filter(item=>item.track===productionCaptionTrack)){
+  Object.assign(item.props!,{backgroundColor:'#121212',backgroundOpacity:.82,textShadow:'none'});
+ }
+ const edited=applyProductionCaptionCards(shared,bothPlans,210).timelines[0];
  assert.deepEqual(edited.items.filter(item=>item.startFrame<210),sharedBefore.items.filter(item=>item.startFrame<210));
  assert.deepEqual(edited.trackOrder,sharedBefore.trackOrder);
  assert.deepEqual(edited.tracks,sharedBefore.tracks);
  assert(edited.items.some(item=>item.track===productionCaptionTrack&&item.startFrame===210&&item.props?.text===ending));
+ assert.deepEqual(mobileCaptionIssues(edited,bothPlans,210),[],
+  'a bound common body keeps its paint while a new ending uses the current style');
+ const sharedCheck=structuredClone(edited);
+ sharedCheck.items.find(item=>item.id===placed[0].id)!.startFrame++;
+ assert(mobileCaptionIssues(sharedCheck,bothPlans,210).some(issue=>issue.id===placed[0].id));
+ sharedCheck.items.find(item=>item.id==='clipmentor-caption-ending-voice-0')!.props!.backgroundOpacity=.82;
+ assert(mobileCaptionIssues(sharedCheck,bothPlans,210).some(issue=>issue.id==='clipmentor-caption-ending-voice-0'));
 
  const {bindings}=nativeExecutionMapping(next);
  next.clipMentorAnalysis!.import_origin='blueprint_v2';

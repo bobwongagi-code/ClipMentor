@@ -263,7 +263,9 @@ export function commonProductionDigest(doc:ProjectDoc,endFrame:number){
 
 export function assertSharedProduction(task:ProductionTask,doc:ProjectDoc){
  const shared=task.sharedProduction;
- if(shared?.prepared&&commonProductionDigest(doc,shared.endFrame!)!==shared.digest)throw Error('shared_body_changed');
+ if(!shared?.prepared)return;
+ if(commonProductionDigest(doc,shared.endFrame!)!==shared.digest)throw Error('shared_body_changed');
+ return shared.endFrame;
 }
 
 /** Reuse actual saved common editing and audio, while the second ending keeps its own formal review. */

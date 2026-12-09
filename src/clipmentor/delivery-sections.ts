@@ -208,8 +208,11 @@ function openingUnderlayIssues(
  if ((ranges.length && !ranges.some(([from]) => from === start)) || (expected.length && expected[0][0] !== start)) {
   issues.push(`delivery_opening_foreground_start_invalid: start at frame ${start}, actual ${JSON.stringify(ranges)}`);
  }
- if (ranges.some(([, to]) => to >= end) || (expected.at(-1)?.[1] ?? 0) >= end) {
+ if (ranges.some(([, to]) => to >= end) || section.picture.display && required.at(-1)![1] >= end) {
   issues.push(`delivery_opening_transition_missing: foreground must end before voice frame ${end}`);
+ }
+ if (!section.picture.display && matte && endOf(matte)>=end) {
+  issues.push(`delivery_opening_matte_transition_missing: matte must end with foreground before voice frame ${end}`);
  }
  if (expected.length && pictures.length
   && (!deliveryRangesCovered(expected, ranges) || !deliveryRangesCovered(ranges, expected))) {

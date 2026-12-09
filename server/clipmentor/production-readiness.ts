@@ -182,7 +182,9 @@ function executionCaptionCheck(doc:ProjectDoc,expected:string){
 }
 
 /** Saved execution facts, not a self-reported checklist or rendered quality verdict. */
-export async function productionExecutionReport(before:ProjectDoc,saved:ProjectDoc,voice?:{provider:string;voiceId:string}){
+export async function productionExecutionReport(
+ before:ProjectDoc,saved:ProjectDoc,voice?:{provider:string;voiceId:string},frozenPaintThrough?:number,
+){
  const expected=await prepareProductionBlueprint(before),actual=await createProductionPreparation(saved);
  if(expected.subject.digest!==actual.reviewed.subject.digest)throw new Error('execution_blueprint_changed');
  const audio=await verifyProductionNarration(before,voice);
@@ -194,7 +196,7 @@ export async function productionExecutionReport(before:ProjectDoc,saved:ProjectD
  const diff=await diffDeliveryCheck(before,saved);
  const delivery=expected.packet.delivery_sections??[];
  const expectedCaptions=[...delivery.filter(s=>s.kind==='performance_opening').flatMap(s=>s.line.caption_lines),...expected.packet.units.flatMap(u=>u.lines.flatMap(l=>l.caption_lines)),...delivery.filter(s=>s.kind==='creator_invitation').flatMap(s=>s.line.caption_lines)].join(' ');
- const captions=await verifyTeachingEdit(saved,actual.rawPacket,verification.binding.bindings,verification.narration)
+ const captions=await verifyTeachingEdit(saved,actual.rawPacket,verification.binding.bindings,verification.narration,frozenPaintThrough)
   ??executionCaptionCheck(saved,expectedCaptions);
  if(captions.status==='mismatch')throw new Error('execution_caption_text_mismatch');
  return {blueprint:expected.subject,narration:verification.narration,actual_source_bindings:verification.binding.bindings,

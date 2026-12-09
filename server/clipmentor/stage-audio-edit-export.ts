@@ -37,12 +37,18 @@ function approvedClaimContract(task:ProductionTask, scenes:ReturnType<typeof pro
 }
 
 export async function runProductionExport(task:ProductionTask,editor:Awaited<ReturnType<typeof openHeadlessEditor>>,doc:ProjectDoc,signal:AbortSignal):Promise<StageResult>{
+ const sharedEnd=assertSharedProduction(task,doc);
  const measured=await verifyProductionNarrationFiles(doc,task.input.voice);
  const packet=await copyTeachingPacketFromDoc(doc);
  if(hasMobileTeaching(doc,packet)){
   const binding=checkSourceBreakdown(doc,true);
   if(binding.status!=='structurally_ready')throw Error('Actual sequence mapping incomplete: '+JSON.stringify(binding.issues).slice(0,1600));
-  await verifyTeachingEdit(doc,packet,binding.bindings,measured);
+  const edit=task.completed.edit?.artifact;
+  const report=edit?.executionReport as {captions?:{status?:string;scope?:string}}|undefined;
+  // A saved edit already validated the paint on this exact revision.
+  const paintVerified=edit?.revision===revisionOf(doc)&&report?.captions?.status==='matches'
+   &&report.captions.scope==='native_caption_cards';
+  await verifyTeachingEdit(doc,packet,binding.bindings,measured,paintVerified?Infinity:sharedEnd);
  }
  const facts=productionPreviewFacts(doc,editor.context.getState(),packet,{claimReview:task.input.blueprintGeneration?.claimReview});
  const alignmentDigest=previewBlueprintAlignmentDigest(productionPreviewReviewInput(doc,facts.input,packet,approvedClaimContract(task,facts.executionManifest.scenes)));
@@ -221,14 +227,15 @@ export async function prepareProductionEditPublication({
  const presentation=task.input.panelDelivery?productionTeachingPresentation(next,{apply:styleTeaching()}):{doc:next,units:[]};
  if(presentation.doc!==next){next=presentation.doc;editor.context.commands.applyDoc(next);}
  if(task.input.panelDelivery)assertProductionCanvas(next);
+ const sharedEnd=assertSharedProduction(task,next);
  let executionReport:Awaited<ReturnType<typeof productionExecutionReport>>;
- try{executionReport=await productionExecutionReport(beforeExecution,next,task.input.voice);}catch(error){
+ try{executionReport=await productionExecutionReport(beforeExecution,next,task.input.voice,sharedEnd);}catch(error){
   const diagnostic=executionMappingDiagnostic(error);
   if(!diagnostic)throw error;
   return {kind:'repair',result:{artifact:{revision:editor.revision,runId,execution_validation_error:diagnostic,
    instruction:'上轮草稿未发布。先读现存工程，再针对实际摆放校验指出的差异完成本轮。保留已审计划、稿件或音频。整张已审片尾卡须原样完整显示，按实际组合帧自查。宿主验证并保存后才导出。'},repair:'edit'}};
  }
- assertSharedProduction(task,next);assertLocalFeedbackPreservation(beforeExecution,next,task.repairContext?.activeRepair?.final_feedback);
+ assertLocalFeedbackPreservation(beforeExecution,next,task.repairContext?.activeRepair?.final_feedback);
  const editArtifact={revision:revisionOf(next),analysisRevision,runId,
   blueprintReadiness:await productionBlueprintReadiness(next,task.input.voice),executionReport,semantic_quality:'not_certified_by_structure',
   ...(presentation.units.length?{teachingPresentation:presentation.units}:{})};

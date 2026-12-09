@@ -101,6 +101,9 @@ try {
     expectIssue('transition_missing');
     photo.durationInFrames=157;
     delete s.picture.display;
+    assert.deepEqual(ready(d).map(issue=>issue.split(':')[0]),[
+      'delivery_opening_matte_transition_missing','delivery_opening_matte_foreground_timing_mismatch',
+    ]);
     photo.startFrame=114;photo.durationInFrames=154;
     expectIssue('foreground_start_invalid');
     expectIssue('matte_foreground_timing_mismatch');
