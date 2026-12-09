@@ -2,7 +2,7 @@ import type {TeachingPacket} from '../../src/clipmentor/production-gate';
 import type {checkSourceBreakdown} from '../../src/clipmentor/source-breakdown';
 import type {ProjectDoc,Timeline,TimelineItem} from '../../src/editor/types';
 import {effectivePreviewTransform,previewCandidateGeometry} from '../../src/components/preview/previewTransform';
-import {mobileCaptionIssues,productionCaptionTrack,readMobileCaptionPlans} from './production-caption-cards';
+import {measuredVoiceItem,mobileCaptionIssues,productionCaptionTrack,readMobileCaptionPlans} from './production-caption-cards';
 
 type SourceBindings=ReturnType<typeof checkSourceBreakdown>['bindings'];
 type MeasuredVoice={lineId:string;assetId:string;durationSeconds:number};
@@ -37,20 +37,20 @@ function canAppearOnCanvas(timeline:Timeline,item:TimelineItem){
 }
 
 /** Structural proof of the selected technique. Pixel-level relevance stays with preview review. */
-export function teachingPictureIssues(doc:ProjectDoc,packet:TeachingPacket,bindings:SourceBindings){
+export function teachingPictureIssues(doc:ProjectDoc,packet:TeachingPacket,bindings:SourceBindings,
+  voiceBindings: ReadonlyArray<{line_id:string; assetId:string}>){
   if(doc.clipMentorAnalysis?.import_origin!=='blueprint_v2')return [];
   const timeline=doc.timelines.find(t=>t.id===doc.activeTimelineId)!;
   const byId=new Map(timeline.items.map(item=>[item.id,item]));
   const visible=(item:TimelineItem)=>!timeline.tracks?.[item.track]?.hidden&&(item.transform?.opacity??1)>0;
   const minFrames=Math.max(1,Math.round(timeline.fps*.4));
+  const byLine = new Map(voiceBindings.map(binding =>
+    [binding.line_id, measuredVoiceItem(timeline,binding.assetId)] as const));
   let dynamicGroups = 0;
   return packet.units.flatMap(unit=>{
     const technique=emphasis(unit);
     if(!technique)return [];
-    const narration=new Set(unit.lines.map(line=>line.narration_ms));
-    const voiceAssets=new Set(doc.assets.filter(asset=>asset.kind==='audio'
-      && narration.has((asset.props?.generation as {text:string}|undefined)?.text??'')).map(asset=>asset.id));
-    const groupVoices=timeline.items.filter(item=>item.kind==='audio'&&voiceAssets.has(item.sourceAssetId??'')&&visible(item));
+    const groupVoices = unit.lines.flatMap(line => byLine.get(line.line_id) ?? []);
     const illustrates=(item:TimelineItem)=>groupVoices.some(voice=>
       overlapFrames(voice,item)>=minFrames);
     const pictures=bindings.filter(binding=>binding.unit_id===unit.unit_id&&binding.phase==='explanation').flatMap(binding=>{
@@ -65,12 +65,10 @@ export function teachingPictureIssues(doc:ProjectDoc,packet:TeachingPacket,bindi
     const issues: Array<{code:string;id:string;targets:string[]}> = [];
     const labelsOnScreen: TimelineItem[] = [];
     for(const line of unit.lines){
-      const assetIds=new Set(doc.assets.filter(asset=>asset.kind==='audio'
-        && (asset.props?.generation as {text?:unknown}|undefined)?.text===line.narration_ms).map(asset=>asset.id));
-      const voices=timeline.items.filter(item=>item.kind==='audio'&&assetIds.has(item.sourceAssetId??'')&&visible(item));
+      const voice = byLine.get(line.line_id);
       const callouts=timeline.items.filter(item=>item.kind==='text'&&visible(item)&&canAppearOnCanvas(timeline,item)
         && item.track!==productionCaptionTrack&&item.props?.placement!=='top_strip'
-        && voices.some(voice=>item.startFrame>=voice.startFrame&&end(item)<=end(voice))
+        && voice && item.startFrame>=voice.startFrame && end(item)<=end(voice)
         && item.durationInFrames>=minFrames && line.labels.some(label => flat(label) === flat(item.props?.text)));
       labelsOnScreen.push(...callouts);
       const labels=new Set(callouts.map(item=>flat(item.props?.text)));
@@ -124,7 +122,7 @@ export async function verifyTeachingEdit(
   if(!hasMobileTeaching(doc,packet))return;
   const timeline=doc.timelines.find(t=>t.id===doc.activeTimelineId)!;
   const plans=await readMobileCaptionPlans(doc,packet,measured);
-  const issues=[...mobileCaptionIssues(timeline,plans,frozenPaintThrough),...teachingPictureIssues(doc,packet,bindings)];
+  const issues=[...mobileCaptionIssues(timeline,plans,frozenPaintThrough),...teachingPictureIssues(doc,packet,bindings,plans)];
   if(issues.length)throw Error('Actual sequence mapping incomplete: '+JSON.stringify(issues).slice(0,1600));
   return {status:'matches' as const,scope:'native_caption_cards',card_count:plans.reduce((n,line)=>n+line.caption_cards.length,0)};
 }

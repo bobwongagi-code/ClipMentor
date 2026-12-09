@@ -53,7 +53,7 @@ export async function readMobileCaptionPlans(doc:ProjectDoc,packet:TeachingPacke
   }));
 }
 
-function voiceItem(timeline: Timeline, assetId: string) {
+export function measuredVoiceItem(timeline: Timeline, assetId: string) {
   const voices = timeline.items.filter(i => i.kind === 'audio' && i.sourceAssetId === assetId
     && !timeline.tracks?.[i.track]?.hidden && !timeline.tracks?.[i.track]?.muted && (i.volume ?? 1) > 0);
   return voices.length === 1 ? voices[0] : undefined;
@@ -131,7 +131,7 @@ export function mobileCaptionIssues(timeline: Timeline, lines: PlannedCards[], f
   const nativeWords=captionTrackEntries(timeline).flatMap(({id,captions})=>
     captions?.enabled&&!timeline.tracks?.[id]?.hidden?resolveCaptionWords(captions,timeline.items,timeline.fps):[]);
   for(const line of lines){
-    const voice=voiceItem(timeline,line.assetId);
+    const voice=measuredVoiceItem(timeline,line.assetId);
     if(!voice){
       issues.push({code:'mobile_caption_voice_missing_or_ambiguous',id:line.line_id});
       continue;
@@ -174,7 +174,7 @@ export function applyProductionCaptionCards(doc: ProjectDoc, lines: PlannedCards
   const scale = timeline.width / 720;
   const style = captionCardStyle(timeline.width);
   for (const line of lines) {
-    const voice = voiceItem(timeline,line.assetId);
+    const voice = measuredVoiceItem(timeline,line.assetId);
     if (!voice || voice.startFrame < editableFrom) continue;
     const end = voice.startFrame + voice.durationInFrames;
     const labels = new Set(line.labels.map(flat));

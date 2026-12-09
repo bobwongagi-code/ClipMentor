@@ -148,16 +148,25 @@ const project=nativeFixture;
  next.clipMentorAnalysis!.import_origin='blueprint_v2';
  const packet={units:[{unit_id:'U1',lines:[{line_id:'L1',narration_ms:narration,labels:['Fokus bahagian tepi']}],
   picture_plan:{execution_plan:{content:{phases:[{mode:'explanation',picture:'freeze_overlay · hold the source picture'}]}}}}]} as unknown as TeachingPacket;
- assert.deepEqual(teachingPictureIssues(next,packet,bindings),[]);
+ assert.deepEqual(teachingPictureIssues(next,packet,bindings,plans),[]);
+ const sameCopy=structuredClone(next);
+ Object.assign(sameCopy.assets.find(asset=>asset.id==='a2')!.props!.generation!,{text:narration});
+ sameCopy.timelines[0].items.find(item=>item.id==='key-label')!.startFrame=210;
+ assert(teachingPictureIssues(sameCopy,packet,bindings,plans).some(issue=>issue.code==='teaching_callout_missing'),
+   'a label under a different recording of the same text cannot cover this line');
+ const boundRecording=structuredClone(next);
+ delete boundRecording.assets.find(asset=>asset.id==='a1')!.props!.generation;
+ assert.deepEqual(teachingPictureIssues(boundRecording,packet,bindings,plans),[],
+   'the measured binding identifies the audio even without generation metadata');
  const offscreen=structuredClone(next);
  for(const item of offscreen.timelines[0].items.filter(item=>['ref','ref-detail','key-label'].includes(item.id))){
   item.transform={...item.transform,x:200};
  }
- const unseen=teachingPictureIssues(offscreen,packet,bindings);
+ const unseen=teachingPictureIssues(offscreen,packet,bindings,plans);
  assert(unseen.some(issue=>issue.code==='teaching_picture_technique_missing'));
  assert(unseen.some(issue=>issue.code==='teaching_callout_missing'));
  const replayOnly=bindings.filter(binding=>!['ref','ref-detail'].includes(binding.item_id));
- assert(teachingPictureIssues(next,packet,replayOnly).some(issue=>issue.code==='teaching_picture_technique_missing'));
+ assert(teachingPictureIssues(next,packet,replayOnly,plans).some(issue=>issue.code==='teaching_picture_technique_missing'));
  const actionPacket=structuredClone(packet);
  actionPacket.units[0].picture_plan!.execution_plan!.content.phases=[{mode:'explanation',picture:'action_steps · state change'}];
  const moving=structuredClone(next);
@@ -167,14 +176,14 @@ const project=nativeFixture;
  const half = Math.round(shot.durationInFrames * 0.5);
  label.startFrame = shot.startFrame + 3;
  label.durationInFrames = shot.durationInFrames - 6;
- assert.deepEqual(teachingPictureIssues(moving,actionPacket,replayOnly),[]);
+ assert.deepEqual(teachingPictureIssues(moving,actionPacket,replayOnly,plans),[]);
  label.durationInFrames = half;
- assert.deepEqual(teachingPictureIssues(moving,actionPacket,replayOnly),[]);
+ assert.deepEqual(teachingPictureIssues(moving,actionPacket,replayOnly,plans),[]);
  label.durationInFrames--;
- assert(teachingPictureIssues(moving,actionPacket,replayOnly).some(issue=>issue.code==='teaching_picture_technique_missing'));
+ assert(teachingPictureIssues(moving,actionPacket,replayOnly,plans).some(issue=>issue.code==='teaching_picture_technique_missing'));
  label.startFrame = shot.startFrame + shot.durationInFrames;
- assert(teachingPictureIssues(moving,actionPacket,replayOnly).some(issue=>issue.code==='teaching_picture_technique_missing'));
- assert(teachingPictureIssues(moving,actionPacket,bindings).some(issue=>issue.code==='teaching_picture_technique_missing'),
+ assert(teachingPictureIssues(moving,actionPacket,replayOnly,plans).some(issue=>issue.code==='teaching_picture_technique_missing'));
+ assert(teachingPictureIssues(moving,actionPacket,bindings,plans).some(issue=>issue.code==='teaching_picture_technique_missing'),
    'adding a still must not exempt a dynamic demonstration from callout coverage');
  // Two separated callouts reach the threshold together; frames after the shot do not count.
  label.startFrame = shot.startFrame + 2;
@@ -182,33 +191,33 @@ const project=nativeFixture;
  const tail = {...label,id:'tail-label',startFrame:shot.startFrame + shot.durationInFrames - (half - label.durationInFrames),
    durationInFrames:half};
  moving.timelines[0].items.push(tail);
- assert.deepEqual(teachingPictureIssues(moving,actionPacket,replayOnly),[]);
+ assert.deepEqual(teachingPictureIssues(moving,actionPacket,replayOnly,plans),[]);
  tail.startFrame++;
- assert(teachingPictureIssues(moving,actionPacket,replayOnly).some(issue=>issue.code==='teaching_picture_technique_missing'));
+ assert(teachingPictureIssues(moving,actionPacket,replayOnly,plans).some(issue=>issue.code==='teaching_picture_technique_missing'));
  moving.timelines[0].items.pop();
  label.startFrame = shot.startFrame;
  label.durationInFrames = shot.durationInFrames;
  moving.timelines[0].items.push({...label,id:'overlapping-label'});
- assert(teachingPictureIssues(moving,actionPacket,replayOnly).some(issue=>issue.code==='teaching_callout_overlap'));
+ assert(teachingPictureIssues(moving,actionPacket,replayOnly,plans).some(issue=>issue.code==='teaching_callout_overlap'));
  moving.timelines[0].items.pop();
  const three=structuredClone(actionPacket);
  three.units=['U1','U2','U3'].map(unit_id=>({...actionPacket.units[0],unit_id}));
  const threeBindings=three.units.flatMap(({unit_id})=>replayOnly.filter(b=>b.unit_id==='U1').map(b=>({...b,unit_id})));
- assert.deepEqual(teachingPictureIssues(moving,three,threeBindings).map(issue=>issue.id),['U3']);
+ assert.deepEqual(teachingPictureIssues(moving,three,threeBindings,plans).map(issue=>issue.id),['U3']);
  const mixedBindings=three.units.flatMap(({unit_id})=>bindings.filter(b=>b.unit_id==='U1').map(b=>({...b,unit_id})));
- assert.deepEqual(teachingPictureIssues(moving,three,mixedBindings).map(issue=>issue.id),['U3']);
+ assert.deepEqual(teachingPictureIssues(moving,three,mixedBindings,plans).map(issue=>issue.id),['U3']);
  const stillBindings=bindings.filter(binding=>['ref','ref-detail'].includes(binding.item_id));
  const detail=moving.timelines[0].items.find(item=>item.id==='ref-detail')!;
  detail.startFrame-=2;
  detail.durationInFrames+=2;
- assert.deepEqual(teachingPictureIssues(moving,actionPacket,stillBindings),[]);
+ assert.deepEqual(teachingPictureIssues(moving,actionPacket,stillBindings,plans),[]);
  shot.durationInFrames=label.durationInFrames=181;
  moving.timelines[0].items.find(item=>item.id==='line1')!.durationInFrames=181;
- assert(teachingPictureIssues(moving,actionPacket,replayOnly).some(issue=>issue.code==='teaching_picture_technique_missing'));
- assert(teachingPictureIssues(moving,actionPacket,bindings).some(issue=>issue.code==='teaching_picture_technique_missing'),
+ assert(teachingPictureIssues(moving,actionPacket,replayOnly,plans).some(issue=>issue.code==='teaching_picture_technique_missing'));
+ assert(teachingPictureIssues(moving,actionPacket,bindings,plans).some(issue=>issue.code==='teaching_picture_technique_missing'),
    'a supporting still cannot extend the six-second demonstration limit');
  next.timelines[0].items.find(item=>item.id==='key-label')!.startFrame=0;
- assert(teachingPictureIssues(next,packet,bindings).some(issue=>issue.code==='teaching_callout_missing'));
+ assert(teachingPictureIssues(next,packet,bindings,plans).some(issue=>issue.code==='teaching_callout_missing'));
 }
 {
  const pages=['Lihat gambar ini','Banding dua sudut'];

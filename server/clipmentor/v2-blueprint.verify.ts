@@ -116,7 +116,15 @@ bad.groups[1].narration_ms = 'Dia terus buktikan semua penggunaan akan menjamin 
   await assert.rejects(generate('3 warna', '手持样品。', 'Ada dua puluh tiga warna.', false), /客观标识/);
   assert.equal((await generate('Tiga warna', '手持样品。', 'Ada 3 warna.', false)).review.status, 'unavailable');
   await assert.rejects(generate('Tiga warna', '手持样品。', 'Ada dua warna.', false), /客观标识/);
-  for (const label of ['RM19','2.6M tontonan','50% off','1000 terjual','01 02','1 juta','Kod 01 harga','2 ribu']) {
+  await assert.rejects(generate('Dua belas warna', '手持样品。', 'Ada dua warna.', false), /客观标识/);
+  assert.equal((await generate('12 warna', '手持样品。', 'Ada du a be las warna.', false)).review.status, 'unavailable');
+  assert.equal((await generate('Dua belas warna', '手持样品。', 'Ada 12 warna.', false)).review.status, 'unavailable');
+  for (const sales of ['Sudah terjual dua belas unit.', '12 unit sudah terjual.', 'Dua belas unit su dah ter ju al.']) {
+    await assert.rejects(generate('12 unit', '手持样品。', sales, false), /客观标识/);
+  }
+  assert.equal((await generate('2 unit', '手持样品。', 'Ada dua unit satu pek, sudah terjual 12 unit.', false)).review.status,
+    'unavailable');
+  for (const label of ['RM19','2.6M tontonan','50% off','1000 terjual','12 unit ter jual','01 02','Dua belas','1 juta','Kod 01 harga','2 ribu']) {
     await assert.rejects(generate(label, label, label, true), /业绩、价格、折扣/);
   }
 }

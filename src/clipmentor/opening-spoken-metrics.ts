@@ -2,7 +2,7 @@ import type { OpeningComparisonCriterion } from '../../shared/clipmentor-handoff
 
 type Results = NonNullable<OpeningComparisonCriterion['results']>;
 
-const digits = ['kosong', 'satu', 'dua', 'tiga', 'empat', 'lima', 'enam', 'tujuh', 'lapan', 'sembilan'];
+const digits = ['kosong', 'satu', 'dua', 'tiga', 'empat', 'lima', 'enam', 'tujuh', 'lapan', 'sembilan'] as const;
 const scales = {
   k: { power: 3, word: 'ribu' },
   m: { power: 6, word: 'juta' },
@@ -27,6 +27,8 @@ function wholeNumber(value: bigint): string {
   }
   throw new RangeError('Expected a non-negative whole number');
 }
+
+export {digits as malayDigits, wholeNumber as malayWholeNumber};
 
 function spokenDecimal(whole: bigint, fraction: string) {
   const value = fraction.replace(/0+$/, '');

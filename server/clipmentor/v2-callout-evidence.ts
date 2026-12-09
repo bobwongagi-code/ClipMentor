@@ -1,44 +1,67 @@
-const commercialLabel = /[%$€£¥]|\b(?:rm|myr)(?:\b|(?=\d))|\b(?:juta|ribu|terjual|tontonan|harga|diskaun|jualan|rebat|views?|sold|sales|gmv|ringgit|percent|peratus|discount)\b|(?<!cut[- ])\boff\b|\d\s*(?:[km]|juta|ribu)\b/iu;
-const objectiveIdentifier = /\b(?:(?:kod|code|model|shade)\s+[a-z]*\d+[a-z\d]*(?:[.-][a-z\d]+)*|(?<!\d[.,])\d+\s+(?:warna|lapisan|unit|helai|keping|batang|botol|pek))\b/giu;
+import {malayDigits, malayWholeNumber} from '../../src/clipmentor/opening-spoken-metrics';
 
-const digitNames = ['kosong','satu','dua','tiga','empat','lima','enam','tujuh','lapan','sembilan'];
-// The ASR word stream can split a Malay syllable. Match whole numeral phrases,
-// including scale words, so the tail of "dua puluh tiga" cannot certify a count of 3.
-const numberWords = [...digitNames,'sepuluh','sebelas','belas','puluh','seratus','ratus','seribu','ribu',
-  'juta','perpuluhan','titik','setengah'].map(word => [...word].join('\\s*')).join('|');
+// ASR may put spaces inside a number word. Keep scale and fraction words in
+// the same phrase so "dua puluh tiga" cannot certify "3 warna".
+const asrWord = (word: string) => [...word].join('\\s*');
+const sale = `(?:${asrWord('terjual')}|sold)`;
+const commercialLabel = new RegExp(String.raw`[%$€£¥]|\b(?:rm|myr)(?:\b|(?=\d))|\b(?:juta|ribu|${sale}|tontonan|harga|diskaun|jualan|rebat|views?|sales|gmv|ringgit|percent|peratus|discount)\b|(?<!cut[- ])\boff\b|\d\s*(?:[km]|juta|ribu)\b`, 'iu');
+const saleBefore = new RegExp(`(?:\\b${sale}(?:\\s+${asrWord('sebanyak')})?|销量|已售)\\s*$`, 'u');
+const saleAfter = new RegExp(`^\\s*(?:(?:${['sudah','telah','dah'].map(asrWord).join('|')})\\s+)?${sale}\\b`, 'u');
+const numberWords = [...malayDigits,'sepuluh','sebelas','belas','puluh','seratus','ratus','seribu','ribu',
+  'juta','bilion','trilion','perpuluhan','titik','setengah'].map(asrWord).join('|');
 const numeralWord = `(?:${numberWords})\\b`;
-const spokenNumber = new RegExp(`\\b${numeralWord}(?:\\s+${numeralWord})*`, 'gu');
+const phrase = `${numeralWord}(?:\\s+${numeralWord})*`;
+const numberOnly = new RegExp(`^${phrase}$`, 'u');
+const code = `(kod|code|shade|model)\\s+([a-z]*\\d+[a-z\\d]*(?:[.-][a-z\\d]+)*|${phrase})`;
+const count = `(?<!\\d[.,])(\\d+|${phrase})\\s+(warna|lapisan|unit|helai|keping|batang|botol|pek)`;
+const objectiveIdentifier = new RegExp(`\\b(?:${code}|${count})\\b`, 'gu');
 
-function canonicalIdentifiers(value: string) {
+function identifierText(value: string) {
   return value.normalize('NFKC').toLowerCase()
-    .replace(/(?:色号|编号)\s*[:：]?\s*|\b(?:code|shade)\s+/gu, ' kod ')
+    .replace(/(?:色号|编号)\s*[:：]?\s*/gu, ' kod ')
     .replace(/型号\s*[:：]?\s*/gu, ' model ')
     .replace(/(\d+)\s*(?:种颜色|色可选)/gu, '$1 warna')
-    .replace(/(\d+)\s*层/gu, '$1 lapisan')
-    .replace(/\s+/gu, ' ').trim()
-    .replace(spokenNumber, (phrase: string, offset: number, text: string) => {
-      const words = phrase.match(new RegExp(numeralWord, 'gu'))!;
-      const digits = words.map(word => digitNames.indexOf(word.replace(/\s/gu, '')));
-      if (digits.includes(-1)) return phrase;
-      if (digits.length > 1 && !/\b(?:kod|model) $/u.test(text.slice(0, offset))) return phrase;
-      return digits.join('');
-    });
+    .replace(/(\d+)\s*层/gu, '$1 lapisan');
 }
 
 function identifiers(text: string): string[] {
-  return canonicalIdentifiers(text).match(objectiveIdentifier) ?? [];
+  const keys: string[] = [];
+  for (const match of text.matchAll(objectiveIdentifier)) {
+    const [literal, prefix, id, amount, unit] = match;
+    if (unit) {
+      const before = text.slice(0, match.index);
+      const after = text.slice(match.index + literal.length);
+      if (saleBefore.test(before) || saleAfter.test(after)) continue;
+    }
+    const value = id ?? amount;
+    const words = Array.from(value.matchAll(new RegExp(numeralWord, 'gu')), ([word]) => word.replace(/\s/gu, ''));
+    if (unit) {
+      const quantity = /^\d+$/u.test(value) ? malayWholeNumber(BigInt(value)) : words.join(' ');
+      keys.push(quantity + ' ' + unit);
+      continue;
+    }
+    const digits = words.map(word => malayDigits.findIndex(name => name === word));
+    let key = id;
+    if (words.length && !/\d/u.test(id)) key = digits.every(n => n >= 0) ? digits.join('') : words.join(' ');
+    // A leading zero is significant in an identifier, unlike a unit count.
+    const number = /^[1-9]\d*$/u.test(key) ? malayWholeNumber(BigInt(key)) : key;
+    keys.push((prefix === 'model' ? 'model ' : 'kod ') + number);
+  }
+  return keys;
 }
 
 type CalloutEvidence = {kind: 'supported' | 'review_frame'} | {kind: 'invalid'; message: string};
 
 export function checkCalloutEvidence(normalized: string, quotes: string[], visibleAction: string): CalloutEvidence {
-  if (commercialLabel.test(normalized) || /\p{N}/u.test(normalized.replace(objectiveIdentifier, ''))) {
+  const label = identifierText(normalized);
+  if (commercialLabel.test(normalized) || numberOnly.test(label.trim())
+    || /\p{N}/u.test(label.replace(objectiveIdentifier, ''))) {
     return {kind: 'invalid', message: '画面短标签不可含业绩、价格、折扣或无对象的数字'};
   }
   let needsFrame = false;
-  for (const id of identifiers(normalized)) {
-    if (quotes.some(text => identifiers(text).includes(id))) continue;
-    if (!identifiers(visibleAction).includes(id)) {
+  for (const id of identifiers(label)) {
+    if (quotes.some(text => identifiers(identifierText(text)).includes(id))) continue;
+    if (!identifiers(identifierText(visibleAction)).includes(id)) {
       return {kind: 'invalid', message: '短标签的客观标识须能对应本组原话或绑定帧：' + id};
     }
     needsFrame = true;
