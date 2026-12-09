@@ -11,7 +11,7 @@ import {applyProductionCaptionCards,captionCardTiming,mobileCaptionIssues,produc
 import {teachingPictureIssues} from './production-teaching-checks';
 import type {TeachingPacket} from '../../src/clipmentor/production-gate';
 import type {SpeechAnchors} from './word-anchors';
-import type {ProjectDoc} from '../../src/editor/types';
+import {timelineTrackIds,type ProjectDoc} from '../../src/editor/types';
 import bookends from '../../src/agent/tools/fixtures/barely-there-bookend-replacement-20261029.json';
 const hash='a'.repeat(64);
 export const nativeFixture={version:3,activeTimelineId:'tl',mediaFolders:[],assets:[
@@ -62,6 +62,19 @@ const project=nativeFixture;
  tl.items.push({...visual,id:'ref-detail',sourceAssetId:other.id,src:other.src,startFrame:170,durationInFrames:10});
  const plans=[{line_id:'L1',assetId:'a1',text:narration,durationSeconds:3,
   caption_cards:cards,approvedCaptions:pages,labels:['Fokus bahagian tepi']}];
+ const implicitOrder=structuredClone(cut);
+ delete implicitOrder.timelines[0].trackOrder;
+ assert.deepEqual(timelineTrackIds(applyProductionCaptionCards(implicitOrder,plans).timelines[0]),
+  [productionCaptionTrack,...timelineTrackIds(implicitOrder.timelines[0])],
+  'caption insertion must preserve the order of source, matte and foreground tracks');
+ const shortAnchorPlans=structuredClone(plans);
+ shortAnchorPlans[0].caption_cards[0].start_seconds=.002;
+ shortAnchorPlans[0].caption_cards[0].end_seconds=.008;
+ const quantized=applyProductionCaptionCards(cut,shortAnchorPlans).timelines[0];
+ const firstCard=quantized.items.find(item=>item.id==='clipmentor-caption-L1-0')!;
+ assert.equal(firstCard.startFrame,120);
+ assert.equal(firstCard.durationInFrames,1);
+ assert.deepEqual(mobileCaptionIssues(quantized,shortAnchorPlans),[]);
  const next=applyProductionCaptionCards(cut,plans);
  const items=next.timelines[0].items;
  const placed=items.filter(i=>i.track===productionCaptionTrack);
@@ -104,6 +117,13 @@ const project=nativeFixture;
  const packet={units:[{unit_id:'U1',lines:[{line_id:'L1',narration_ms:narration,labels:['Fokus bahagian tepi']}],
   picture_plan:{execution_plan:{content:{phases:[{mode:'explanation',picture:'freeze_overlay · hold the source picture'}]}}}}]} as unknown as TeachingPacket;
  assert.deepEqual(teachingPictureIssues(next,packet,bindings),[]);
+ const offscreen=structuredClone(next);
+ for(const item of offscreen.timelines[0].items.filter(item=>['ref','ref-detail','key-label'].includes(item.id))){
+  item.transform={...item.transform,x:200};
+ }
+ const unseen=teachingPictureIssues(offscreen,packet,bindings);
+ assert(unseen.some(issue=>issue.code==='teaching_picture_technique_missing'));
+ assert(unseen.some(issue=>issue.code==='teaching_callout_missing'));
  const replayOnly=bindings.filter(binding=>!['ref','ref-detail'].includes(binding.item_id));
  assert(teachingPictureIssues(next,packet,replayOnly).some(issue=>issue.code==='teaching_picture_technique_missing'));
  next.timelines[0].items.find(item=>item.id==='key-label')!.startFrame=0;

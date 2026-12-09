@@ -1,3 +1,4 @@
+import {picturePlanStageCues} from './blueprint-picture-notices';
 import {deliverySectionsFromDoc} from './delivery-sections';
 import { handoffRecord } from '../../shared/clipmentor-handoff';
 import type { AgentContext } from '../agent/context';
@@ -46,8 +47,8 @@ export function assertHandoffCopy(name: string, args: Record<string, unknown>, c
         }
       } catch { /* Prose and author notes are not sources of exact on-screen text. */ }
     }
-    if (handoffRecord(plan) && handoffRecord(plan.viewer_stage_cues)) {
-      const cues = plan.viewer_stage_cues;
+    const cues = handoffRecord(plan) ? picturePlanStageCues(plan, doc.clipMentorAnalysis?.import_origin) : undefined;
+    if (handoffRecord(cues)) {
       if (handoffRecord(cues.original)) add(cues.original.text);
       if (Array.isArray(cues.revisit)) cues.revisit.filter(handoffRecord).forEach(v => add(v.text));
     }

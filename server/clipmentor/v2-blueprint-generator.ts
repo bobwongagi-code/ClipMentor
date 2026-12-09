@@ -355,7 +355,7 @@ export async function generateV2Blueprint(input: {
     id:text, frame_ids:list(text,1,2), verdict:{type:'STRING',enum:['visible','corrected','unsupported']},
     replacement_ms:list(text,0,1),
   });
-  const schema=object({...reviewSchema.properties,
+  const schema=object({...(frozenBlueprint?{note:text}:reviewSchema.properties),
     ...(visual?{visual_checks:list(checkSchema,visual.stages.length,visual.stages.length)}:{}),
     ...(storyboard?{storyboard_checks:list(shotCheckSchema,storyboard.rows.length,storyboard.rows.length)}:{}),
   });
@@ -363,19 +363,20 @@ export async function generateV2Blueprint(input: {
   let review: V2Generation['review'];
   let visualReview: V2Generation['visualReview'];
   try {
-    const instruction=(frozenBlueprint?'这是已保存蓝图，返回 retain，原样保留蓝图；只核对本轮分镜和画面计划。':critique)
+    const instruction=(frozenBlueprint?'只核对本轮分镜和画面计划。已保存蓝图保持原样，仅填写本轮画面检查结果及说明。':critique)
       +(visual?'末尾附逐项参照帧与计划帧，每项按先参照后计划排列。只按图回答 visual_checks，保持已取样的片头画面。':'')
       +(storyboard?'按 storyboard_frames 找到同时标有本行 R 编号和绑定 F 编号的画面，逐行独立核对 shot_ms。'
         + '只在该行绑定图内核查每个动作、物品和状态。蓝图回放或其他行的画面不能为本行作证。'
         + '原句完整可见则记 visible，replacement_ms 留空。若原句有无证据细节，只用本行原帧写一句修正句，'
         + '重新核对修正句中的每个动作、物品与状态，确认全部可见且保留首张帧的重点后，记 corrected，replacement_ms 只填该句。'
         + '没有足够可见内容可写时记 unsupported，replacement_ms 留空。逐行原样返回 id 和 frame_ids。':'');
-    const result = await request(instruction, {source, revision, blueprint: initial.blueprint,
+    const reviewCopy=frozenBlueprint?{}:{source,revision,blueprint:initial.blueprint};
+    const result = await request(instruction, {...reviewCopy,
       首稿代码校验问题:initial.errors,visual_stages:visual?.stages,
       ...(storyboard?{storyboard_frames:storyboardFrames,storyboard_shots:storyboard.shots}:{})},schema,visual?.images,'review');
     assertShape(result, schema as Schema);
     const {verdict,note,blueprint,visual_checks,storyboard_checks}=result as {
-      verdict: 'retain' | 'revise'; note: string; blueprint: V2Blueprint; visual_checks?: V2VisualCheck[];
+      verdict?: 'retain' | 'revise'; note: string; blueprint?: V2Blueprint; visual_checks?: V2VisualCheck[];
       storyboard_checks?: StoryboardCheck[];
     };
     const reviewedStoryboard = storyboard && applyStoryboardReview(storyboard, storyboard_checks!);

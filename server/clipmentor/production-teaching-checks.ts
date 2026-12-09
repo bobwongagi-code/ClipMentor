@@ -1,6 +1,7 @@
 import type {TeachingPacket} from '../../src/clipmentor/production-gate';
 import type {checkSourceBreakdown} from '../../src/clipmentor/source-breakdown';
-import type {ProjectDoc,TimelineItem} from '../../src/editor/types';
+import type {ProjectDoc,Timeline,TimelineItem} from '../../src/editor/types';
+import {effectivePreviewTransform,previewCandidateGeometry} from '../../src/components/preview/previewTransform';
 import {mobileCaptionIssues,productionCaptionTrack,readMobileCaptionPlans} from './production-caption-cards';
 
 type SourceBindings=ReturnType<typeof checkSourceBreakdown>['bindings'];
@@ -23,6 +24,16 @@ function zoomed(item:TimelineItem){
     ||Object.values(transform?.crop??{}).some(value=>value>0);
 }
 
+function canAppearOnCanvas(timeline:Timeline,item:TimelineItem){
+  // Leave moving evidence to rendered review; only reject static placements
+  // that the editor's own geometry proves are outside the canvas.
+  if(item.zoom||Object.values(item.keyframes??{}).some(keys=>keys?.length))return true;
+  const transform=effectivePreviewTransform(item,item.startFrame);
+  const {corners}=previewCandidateGeometry(timeline,{item,localFrame:0,transform});
+  return corners.some(({x})=>x>0)&&corners.some(({x})=>x<timeline.width)
+    &&corners.some(({y})=>y>0)&&corners.some(({y})=>y<timeline.height);
+}
+
 /** Structural proof of the selected technique. Pixel-level relevance stays with preview review. */
 export function teachingPictureIssues(doc:ProjectDoc,packet:TeachingPacket,bindings:SourceBindings){
   if(doc.clipMentorAnalysis?.import_origin!=='blueprint_v2')return [];
@@ -41,7 +52,7 @@ export function teachingPictureIssues(doc:ProjectDoc,packet:TeachingPacket,bindi
       Math.min(end(voice),end(item))-Math.max(voice.startFrame,item.startFrame)>=minFrames);
     const pictures=bindings.filter(binding=>binding.unit_id===unit.unit_id&&binding.phase==='explanation').flatMap(binding=>{
       const item=byId.get(binding.item_id);
-      return item&&visible(item)&&illustrates(item)?[{item,source:binding.source_range_seconds}]:[];
+      return item&&visible(item)&&canAppearOnCanvas(timeline,item)&&illustrates(item)?[{item,source:binding.source_range_seconds}]:[];
     });
     const stills=pictures.filter(({item})=>item.kind==='image');
     const sourceStarts=new Set(pictures.map(({source})=>Math.round(source[0]*timeline.fps)));
@@ -58,7 +69,7 @@ export function teachingPictureIssues(doc:ProjectDoc,packet:TeachingPacket,bindi
       const assetIds=new Set(doc.assets.filter(asset=>asset.kind==='audio'
         && (asset.props?.generation as {text?:unknown}|undefined)?.text===line.narration_ms).map(asset=>asset.id));
       const voices=timeline.items.filter(item=>item.kind==='audio'&&assetIds.has(item.sourceAssetId??'')&&visible(item));
-      const labels=new Set(timeline.items.filter(item=>item.kind==='text'&&visible(item)
+      const labels=new Set(timeline.items.filter(item=>item.kind==='text'&&visible(item)&&canAppearOnCanvas(timeline,item)
         && item.track!==productionCaptionTrack&&item.props?.placement!=='top_strip'
         && voices.some(voice=>item.startFrame>=voice.startFrame&&end(item)<=end(voice))
         && item.durationInFrames>=minFrames).map(item=>flat(item.props?.text)));

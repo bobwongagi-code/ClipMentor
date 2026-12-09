@@ -1,3 +1,6 @@
+import type {ProjectDoc} from '../../src/editor/types';
+import {assertHandoffCopy} from '../../src/clipmentor/handoff-copy';
+import type {AgentContext} from '../../src/agent/context';
 import {openingPerformanceHeadlines} from '../../src/clipmentor/delivery-bindings';
 import assert from 'node:assert/strict';
 import {MemoryPersistence, projectDoc, projectId} from '../external-agent/offline-runtime.verify-fixtures';
@@ -237,6 +240,18 @@ const task = {taskId:'fixture',input:{brief:'测试', product:{name:'Test',categ
 const mapped = await adaptV2Blueprint({doc:project,task,source:project.assets[0],dossier,result});
 const bound = await bindV2CopyReceipt({doc:mapped,taskId:'fixture',now:0,review:'revised'});
 assert.equal(bound.gate.allowed,true);
+const editContext = (doc:ProjectDoc) => ({getDoc:()=>doc}) as AgentContext;
+const stageText = (doc:ProjectDoc,text:string) =>
+  assertHandoffCopy('edit_item',{adds:[{type:'text',props:{text,placement:'top_strip'}}]},editContext(doc));
+assert.doesNotThrow(()=>stageText(bound.doc,'Video asal'));
+assert.doesNotThrow(()=>stageText(bound.doc,'Lihat semula'));
+const customCues=structuredClone(bound.doc);
+for(const unit of customCues.clipMentorAnalysis!.blueprint){
+  const plan=unit.internal_review as {picture:{viewer_stage_cues?:unknown}};
+  plan.picture.viewer_stage_cues={original:{text:'Rakaman rujukan'},revisit:[]};
+}
+assert.doesNotThrow(()=>stageText(customCues,'Rakaman rujukan'));
+assert.throws(()=>stageText(customCues,'Lihat semula'),/handoff_caption_text_not_frozen/);
 const packet = await copyTeachingPacketFromDoc(bound.doc);
 assert.equal(packet.units.length,2);
 assert.deepEqual(packet.units[0].lines[0].labels,draft.groups[0].callout_labels);

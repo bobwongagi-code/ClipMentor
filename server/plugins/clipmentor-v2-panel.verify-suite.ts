@@ -128,8 +128,12 @@ export async function verifyV2PanelReview() {
   journal.set('blueprint-v2',previous);
   const recovered=await runV2StoryboardEffect(stage,source.sourceContentHash,async()=>dossier,async(_,frozen)=>{
     assert.deepEqual(frozen,previous);
-    return generateV2Blueprint({...baseGeneration,frozenBlueprint:frozen,request:async(_instruction,input)=>{
-      if('storyboard_shots' in (input as object))return validReview;
+    return generateV2Blueprint({...baseGeneration,frozenBlueprint:frozen,request:async(_instruction,input,schema)=>{
+      if('storyboard_shots' in (input as object)){
+        assert.equal('blueprint' in (input as object),false,'the saved copy does not enter the storyboard-only review');
+        assert.equal('blueprint' in (schema as {properties:object}).properties,false,'the reviewer has no copy field to rewrite');
+        return {note:validReview.note,storyboard_checks:validReview.storyboard_checks};
+      }
       assert.equal('source' in (input as object),false,'saved copy is not submitted for regeneration');
       return {storyboard_shots};
     }});

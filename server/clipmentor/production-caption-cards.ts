@@ -1,6 +1,6 @@
 import {teachingCaptionLines} from '../../src/clipmentor/teaching-caption-cards';
 import type {TeachingPacket} from '../../src/clipmentor/production-gate';
-import {captionTrackEntries,type ProjectDoc,type Timeline,type TimelineItem} from '../../src/editor/types';
+import {captionTrackEntries,timelineTrackIds,type ProjectDoc,type Timeline,type TimelineItem} from '../../src/editor/types';
 import {resolveCaptionWords} from '../../src/captions/resolve';
 import {createSpeechAnchorReader,type SpeechAnchors} from './word-anchors';
 
@@ -58,12 +58,22 @@ function voiceItem(timeline: Timeline, assetId: string) {
   return voices.length === 1 ? voices[0] : undefined;
 }
 
-function cardFrames(timeline: Timeline, voice: TimelineItem, line: PlannedCards, card: CaptionCard) {
-  const start = Math.round(card.start_seconds * timeline.fps);
-  const end = card.end_seconds === line.durationSeconds ? voice.durationInFrames
-    : Math.min(voice.durationInFrames, Math.round(card.end_seconds * timeline.fps));
-  if (end <= start) throw Error('production_caption_window_too_short:'+line.line_id);
-  return {startFrame:voice.startFrame+start,durationInFrames:end-start};
+function lineCardFrames(timeline: Timeline, voice: TimelineItem, line: PlannedCards) {
+  const count = line.caption_cards.length;
+  if (voice.durationInFrames < count) throw Error('production_caption_window_too_short:'+line.line_id);
+  let afterPrevious = 0;
+  return line.caption_cards.map((card,index) => {
+    // Round each measured interval to the output clock, reserving one frame
+    // for every remaining card even if a reported word interval is sub-frame.
+    const latestEnd = voice.durationInFrames - (count - index - 1);
+    const desiredStart = Math.round(card.start_seconds * timeline.fps);
+    const desiredEnd = card.end_seconds === line.durationSeconds ? voice.durationInFrames
+      : Math.round(card.end_seconds * timeline.fps);
+    const start = Math.min(latestEnd - 1, Math.max(afterPrevious, desiredStart));
+    const end = Math.min(latestEnd, Math.max(start + 1, desiredEnd));
+    afterPrevious = end;
+    return {startFrame:voice.startFrame+start,durationInFrames:end-start};
+  });
 }
 
 function narrationText(text: string, line: PlannedCards) {
@@ -79,7 +89,7 @@ function competingCaption(item:TimelineItem,voice:TimelineItem,line:PlannedCards
   return !line.labels.some(label=>flat(label)===text)&&narrationText(text,line);
 }
 
-function sameCaptionCard(item:TimelineItem,card:CaptionCard,frames:ReturnType<typeof cardFrames>,timeline:Timeline) {
+function sameCaptionCard(item:TimelineItem,card:CaptionCard,frames:ReturnType<typeof lineCardFrames>[number],timeline:Timeline) {
   const props=item.props;
   const scale=timeline.width/720;
   const transform=item.transform;
@@ -107,11 +117,12 @@ export function mobileCaptionIssues(timeline: Timeline, lines: PlannedCards[]) {
       issues.push({code:'mobile_caption_voice_missing_or_ambiguous',id:line.line_id});
       continue;
     }
+    const frames=lineCardFrames(timeline,voice,line);
     for(const [index,card] of line.caption_cards.entries()){
       const id='clipmentor-caption-'+line.line_id+'-'+index;
       expected.add(id);
       const item=saved.find(entry=>entry.id===id);
-      if(!item || !sameCaptionCard(item,card,cardFrames(timeline,voice,line,card),timeline))
+      if(!item || !sameCaptionCard(item,card,frames[index],timeline))
         issues.push({code:'mobile_caption_card_mismatch',id});
     }
     for(const item of timeline.items)
@@ -155,10 +166,11 @@ export function applyProductionCaptionCards(doc: ProjectDoc, lines: PlannedCards
     }
     if (flat(line.caption_cards.map(card => card.text).join(' ')) !== flat(line.text))
       throw Error('production_caption_text_mismatch:'+line.line_id);
+    const frames=lineCardFrames(timeline,voice,line);
     for (const [index, card] of line.caption_cards.entries()) {
       cards.push({
         id:'clipmentor-caption-'+line.line_id+'-'+index, kind:'text', name:card.text, track,
-        ...cardFrames(timeline,voice,line,card),
+        ...frames[index],
         width:timeline.width,height:timeline.height,transform:{y:25},
         props:{text:card.text,align:'center',fontSize:Math.round(36*scale),fontWeight:700,color:'#FFFFFF',
           backgroundColor:'#121212',backgroundOpacity:.82,paddingX:Math.round(42*scale)},
@@ -182,6 +194,6 @@ export function applyProductionCaptionCards(doc: ProjectDoc, lines: PlannedCards
   });
   const updated = {...timeline,captionsHidden:false,items:[...items,...pending.values()],
     ...(!existing?{tracks:{...timeline.tracks,[track]:{name:'Mobile captions',kind:'video' as const}},
-      trackOrder:[track,...(timeline.trackOrder??Object.keys(timeline.tracks??{}))]}:{})};
+      trackOrder:[track,...timelineTrackIds(timeline).filter(id=>id!==track)]}:{})};
   return {...doc,timelines:doc.timelines.map(t=>t===timeline?updated:t)};
 }
