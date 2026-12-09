@@ -1,6 +1,7 @@
 import {assertHandoffCopy} from '../../clipmentor/handoff-copy';
 import {resolveFrozenEditParameters,assertFrozenParameterChanges} from '../../clipmentor/execution-parameters';
 import type { AgentContext } from '../context';
+import type { ProjectDoc } from '../../editor/types';
 import { makeDraft } from '../../editor/store';
 import { GENERIC_ITEM_KINDS } from './edit-item-generic';
 import { assertDeliveryPicturePreservation } from '../../clipmentor/delivery-bindings';
@@ -208,7 +209,9 @@ function stageReplacementDeletes(draft: ContextEditDraft, operations: EditItemOp
 
 /** Shared publication contract for UI and server; host-specific capabilities
  * stay in their validators, not in separate ordering/preservation implementations. */
-export function executeContextEditBatch(args: Args, ctx: AgentContext, handlers: ContextEditHandlers): OpResult {
+export function executeContextEditBatch(
+  args: Args, ctx: AgentContext, handlers: ContextEditHandlers, committed?: ProjectDoc,
+): OpResult {
   const before = ctx.getDoc();
   const frozen = !!ctx.getAgentRunId?.() && !!before.clipMentorAnalysis;
   if (frozen) {
@@ -241,7 +244,12 @@ export function executeContextEditBatch(args: Args, ctx: AgentContext, handlers:
       }
       return result;
     },
-    validateDraft: (draft) => { checkActive(); if(frozen)assertFrozenParameterChanges(before,draft.engine.getDoc()); assertDeliveryPicturePreservation(before, draft.engine.getDoc()); },
+    validateDraft: (draft) => {
+      checkActive();
+      const next = draft.engine.getDoc();
+      if (frozen) assertFrozenParameterChanges(before, next);
+      assertDeliveryPicturePreservation(committed ?? before, next);
+    },
     publish: (draft) => { checkActive(); ctx.commands.applyDoc(draft.engine.getDoc()); },
   });
 }

@@ -7,6 +7,9 @@ import { join, basename } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import saved from '../agent/tools/fixtures/barely-there-bookend-replacement-20261029.json';
 import type { ProjectDoc } from '../editor/types';
+import type { AgentContext } from '../agent/context';
+import { makeDraft } from '../editor/store';
+import { executeCoreEditItem } from '../../server/clipmentor/headless-edit-item';
 import * as bindings from './delivery-bindings';
 import {
   assertDeliveryPicturePreservation, deliverySectionsFromDoc, deliverySectionsShape,
@@ -49,6 +52,18 @@ async function check(name: string, work: () => void | Promise<void>) {
 const nativeFetch = globalThis.fetch;
 globalThis.fetch = async () => { throw new Error('Network forbidden in display-contract verification'); };
 try {
+  await check('private edit batches preserve committed pictures without freezing trial placements', () => {
+    const committed = structuredClone(base);
+    const trial = picture(committed);
+    timeline(committed).items = timeline(committed).items.filter(item => item.id !== trial.id);
+    const update = {updates:[{type:'image',itemId:trial.id,durationInFrames:trial.durationInFrames-1}]};
+    const editContext = (): AgentContext => ({...makeDraft(structuredClone(base)),
+      getCreativeMode: () => 'clipmentor', templates: [], audio: []});
+    assert.match(String(executeCoreEditItem(update,editContext()).error), /delivery_native_picture_would_be_lost/);
+    const privateEdit = editContext();
+    assert.equal(executeCoreEditItem(update,privateEdit,committed).error,undefined);
+    assert.equal(picture(privateEdit.getDoc()).durationInFrames,trial.durationInFrames-1);
+  });
   await check('opening-overlay-reports-the-exact-overlong-line', () => {
     const d=structuredClone(base), section=opening(d);
     const asset=d.assets.find(item=>item.kind==='video')!;

@@ -1,10 +1,11 @@
 import type {AgentContext} from '../../src/agent/context';
+import type {ProjectDoc} from '../../src/editor/types';
 import {executeContextEditBatch} from '../../src/agent/tools/edit-item-batch';
 import {GENERIC_ITEM_KINDS,applyGeneric,validateGenericAdd,validateGenericDelete,validateGenericUpdate,resolveClipUpdateEntry,validateSlipUpdate} from '../../src/agent/tools/edit-item-generic';
 import {commitMediaPlan,commitTextPlan,commitSolidPlan,commitPoolAssetReplacement} from '../../src/agent/tools/edit-item-core-commit';
 
 /** Same validators/commands and atomic batch as the UI, without WebGL libraries. */
-export function executeCoreEditItem(args:Record<string,unknown>,ctx:AgentContext){
+export function executeCoreEditItem(args:Record<string,unknown>,ctx:AgentContext,committed?:ProjectDoc){
  return executeContextEditBatch(args,ctx,{
   validateAdd:(draft,entry)=>validateGenericAdd(draft.getState(),draft.getDoc().assets,entry),
   validate(draft,operation){
@@ -28,5 +29,5 @@ export function executeCoreEditItem(args:Record<string,unknown>,ctx:AgentContext
    if(plan.plan==='replacePoolAsset')return commitPoolAssetReplacement(draft,plan);
    return applyGeneric(plan,draft.commands)??{error:'Unsupported server edit plan'};
   }
- });
+ },committed);
 }

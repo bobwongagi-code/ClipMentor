@@ -320,7 +320,7 @@ export async function openHeadlessEditor(options:HeadlessOptions) {
     if(!res.ok)throw new Error('Timeline frame render failed');const data=await res.json();return {...data,__images:data.frames};
    }
    let result:unknown;
-   if(name==='edit_item')result=executeCoreEditItem(args,ctx);
+   if(name==='edit_item')result=executeCoreEditItem(args,ctx,options.stageEditWrites?committed:undefined);
    else if(name.includes('clipmentor'))result=await execClipMentorAnalysisTool(name,args,ctx);
    else if(isExternalServerDirectCall(name,args))result=await executeOfflineTool(name,args,ctx);
    else throw new Error(`Tool/action requires an unsupported browser host: ${name}`);
