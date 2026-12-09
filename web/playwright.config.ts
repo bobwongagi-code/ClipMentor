@@ -13,7 +13,7 @@ export default defineConfig({
     trace: 'retain-on-failure',
   },
   webServer: {
-    command: `npm run dev -- --host 127.0.0.1 --port ${port} --strictPort`,
+    command: `npm run dev -- --host 127.0.0.1 --port ${port} --strictPort --no-open`,
     url: `http://127.0.0.1:${port}`,
     env: { CLIPMENTOR_PROJECT_ID: 'test-fixture', CLIPMENTOR_BACKEND_PORT: '15399' },
     reuseExistingServer: false,

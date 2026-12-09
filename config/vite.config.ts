@@ -161,7 +161,6 @@ export default defineConfig(({ mode }) => {
         // imported runtime assets (for example ONNX Runtime WASM) readable.
         allow: [searchForWorkspaceRoot(process.cwd()), realpathSync('node_modules')],
       },
-      open: '/',
       proxy: {
         // AssemblyAI transcription — key injected server-side (never in browser).
         '/assemblyai': {
