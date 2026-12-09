@@ -1,8 +1,10 @@
+import {sentenceThrough, type ReviewedReplayEnd} from './v2-replay-end';
 import {checkCalloutEvidence} from './v2-callout-evidence';
 import {requestV2Structured, V2PayloadError, V2TransportError, type V2ModelRequest} from './v2-model-request';
 import type {V2Metrics, V2SourceDossier} from './v2-source-dossier';
 import type {V2Window} from './v2-source-sentences';
 import {sameStoryboardFrameIds, type V2Storyboard, type V2StoryboardPlan, type V2StoryboardShot} from './v2-storyboard-plan';
+import {applyStoryboardReview, storyboardShotMaxLength, validStoryboardCopy, type StoryboardCheck} from './v2-storyboard-review';
 import {v2OpeningQuestion} from './v2-opening';
 import {v2ClaimErrors} from './v2-copy-claims';
 import {teachingCopyKey} from '../../src/clipmentor/teaching-selection';
@@ -48,6 +50,8 @@ export interface V2Revision {
   locked: number[];
   /** Preview revisions keep the group positions and the reviewed delivery sections. */
   preserveDelivery?: true;
+  groupOpinionsOnly?: true;
+  replayEnds?: ReviewedReplayEnd[];
 }
 export type V2VisualCheck = {id: string; picture_stage: string; answer: 'yes' | 'no' | 'unknown'; observation: string};
 export type V2VisualReview = {
@@ -88,7 +92,6 @@ const endingVoice = '两段片尾分别进入两支独立成片，定向发给�
   + '禁止用“如果你已经和我们合作过”或“如果你还没合作过”筛选受众，马来语同样禁用 Kalau/Jika anda sudah pernah bekerjasama 或 Kalau belum bekerjasama 等开场。'
   + 'existing_partner 直接对已合作达人说，承接前面讲的拍法，请对方参考商品图和原片分镜开拍或沿用节奏。'
   + 'new_contact 直接发出合作邀约，请对方看画面中的招募海报了解合作方式并联系，不编造海报之外的政策或数字。';
-const storyboardShotMaxLength = 200;
 const teachingPicture = '每组另给 1–2 条 2–5 词的马来语 callout_labels，不重复分页字幕，不写功效、价格、折扣或业绩数字。仅可引用该组原话或绑定帧能核实的客观编号、型号或数量。'
   + '若依据帧，visible_action 原样记下对应标识或可点数的数量与对象。呼应前组可复用本组也有证据的标识，或用半句旁白回扣，禁止跨窗借帧。'
   + '紧密因果选入同一连续源窗。freeze_overlay 突出叠加图；closeup_focus 放大细节；split_compare 做组内双帧对照。'
@@ -98,7 +101,8 @@ const storyboardVoice = '为 storyboard_frames 每行返回一条 storyboard_sho
   + '先写第一张绑定帧可见的主体或动作，只有第二张绑定帧显示不同动作才补一句。用自然马来语。'
   + `建议不超过 140 字符，硬上限 ${storyboardShotMaxLength} 字符（含空格）。`
   + '无需报时间，左右手、动作方向和前后变化看不清就省略。不得依据台词猜测动作、使用经历、身份、状态或功效。';
-const drafting = '写给马来西亚带货创作者。素材是证据。按源片顺序选 2–5 组，首组 hook 或 pain_or_hook。'
+const drafting = '人审指定回放终点时，严格使用 reviewedQuotes 中截止该时刻的原话与时间，义译、讲解均不得带入后文。'
+  + '写给马来西亚带货创作者。素材是证据。按源片顺序选 2–5 组，首组 hook 或 pain_or_hook。'
   + coreHighlights + visualTechnique + teachingPicture
   + '突出滑停、买家顾虑、怎么引出商品、核心演示以及真实体感，完整保留使用闭环。可以自然合组。'
   + '最多一组 advanced_cta 且必须收尾，购买邀约之外还需核心卖点或痛点回扣、从众理由或组合价值。'
@@ -216,7 +220,7 @@ function validate(raw: unknown, dossier: V2SourceDossier, product: {name: string
     if ((revision.locked.length || revision.preserveDelivery) && blueprint.groups.length !== revision.current.groups.length) {
       errors.push('范围返修须保持组数');
     }
-    if (revision.preserveDelivery) {
+    if (revision.preserveDelivery || revision.groupOpinionsOnly) {
       blueprint.opening = revision.current.opening;
       blueprint.endings = revision.current.endings;
     }
@@ -251,15 +255,18 @@ function validate(raw: unknown, dossier: V2SourceDossier, product: {name: string
   for (const [i, current] of blueprint.groups.entries()) {
     const fail = (message: string) => errors.push('第 ' + (i + 1) + ' 组 ' + message);
     const indexes = current.sentence_ids.map(id => dossier.sentences.findIndex(sentence => sentence.id === id));
-    const [start, end] = current.replay_window;
+    const [start, proposedEnd] = current.replay_window;
+    const bound = revision?.replayEnds?.find(item => item.group === i);
+    const end = bound?.seconds ?? proposedEnd;
+    if (bound && (end <= start || end > duration)) fail('人审回放终点超出合法时间窗');
     if (indexes.some((index, at) => index < 0 || at > 0 && index !== indexes[at - 1] + 1)) fail('原话须为 1–5 条登记的相邻句');
     else {
       const first = dossier.sentences[indexes[0]], last = dossier.sentences[indexes.at(-1)!];
       if (first.window[0] > end + 2 || last.window[1] < start - 2) fail('原话与回放窗不相邻');
-      current.replay_window = [
-        snapStart(Math.min(start, first.window[0])),
-        snapEnd(Math.max(end, last.window[1])),
-      ];
+      if (!revision?.locked.includes(i)) {
+        const stop = bound ? snapStart(end) : snapEnd(Math.max(end, last.window[1]));
+        current.replay_window = [snapStart(Math.min(start, first.window[0])),stop];
+      }
     }
     const frame = dossier.frames.find(frame => frame.id === current.frame_id);
     const [alignedStart, stop] = current.replay_window;
@@ -274,7 +281,9 @@ function validate(raw: unknown, dossier: V2SourceDossier, product: {name: string
     prior = from;
     v2GroupErrors(current).forEach(fail);
     if (!revision?.locked.includes(i)) {
-      const quotes = dossier.sentences.filter(sentence => current.sentence_ids.includes(sentence.id));
+      const quotes = dossier.sentences.filter(sentence => current.sentence_ids.includes(sentence.id))
+        .flatMap(sentence => sentenceThrough(sentence, stop, dossier.transcription.words) ?? []);
+      if (quotes.length !== current.sentence_ids.length) fail('所引句在回放终点前没有完整词');
       const teaching = v2TeachingErrors(current, quotes.map(sentence => sentence.text));
       teaching.errors.forEach(fail);
       needsLabelReview ||= teaching.needsLabelReview;
@@ -287,39 +296,11 @@ function validate(raw: unknown, dossier: V2SourceDossier, product: {name: string
   return {blueprint, errors, needsLabelReview};
 }
 
-type StoryboardCheck = {
-  id: string; frame_ids: string[]; verdict: 'visible' | 'corrected' | 'unsupported'; replacement_ms: string[];
-};
-
-function validStoryboardCopy(copy: string) {
-  return copy.length <= storyboardShotMaxLength
-    && !/bingkai rakaman asal pada|\b(?:menghilangkan|mencegah|menyembuhkan)\b/iu.test(copy)
-    && !v2ClaimErrors({ms:copy, zh:''}).length;
-}
-
-function applyStoryboardReview(storyboard: V2Storyboard, checks: StoryboardCheck[]) {
-  const rejected: string[] = [];
-  const shots = storyboard.shots.map(shot => {
-    const matches = checks.filter(check => check.id === shot.id);
-    const check = matches[0];
-    if (matches.length === 1 && sameStoryboardFrameIds(check.frame_ids, shot.frame_ids)) {
-      if (check.verdict === 'visible' && !check.replacement_ms.length) return shot;
-      const replacement = check.replacement_ms[0]?.trim();
-      if (check.verdict === 'corrected' && replacement && replacement !== shot.shot_ms && validStoryboardCopy(replacement)) {
-        return {...shot, shot_ms: replacement};
-      }
-    }
-    rejected.push(shot.id);
-    return shot;
-  });
-  if (rejected.length) throw new V2PayloadError('blueprint_storyboard_review_unverified:' + rejected.join(','));
-  return shots.every((shot, index) => shot === storyboard.shots[index]) ? storyboard : {...storyboard, shots};
-}
-
 export async function generateV2Blueprint(input: {
   dossier: V2SourceDossier; product: {name: string; category: string}; brief: string; signal: AbortSignal;
   revision?: V2Revision; request?: V2ModelRequest;
   storyboardPlan?: V2StoryboardPlan;
+  reviewedStoryboard?: V2Storyboard;
   frozenBlueprint?: V2Generation;
   visualReview?: (candidate: Pick<V2Generation,'blueprint'|'storyboard'>) => Promise<V2VisualReview | undefined>;
 }): Promise<V2Generation> {
@@ -331,8 +312,13 @@ export async function generateV2Blueprint(input: {
     id, source_range_seconds: range, frame_ids: frames.map(frame => frame.id),
   }));
   if(frozenBlueprint&&!storyboardPlan)throw new V2PayloadError('blueprint_storyboard_recovery_plan_missing');
+  const reviewedQuotes = revision?.replayEnds?.map(({group,seconds}) => ({
+    group: group + 1, end_seconds: seconds,
+    sentence: dossier.sentences.filter(s => s.window[0] < seconds && seconds < s.window[1])
+      .map(s => sentenceThrough(s,seconds,dossier.transcription.words)),
+  }));
   const mainInput=frozenBlueprint?{storyboard_frames:storyboardFrames}
-    :{source,examples,revision,...(storyboardFrames?{storyboard_frames:storyboardFrames}:{})};
+    :{source,examples,revision,reviewedQuotes,...(storyboardFrames?{storyboard_frames:storyboardFrames}:{})};
   const mainSchema=storyboardPlan?object({...(frozenBlueprint?{}:{blueprint:blueprintSchema}),storyboard_shots:list(
     object({id:text,frame_ids:list(text,1,2),shot_ms:text}),storyboardPlan.length,storyboardPlan.length)}):blueprintSchema;
   const instruction=frozenBlueprint?storyboardVoice
@@ -345,7 +331,7 @@ export async function generateV2Blueprint(input: {
     generationRetries = 1;
     raw = await request(instruction, mainInput, mainSchema, undefined, 'draft');
   }
-  let storyboard:V2Storyboard|undefined;
+  let storyboard = input.reviewedStoryboard;
   if(storyboardPlan){
     assertShape(raw,mainSchema as Schema);
     const authored=raw as {blueprint?:V2Blueprint;storyboard_shots:V2StoryboardShot[]};
@@ -370,7 +356,7 @@ export async function generateV2Blueprint(input: {
   });
   const schema=object({...(frozenBlueprint?{note:text}:reviewSchema.properties),
     ...(visual?{visual_checks:list(checkSchema,visual.stages.length,visual.stages.length)}:{}),
-    ...(storyboard?{storyboard_checks:list(shotCheckSchema,storyboard.rows.length,storyboard.rows.length)}:{}),
+    ...(storyboardPlan?{storyboard_checks:list(shotCheckSchema,storyboardPlan.length,storyboardPlan.length)}:{}),
   });
   let final = initial;
   let review: V2Generation['review'];
@@ -378,21 +364,21 @@ export async function generateV2Blueprint(input: {
   try {
     const instruction=(frozenBlueprint?'只核对本轮分镜和画面计划。已保存蓝图保持原样，仅填写本轮画面检查结果及说明。':critique)
       +(visual?'末尾附逐项参照帧与计划帧，每项按先参照后计划排列。只按图回答 visual_checks，保持已取样的片头画面。':'')
-      +(storyboard?'按 storyboard_frames 找到同时标有本行 R 编号和绑定 F 编号的画面，逐行独立核对 shot_ms。'
+      +(storyboardPlan?'按 storyboard_frames 找到同时标有本行 R 编号和绑定 F 编号的画面，逐行独立核对 shot_ms。'
         + '只在该行绑定图内核查每个动作、物品和状态。蓝图回放或其他行的画面不能为本行作证。'
         + '原句完整可见则记 visible，replacement_ms 留空。若原句有无证据细节，只用本行原帧写一句修正句，'
         + '重新核对修正句中的每个动作、物品与状态，确认全部可见且保留首张帧的重点后，记 corrected，replacement_ms 只填该句。'
         + '没有足够可见内容可写时记 unsupported，replacement_ms 留空。逐行原样返回 id 和 frame_ids。':'');
-    const reviewCopy=frozenBlueprint?{}:{source,revision,blueprint:initial.blueprint};
+    const reviewCopy=frozenBlueprint?{}:{source,revision,reviewedQuotes,blueprint:initial.blueprint};
     const result = await request(instruction, {...reviewCopy,
       首稿代码校验问题:initial.errors,visual_stages:visual?.stages,
-      ...(storyboard?{storyboard_frames:storyboardFrames,storyboard_shots:storyboard.shots}:{})},schema,visual?.images,'review');
+      ...(storyboardPlan?{storyboard_frames:storyboardFrames,storyboard_shots:storyboard!.shots}:{})},schema,visual?.images,'review');
     assertShape(result, schema as Schema);
     const {verdict,note,blueprint,visual_checks,storyboard_checks}=result as {
       verdict?: 'retain' | 'revise'; note: string; blueprint?: V2Blueprint; visual_checks?: V2VisualCheck[];
       storyboard_checks?: StoryboardCheck[];
     };
-    const reviewedStoryboard = storyboard && applyStoryboardReview(storyboard, storyboard_checks!);
+    const reviewedStoryboard = storyboardPlan ? applyStoryboardReview(storyboard!, storyboard_checks!) : storyboard;
     const proposed = verdict === 'revise' && !frozenBlueprint ? validate(blueprint, dossier, product, revision) : null;
     if (proposed && !proposed.errors.length
       && (!visual || await visual.accepts({blueprint:proposed.blueprint, storyboard:reviewedStoryboard}))) {

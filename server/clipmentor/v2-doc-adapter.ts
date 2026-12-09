@@ -18,6 +18,7 @@ import type {V2Window} from './v2-source-sentences';
 import {bindV2VisualPlan, type V2VisualPlanBinding} from './v2-visual-plan';
 import {v2OpeningQuestion} from './v2-opening';
 import {v2ClaimErrors} from './v2-copy-claims';
+import {sentenceThrough} from './v2-replay-end';
 import {prepareV2StoryboardEnding} from './v2-storyboard';
 
 type Source = ClipMentorAnalysis['source'];
@@ -42,7 +43,9 @@ type V2Unit = AnalysisUnit & {
 
 function quoteEvidence(group: V2Group, dossier: V2DossierFacts, source: Source, unitId: string): AnalysisEvidence[] {
   return group.sentence_ids.map((id, index) => {
-    const sentence = dossier.sentences.find(sentence => sentence.id === id)!;
+    const registered = dossier.sentences.find(sentence => sentence.id === id);
+    const sentence = registered && sentenceThrough(registered, group.replay_window[1], dossier.transcription.words);
+    if (!sentence) throw Error('blueprint_quote_outside_replay:' + id);
     return {evidence_id: unitId + '-' + id, kind: 'original_claim', status: 'source_asr_not_listening_verified',
       text: sentence.text, ...(index === 0 ? {meaning_zh: group.quote_zh} : {}), source_ids: [source.asset_id],
       supporting_evidence_ids: [], source_range_seconds: sentence.window, provenance: 'Fun-ASR · 原片说法'};

@@ -16,6 +16,9 @@ import {generateV2Blueprint, type V2Generation, type V2Revision} from './v2-blue
 import {adaptV2Blueprint, bindV2CopyReceipt, checkedV2CopySubject, prepareV2Delivery, readV2Blueprint} from './v2-doc-adapter';
 import {prepareV2SourceDossier, v2UploadPath, type V2SourceDossier} from './v2-source-dossier';
 import {runV2StoryboardEffect} from './v2-storyboard-effect';
+import {creatorDocumentFromSourceAsset} from './creator-storyboard-document';
+import type {V2Storyboard} from './v2-storyboard-plan';
+import {reviewedReplayEnd} from './v2-replay-end';
 import {boundVisualCriteria, plannedVisualCriteria, visualCriteriaPlanApproved} from './visual-done-criteria';
 import {matchesV2VisualPlan, prepareV2VisualPlanReview, type V2VisualPlanBinding} from './v2-visual-plan';
 
@@ -35,7 +38,16 @@ export async function v2RevisionForTask(task: ProductionTask, doc: ProjectDoc): 
   const locked = units.flatMap((unit, index) =>
     task.editorDecisions?.locks[unit.unit_id] || targets && !targets.includes(unit.unit_id) ? [index] : []);
   if (preview && locked.length === units.length) throw Error('blueprint_final_feedback_targets_locked');
-  return {feedback, current, locked, ...(preview ? {preserveDelivery: true} : {})};
+  const opinions = task.blueprintOpinions?.opinions;
+  const replayEnds = (opinions ?? []).flatMap(entry => {
+    const group = units.findIndex(unit => unit.unit_id === entry.unitId);
+    if (preview || group < 0 || !entry.edits || locked.includes(group)) return [];
+    const seconds = reviewedReplayEnd(entry.change);
+    return seconds === undefined ? [] : [{group,seconds}];
+  });
+  const groupOpinionsOnly = !preview && opinions?.length && opinions.every(entry => entry.unitId !== null);
+  return {feedback, current, locked, ...(groupOpinionsOnly ? {groupOpinionsOnly:true} : {}),
+    ...(replayEnds.length ? {replayEnds} : {}), ...(preview ? {preserveDelivery: true} : {})};
 }
 
 export function v2CopyAttempt(task: ProductionTask): V2CopyAttempt {
@@ -152,12 +164,12 @@ export const runV2BlueprintStage: StageWorker = async (task, stage) => {
       const prepare=()=>prepareV2SourceDossier({source,metrics:opening?.results??null,
         signal: stage.signal, previous: doc.clipMentorAnalysis?.source_transcription, needsStoryboard});
       const draftDoc = candidate;
-      const generate=(dossier:V2SourceDossier,frozenBlueprint?:V2Generation)=>{
+      const generate=(dossier:V2SourceDossier,frozenBlueprint?:V2Generation,reviewedStoryboard?:V2Storyboard)=>{
         const plannedSections=async(draft:Pick<V2Generation,'blueprint'|'storyboard'>)=>
           (await prepareV2Delivery(draftDoc,task,source,dossier,draft,stage.signal)).sections;
         return generateV2Blueprint({
           dossier,product:task.input.product,brief:task.input.brief,signal:stage.signal,revision,frozenBlueprint,
-          storyboardPlan:dossier.storyboardPlan,
+          storyboardPlan:reviewedStoryboard ? undefined : dossier.storyboardPlan, reviewedStoryboard,
           visualReview:criteria&&!revision?.preserveDelivery?async draft=>{
             const plan=await prepareV2VisualPlanReview(await plannedSections(draft),criteria,stage.signal,scope?.ctaAssetHash);
             return plan&&{...plan,accepts:async candidate=>matchesV2VisualPlan(
@@ -165,7 +177,14 @@ export const runV2BlueprintStage: StageWorker = async (task, stage) => {
           }:undefined,
         });
       };
-      const receipt=needsStoryboard?await runV2StoryboardEffect(stage,digest,prepare,generate):await (async()=>{
+      const priorReview = doc.clipMentorAnalysis?.production_copy_review;
+      const document = needsStoryboard && revision && priorReview?.verdict === 'pass' &&
+        priorReview.blueprint_validation?.method === 'structured-output'
+        ? creatorDocumentFromSourceAsset(doc) : undefined;
+      const prior = task.effects[`blueprint:${task.feedbackUsed?'feedback':'initial'}:${task.repairs}:blueprint-v2`];
+      const reuse = document ? {document, rejectedStoryboard: prior?.status === 'failed' &&
+        !!prior.error?.startsWith('Error: blueprint_storyboard_review_unverified:')} : undefined;
+      const receipt=needsStoryboard?await runV2StoryboardEffect(stage,digest,prepare,generate,reuse):await (async()=>{
         const dossier=await prepare();
         return {dossier,generation:await stage.effect('model','blueprint-v2',()=>generate(dossier))};
       })();

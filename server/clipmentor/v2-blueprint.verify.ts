@@ -22,6 +22,10 @@ import {generateV2Blueprint, type V2Blueprint} from './v2-blueprint-generator';
 import {V2PayloadError, V2TransportError} from './v2-model-request';
 import {adaptV2Blueprint, bindV2CopyReceipt} from './v2-doc-adapter';
 import type {V2SourceDossier} from './v2-source-dossier';
+import {StoryboardReviewError} from './v2-storyboard-review';
+import {createProductionStageEffects} from './production-stage-effects';
+import {matchReviewedStoryboard} from './v2-storyboard-effect';
+import {reviewedReplayEnd, sentenceThrough} from './v2-replay-end';
 import {v2SourceSentences} from './v2-source-sentences';
 import type {ProductionTask} from './production-types';
 import {assertLocalFeedbackPreservation, bindProductionFeedback, feedbackProjectDigest} from './production-feedback';
@@ -228,6 +232,18 @@ for (const check of [
   {...retainedShot, replacement_ms:['Gelas diangkat ke paras dada.']},
 ]) await assert.rejects(reviewStoryboard(check), /blueprint_storyboard_review_unverified:R1/);
 
+{
+  const ledger = {stage:'blueprint',repairs:0,feedbackUsed:false,effects:{},attempts:{model:0},
+    input:{humanBlueprintReview:true,budget:{model:1,preview_review:1}}} as unknown as ProductionTask;
+  const noop = async () => {};
+  const stage = createProductionStageEffects(ledger,{check:()=>{},checkPause:noop,published:noop,save:noop});
+  const wrongFrame = {...retainedShot,frame_ids:['F099']};
+  await assert.rejects(stage.effect('model','test',()=>reviewStoryboard(wrongFrame)), StoryboardReviewError);
+  assert.deepEqual(Object.values(ledger.effects)[0].storyboardReviewFailures,[{
+    row:'R1',reason:'frame_ids',expected_frame_ids:['F001'],shot_ms:storyboardShots[0].shot_ms,checks:[wrongFrame],
+  }]);
+}
+
 let checkedFinalPicture = false;
 await assert.rejects(generateV2Blueprint({...storyboardReviewInput,
   request:async (_instruction, input) => 'storyboard_shots' in (input as object)
@@ -287,6 +303,44 @@ const source = {id:'source', kind:'video' as const, name:'Fixture', src:'/media/
   sourceContentHash:dossier.transcription.source_hash};
 const project = {...projectDoc(), assets:[source]};
 const task = {taskId:'fixture',input:{brief:'测试', product:{name:'Test',category:'fixture'}}} as ProductionTask;
+{
+  const seconds = reviewedReplayEnd('原片回放从 0–1.1 秒延长至 0–1.8 秒。补入 1.1–1.6 秒的回答。')!;
+  assert.equal(seconds, 1.8);
+  assert.equal(reviewedReplayEnd('回放窗 0–1 秒，延到 1.8 秒。'),1.8);
+  assert.equal(reviewedReplayEnd('00:00–01:02.5'),62.5);
+  assert.equal(reviewedReplayEnd('终点设为 5.25 秒'),5.25);
+  assert.equal(reviewedReplayEnd('回放 3 秒的动作'),undefined);
+  assert.equal(reviewedReplayEnd('1.2–2.8 秒出现道具。'), undefined);
+  const words = [{text:'Tengok',start_seconds:0.4,end_seconds:1.2},
+    {text:'sini',start_seconds:1.2,end_seconds:1.6}, {text:'nanti',start_seconds:1.6,end_seconds:2.1}];
+  const first = {id:'S01',text:'Tengok sini nanti',window:[0.4,2.1] as [number,number]};
+  const timed = {...dossier, sentences:[first,dossier.sentences[1]],
+    transcription:{...dossier.transcription,words:[...words,dossier.transcription.words[1]]}};
+  assert.equal(sentenceThrough(first,0.5,words),undefined);
+  const sample = storyboardPlan[0].frames[0].sample;
+  const document = {source_sha256:source.sourceContentHash,rows:[{source_range_seconds:storyboardPlan[0].range,
+    source_frames:[30],source_samples:[sample],shot_ms:storyboardShots[0].shot_ms,
+    information_ms:'',claim_evidence_ids:[],visible_evidence_ids:[]}]};
+  const reviewed = matchReviewedStoryboard(source.sourceContentHash,storyboardPlan,document)!;
+  assert.deepEqual(reviewed.shots,storyboardShots);
+  assert.equal(matchReviewedStoryboard('different',storyboardPlan,document),undefined);
+  const changedFrame = {...document.rows[0],source_samples:[{...sample,sha256:'b'.repeat(64)}]};
+  assert.equal(matchReviewedStoryboard(source.sourceContentHash,storyboardPlan,{...document,rows:[changedFrame]}),undefined);
+  const revision = {feedback:'延至 1.8 秒',current:draft,locked:[1],replayEnds:[{group:0,seconds}]};
+  const clipped = await generateV2Blueprint({...storyboardReviewInput,dossier:timed,storyboardPlan:undefined,
+    reviewedStoryboard:reviewed,revision,request:async (_prompt,input,schema,_pictures,phase)=>{
+      const properties = (schema as {properties:object}).properties;
+      assert(!('storyboard_frames' in (input as object)));
+      assert(!('storyboard_checks' in properties || 'storyboard_shots' in properties));
+      return phase==='draft'?draft:retained;
+    }});
+  assert.deepEqual(clipped.blueprint.groups[0].replay_window,[0,seconds]);
+  const adapted = await adaptV2Blueprint({doc:project,task,source,dossier:timed,result:{blueprint:clipped.blueprint}});
+  const quote = adapted.clipMentorAnalysis!.evidence.find(e => e.evidence_id==='U01-S01')!;
+  assert.equal(quote.text,'Tengok sini');
+  assert.deepEqual(quote.source_range_seconds,[0.4,1.6]);
+  assert.equal(timed.sentences[0].text,'Tengok sini nanti');
+}
 const mapped = await adaptV2Blueprint({doc:project,task,source:project.assets[0],dossier,result});
 const bound = await bindV2CopyReceipt({doc:mapped,taskId:'fixture',now:0,review:'revised'});
 assert.equal(bound.gate.allowed,true);

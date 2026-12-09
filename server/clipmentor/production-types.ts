@@ -1,3 +1,4 @@
+import type {StoryboardReviewFailure} from './v2-storyboard-review';
 import type {ProductionRepairContext} from './production-repair-state';
 import type {ProjectDoc} from '../../src/editor/types';
 import type {AnalysisEvidence} from '../../src/clipmentor/analysis';
@@ -82,7 +83,7 @@ export interface ProductionTask {
  visualAcceptance?:{criteriaDigest:string;renderId:string;confirmedIds:string[];scope?:'whole_preview'};
  createdAt:number;updatedAt:number;sequence:number;feedback?:string;feedbackUsed:boolean;repairs:number;technicalRecoveryEpochs?:number[];focusedBlueprintIssues?:string[];deliveryDraftRecoveryUsed?:true;sourceEvidenceRecoveryOperation?:string;sourceObservationUnavailableOperation?:string;focusedAuthorChecks?:string[];authorCheckContractRevision?:number;focusedIndependentUnits?:string[];
  completed:Partial<Record<ProductionStage,{at:number;artifact:Record<string,unknown>}>>;
- effects:Record<string,{kind:EffectKind;operationId:string;status:'reserved'|'completed'|'failed';submission?:unknown;result?:unknown;error?:string;transportUnsubmitted?:true}>;
+ effects:Record<string,{kind:EffectKind;operationId:string;status:'reserved'|'completed'|'failed';submission?:unknown;result?:unknown;error?:string;storyboardReviewFailures?:StoryboardReviewFailure[];transportUnsubmitted?:true}>;
  attempts:EffectCounts;error?:string;projectRevision?:string;repairContext?:ProductionRepairContext;
  teachingWriteFailures?:TeachingWriteFailures;
  approvedSourceReadRecovered?:true;

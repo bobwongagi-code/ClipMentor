@@ -1,3 +1,4 @@
+import {StoryboardReviewError} from './v2-storyboard-review';
 import {randomUUID} from 'node:crypto';
 import {productionBudgetKind,remainingProductionEffect} from './production-budget';
 import {recordProductionDecision} from './production-decision-log';
@@ -112,7 +113,8 @@ export function createProductionStageEffects(
      result=await work(effect.operationId);
      check();
     }catch(error){
-     task.effects[id]={...effect,status:'failed',error:String(error).slice(0,1200)};
+     task.effects[id]={...effect,status:'failed',error:String(error).slice(0,1200),
+      ...(error instanceof StoryboardReviewError ? {storyboardReviewFailures:error.failures} : {})};
      await save();
      throw error;
     }
