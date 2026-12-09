@@ -23,6 +23,7 @@ import type {ProductionTask} from './production-types';
 import {assertLocalFeedbackPreservation, bindProductionFeedback, feedbackProjectDigest} from './production-feedback';
 import {checkV2ProjectRevision, isSavedV2StageResult, v2CopyAttempt, v2RevisionForTask} from './stage-v2-blueprint';
 import {visualCriteriaPlanApproved} from './visual-done-criteria';
+import {createProductionPreparation} from './production-readiness';
 import {prepareV2VisualPlanReview} from './v2-visual-plan';
 import {getKey, seedKeystore} from '../keystore';
 import {planReviewBoards} from './blueprint-review-board';
@@ -220,6 +221,32 @@ assert.equal(bound.gate.allowed,true);
 const packet = await copyTeachingPacketFromDoc(bound.doc);
 assert.equal(packet.units.length,2);
 assert.deepEqual(packet.units[1].picture_plan?.original_source_ranges,[[4,dossier.transcription.duration_seconds]]);
+const preparation = await createProductionPreparation(bound.doc);
+assert.equal(preparation.reviewed.subject.digest,bound.digest);
+for (const unit of preparation.reviewed.packet.units) {
+  assert.deepEqual(unit.picture_plan?.execution_plan?.content.viewer_stage_cues,{
+    layout:{placement:'top_strip'},
+    original:{text:'Video asal',zh:'原片',enter:'start',exit:'end'},
+    revisit:[{line_ids:unit.lines.map(line=>line.line_id),text:'Lihat semula',zh:'回看',enter:'start',exit:'end'}],
+  });
+}
+{
+  const withSavedCues = structuredClone(mapped);
+  const unit = withSavedCues.clipMentorAnalysis!.blueprint[0];
+  const {picture} = unit.internal_review as {picture: Record<string, unknown>};
+  const savedCues = {
+    layout:{placement:'top_strip',height_fraction:.03,original:{color:'#334455',text_color:'#FFFFFF'}},
+    original:{text:'Rakaman asal',zh:'原始画面',enter:'start',exit:'end'},
+    revisit:[{line_ids:[packet.units[0].lines[0].line_id],text:'Ulang tayang',zh:'再看一遍',enter:'start',exit:'end'}],
+  };
+  picture.viewer_stage_cues = savedCues;
+  const approved = await bindV2CopyReceipt({doc:withSavedCues,taskId:'fixture',now:0,review:'retained'});
+  const prepared = await createProductionPreparation(approved.doc);
+  assert.equal(prepared.reviewed.subject.digest,approved.digest);
+  assert.deepEqual(prepared.reviewed.packet.units[0].picture_plan?.execution_plan?.content.viewer_stage_cues,savedCues);
+  assert.deepEqual(prepared.reviewed.packet.units[1].picture_plan?.execution_plan?.content.viewer_stage_cues,
+    preparation.reviewed.packet.units[1].picture_plan?.execution_plan?.content.viewer_stage_cues);
+}
 const unsafeBookends = structuredClone(draft);
 unsafeBookends.opening.hook = {ms:'Dijamin.',zh:'保证有效。'};
 unsafeBookends.endings.existing_partner = {ms:'Membuang toksin.',zh:'排出毒素。'};

@@ -1,7 +1,7 @@
 import {contextReviewFrame,matchingContextLabel,translatedLineLabels} from './blueprint-review-board-human-context';
 import {copyLineSourceBinding} from '../../src/clipmentor/source-breakdown';
 import {readBlueprint} from '../../src/clipmentor/blueprint-lint';
-import {stageCuePalette,stageCueTopStripProps} from '../../src/clipmentor/blueprint-picture-notices';
+import {picturePlanStageCues,stageCuePalette,stageCueTopStripProps} from '../../src/clipmentor/blueprint-picture-notices';
 import type {ProjectDoc} from '../../src/editor/types';
 
 type Row = Record<string,unknown>;
@@ -51,7 +51,7 @@ export function creatorEditingFacts(doc:ProjectDoc) {
   let complete=blueprint.selectedPlans.length>0, directMotion=true;
   const groups=blueprint.selectedPlans.map(({unit,plan,resolved})=>{
     const unitId=String(unit.unit_id), operational=resolved?.operational??plan;
-    const cues=record(operational.viewer_stage_cues), layout=record(cues.layout);
+    const cues=record(picturePlanStageCues(operational,analysis?.import_origin)), layout=record(cues.layout);
     const stages={original:stageCueTopStripProps(layout,'original'),explanation:stageCueTopStripProps(layout,'explanation')};
     const validStage=(['original','explanation'] as const).every(stage=>{
       const style=stages[stage], expected=stageCuePalette(undefined,stage);

@@ -761,11 +761,20 @@ export function nativeExecutionMapping(doc:ProjectDoc){
   for(let i=1;i<allVoices.length;i++)if(allVoices[i][0]<allVoices[i-1][1])fail('native_mapping_narration_order_or_overlap','analysis');
   const overlaps=(x:[number,number],y:[number,number])=>x[0]<y[1]&&x[1]>y[0];
   const evidence = new Map(a.evidence.map(item => [item.evidence_id, item]));
+  let nextV2ReplayStart=offset;
   for(const u of b.units){
     if(!unitLines.has(u.unit_id))continue;
     const unit=a.blueprint.find(v=>v.unit_id===u.unit_id)!;
     const ir=(unit as unknown as Row).internal_review as Row,plan=ir[String(ir.current_picture_plan)] as Row,candidate=ir[String(ir.current_script_candidate)] as Row;
     const lines=unitLines.get(u.unit_id)!,originals:Array<[number,number]>=[];
+    // V2 places each original before its own narration. Adjacent groups may
+    // reuse source frames, so a matching source window alone cannot identify the group.
+    const v2Replay=a.import_origin==='blueprint_v2'&&lines.length
+      ? [nextV2ReplayStart,lines[0].item.startFrame] : undefined;
+    if(v2Replay){
+      const last=lines.at(-1)!.item;
+      nextV2ReplayStart=last.startFrame+last.durationInFrames;
+    }
     const originalAudioRequired = requiresOriginalPlaybackAudio(b, u, evidence);
     for(const range of originalPlaybackRanges(b,u)){
       const wanted:[number,number]=[Math.round(range[0]*t.fps),Math.round(range[1]*t.fps)],found:Array<{source:[number,number];output:[number,number]}>=[];
@@ -775,10 +784,11 @@ export function nativeExecutionMapping(doc:ProjectDoc){
         if((item.playbackRate??1)!==1||item.deletedWordIdx?.length||item.transcriptPlayOrder?.length||item.silenceFrames!==undefined||Object.keys(item.gapCapsMs??{}).length){fail('nonlinear_source_not_inspected',item.id);continue;}
         const start=Math.max(wanted[0],item.srcInFrame??0),end=Math.min(wanted[1],(item.srcInFrame??0)+item.durationInFrames);
         if(end<=start)continue;
+        const output:[number,number]=[item.startFrame+start-(item.srcInFrame??0),item.startFrame+end-(item.srcInFrame??0)];
+        if(v2Replay&&(output[0]<v2Replay[0]||output[1]>v2Replay[1]))continue;
         if(originalAudioRequired && (t.tracks?.[item.track]?.muted || (item.volume ?? 1) <= 0))
           fail('native_mapping_original_audio_missing',item.id);
         if(item.sourceContentHash&&item.sourceContentHash!==a.source.sourceContentHash)fail('item_source_hash_mismatch',item.id);
-        const output:[number,number]=[item.startFrame+start-(item.srcInFrame??0),item.startFrame+end-(item.srcInFrame??0)];
         found.push({source:[start,end],output});
         bindings.push({unit_id:u.unit_id,phase:'original',item_id:item.id,source_range_seconds:[start/t.fps,end/t.fps],segment_ids:u.original_segment_ids});
       }

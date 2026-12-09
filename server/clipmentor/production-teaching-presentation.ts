@@ -1,4 +1,4 @@
-import {stageCueTopStripProps} from '../../src/clipmentor/blueprint-picture-notices';
+import {picturePlanStageCues,stageCueTopStripProps} from '../../src/clipmentor/blueprint-picture-notices';
 import {contiguousPlaybackRuns,nativeExecutionMapping} from '../../src/clipmentor/source-breakdown';
 import {captionTrackEntries,type ProjectDoc,type TimelineItem} from '../../src/editor/types';
 import {matchMeasuredNarration,registeredAudioBindings} from './production-readiness';
@@ -31,7 +31,7 @@ export function productionTeachingPresentation(doc:ProjectDoc,options:{apply?:bo
  const units=a.source_breakdown.units.flatMap(unit=>{
   const board=a.blueprint.find(b=>b.unit_id===unit.unit_id),internal=record(record(board).internal_review);
   const plan=record(internal[String(internal.current_picture_plan)]),candidate=record(internal[String(internal.current_script_candidate)]);
-  const cues=record(plan.viewer_stage_cues);
+  const cues=record(picturePlanStageCues(plan,a.import_origin));
   const stripStyles={original:stageCueTopStripProps(cues.layout,'original'),explanation:stageCueTopStripProps(cues.layout,'explanation')};
   if(plan.script_candidate_id!==internal.current_script_candidate||!Array.isArray(plan.phases)||!normalized(record(cues.original).text))return [];
   // Exact historical compositions keep their own reviewed caption treatment.

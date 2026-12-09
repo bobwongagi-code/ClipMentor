@@ -14,6 +14,7 @@ import type { ProjectDoc } from '../editor/types';
 import regression from './fixtures/copy-review-blind-20261019.json';
 import teachingRegression from './fixtures/copy-teaching-blind-v2-20261019.json';
 import { checkSourceBreakdown, copyLineSourceBinding, breakdownPointEvidence, originalPlaybackRanges, visualOnlyTeachingUnit, groupedPlaybackRelations, PicturePlanIssue, plannedRevisits, registeredRevisitRanges, type CopySourceBinding, type PlannedRevisits, type SourceBreakdown } from './source-breakdown';
+import { picturePlanStageCues } from './blueprint-picture-notices';
 
 export const COPY_REVIEW_PROTOCOL = 'creator-copy-v2';
 // Included in the subject digest: old approvals cannot silently certify changed review criteria.
@@ -766,6 +767,8 @@ export async function copyTeachingPacketFromDoc(doc: ProjectDoc): Promise<Teachi
       const planId = internal.current_picture_plan;
       const execution = text(planId) ? internal[planId] : undefined;
       if (planId !== undefined && (!text(planId) || !row(execution) || execution.script_candidate_id !== internal.current_script_candidate)) throw new Error('picture_plan_candidate_mismatch');
+      const executionContent = row(execution) && a.import_origin === 'blueprint_v2'
+        ? {...execution, viewer_stage_cues: picturePlanStageCues(execution, a.import_origin)} : execution;
       const grouped = groupedPlaybackRelations(row(execution) ? execution.phases : undefined, u.lines.map(line => line.line_id), u.unit_id);
       const revisitPlan = plannedRevisits(unit.revisit_purpose, grouped);
       const revisits = unit.revisit_purpose === undefined ? registeredRevisitRanges(unit, sourceRange, grouped) : [];
@@ -781,7 +784,7 @@ export async function copyTeachingPacketFromDoc(doc: ProjectDoc): Promise<Teachi
           line_source_ranges: lineBindings,
           registered_revisits: revisits,
           ...(revisitPlan ? { revisit_plan: revisitPlan } : {}),
-          ...(text(planId) && row(execution) ? { execution_plan: { plan_id: planId, script_candidate_id: String(internal.current_script_candidate), content: reviewablePlan(execution, 'root', true) as Row } } : {}) },
+          ...(text(planId) && row(executionContent) ? { execution_plan: { plan_id: planId, script_candidate_id: String(internal.current_script_candidate), content: reviewablePlan(executionContent, 'root', true) as Row } } : {}) },
         points: unit.coverage.filter(c=>!visualOnly||c.treatment!=='omit').map((c) => {
         const p = b.points.find((v) => v.point_id === c.point_id)!;
         if (p.teaching_basis?.evidence_ids.some(id=>!a.evidence.some(e=>e.evidence_id===id&&e.call_status!=='failed'

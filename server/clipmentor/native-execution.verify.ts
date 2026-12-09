@@ -28,6 +28,29 @@ export const nativeFixture={version:3,activeTimelineId:'tl',mediaFolders:[],asse
  points:[1,2].map(n=>({point_id:'P'+n,segment_ids:['S'+n],buying_concern:'Synthetic concern',teaching_question:'What is visible?',filming_conditions:['Object visible'],role:'primary',importance:'must_explain'})),
  units:[1,2].map(n=>({unit_id:'U'+n,original_segment_ids:['S'+n],original_source_ranges:[n===1?[0,2]:[2,4]],explanation_segment_ids:['S'+n],coverage:[{point_id:'P'+n,treatment:'explain'}],revisits:[{from_segment_id:'S'+n,to_segment_id:'S'+n,reason:'Revisit'}]}))}}} as unknown as ProjectDoc;
 const project=nativeFixture;
+{
+ const cut=structuredClone(project);
+ const analysis=cut.clipMentorAnalysis!;
+ analysis.import_origin='blueprint_v2';
+ const items=cut.timelines[0].items;
+ const first=items.find(item=>item.id==='original')!;
+ first.durationInFrames=60;
+ items.find(item=>item.id==='line1')!.startFrame=60;
+ items.find(item=>item.id==='revisit1')!.startFrame=60;
+ items.find(item=>item.id==='ref')!.startFrame=120;
+ items.find(item=>item.id==='line2')!.startFrame=211;
+ items.find(item=>item.id==='revisit2')!.startFrame=211;
+ const secondRange:[number,number]=[59/30,4];
+ analysis.source_breakdown!.units[1].original_source_ranges=[secondRange];
+ analysis.source_breakdown!.segments[1].source_range_seconds=secondRange;
+ const secondPlan=analysis.blueprint[1].internal_review as {plan:{phases:Array<{source_range_seconds:[number,number]}>}};
+ secondPlan.plan.phases[0].source_range_seconds=secondRange;
+ items.push({...first,id:'second-original',startFrame:150,durationInFrames:61,srcInFrame:59});
+ const mapping=nativeExecutionMapping(cut);
+ assert.deepEqual(mapping.issues,[],'adjacent groups can replay one shared source frame in their own output slots');
+ assert.deepEqual(mapping.teachingPhases.U1.original,[[0,60]]);
+ assert.deepEqual(mapping.teachingPhases.U2.original,[[150,211]]);
+}
 // A short narration may use two representative extracts from one approved source window.
 {
  const cut=structuredClone(project);

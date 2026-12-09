@@ -9,6 +9,19 @@ const window = (v: unknown): [number, number] | null => Array.isArray(v) && v.le
 
 export const originalPhaseLabel = {text:'Video asal', zh:'原片'} as const;
 
+/** Derive V2 stage titles from approved phases when the plan has no saved cues. */
+export function picturePlanStageCues(plan: Row, importOrigin: unknown): unknown {
+  if (importOrigin !== 'blueprint_v2' || Object.hasOwn(plan, 'viewer_stage_cues')) return plan.viewer_stage_cues;
+  const phases = arr(plan.phases).map(obj);
+  const lineIds = [...new Set(phases.filter(phase => phase.mode === 'explanation').flatMap(picturePhaseLineIds))];
+  const timing = {enter:'start', exit:'end'};
+  return {
+    layout: {placement:'top_strip'},
+    ...(phases.some(phase => phase.mode === 'original') ? {original: {...originalPhaseLabel, ...timing}} : {}),
+    revisit: lineIds.length ? [{line_ids: lineIds, text:'Lihat semula', zh:'回看', ...timing}] : [],
+  };
+}
+
 type TeachingPhase = 'original' | 'explanation';
 const phasePalette = {
  original: {backgroundColor:'#0D5EA6',color:'#FFFFFF'},
