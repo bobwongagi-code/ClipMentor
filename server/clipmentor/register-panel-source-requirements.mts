@@ -1,3 +1,4 @@
+import {registeredAssets} from './material-intake';
 import { readFile } from 'node:fs/promises';
 import { loadOfflineStoredProject } from '../external-agent/offline-project-store';
 import { activateOfflineAgentRuntimeBackend } from '../external-agent/agent-runtime-persistence';
@@ -17,15 +18,16 @@ activateOfflineAgentRuntimeBackend();
 const saved=await loadOfflineStoredProject(projectId);
 if(!saved)throw Error('source_criteria_project_missing');
 const task=await latestPanelProductionTask(projectId);
-const source=task?saved.doc.assets.find(asset=>asset.id===task.input.sourceAssetId):saved.doc.assets[0];
-const sales=task?saved.doc.assets.find(asset=>asset.id===task.input.panelDelivery?.salesAssetId):saved.doc.assets[2];
-if(source?.kind!=='video'||sales?.kind!=='image')throw Error('source_criteria_materials_missing');
+const materials=registeredAssets(saved.doc.assets);
+const source=task?saved.doc.assets.find(asset=>asset.id===task.input.sourceAssetId):materials?.[0];
+const sales=task?saved.doc.assets.find(asset=>asset.id===task.input.panelDelivery?.salesAssetId):materials?.[2];
+if(source?.kind!=='video'||(sales&&sales.kind!=='image')||reuse&&!sales)throw Error('source_criteria_materials_missing');
 const bound=bindPanelSourceCriteria(doneCriteria,source,sales);
 frozenTeachingTopics(saved.doc,{input:{sourceAssetId:source.id,doneCriteria:bound}});
 let creatorReference:ReturnType<typeof captureCreatorReference>|undefined;
 if(confirmedBlueprint!==undefined){
  const {revision,units}=confirmedBlueprint??{};
- if(!reuse||!task||saved.revision!==revision||!units||typeof units!=='object'||Array.isArray(units)||!sales.sourceContentHash)
+ if(!reuse||!task||saved.revision!==revision||!units||typeof units!=='object'||Array.isArray(units)||!sales?.sourceContentHash)
   throw Error('creator_reference_requires_current_confirmed_revision');
  const children=await readProductionOutputs(task);
  const approved:Array<'new_contact'|'existing_partner'>=[];

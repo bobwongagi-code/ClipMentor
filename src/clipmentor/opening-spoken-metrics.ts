@@ -46,6 +46,7 @@ function readAmount(value: string) {
 
 /** Derive spoken Malay from the screenshot totals without changing the displayed figures. */
 export function openingSpokenMetrics(results: Results) {
+  if (!results.views || !results.units || !results.revenue) return;
   const views = readAmount(results.views);
   const units = readAmount(results.units);
   const revenue = readAmount(results.revenue);

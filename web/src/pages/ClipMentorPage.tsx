@@ -1,3 +1,4 @@
+import {isIntakeReceipt, type IntakeReceipt} from '../../../shared/clipmentor-intake'
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { Check, Download, Film, Image, Send, Upload } from 'lucide-react'
 import { uploadFeedback, uploadFeedbackFor } from '../../../shared/clipmentor-upload-feedback'
@@ -8,13 +9,12 @@ import { projectResource, taskPage, workspaceEndpoint, type TaskNavigation, type
 const slots = [
   { key: 'source', title: '爆款原片', accept: 'video/mp4,video/webm,video/quicktime', icon: Film, formats: ['.mp4', '.webm', '.mov'] },
   { key: 'product', title: '商品图', accept: 'image/png,image/jpeg,image/webp', icon: Image, formats: ['.png', '.jpg', '.jpeg', '.webp'] },
-  { key: 'sales', title: '销量截图', accept: 'image/png,image/jpeg,image/webp', icon: Image, formats: ['.png', '.jpg', '.jpeg', '.webp'] },
+  { key: 'sales', title: '销量截图（选填）', accept: 'image/png,image/jpeg,image/webp', icon: Image, formats: ['.png', '.jpg', '.jpeg', '.webp'] },
   { key: 'cta', title: '合作海报', accept: 'image/png,image/jpeg,image/webp', icon: Image, formats: ['.png', '.jpg', '.jpeg', '.webp'] },
 ] as const
 
 type Slot = typeof slots[number]['key']
 type Material = { file: File; url: string; status: 'checking' | 'ready' | 'error'; detail: string; frame?: string }
-type IntakeReceipt = { projectId: string; assets: { id: string; name: string; sourceContentHash?: string }[] }
 type IntakeRepair = IntakeReceipt & { missingSlots: Slot[] }
 type Message = { role: '你' | '系统'; text: string }
 const stages = ['上传素材', '审核蓝图', '预览与下载'] as const
@@ -126,13 +126,13 @@ export default function ClipMentorPage({ projectId, workspaceNew = false, embedd
   const [previewNotes, setPreviewNotes] = useState<Message[]>([])
   const [confirmed, setConfirmed] = useState(false)
   const requestedSlots = repair ? slots.filter(({ key }) => repair.missingSlots.includes(key)) : slots
-  const size = [...requestedSlots].reduce((sum, { key }) => sum + (materials[key]?.file.size ?? 0), 0)
+  const uploadSlots = requestedSlots.filter(({key})=>repair||key!=='sales'||materials.sales)
+  const size = uploadSlots.reduce((sum, { key }) => sum + (materials[key]?.file.size ?? 0), 0)
   // Leave headroom for the multipart headers within the server's request limit.
   const sizeExceeded = size > 64 * 1024 * 1024 - 4096
-  const ready = !sizeExceeded && requestedSlots.every(({ key }) => materials[key]?.status === 'ready')
+  const ready = !sizeExceeded && uploadSlots.every(({ key }) => materials[key]?.status === 'ready')
   const slotsFull = running !== undefined && limit !== undefined && running >= limit
   const slotsLoading = workspaceNew && (running === undefined || limit === undefined)
-  const readyCount=slots.filter(({key})=>materials[key]?.status==='ready').length
   const IntakeTitle=embedded&&!workspaceNew?'h2':'h1'
 
   const requestApi = useCallback(async (url: string, init?: RequestInit) => {
@@ -159,13 +159,12 @@ export default function ClipMentorPage({ projectId, workspaceNew = false, embedd
           } else {
             const { receipt: saved, repair: candidate } = await response.json() as { receipt: IntakeReceipt | null; repair?: IntakeRepair }
             if (controller.signal.aborted) return
-            if (saved && (!projectId || saved.projectId===projectId) && Array.isArray(saved.assets) && saved.assets.length===slots.length) {
+            if (isIntakeReceipt(saved) && (!projectId || saved.projectId===projectId)) {
               setReceipt(saved)
               return
             }
-            if (candidate && (!projectId || candidate.projectId===projectId) && Array.isArray(candidate.assets)
-              && candidate.assets.length===slots.length && Array.isArray(candidate.missingSlots) && candidate.missingSlots.length
-              && candidate.missingSlots.every(key => slots.some(slot => slot.key === key))) setRepair(candidate)
+            if (isIntakeReceipt(candidate) && (!projectId || candidate.projectId===projectId) && Array.isArray(candidate.missingSlots) && candidate.missingSlots.length
+              && candidate.missingSlots.every((key:unknown) => candidate.assets.some(asset => asset.slot === key))) setRepair(candidate)
           }
         } catch {
           if (!controller.signal.aborted) setUploadError('无法读取上传记录，请稍后刷新。')
@@ -201,7 +200,7 @@ export default function ClipMentorPage({ projectId, workspaceNew = false, embedd
     }
     setMaterial('checking', '检查中…')
     const inspection = repair
-      ? inspectRepair(file, repair.assets[slots.findIndex(entry => entry.key === slot)]?.sourceContentHash)
+      ? inspectRepair(file, repair.assets.find(asset=>asset.slot===slot)?.sourceContentHash)
       : inspect(file, url, slot)
     void inspection.then(
       ({ detail, frame }) => setMaterial('ready', detail, frame),
@@ -225,8 +224,8 @@ export default function ClipMentorPage({ projectId, workspaceNew = false, embedd
     }
     if (!ready || uploadActive.current || receipt || slotsLoading || (workspaceNew && slotsFull)) return
     const body = new FormData()
-    const files = requestedSlots.map(({ key }) => materials[key]!.file)
-    requestedSlots.forEach(({ key },index) => body.append(key,files[index]))
+    const files = uploadSlots.map(({ key }) => materials[key]!.file)
+    uploadSlots.forEach(({ key },index) => body.append(key,files[index]))
     const finish = (saved: IntakeReceipt) => {
       if (repair && !repair.assets.every((asset, index) => asset.id === saved.assets[index]?.id
         && !!asset.sourceContentHash && asset.sourceContentHash === saved.assets[index]?.sourceContentHash)) {
@@ -263,13 +262,15 @@ export default function ClipMentorPage({ projectId, workspaceNew = false, embedd
             window.location.assign(taskPage(target))
             return
           }
-          if(!preflight||preflight.openingMetrics||preflight.confirmedBlueprint||preflight.unavailable){
+          if(!preflight||preflight.openingMetrics||preflight.unavailable
+            ||(preflight.confirmedBlueprint&&preflight.confirmedBlueprint.status!=='none')){
             window.location.assign(taskPage(target,'materials'))
             return
           }
           // Still open the saved task if another task took the slot during upload.
           const started = await requestApi(production, {method:'POST',signal:AbortSignal.timeout(25_000),
-            headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'start'})}).catch(() => undefined)
+            headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'start',
+              ...(preflight.confirmedBlueprint?.status==='none'?{expectedCreatorReference:null}:{})})}).catch(() => undefined)
           const result = await started?.json().catch(() => undefined)
           const url = taskPage(target)
           if (started?.ok && result?.accepted === true) window.location.assign(url)
@@ -278,7 +279,7 @@ export default function ClipMentorPage({ projectId, workspaceNew = false, embedd
       }
       const response = await requestApi(targetIntake, { method: 'POST', body, signal:AbortSignal.timeout(300_000) }).catch(() => undefined)
       const result = await response?.json().catch(() => undefined)
-      if (response?.ok && result?.projectId && result.assets?.length === slots.length
+      if (response?.ok && isIntakeReceipt(result)
         && (!repair || result.projectId === repair.projectId)) {
         await complete(result)
         return
@@ -292,14 +293,14 @@ export default function ClipMentorPage({ projectId, workspaceNew = false, embedd
       const saved: IntakeReceipt | undefined = readback?.ok
         ? (await readback.json().catch(() => undefined))?.receipt
         : undefined
-      if (!saved?.projectId || saved.assets?.length !== slots.length || repair && repair.projectId !== saved.projectId) {
+      if (!isIntakeReceipt(saved) || repair && repair.projectId !== saved.projectId) {
         throw new UploadNotice('暂未确认素材已保存，请稍后刷新查看。')
       }
       for (const [index,file] of files.entries()) {
-        const position = slots.findIndex(slot => slot.key === requestedSlots[index].key)
-        const asset = saved.assets[position]
+        const slot = uploadSlots[index].key
+        const asset = saved.assets.find(asset=>asset.slot===slot)
         const hash = await fileHash(file)
-        if (asset?.sourceContentHash !== hash || (repair ? asset.id !== repair.assets[position].id : asset.name !== file.name)) {
+        if (asset?.sourceContentHash !== hash || (repair ? asset.id !== repair.assets.find(asset=>asset.slot===slot)?.id : asset.name !== file.name)) {
           throw new UploadNotice('已保存的素材与本次上传不一致，请刷新查看。')
         }
       }
@@ -331,20 +332,20 @@ export default function ClipMentorPage({ projectId, workspaceNew = false, embedd
       </ol></nav>}
       {savedMaterialsView&&!repair&&<section className="cm-panel" aria-label="制作素材">
         <h2>制作素材</h2>
-        {savedAssets.length?<ul className="cm-saved-assets">{savedAssets.map((asset,index)=><li key={asset.id}>
-          <Check size={17} aria-hidden="true"/><strong>{slots[index].title}</strong><span>{asset.name}</span>
+        {savedAssets.length?<ul className="cm-saved-assets">{savedAssets.map(asset=><li key={asset.id}>
+          <Check size={17} aria-hidden="true"/><strong>{slots.find(slot=>slot.key===asset.slot)?.title}</strong><span>{asset.name}</span>
         </li>)}</ul>:<p role="status">{checkingReceipt?'正在确认上传情况…':uploadError||'暂时确认不了上传情况，请稍后刷新。'}</p>}
         {navigateTask&&<button className="cm-button secondary" onClick={()=>navigateTask('materials')}>查看制作进度</button>}
       </section>}
       {!materialTab&&repair&&<p className="cm-caption" role="status">有素材需要补传。请打开「素材」标签，选择当初上传的文件。</p>}
-      {!materialTab&&!showProduction&&!checkingReceipt&&<p className="cm-panel" role="status">请先上传四份素材，开始制作。</p>}
-      {showProduction && <div hidden={savedMaterialsView}><ProductionPanel assets={(receipt ?? repair)?.assets.map((asset, index) => ({ ...asset, title: slots[index].title })) ?? []} requestApi={requestApi}
+      {!materialTab&&!showProduction&&!checkingReceipt&&<p className="cm-panel" role="status">请先上传所需素材，开始制作。</p>}
+      {showProduction && <div hidden={savedMaterialsView}><ProductionPanel assets={(receipt ?? repair)?.assets.map(asset => ({ ...asset, title: slots.find(slot=>slot.key===asset.slot)!.title })) ?? []} requestApi={requestApi}
         projectId={projectId} reviewProjectId={projectId??receipt?.projectId??repair?.projectId} intakeReady={!!receipt}
         slotsFull={slotsFull} mediaRefresh={mediaRefresh} requestedAudience={requestedAudience} onAudienceChange={onAudienceChange} onPreviewTask={onPreviewTask} workspaceView={workspaceView} showPreview={!savedMaterialsView} navigateTask={navigateTask} /></div>}
       {checkingReceipt ? <p className="cm-caption" role="status">正在确认上传情况…</p> : materialTab && step === 0 && (!showProduction || repair) && <>
         {repair
           ? <div className="cm-heading"><h2>补传缺少的素材</h2><p>请选当初上传的原文件，补传后继续制作。</p></div>
-          : <div className="cm-heading"><IntakeTitle>{workspaceNew?'新建任务':'上传制作素材'}</IntakeTitle><p>{workspaceNew?'选好四份素材。开始制作后，可以回任务列表看进度。':'上传原片、商品图、销量截图和合作海报。'}</p></div>}
+          : <div className="cm-heading"><IntakeTitle>{workspaceNew?'新建任务':'上传制作素材'}</IntakeTitle><p>{workspaceNew?'上传原片、商品图和合作海报，销量截图可选。开始制作后，可以回任务列表看进度。':'上传原片、商品图和合作海报，销量截图可选。'}</p></div>}
         <section className="cm-panel">
           {workspaceNew&&<label className="cm-task-name">{registeredName===undefined?'任务名称（选填）':'已登记的任务名称'}
             <input maxLength={80} value={registeredName??taskName} onChange={event=>setTaskName(event.target.value)} disabled={uploading||registeredName!==undefined}/>
@@ -361,7 +362,7 @@ export default function ClipMentorPage({ projectId, workspaceNew = false, embedd
                 <strong>{title}</strong>
                 {material && <span className="cm-filename">{material.file.name}</span>}
                 <span className="cm-material-state" role="status" data-error={material?.status === 'error'}>
-                  {material?.detail ?? (repair ? repair.assets[slots.findIndex(slot => slot.key === key)].name
+                  {material?.detail ?? (repair ? repair.assets.find(asset=>asset.slot===key)?.name
                     : (key === 'source' ? 'MP4、MOV、WebM · 需有音轨' : 'PNG、JPG、WebP')+(workspaceNew?' · 拖入或选择':''))}
                 </span>
               </label>
@@ -369,17 +370,17 @@ export default function ClipMentorPage({ projectId, workspaceNew = false, embedd
           </div>
           <div className={embedded?'cm-footer cm-action-bar':'cm-footer'}>
             {workspaceNew&&<div className="cm-upload-count" role="status">
-              <p>{readyCount===4&&!sizeExceeded?'四份素材已就绪':`已选 ${readyCount} / 4 份`} · 合计上限 64 MB</p>
-              {slotsLoading?<p>正在读取运行名额。</p>:slotsFull&&<p>{readyCount===4?'名额空出后可以开始制作。':'名额已满，可以先选好素材。'}</p>}
+              <p>{ready?'所需素材已就绪':`已选 ${requestedSlots.filter(({key})=>materials[key]?.status==='ready').length} 份`} · 合计上限 64 MB</p>
+              {slotsLoading?<p>正在读取运行名额。</p>:slotsFull&&<p>{ready?'名额空出后可以开始制作。':'名额已满，可以先选好素材。'}</p>}
             </div>}
             <button className="cm-button" disabled={!ready || uploading || slotsLoading || workspaceNew && slotsFull} onClick={() => void uploadMaterials()}><Upload size={17} /> {uploading ? '正在上传…' : workspaceNew && slotsFull ? '等待空位' : demo || workspaceNew ? '开始制作' : repair ? '补传素材' : '上传素材'}</button>
           </div>
         </section>
         {(sizeExceeded || uploadError) && <p className="cm-caption cm-upload-error" role="alert">
-          {sizeExceeded ? '四份素材合计快到 64 MB 上限，请压缩后再传。' : uploadError}
+          {sizeExceeded ? '素材合计快到 64 MB 上限，请压缩后再传。' : uploadError}
         </p>}
         {!repair && !workspaceNew && <p className="cm-caption" role="status">{demo ? '本地检查文件能否打开，素材留在当前浏览器。演示流程尚未连接制作服务。'
-          : '合计上限 64 MB。原片须有音轨，上传后会核对工程中的四份素材。'}</p>}
+          : '合计上限 64 MB。原片须有音轨，上传后会核对工程中已上传的素材。'}</p>}
       </>}
       {showProduction && !receipt && !repair && uploadError && <p className="cm-caption cm-upload-error" role="alert">{uploadError}</p>}
       {step === 1 && <>

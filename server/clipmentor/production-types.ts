@@ -46,7 +46,7 @@ export interface ProductionInput {
  blueprintGeneration?:ProductionGeneration;
  /** Internal, first-pass comparison only. The workbench does not set it. */
  authorPicturePairing?:'text'|'images';
- panelDelivery?:{productAssetId:string;productAssetHash:string;salesAssetId:string;ctaAssetId:string;ctaAssetHash:string;
+ panelDelivery?:{productAssetId:string;productAssetHash:string;salesAssetId?:string;ctaAssetId:string;ctaAssetHash:string;
   endingNarrationRequests?:EndingRequests;bookends?:'layered-v1';partnerEnding?:'product_storyboard_pdf';editorialPolicy?:'exemplar-v1';selectionPolicy?:'v1';firstGlanceWriting?:true;blueprintQuality?:'v1';creatorQuality?:'v1';creatorReference?:CreatorConfirmedReference;salesAssetHash?:string;salesEvidenceId?:string;salesEvidenceSha256?:string;audience?:ProductionAudience};
  authorBackend?:'codex';
  reviewerBackend?:'codex';

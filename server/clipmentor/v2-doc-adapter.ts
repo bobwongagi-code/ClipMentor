@@ -118,16 +118,20 @@ async function buildV2Delivery(doc: ProjectDoc, task: ProductionTask, source: Me
   if (!voice) throw Error('blueprint_delivery_voice_required');
   const product = await imageBinding(doc, scope.productAssetId, scope.productAssetHash);
   const metrics = dossier.metrics;
+  const headline = metrics ? openingPerformanceHeadlines(metrics) : [];
   let sales: PictureAsset | undefined;
   if (metrics) {
-    if (!scope.salesAssetHash) throw Error('blueprint_opening_metrics_unbound');
+    if (!scope.salesAssetId || !scope.salesAssetHash) throw Error('blueprint_opening_metrics_unbound');
     sales = await imageBinding(doc, scope.salesAssetId, scope.salesAssetHash);
   }
   const performance = sales ? panelSalesEvidence(source.id, sales.asset_id, metrics!) : null;
   const mediaEvidence = (evidence_id: string, text: string, sourceId: string): AnalysisEvidence => ({
     evidence_id, text, kind: 'operator_supplied', source_ids: [sourceId], supporting_evidence_ids: [], status: 'uploaded_asset_binding',
   });
-  const evidence = [performance ?? mediaEvidence('V2-opening-product', '片头商品图', product.asset_id)];
+  const showSales = headline.length > 0;
+  const openingEvidence = showSales ? performance!
+    : mediaEvidence('V2-opening-product', '片头商品图', product.asset_id);
+  const evidence = [openingEvidence, ...(!showSales && performance ? [performance] : [])];
   const line = (id: string, content: V2Bilingual): DeliverySection['line'] => ({
     line_id: id + '-voice', narration_ms: content.ms, caption_lines: teachingCaptionLines(content.ms), meaning_zh: content.zh, labels: [],
   });
@@ -136,12 +140,12 @@ async function buildV2Delivery(doc: ProjectDoc, task: ProductionTask, source: Me
   const start = Math.min(draft.groups[0].replay_window[0], Math.max(0, clock - 12));
   const sections: DeliverySection[] = [
     {section_id: 'performance_opening', kind: 'performance_opening', line: line('opening', resultLine),
-      evidence_ids: [evidence[0].evidence_id], voice: {...voice, speed: 1},
-      picture: {...sales ?? product, description: sales ? '原片压暗铺底与已核对的成绩图' : '原片压暗铺底与商品图',
+      evidence_ids: [openingEvidence.evidence_id], voice: {...voice, speed: 1},
+      picture: {...(showSales ? sales! : product), description: showSales ? '原片压暗铺底与已核对的成绩图' : '原片压暗铺底与商品图',
         layout: {kind: 'original_underlay',
         source: {asset_id: source.id, src: source.src, sha256: dossier.transcription.source_hash},
-        range: [start, Math.min(clock, start + 12)], shade: 0.55, show_sales: !!sales,
-        headline: sales ? openingPerformanceHeadlines(metrics!) : [], transition: ['Kenapa video ini menonjol?']}}},
+        range: [start, Math.min(clock, start + 12)], shade: 0.55, show_sales: showSales,
+        ...(!showSales ? {show_product: true as const} : {}), headline, transition: ['Kenapa video ini menonjol?']}}},
   ];
   if (scope.audience !== 'new_contact') {
     const composition = panelPartnerPicture(doc, scope);

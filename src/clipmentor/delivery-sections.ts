@@ -18,6 +18,7 @@ function openingNumberForms(value:string){
  return word?[value,value.slice(0,-1)+' '+word]:[value];
 }
 function openingMetricsMatch(line:string,results:NonNullable<OpeningComparisonCriterion['results']>){
+ if(!results.views||!results.units||!results.revenue)return false;
  const spoken=openingSpokenMetrics(results);
  const views=openingNumberForms(results.views).flatMap(value=>[`${value} tontonan`,`tontonan ${value}`,`ditonton ${value} kali`]);
  const units=openingNumberForms(results.units).flatMap(value=>[`${value} unit terjual`,`${value} unit dijual`,`terjual ${value} unit`,`jualan ${value} unit`]);
@@ -239,7 +240,7 @@ export function deliveryTimeline(doc:ProjectDoc,sections=deliverySectionsFromDoc
      &&[i.transform?.scale,i.transform?.scaleX,i.transform?.scaleY].every(n=>n===undefined||n===1)
      &&!Object.values(i.keyframes??{}).some(v=>v?.length));
     if(!source||!matte)issues.push('delivery_opening_original_underlay_or_matte_missing');
-    if(layout.show_sales){
+    if(layout.show_sales||layout.show_product){
      const ranges=pictures.filter(i=>matte&&tracks.indexOf(i.track)<tracks.indexOf(matte.track)&&matchesCrop(i,null)
       &&typeof i.width==='number'&&typeof i.height==='number'&&visibleBounds(i,renderedVisualFrameRect(timeline,{width:i.width,height:i.height},'contain')))
       .map(i=>[i.startFrame,endOf(i)] as [number,number]);
@@ -247,7 +248,7 @@ export function deliveryTimeline(doc:ProjectDoc,sections=deliverySectionsFromDoc
      if(!expected.length||expected[0][0]!==start||expected.at(-1)![1]>=end
       ||!deliveryRangesCovered(expected,ranges)||!deliveryRangesCovered(ranges,expected)||ranges.length!==pictures.length
       ||matte&&!deliveryRangesCovered(expected,[[start,endOf(matte)]]))
-      issues.push('delivery_opening_sales_layer_or_exit_missing');
+      issues.push(layout.show_sales?'delivery_opening_sales_layer_or_exit_missing':'delivery_opening_product_layer_or_exit_missing');
     }else if(pictures.length)issues.push('delivery_opening_unplanned_product_picture');
     continue;
    }

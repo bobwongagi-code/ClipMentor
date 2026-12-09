@@ -1,3 +1,4 @@
+import {intakeSlots} from '../../../shared/clipmentor-intake'
 import { execFileSync } from 'node:child_process'
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -19,7 +20,7 @@ const boardTasks=[
     {audience:'new_contact',status:'preview',stage:'self_check',awaitingConfirmation:true},
   ]},
 ]
-const assets=['source.webm','product.png','sales.png','cta.png'].map((name,id)=>({name,id:String(id)}))
+const assets=['source.webm','product.png','sales.png','cta.png'].map((name,id)=>({name,id:String(id),slot:intakeSlots[id],sourceContentHash:String(id).repeat(64)}))
 const baseTask={sequence:1,active:false,feedbackUsed:false}
 const versionRead=(audience:string)=>(url:URL)=>url.pathname===`${endpoints}/production`
   &&!url.searchParams.has('view')&&url.searchParams.get('audience')===audience
@@ -237,10 +238,10 @@ test('homepage and upload disclose a lost slot and retain the four saved assets'
   await expect(page.getByText('名额已满，可以先选好素材。')).toBeVisible()
   await page.getByLabel('任务名称（选填）').fill('上传竞争')
   await page.getByLabel('爆款原片',{exact:true}).setInputFiles(source)
-  for(const label of ['商品图','销量截图','合作海报']){
+  for(const label of ['商品图','销量截图（选填）','合作海报']){
     await page.getByLabel(label,{exact:true}).setInputFiles({...image,name:`${label}.png`})
   }
-  await expect(page.getByText(/四份素材已就绪/)).toBeVisible()
+  await expect(page.getByText(/所需素材已就绪/)).toBeVisible()
   await expect(page.locator('.cm-upload[data-state="ready"]')).toHaveCount(4)
   await expect(page.getByRole('button',{name:'等待空位'})).toBeDisabled()
   expect(calls.filter(call=>call.route.startsWith('POST'))).toHaveLength(0)
@@ -249,7 +250,7 @@ test('homepage and upload disclose a lost slot and retain the four saved assets'
   await expect(start).toBeEnabled({timeout:8000})
   await start.click()
   await expect(page.getByText('素材已保存。有空位后，点「开始制作」。')).toBeVisible()
-  await expect(page.getByText('四份素材都已保存。')).toBeVisible()
+  await expect(page.getByText('所选素材都已保存。')).toBeVisible()
   expect(calls.filter(call=>call.route.startsWith('POST')).map(call=>call.route)).toEqual([
     'POST /tasks panel','POST /intake panel','POST /production panel',
   ])
@@ -667,7 +668,7 @@ test.describe('任务详情 · 三轮',()=>{
     await page.route(production,route=>ready?route.continue():route.fulfill({status:503,json:{}}))
     await page.goto(`${origin}/?task=${a}`)
     await expect(page.getByText(/进度暂时没更新/).first()).toBeVisible()
-    await expect(page.getByText('请先上传四份素材，开始制作。')).toHaveCount(0)
+    await expect(page.getByText('请先上传所需素材，开始制作。')).toHaveCount(0)
     ready=true
     await page.clock.fastForward(9000)
     await expect(page.frameLocator('iframe').getByText('蓝图示例')).toBeVisible()
@@ -775,7 +776,7 @@ for(const [scenario,width,height] of [['常规',1280,900],['复核暂停',390,84
     const name='流程验收 '+scenario
     await page.getByLabel('任务名称（选填）').fill(name)
     await page.getByLabel('爆款原片',{exact:true}).setInputFiles(source)
-    for(const label of ['商品图','销量截图','合作海报'])await page.getByLabel(label,{exact:true}).setInputFiles({...image,name:label+'.png'})
+    for(const label of ['商品图','销量截图（选填）','合作海报'])await page.getByLabel(label,{exact:true}).setInputFiles({...image,name:label+'.png'})
     await page.getByRole('button',{name:'开始制作',exact:true}).click()
     await expect(page.getByRole('heading',{level:1,name})).toBeVisible()
     const id=new URL(page.url()).searchParams.get('task')!
@@ -919,7 +920,7 @@ for(const state of ['确认','待核'] as const){
     const name='流程验收 成绩图'+state
     await page.getByLabel('任务名称（选填）').fill(name)
     await page.getByLabel('爆款原片',{exact:true}).setInputFiles(source)
-    for(const label of ['商品图','销量截图','合作海报'])
+    for(const label of ['商品图','销量截图（选填）','合作海报'])
       await page.getByLabel(label,{exact:true}).setInputFiles({...image,name:label+'.png'})
     await page.getByRole('button',{name:'开始制作',exact:true}).click()
     await expect(page.getByRole('heading',{level:1,name})).toBeVisible()

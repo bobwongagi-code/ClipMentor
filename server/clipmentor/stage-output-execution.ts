@@ -60,7 +60,7 @@ async function authorEdit(task: ProductionTask, stage: StageContext, editor: Edi
       + '配音以 execution.audio 中对应 line_id 的音频资产、实测时长和已审文字为准。仅在 speech_anchors 为 ready 时采用词级锚点，'
       + '禁止编造词级时间戳。'
       + '仅可对原片素材查询转写，禁止对生成配音调用 read_transcript 或 find_transcript。'
-      + '用 edit_item 的 adds 在空时间线创建实例，用已有实例差异适配精修。各段版面竖屏清楚。片头沿用已审原片和成绩图，片尾完整保留已审图片。'
+      + '用 edit_item 的 adds 在空时间线创建实例，用已有实例差异适配精修。各段版面竖屏清楚。片头压暗已审原片，按 show_sales 或 show_product 叠放绑定的成绩图或商品图，按已审画面时序退出前景；无成绩不放成绩卡或成绩标题。片尾完整保留已审图片。'
       + (mobile ? mobileTeaching : '')
       + '若图像时长不足，使用已登记同组证据，不慢放、循环或扩展到未审源窗。按实际组合帧自查，不改稿或自行导出。'
       + (reflow ? '保留所有实例和源窗，只将画布与排版恢复至 9:16。' : ''),

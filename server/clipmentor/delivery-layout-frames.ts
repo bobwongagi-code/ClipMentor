@@ -11,13 +11,12 @@ type Picture=DeliverySection['picture'];
 type Binding=Pick<Picture,'src'|'sha256'>;
 const width=576,height=1024;
 const escapeXml=(s:string)=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]!));
-async function withTitles(bytes:Buffer,lines:string[],highlightFirst:boolean){
- const metrics=highlightFirst&&lines.length===3&&/ tontonan$/u.test(lines[0])
-  &&/ unit terjual$/u.test(lines[1])&&/^Revenue /u.test(lines[2]);
+async function withTitles(bytes:Buffer,lines:string[],metrics:boolean){
+ if(!lines.length)return bytes;
  const fontSize=(line:string)=>Math.min(44,Math.floor(720/Array.from(line).length));
  const metricSize=metrics?Math.min(...lines.map(fontSize)):0;
  const svg=Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">${lines.map((line,index)=>
-  `<text x="288" y="${128+index*58}" text-anchor="middle" font-family="sans-serif" font-weight="bold" font-size="${metrics?metricSize:fontSize(line)}" fill="${(metrics||(highlightFirst?index===0:index===lines.length-1))?'#FFD83D':'white'}">${escapeXml(line)}</text>`).join('')}</svg>`);
+  `<text x="288" y="${128+index*58}" text-anchor="middle" font-family="sans-serif" font-weight="bold" font-size="${metrics?metricSize:fontSize(line)}" fill="${(metrics||index===lines.length-1)?'#FFD83D':'white'}">${escapeXml(line)}</text>`).join('')}</svg>`);
  return sharp(bytes).composite([{input:svg}]).jpeg({quality:90}).toBuffer();
 }
 
@@ -27,7 +26,7 @@ export function deliveryLayoutStages(picture:Picture){
  if(layout.kind==='recruitment_card')return ['完整招商卡'];
  if(layout.kind==='product_storyboard')return ['商品与Storyboard并排'];
  return layout.kind==='product_commission'?['商品与佣金同屏']
-  :layout.show_sales?['成绩截图','同款提问与过渡','接入原片']:['开场过渡','接入原片'];
+  :layout.show_sales?['成绩截图','同款提问与过渡','接入原片']:layout.show_product?['商品与压暗原片','开场过渡','接入原片']:['开场过渡','接入原片'];
 }
 
 /** Shared visual projection. One bounded, read-only composition per phase. */
@@ -60,8 +59,8 @@ export async function renderDeliveryLayoutFrames(picture:Picture,io:{
    const source=await resolve(layout.source),[start,end]=layout.range;
    const dark=`[0:v]${fit},drawbox=x=0:y=0:w=iw:h=ih:color=black@${layout.shade}:t=fill`;
    frames=[];
-   if(layout.show_sales)frames.push(await withTitles(await frame(0,['-ss',String(start),'-i',source,'-i',pictureFile],
-    `${dark}[bg];[1:v]scale=528:230:force_original_aspect_ratio=decrease[stats];[bg][stats]overlay=(W-w)/2:(H-h)/2`),layout.headline,true));
+   if(layout.show_sales||layout.show_product)frames.push(await withTitles(await frame(0,['-ss',String(start),'-i',source,'-i',pictureFile],
+    `${dark}[bg];[1:v]scale=528:${layout.show_sales?230:520}:force_original_aspect_ratio=decrease[stats];[bg][stats]overlay=(W-w)/2:(H-h)/2`),layout.headline,true));
    frames.push(await withTitles(await frame(1,['-ss',String((start+end)/2),'-i',source],dark),layout.transition,false));
    frames.push(await frame(2,['-i',source],`[0:v]${fit}`));
   }else if(layout.kind==='product_commission'){

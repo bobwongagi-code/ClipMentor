@@ -1,3 +1,4 @@
+import {openingMetricKeys, openingPerformanceShape, type OpeningMetric, type OpeningPerformanceResults} from '../../../shared/clipmentor-opening-metrics'
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { Check, Download, Play } from 'lucide-react'
 import { BLUEPRINT_OPINION_MAX_LENGTH, BLUEPRINT_OPINION_TOTAL_MAX_LENGTH, type BlueprintOpinion, type BlueprintOpinionConfirmation, type BlueprintOpinionDifference, type BlueprintOpinionPlacement } from '../../../shared/clipmentor-blueprint-opinions'
@@ -110,11 +111,9 @@ function BlueprintDirectionReview({batch,pending,preview,onSelect}:{
 
 export const audienceTitleFor=(audience:Audience)=>audience==='new_contact'?'新建联达人版':'已合作达人版'
 const playbackTime=(seconds:number)=>`${Math.floor(seconds/60)}:${String(Math.floor(seconds%60)).padStart(2,'0')}`
-const openingMetricLabels={views:'播放量',units:'销量',revenue:'成交额'} as const
-const openingMetricFields=['views','units','revenue'] as const
-type OpeningMetric=typeof openingMetricFields[number]
+const openingMetricLabels={views:'播放量',orders:'订单量',units:'商品销量',revenue:'成交额'} as const
 type OpeningMetrics=
-  |{status:'ready';identity:string;results:Record<OpeningMetric,string>;images:Record<OpeningMetric,string>}
+  |{status:'ready';identity:string;results:OpeningPerformanceResults;images:Partial<Record<OpeningMetric,string>>}
   |{status:'unreadable'|'unavailable'}
 type State = { task: Task | null; unavailable?: string; openingMetrics?:OpeningMetrics; confirmedBlueprint?:IntakeBlueprintConfirmation;
   outputs?: {audience:Audience}[]; outputOwner?:{taskId:string;sequence:number} }
@@ -136,7 +135,7 @@ const validOpinionDraft=(draft:OpinionDraft)=>Array.isArray(draft.entries)&&draf
 const noGroups:NonNullable<Task['reviewGroups']>=[]
 const sameDraft=(first:unknown,second:unknown)=>JSON.stringify(first)===JSON.stringify(second)
 const serviceUnavailable = '制作暂时不可用，已保存的内容不受影响。'
-const materialsUnavailable = '请确认四份素材都齐全，并且能打开。'
+const materialsUnavailable = '请确认原片、商品图和招募海报都能打开。'
 const boardRequestTimeout = 30_000
 const publicBlueprintNotices=new Set<string>([...Object.values(blueprintNotices),reviewMessages.commission])
 const reviewCopy:Record<string,string>={
@@ -225,8 +224,9 @@ export async function readPanelState(response: Response): Promise<State | undefi
       :confirmation.status!=='none'&&confirmation.status!=='unavailable')))return
   if(metrics!==undefined&&(!metrics||data.task!==null||
     (metrics.status==='ready'?(typeof metrics.identity!=='string'||!metrics.identity
-      ||openingMetricFields.some(field=>typeof metrics.results?.[field]!=='string'
-        ||typeof metrics.images?.[field]!=='string'||!metrics.images[field].startsWith('data:image/png;base64,')))
+      ||!openingPerformanceShape(metrics.results)
+      ||openingMetricKeys.some(field=>metrics.results[field]!==undefined
+        && (typeof metrics.images?.[field]!=='string'||!metrics.images[field].startsWith('data:image/png;base64,'))))
      :metrics.status!=='unreadable'&&metrics.status!=='unavailable')))return
   if (data.outputs !== undefined && (!data.outputOwner || data.task !== null || !Array.isArray(data.outputs) ||
     data.outputs.length === 0 || data.outputs.some(output => output?.audience !== 'new_contact' && output?.audience !== 'existing_partner') ||
@@ -675,7 +675,7 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
         method: 'POST', headers: { 'Content-Type': 'application/json' }, signal:AbortSignal.any([signal,AbortSignal.timeout(30_000)]),
         body: JSON.stringify({action:name,revision,boardIdentity:identity,boardPresentation:currentBoard?.presentation,renderId:task?.renderId,
           ...(name==='edit_blueprint_group'?{taskId:task?.taskId,sequence:task?.sequence,...groupEdit}:{}),
-          ...(name==='start'&&metricsIdentity?{confirmOpeningMetrics:metricsIdentity}:{}),
+          ...(name==='start'&&metrics?(metricsIdentity?{confirmOpeningMetrics:metricsIdentity}:{omitOpeningMetrics:true}):{}),
           ...(name==='start'?{expectedCreatorReference}:{}),
           ...(['continue_blueprint_review','continue_analysis','pause_blueprint','resume_blueprint','choose_blueprint'].includes(name)?{taskId:task?.taskId,sequence:task?.sequence}:{}),
           ...(name==='choose_blueprint'?{requestId:task?.blueprintChoice?.id,choice}:{}),
@@ -939,7 +939,7 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
   const selectionReview=showBoard&&!boardRevision?task?.selectionReview:undefined
   return <>
     {!task ? outputAudience?<p role="status" className="cm-panel">这个版本的制作状态暂时无法获取。</p>:intakeReady&&<>
-      <div className="cm-heading"><Title>素材已上传</Title><p>四份素材都已保存。</p></div>
+      <div className="cm-heading"><Title>素材已上传</Title><p>所选素材都已保存。</p></div>
       <section className="cm-panel">
         <ul className="cm-saved-assets">{assets.map(asset => <li key={asset.id}>
           <Check size={17} aria-hidden="true" /> <strong>{asset.title}</strong><span>{asset.name}</span>
@@ -947,7 +947,7 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
         {confirmedBlueprint?.status==='confirmed'&&<ConfirmationUse confirmation={confirmedBlueprint}/>}
         {confirmedBlueprint?.status==='none'&&<p role="status">这支原片暂无已确认蓝图。</p>}
         {metrics?.status==='ready'&&<div className="cm-opening-metrics" role="group" aria-label="核对成绩图">
-          {openingMetricFields.map(field=><figure key={field}>
+          {openingMetricKeys.filter(field=>metrics.results[field]!==undefined).map(field=><figure key={field}>
             <figcaption>{openingMetricLabels[field]} <strong>{metrics.results[field]}</strong></figcaption>
             <img src={metrics.images[field]} alt={openingMetricLabels[field]+'原图局部'}/>
           </figure>)}
@@ -955,12 +955,12 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
         {(error||reviewIssue)&&<p className="cm-upload-error" role="alert">{error||displayReviewCopy(reviewIssue?.message??'')}</p>}
         <div className="cm-footer cm-action-bar">
           <p>{confirmedBlueprint?.status==='unavailable'?reviewMessages.confirmedBlueprintUnavailable
-            :state?.unavailable ? serviceUnavailable : metrics?.status==='unreadable'?'没有读清三项总数，请核对成绩图。'
+            :state?.unavailable ? serviceUnavailable : metrics?.status==='unreadable'?'没有读清成绩数字，可以不使用成绩开始制作。'
             :metrics?.status==='unavailable'?'当前无法识别成绩图，素材已保存。'
-            :metrics?.status==='ready'?'请确认成绩图属于这支原片，并核对三项总数。'
+            :metrics?.status==='ready'?'请核对数字，并确认各项都只统计这支原片的同一范围。'
             :state?'蓝图生成后请你审核，确认了才开始剪辑。':'正在获取进度…'}</p>
-          <button className="cm-button" disabled={!state||!!state.unavailable||confirmedBlueprint?.status==='unavailable'||pending||slotsFull||(!!metrics&&!metricsIdentity)} onClick={() => void action('start')}>
-            <Play size={17} /> {slotsFull?'等待空位':metricsIdentity?'确认成绩并开始':'开始制作'}
+          <button className="cm-button" disabled={!state||!!state.unavailable||confirmedBlueprint?.status==='unavailable'||pending||slotsFull} onClick={() => void action('start')}>
+            <Play size={17} /> {slotsFull?'等待空位':metricsIdentity?'确认成绩并开始':metrics?'不使用成绩，开始制作':'开始制作'}
           </button>
         </div>
       </section>

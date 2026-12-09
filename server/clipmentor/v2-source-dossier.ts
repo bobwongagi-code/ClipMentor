@@ -1,3 +1,4 @@
+import type { OpeningPerformanceResults as V2Metrics } from '../../shared/clipmentor-opening-metrics';
 import {randomUUID} from 'node:crypto';
 import {mkdtemp, readFile, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -13,7 +14,7 @@ import {extractStoryboardSamples,storyboardSampleFile,storyboardSampleHash,type 
 import {planV2Storyboard, type V2StoryboardPlan} from './v2-storyboard-plan';
 
 export type V2SourceFrame = {id: string; seconds: number; frame: number; sample?:StoryboardFrameSample};
-export type V2Metrics = {views: string; units: string; revenue: string};
+export type { OpeningPerformanceResults as V2Metrics } from '../../shared/clipmentor-opening-metrics';
 export interface V2DossierFacts {
   transcription: SourceTranscription;
   sentences: V2Sentence[];

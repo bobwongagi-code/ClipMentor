@@ -1,3 +1,4 @@
+import { selectOpeningPerformance, type OpeningPerformanceResults } from '../../shared/clipmentor-opening-metrics';
 import {labelTranslationsShape} from './author-translations';
 import type { ProjectDoc, MediaAsset, TimelineItem } from '../editor/types';
 type Row=Record<string,unknown>;
@@ -10,7 +11,7 @@ type FrameRange = [number, number];
 type PictureCrop = {left:number;top:number;right:number;bottom:number};
 type PictureAsset = {asset_id:string;src:string;sha256:string};
 export type DeliveryLayout =
- | {kind:'original_underlay';source:{asset_id:string;src:string;sha256:string};range:[number,number];shade:number;show_sales:boolean;headline:string[];transition:string[]}
+ | {kind:'original_underlay';source:{asset_id:string;src:string;sha256:string};range:[number,number];shade:number;show_sales:boolean;show_product?:true;headline:string[];transition:string[]}
  | {kind:'product_commission';product_crop:PictureCrop;commission_crop:PictureCrop}
  | {kind:'recruitment_card';poster:PictureAsset}
  | {kind:'product_storyboard';product:PictureAsset;storyboard:PictureAsset;attachment:PictureAsset};
@@ -41,8 +42,8 @@ export function assertNoReferenceMedia(doc:ProjectDoc,previous?:ProjectDoc):void
   throw Error('reference_only_asset_cannot_enter_timeline');
 }
 export const openingMaxLineCharacters=42;
-export function openingPerformanceHeadlines(results:{views:string;units:string;revenue:string}){
- return [results.views.trim()+' tontonan',results.units.trim()+' unit terjual','Revenue '+results.revenue.trim()];
+export function openingPerformanceHeadlines(results: OpeningPerformanceResults) {
+ return selectOpeningPerformance(results).map(metric => metric.headline);
 }
 export function deliveryOpeningTextIssue(sections:unknown){
  if(!Array.isArray(sections))return;
@@ -66,7 +67,8 @@ function deliveryLayoutShape(v:unknown):v is DeliveryLayout {
  if(!row(v))return false;
  const titles=(lines:unknown,min:number)=>Array.isArray(lines)&&lines.length>=min&&lines.length<=4
   &&lines.every(line=>text(line)&&Array.from(line).length<=openingMaxLineCharacters&&!/[\p{Cc}\p{Cf}]/u.test(line));
- if(v.kind==='original_underlay')return Object.keys(v).length===7&&row(v.source)&&Object.keys(v.source).length===3
+ if(v.kind==='original_underlay')return Object.keys(v).length===(v.show_product===true?8:7)
+  &&(!Object.hasOwn(v,'show_product')||v.show_product===true&&v.show_sales===false)&&row(v.source)&&Object.keys(v.source).length===3
   &&text(v.source.asset_id)&&typeof v.source.src==='string'&&/^\/media\/uploads\/[^/?#]+$/.test(v.source.src)&&hash(v.source.sha256)
   &&Array.isArray(v.range)&&v.range.length===2&&v.range.every(n=>typeof n==='number'&&Number.isFinite(n))
   &&v.range[0]>=0&&v.range[1]>v.range[0]&&typeof v.shade==='number'&&v.shade>=0.35&&v.shade<=0.8&&typeof v.show_sales==='boolean'

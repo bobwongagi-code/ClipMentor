@@ -99,7 +99,7 @@ function WorkspaceHome({ workspace, error }: { workspace?: ClipMentorWorkspace;e
       </div>
       {full&&<p className="cm-capacity-notice" role="status">同时制作已满 {workspace.limit} 个。可以<a href={taskPage(undefined,'new')}>先选素材</a>，有空位后再开始制作。</p>}
       {!workspace?(!error&&<p role="status">正在获取任务…</p>):tasks.length===0
-        ?<div className="cm-task-empty"><h2>还没有任务</h2><p>上传四份素材，开始第一个任务。</p></div>:<>
+        ?<div className="cm-task-empty"><h2>还没有任务</h2><p>上传原片、商品图和合作海报，开始第一个任务。</p></div>:<>
         {needsReview.length>0&&<section className="cm-task-attention" aria-labelledby="cm-needs-you">
           <h2 id="cm-needs-you">待你处理 · {needsReview.length}</h2>
           <ul>{needsReview.map(({task,target})=>{

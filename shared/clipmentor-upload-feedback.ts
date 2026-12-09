@@ -1,5 +1,5 @@
 export const uploadFeedback = {
-  size: '四份素材合计不能超过 64 MiB。',
+  size: '素材合计不能超过 64 MiB。',
   missing: '请选齐所需素材，文件不能为空。',
   name: '请缩短或更换文件名后再上传。',
   format: '文件格式不符合上传要求，请更换。',

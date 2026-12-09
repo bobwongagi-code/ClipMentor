@@ -530,6 +530,26 @@ try {
   assert(smallAccepted.status==='ready','the small totals read must retain the unit suffix');
   assert.deepEqual(smallAccepted.results,smallExpected);
   assert.equal(smallLines,3);
+  const orderLabels=[labels[0],word(445,89,92,21,'Orders'),labels[3]];
+  const explicitPeriod=['Within','7','days','of','posting'].map((text,index)=>word(35+index*65,20,53,20,text));
+  let periodReads=0;
+  const orderTotals=await readOpeningMetrics(screenshot,async(_bytes,layout)=>layout==='sparse'
+    ?[...orderLabels,...totals,...explicitPeriod].join('\n')
+    :['339.32k','135','RM5.31k','Within 7 days of posting'][periodReads++]);
+  assert(orderTotals.status==='ready');
+  assert.deepEqual(orderTotals.results,{views:'339.32k',orders:'135',revenue:'RM5.31k',elapsed:{days:7,relation:'within'}});
+  const recent=['Last','7','days'].map((text,index)=>word(35+index*65,20,53,20,text));
+  const partial=await readOpeningMetrics(screenshot,async(_bytes,layout)=>layout==='sparse'
+    ?[labels[3],totals[2],...recent].join('\n'):'RM5.31k');
+  assert(partial.status==='ready');
+  assert.deepEqual(partial.results,{revenue:'RM5.31k'},'rolling date ranges do not imply time since posting');
+  for(const foreign of [['Shop','Total'],['Product','Performance'],['Commission'],['Ad','Budget']]){
+    const words=foreign.map((text,index)=>word(35+index*100,20,98,20,text));
+    assert.deepEqual(await readOpeningMetrics(screenshot,async(_bytes,layout)=>{
+      assert.equal(layout,'sparse');
+      return [...orderLabels,...totals,...words].join('\n');
+    }),{status:'unreadable'});
+  }
   const {seedKeystore}=await import('../keystore');
   seedKeystore({ROOTIFY_GATEWAY_API_KEY:'fixture-only',MINIMAX_API_KEY:'fixture-only',LLM_OPENAI_API_KEY:'fixture-only',LLM_OPENAI_MODEL:'fixture'});
   const starts:import('./production-task').ProductionTask[]=[];
@@ -605,6 +625,33 @@ try {
     assert.equal((await start(undefined,webmId,reference.revision)).status,200);
     assert.deepEqual(starts[1]?.input.panelDelivery?.creatorReference,reference);
     assert.deepEqual(starts[1]?.input.doneCriteria?.[0],criteria[0]);
+    const noSalesId='intake-no-sales';
+    const empty=structuredClone(committed.doc);
+    empty.assets=[];
+    empty.clipMentorAnalysis=undefined;
+    await setStoredEntry('project:'+noSalesId,empty);
+    const withoutSales=body();
+    withoutSales.delete('sales');
+    const missingRequired=body();
+    missingRequired.delete('cta');
+    const upload=(form:FormData)=>fetch(origin+'/?projectId='+noSalesId,{method:'POST',headers,body:form});
+    assert.equal((await upload(missingRequired)).status,409);
+    const uploaded=await upload(withoutSales);
+    assert.equal(uploaded.status,200,await uploaded.clone().text());
+    const receipt=await uploaded.json();
+    assert.deepEqual(receipt.assets.map((asset:{slot:string})=>asset.slot),['source','product','cta']);
+    const readback=await fetch(origin+'/?projectId='+noSalesId,{headers});
+    assert.deepEqual((await readback.json()).receipt,receipt);
+    const beforeStart=recognitions;
+    assert.equal((await state(noSalesId)).openingMetrics,undefined);
+    assert.equal((await start(undefined,noSalesId,null)).status,200);
+    assert.equal(recognitions,beforeStart,'no sales upload bypasses OCR');
+    const noSales=starts.find(task=>task.projectId===noSalesId);
+    assert(noSales);
+    assert.equal(noSales.input.openingComparison?.results,undefined);
+    assert.equal(noSales.input.panelDelivery?.salesAssetId,undefined);
+    assert.equal(noSales.input.panelDelivery?.salesAssetHash,undefined);
+    assert.equal(noSales.input.panelDelivery?.salesEvidenceId,undefined);
   }finally{await new Promise<void>(resolve=>openingServer.close(()=>resolve()));}
   console.log('material intake verified: real-byte receipts, exact-content missing/corrupt repair, stale-read refusal, post-commit preservation, origin, idempotence and cleanup');
 } finally {

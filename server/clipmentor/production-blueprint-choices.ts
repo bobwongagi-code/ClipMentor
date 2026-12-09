@@ -236,7 +236,7 @@ export async function adoptBlueprintDirection(task:ProductionTask,saved:Saved,re
   ||saved.revision!==base.revision&&!(batch.selected&&saved.revision===option.revision&&digestValue(saved.doc)===option.digest))throw Error(stale);
  assertProtected(task,base,candidate,requirements);
  const delivery=task.input.panelDelivery!;
- const required=[task.input.sourceAssetId,delivery.productAssetId,delivery.salesAssetId,delivery.ctaAssetId];
+ const required=[task.input.sourceAssetId,delivery.productAssetId,delivery.ctaAssetId,...(delivery.salesAssetId?[delivery.salesAssetId]:[])];
  const present=await Promise.all(required.map(async id=>{
   const asset=candidate.doc.assets.find(asset=>asset.id===id);
   return !!asset&&await intactAsset(asset);

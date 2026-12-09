@@ -1,3 +1,4 @@
+import type {MediaAsset} from '../../src/editor/types';
 import {adoptBlueprintDirection,readBlueprintDirectionBoard,visibleBlueprintDirections} from './production-blueprint-choices';
 import {editorGroupFingerprint,blueprintEditorLines,editedGroupAwaitingReview,editorWriteUnpublished,retainedEditorDisposition,replaceEditorLine,assertEditorLocks} from './production-editor-groups';
 import {createTeachingRepairScope,restoreBlueprintRepair,type TeachingRepairScope} from './production-teaching-repair-scope';
@@ -19,7 +20,7 @@ import {ffmpegBin} from '../media-binaries';
 import {digestValue} from '../agent-runs/store-values';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
-import { registeredAssets, intactAsset } from './material-intake';
+import { registeredAssets, registeredAssetsIntact } from './material-intake';
 import { getKey, previewReviewCredential } from '../keystore';
 import { codexModels, codexStatus } from '../plugins/codex-agent';
 import { getStoredEntry } from '../plugins/project-store';
@@ -202,7 +203,7 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
   let posterTail=Promise.resolve();
   const fileStamp=(info:BigIntStats)=>[info.dev,info.ino,info.size,info.mtimeNs,info.ctimeNs].join(':');
   const verifiedMaterials=new Map<string,Promise<boolean>>();
-  async function openPanelMaterial(asset:Parameters<typeof intactAsset>[0]){
+  async function openPanelMaterial(asset:MediaAsset){
     const prefix='/media/uploads/';
     const name=asset.src.startsWith(prefix)?asset.src.slice(prefix.length):'';
     const file=isSafeUploadName(name)?resolveUploadFile(name):undefined;
@@ -237,8 +238,7 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
     }catch{return false;}
   }
   const metricsCache=new Map<string,Promise<OpeningMetricsRead>>();
-  async function readPanelOpeningMetrics(projectId:string,revision:string,materials:NonNullable<ReturnType<typeof registeredAssets>>){
-    const [source,,sales]=materials;
+  async function readPanelOpeningMetrics(projectId:string,revision:string,source:MediaAsset,sales:MediaAsset){
     const hash=sales.sourceContentHash!;
     const opened=await openPanelMaterial(sales).catch(()=>undefined);
     if(!opened)return {status:'unreadable' as const};
@@ -712,9 +712,9 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
       const intakeSnapshot=task?null:await loadOfflineStoredProject(projectId);
       const intakeMaterials=intakeSnapshot&&registeredAssets(intakeSnapshot.doc.assets);
       const sourceIntake=intakeMaterials?await readPanelSourceIntake(projectId,intakeMaterials[0],intakeMaterials[2]):undefined;
-      const openingMetrics=intakeSnapshot&&intakeMaterials&&sourceIntake?.confirmation.status!=='unavailable'
+      const openingMetrics=intakeSnapshot&&intakeMaterials?.[2]&&sourceIntake?.confirmation.status!=='unavailable'
         &&!sourcePerformanceCriterion(sourceIntake?.registration?.doneCriteria??[])
-        ?await readPanelOpeningMetrics(projectId,intakeSnapshot.revision,intakeMaterials):undefined;
+        ?await readPanelOpeningMetrics(projectId,intakeSnapshot.revision,intakeMaterials[0],intakeMaterials[2]):undefined;
       const running = !!task && active(task.taskId,projectId);
       const queued=!!task&&!running&&deferred(task.taskId);
       const operatorPause=task&&await pendingBlueprintPause(task);
@@ -977,7 +977,7 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
         if ('unavailable' in config) throw new Error(config.unavailable);
         if (isProjectConnected(projectId)) throw new Error('请先关闭该工程的 OpenChatCut 编辑器');
         const materials = registeredAssets(saved.doc.assets);
-        if (!materials || !(await Promise.all(materials.map(asset => intactAsset(asset)))).every(Boolean)) {
+        if (!materials || !await registeredAssetsIntact(materials)) {
           res.statusCode = 409;
           send({ error:panelMaterialsUnavailable, reason:'materials' });
           return;
@@ -997,31 +997,38 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
           throw new PanelReviewIssue('binding',reviewMessages.confirmedBlueprintChanged);
         let doneCriteria=registration?.doneCriteria;
         const creatorReference=registration?.creatorReference;
-        if(!sourcePerformanceCriterion(doneCriteria??[])){
-          if(typeof body.confirmOpeningMetrics!=='string')
+        if(sales&&!sourcePerformanceCriterion(doneCriteria??[])){
+          const omit=body.omitOpeningMetrics===true;
+          if(!omit&&typeof body.confirmOpeningMetrics!=='string')
             throw new PanelReviewIssue('content',reviewMessages.openingMetricsConfirm);
-          const read=await readPanelOpeningMetrics(projectId,saved.revision,materials);
-          if(read.status!=='ready'||read.identity!==body.confirmOpeningMetrics||(await snapshot()).revision!==saved.revision)
+          const read=await readPanelOpeningMetrics(projectId,saved.revision,source,sales);
+          if((await snapshot()).revision!==saved.revision
+            ||(omit?read.status==='ready'||body.confirmOpeningMetrics!==undefined
+              :read.status!=='ready'||read.identity!==body.confirmOpeningMetrics))
             throw new PanelReviewIssue('binding',reviewMessages.openingMetricsRefresh);
-          doneCriteria=[...(doneCriteria??[]),{kind:'source_performance',quote:panelOpeningComparison().quote,results:read.results,
-            source:{assetId:source.id,sha256:source.sourceContentHash!},evidence:{assetId:sales.id,sha256:sales.sourceContentHash!}}];
-        }else if(body.confirmOpeningMetrics!==undefined){
+          if(read.status==='ready'){
+            doneCriteria=[...(doneCriteria??[]),{kind:'source_performance',quote:panelOpeningComparison().quote,results:read.results,
+              source:{assetId:source.id,sha256:source.sourceContentHash!},evidence:{assetId:sales.id,sha256:sales.sourceContentHash!}}];
+          }
+        }else if(body.confirmOpeningMetrics!==undefined||body.omitOpeningMetrics!==undefined){
           throw new PanelReviewIssue('binding',reviewMessages.openingMetricsRefresh);
         }
-        const openingComparison=declaredPanelOpening(saved.doc,sourcePerformanceCriterion(doneCriteria??[]),source.id,sales.id);
-        if(!creatorOpeningMetricsValid(openingComparison.results))throw new PanelReviewIssue('content',reviewMessages.openingPerformanceMissing);
+        const performance=sourcePerformanceCriterion(doneCriteria??[]);
+        const openingComparison=declaredPanelOpening(saved.doc,performance,source.id,sales?.id);
+        if(performance&&!creatorOpeningMetricsValid(openingComparison.results))
+          throw new PanelReviewIssue('content',reviewMessages.openingPerformanceMissing);
         if(doneCriteria)frozenTeachingTopics(saved.doc,{input:{sourceAssetId:source.id,doneCriteria}});
         if(openingComparison.results&&openingPerformanceHeadlines(openingComparison.results)
          .some(line=>Array.from(line).length>openingMaxLineCharacters||/[\p{Cc}\p{Cf}]/u.test(line)))
          throw new PanelReviewIssue('content',reviewMessages.openingPerformanceDeclaration);
-        const salesFact=panelSalesEvidence(source.id,sales.id,openingComparison.results);
+        const salesFact=sales&&performance?panelSalesEvidence(source.id,sales.id,openingComparison.results):undefined;
         releaseSlot=reserveSlot(projectId);
         const next = await createProductionTask({
           projectId, sourceAssetId:source.id, product:{name:typeof name === 'string' && name.trim() ? name.trim() : '当前商品',category:'待核实'},
           openingComparison,...(doneCriteria?{doneCriteria}:{}),
           brief:'说明原作者怎样把购买理由做成观众能看懂的动作。共用片头和教学主体，分别给已合作与新建联达人一段行动结尾。片头保留同款成绩提问意图。先交人审。',
-          panelDelivery:{...((registration&&'endingNarrationRequests' in registration&&registration.endingNarrationRequests)?{endingNarrationRequests:registration.endingNarrationRequests}:{}),productAssetId:product.id,productAssetHash:product.sourceContentHash!,salesAssetId:sales.id,salesAssetHash:sales.sourceContentHash!,ctaAssetId:cta.id,ctaAssetHash:cta.sourceContentHash!,bookends:'layered-v1',partnerEnding:'product_storyboard_pdf',...(creatorReference?{creatorReference}:{}),
-            salesEvidenceId:salesFact.evidence_id,salesEvidenceSha256:createHash('sha256').update(salesFact.text).digest('hex')},
+          panelDelivery:{...((registration&&'endingNarrationRequests' in registration&&registration.endingNarrationRequests)?{endingNarrationRequests:registration.endingNarrationRequests}:{}),productAssetId:product.id,productAssetHash:product.sourceContentHash!,...(sales?{salesAssetId:sales.id,salesAssetHash:sales.sourceContentHash!}:{}),ctaAssetId:cta.id,ctaAssetHash:cta.sourceContentHash!,bookends:'layered-v1',partnerEnding:'product_storyboard_pdf',...(creatorReference?{creatorReference}:{}),
+            ...(salesFact?{salesEvidenceId:salesFact.evidence_id,salesEvidenceSha256:createHash('sha256').update(salesFact.text).digest('hex')}: {})},
           author:api, reviewer:api, ...(config.backend==='codex'?{authorBackend:'codex' as const,reviewerBackend:'codex' as const}:{}),
           voice:{provider:'minimax',voiceId:'Malay_female_1_v1'},
           budget:panelProductionBudget(),humanBlueprintReview:true,
@@ -1049,10 +1056,10 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
             ||!repairReady&&existing.status!=='awaiting_blueprint'&&!(existing.status==='blocked'&&existing.error===`Error: ${operatorBlueprintPause}`)
             ||Date.now()>=productionWorkDeadline(existing)||isProjectConnected(projectId)
             ||(pendingBlueprintRepairPublication(existing)?!repairReady:existing.projectRevision!==undefined&&saved.revision!==existing.projectRevision)
-            ||!registeredAssets(saved.doc.assets)?.find(asset=>asset.id===existing.input.sourceAssetId))
+            ||registeredAssets(saved.doc.assets)?.[0].id!==existing.input.sourceAssetId)
             throw new PanelReviewIssue('binding',reviewMessages.refreshBoard);
           const materials=registeredAssets(saved.doc.assets);
-          if(!materials||!await Promise.all(materials.map(asset=>intactAsset(asset))).then(results=>results.every(Boolean)))throw new PanelReviewIssue('binding',reviewMessages.updated);
+          if(!materials||!await registeredAssetsIntact(materials))throw new PanelReviewIssue('binding',reviewMessages.updated);
           const next=structuredClone(existing);
           next.operatorPauseAcknowledged=marker.id;
           if(existing.status!=='awaiting_blueprint'){
@@ -1165,9 +1172,9 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
             const delivery = existing.input.panelDelivery!;
             if (saved.doc.clipMentorAnalysis || !materials || materials[0].id !== existing.input.sourceAssetId
               || materials[1].id !== delivery.productAssetId || materials[1].sourceContentHash !== delivery.productAssetHash
-              || materials[2].id !== delivery.salesAssetId || materials[2].sourceContentHash !== delivery.salesAssetHash
+              || materials[2]?.id !== delivery.salesAssetId || materials[2]?.sourceContentHash !== delivery.salesAssetHash
               || materials[3].id !== delivery.ctaAssetId || materials[3].sourceContentHash !== delivery.ctaAssetHash
-              || !(await Promise.all(materials.map(asset => intactAsset(asset)))).every(Boolean))
+              || !await registeredAssetsIntact(materials))
               throw Error('已上传的原素材已变化，不能接续分析');
             await readPanelSourceCriteria(projectId,materials[0],materials[2]);
             existing.projectRevision=saved.revision;

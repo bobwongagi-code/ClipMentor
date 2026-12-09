@@ -1,3 +1,4 @@
+import { openingPerformanceShape, type OpeningPerformanceResults } from './clipmentor-opening-metrics';
 /** The execution brief is data; role authority is defined by this code. */
 export const HANDOFF_TEMPLATE_VERSION='clipmentor-handoff-v1';
 export const HANDOFF_PREFIX='clipmentor-handoff:';
@@ -14,7 +15,7 @@ export interface VisualDoneCriterion {
 }
 export interface OpeningComparisonCriterion {
  kind:'opening_comparison';quote:string;
- results?:{views:string;units:string;revenue:string};
+ results?:OpeningPerformanceResults;
 }
 export type SourceWindow=[number,number];
 export type SourceAssetBinding={assetId:string;sha256:string};
@@ -78,8 +79,7 @@ function visualCriterion(v:unknown):v is VisualDoneCriterion{
 }
 export const openingComparisonShape=(value:unknown):value is OpeningComparisonCriterion=>handoffRecord(value)
  &&value.kind==='opening_comparison'&&boundedText(value.quote,1000)
- &&(keys(value,['kind','quote'])||keys(value,['kind','quote','results'])&&handoffRecord(value.results)&&keys(value.results,['views','units','revenue'])
-  &&Object.values(value.results).length===3&&['views','units','revenue'].every(k=>boundedText((value.results as Record<string,unknown>)[k],40)));
+ &&(keys(value,['kind','quote'])||keys(value,['kind','quote','results'])&&openingPerformanceShape(value.results));
 const sourceAssetBinding=(v:unknown):v is SourceAssetBinding=>handoffRecord(v)&&keys(v,['assetId','sha256'])
  &&typeof v.assetId==='string'&&ID.test(v.assetId)&&typeof v.sha256==='string'&&SHA.test(v.sha256);
 const sourceWindow=(v:unknown):v is SourceWindow=>Array.isArray(v)&&v.length===2

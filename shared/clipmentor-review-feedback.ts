@@ -57,7 +57,7 @@ export const reviewMessages={
   emptyBoard:'当前蓝图暂无讲解可供审核。',
   feedbackTarget:'请选择意见针对的片段、讲解组或整部成片。',
   openingPerformanceMissing:'请联系维护人员核实并登记成绩图中的播放量、销量和成交额。素材已保存。',
-  openingMetricsConfirm:'请先对照成绩图，确认三项总数。',
+  openingMetricsConfirm:'请先核对数字，并确认各项都只统计这支原片的同一范围。',
   openingMetricsRefresh:'成绩图或识别结果已变化。请查看当前结果后重新确认。',
   confirmedBlueprintUnavailable:'未能读回这支原片的已确认蓝图。素材已保存，请联系维护人员核对。',
   confirmedBlueprintChanged:'确认蓝图登记已变化，请刷新后再开始。',

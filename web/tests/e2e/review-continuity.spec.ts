@@ -1,3 +1,4 @@
+import {intakeSlots} from '../../../shared/clipmentor-intake'
 import { expect, test, type Page, type Route } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import { checkFinalReview } from '../review-controls'
@@ -7,7 +8,7 @@ import { embeddedOpinionsScript } from '../../../server/clipmentor/blueprint-rev
 const production='**/api/clipmentor/production*'
 const groups=[{id:'two',label:'第 2 组'}]
 const base={active:false,feedbackUsed:false,sequence:1}
-const assets=['source','product','sales','cta'].map(id=>({id,name:id}))
+const assets=intakeSlots.map((slot,index)=>({slot,id:slot,name:slot,sourceContentHash:String(index).repeat(64)}))
 const clip=await readFile(new URL('../fixtures/preflight.webm',import.meta.url))
 
 async function stubIntake(page:Page) {

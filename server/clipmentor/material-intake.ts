@@ -1,3 +1,4 @@
+import {intakeSlots as slots, validIntakeSlots, type IntakeSlot as Slot} from '../../shared/clipmentor-intake';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { link, mkdir, unlink } from 'node:fs/promises';
@@ -29,12 +30,16 @@ class UploadFeedback extends Error {
 }
 
 const maxRequestBytes = 64 * 1024 * 1024;
-const slots = ['source', 'product', 'sales', 'cta'] as const;
 const allowed = { video: ['.mp4', '.mov', '.webm'], image: ['.png', '.jpg', '.jpeg', '.webp'] };
 const imageFormats: Record<string, string> = { '.png': 'png_pipe', '.jpg': 'jpeg_pipe', '.jpeg': 'jpeg_pipe', '.webp': 'webp_pipe' };
 const probe = promisify(execFile);
-type Slot = typeof slots[number];
-const receiptAssets = (entries: MediaAsset[]) => entries.map(({ id, name, sourceContentHash }) => ({ id, name, sourceContentHash }));
+type RegisteredAssets = [source: MediaAsset, product: MediaAsset, sales: MediaAsset | undefined, cta: MediaAsset];
+const registeredEntries = (assets: RegisteredAssets) => slots.flatMap((slot, index) => {
+  const asset = assets[index];
+  return asset ? [{slot, asset}] : [];
+});
+const receiptAssets = (assets: RegisteredAssets) => registeredEntries(assets).map(({slot, asset}) =>
+  ({slot, id: asset.id, name: asset.name, sourceContentHash: asset.sourceContentHash!}));
 const mediaPrefix = '/media/uploads/';
 
 function localName(asset: MediaAsset): string | null {
@@ -42,12 +47,22 @@ function localName(asset: MediaAsset): string | null {
   return isSafeUploadName(name) ? name : null;
 }
 
-export function registeredAssets(entries: MediaAsset[]): MediaAsset[] | null {
-  const assets = entries.slice(0, slots.length);
-  return assets.length === slots.length && assets.every((asset, index) =>
-    asset.kind === (index === 0 ? 'video' : 'image') && /^[a-f0-9]{64}$/.test(asset.sourceContentHash ?? '')
-    && !!localName(asset)) && new Set(assets.map(asset => asset.src)).size === slots.length
-    && assets[1].sourceContentHash !== assets[3].sourceContentHash ? assets : null;
+export function registeredAssets(entries: MediaAsset[]): RegisteredAssets | null {
+  const marked = entries.filter(asset => asset.clipMentorIntakeSlot !== undefined);
+  const assets = marked.length ? slots.map(slot => marked.find(asset => asset.clipMentorIntakeSlot === slot))
+    : entries.slice(0, slots.length);
+  if (marked.length && marked.length !== assets.filter(Boolean).length) return null;
+  const [source, product, sales, cta] = assets;
+  if (!source || !product || !cta || source.kind !== 'video') return null;
+  const present = [source, product, ...(sales ? [sales] : []), cta];
+  return present.every((asset, index) => asset.kind === (index === 0 ? 'video' : 'image')
+    && /^[a-f0-9]{64}$/.test(asset.sourceContentHash ?? '') && !!localName(asset))
+    && new Set(present.map(asset => asset.src)).size === present.length
+    && product.sourceContentHash !== cta.sourceContentHash ? [source, product, sales, cta] : null;
+}
+
+export function registeredAssetsIntact(assets: RegisteredAssets) {
+  return Promise.all(registeredEntries(assets).map(({asset}) => intactAsset(asset))).then(values => values.every(Boolean));
 }
 
 export async function intactAsset(asset: MediaAsset, hashFile: typeof sha256File = sha256File): Promise<boolean> {
@@ -84,7 +99,7 @@ async function inspect(file: string, slot: Slot, fps: number) {
 
 /** Restore only the registered bytes at their original path. Analysis, board
  * and task receipts keep their asset and revision bindings. */
-async function restoreRegisteredFiles(projectId: string, revision: string, assets: MediaAsset[], form: FormData,
+async function restoreRegisteredFiles(projectId: string, revision: string, assets: RegisteredAssets, form: FormData,
   written: string[], hashFile: typeof sha256File) {
   const fields = [...form.keys()];
   if (!fields.length || new Set(fields).size !== fields.length || fields.some(field => !slots.includes(field as Slot)))
@@ -95,7 +110,7 @@ async function restoreRegisteredFiles(projectId: string, revision: string, asset
   for (const field of fields) {
     const asset = assets[slots.indexOf(field as Slot)];
     const file = form.get(field);
-    if (!file || typeof file === 'string' || !file.size) throw new UploadFeedback('missing');
+    if (!asset || !file || typeof file === 'string' || !file.size) throw new UploadFeedback('missing');
     const temporary = join(directory, `.clipmentor-restore-${randomUUID()}`);
     written.push(temporary);
     const { contentHash } = await streamUploadToFile(
@@ -109,7 +124,7 @@ async function restoreRegisteredFiles(projectId: string, revision: string, asset
     const doc = stored.found ? runProjectMigrations(stored.value)?.doc : null;
     if (!doc || revisionOf(doc) !== revision || uploadDir() !== directory) throw new UploadFeedback('changed');
     const stagedPositions = new Set(staged.map(entry => entry.asset));
-    for (const asset of assets) {
+    for (const {asset} of registeredEntries(assets)) {
       const name = localName(asset)!;
       if (resolveUploadFile(name)) {
         if (!await intactAsset(asset, hashFile)) throw new UploadFeedback('unavailable');
@@ -123,7 +138,7 @@ async function restoreRegisteredFiles(projectId: string, revision: string, asset
         await link(temporary, join(directory, name));
       }
     }
-    if (!(await Promise.all(assets.map(asset => intactAsset(asset, hashFile)))).every(Boolean))
+    if (!(await Promise.all(registeredEntries(assets).map(({asset}) => intactAsset(asset, hashFile)))).every(Boolean))
       throw new UploadFeedback('changed');
   });
   return { projectId, revision, assets: receiptAssets(assets) };
@@ -156,12 +171,12 @@ export function createMaterialIntakeHandler({ hashFile = sha256File }: { hashFil
         const missingSlots: Slot[] = [];
         let complete = false;
         if (assets) {
-          const intact = await Promise.all(assets.map(asset => intactAsset(asset, hashFile)));
+          const intact = await Promise.all(registeredEntries(assets).map(({asset}) => intactAsset(asset, hashFile)));
           complete = intact.every(Boolean);
           // Offer a repair only for absent files. Existing different bytes
           // are left intact and need maintenance to verify their ownership.
-          if (!complete && assets.every((asset, index) => intact[index] || !resolveUploadFile(localName(asset)!))) {
-            missingSlots.push(...slots.filter((_slot, index) => !intact[index]));
+          if (!complete && registeredEntries(assets).every(({asset}, index) => intact[index] || !resolveUploadFile(localName(asset)!))) {
+            missingSlots.push(...registeredEntries(assets).filter((_entry, index) => !intact[index]).map(entry => entry.slot));
           }
         }
         if ((await loadOfflineStoredProject(projectId))?.revision !== saved.revision) throw new Error('Material snapshot changed');
@@ -201,20 +216,21 @@ export function createMaterialIntakeHandler({ hashFile = sha256File }: { hashFil
       const form = await request.formData();
       const started = !!initial.doc.clipMentorAnalysis || initial.doc.timelines.some(timeline => timeline.items.length);
       const registered = registeredAssets(initial.doc.assets);
-      if (registered && (started || [...form.keys()].length < slots.length
-        || registered.some(asset => !resolveUploadFile(localName(asset)!)))) {
+      const fields = [...form.keys()];
+      if (registered && (started || !validIntakeSlots(fields)
+        || registeredEntries(registered).some(({asset}) => !resolveUploadFile(localName(asset)!)))) {
         response = await restoreRegisteredFiles(projectId, initial.revision, registered, form, written, hashFile);
         return;
       }
       if (started) throw new UploadFeedback('alreadySaved');
-      if ([...form.keys()].length !== slots.length) throw new UploadFeedback('missing');
+      if (!validIntakeSlots(fields)) throw new UploadFeedback('missing');
       const timeline = initial.doc.timelines.find(t => t.id === initial.doc.activeTimelineId);
       if (!timeline) throw new Error('工程缺少活动时间线');
       const directory = uploadDir();
       await mkdir(directory, { recursive: true });
       const assets: MediaAsset[] = [];
       const staged = new Map<string, string>();
-      for (const slot of slots) {
+      for (const slot of slots.filter(slot => form.has(slot))) {
         const file = form.get(slot);
         if (!file || typeof file === 'string' || !file.size) throw new UploadFeedback('missing');
         if (!isSafeUploadName(file.name) || file.name.length > 180) throw new UploadFeedback('name');
@@ -235,10 +251,11 @@ export function createMaterialIntakeHandler({ hashFile = sha256File }: { hashFil
         staged.set(src, local);
         assets.push({
           id, kind, name: file.name, sourceFilename: file.name, src,
-          sourceContentHash: contentHash, sourceRevision: `source-sha256-${contentHash}`, sourceSize: bytes, ...metadata,
+          clipMentorIntakeSlot: slot, sourceContentHash: contentHash, sourceRevision: `source-sha256-${contentHash}`,
+          sourceSize: bytes, ...metadata,
         });
       }
-      if (assets[1]?.sourceContentHash === assets[3]?.sourceContentHash) {
+      if (assets[1].sourceContentHash === assets.at(-1)!.sourceContentHash) {
         throw new UploadFeedback('sameImage');
       }
       const current = initial.doc.assets;
@@ -246,19 +263,21 @@ export function createMaterialIntakeHandler({ hashFile = sha256File }: { hashFil
       let added = assets;
       if (current.length) {
         const same = (current.length === slots.length - 1 || current.length === slots.length) && current.every((asset, index) =>
+          (!asset.clipMentorIntakeSlot || asset.clipMentorIntakeSlot === assets[index]?.clipMentorIntakeSlot) &&
           asset.name === assets[index]?.name && asset.kind === assets[index]?.kind
             && /^[a-f0-9]{64}$/.test(asset.sourceContentHash ?? '') && asset.sourceContentHash === assets[index]?.sourceContentHash);
         if (!same) throw new UploadFeedback('alreadySaved');
         const intact = await Promise.all(current.map(asset => intactAsset(asset, hashFile)));
-        if (current.length === slots.length && intact.every(Boolean)) {
+        if (current.length === assets.length && intact.every(Boolean)) {
           // A byte-identical resubmission reads the saved receipt without editing.
           if ((await loadOfflineStoredProject(projectId))?.revision !== initial.revision) throw new UploadFeedback('changed');
-          response = { projectId, revision: initial.revision, assets: receiptAssets(current) };
+          response = { projectId, revision: initial.revision, assets: receiptAssets(registeredAssets(current)!) };
           return;
         }
         added = assets.filter((_asset, index) => index >= current.length || !intact[index]);
         next = assets.map((asset, index) => index >= current.length ? asset
-          : intact[index] ? current[index] : { ...asset, id: current[index].id });
+          : intact[index] ? {...current[index], clipMentorIntakeSlot: asset.clipMentorIntakeSlot}
+          : {...asset, id: current[index].id});
       }
       if (isProjectConnected(projectId)) throw new UploadFeedback('openEditor');
       ownership = await claimOfflineProjectOwnership(projectId, randomUUID());
@@ -296,7 +315,7 @@ export function createMaterialIntakeHandler({ hashFile = sha256File }: { hashFil
         || (await loadOfflineStoredProject(projectId))?.revision !== result.revision) {
         throw new Error('已提交，回读未核实。请查看工程素材');
       }
-      response = { projectId, revision: saved.revision, assets: receiptAssets(next) };
+      response = { projectId, revision: saved.revision, assets: receiptAssets(registeredAssets(next)!) };
     } catch (error) {
       if(!(error instanceof UploadFeedback))console.error('ClipMentor material intake failed',projectId,error);
       const reason=error instanceof UploadFeedback?error.reason:'unavailable';

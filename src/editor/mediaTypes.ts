@@ -1,4 +1,5 @@
 import type { TranscriptCarrier } from '../transcript/types.js';
+import type { IntakeSlot } from '../../shared/clipmentor-intake.js';
 
 /** An imported media file in the project's media pool. */
 export type MediaAssetKind = 'video' | 'image' | 'audio' | 'motion-graphic' | 'gif' | 'svg' | 'document' | 'file';
@@ -33,6 +34,8 @@ export interface MediaAsset extends TranscriptCarrier {
   name: string;
   /** Immutable filename captured from the source before internal UUID renaming. */
   readonly sourceFilename?: string;
+  /** Role bound at ClipMentor intake, retained when the exact bytes are restored. */
+  readonly clipMentorIntakeSlot?: IntakeSlot;
   /** Desktop-only absolute source path used for NLE relinking; absent on web/mobile/generated media. */
   readonly originalFilePath?: string;
   kind: MediaAssetKind;

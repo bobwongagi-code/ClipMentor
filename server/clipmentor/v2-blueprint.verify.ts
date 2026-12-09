@@ -1,3 +1,4 @@
+import {openingPerformanceHeadlines} from '../../src/clipmentor/delivery-bindings';
 import assert from 'node:assert/strict';
 import {MemoryPersistence, projectDoc, projectId} from '../external-agent/offline-runtime.verify-fixtures';
 import {openHeadlessEditor} from './headless-editor';
@@ -303,12 +304,41 @@ const peerVoice = await generateV2Blueprint({dossier,product:task.input.product,
   }});
 assert.equal(peerVoice.review.status,'revised');
 assert.deepEqual(peerVoice.blueprint.opening.hook,{
-  ms:'Sama-sama rakam video Test, kenapa video ni lebih buat orang berhenti skrol dan rasa nak beli?',
-  zh:'同样都是拍Test，为什么这支视频更能让人停下来看，还愿意下单？',
+  ms:'Sama-sama rakam video fixture, kenapa video ni lebih buat orang berhenti skrol dan rasa nak beli?',
+  zh:'同样都是拍fixture，为什么这支视频更能让人停下来看，还愿意下单？',
 });
 const localOpening = v2OpeningQuestion({name:'桌面支架',category:'aksesori meja'});
 assert.match(localOpening.ms,/^Sama-sama rakam video aksesori meja,/u);
-assert.match(localOpening.zh,/^同样都是拍桌面支架，/u);
+assert.match(localOpening.zh,/^同样都是拍aksesori meja，/u);
+const openingProduct={name:'An excessively long listing title',category:'待核实'};
+for(const [metrics,headlines] of [
+  [{views:'2.6m',units:'4.87k',revenue:'RM71.18k'},['2.6 juta tontonan','71,100 Ringgit']],
+  [{views:'1.2m',orders:'1,023',revenue:'RM8,400'},['1.2 juta tontonan','lebih daripada 1,000 pesanan']],
+  [{views:'450k',units:'1,200',revenue:'RM35,000'},['1,200 unit terjual','35,000 Ringgit']],
+  [{views:'300k',orders:'180',revenue:'RM28,000'},['28,000 Ringgit']],
+  [{views:'350k',units:'1,100',revenue:'RM8,628'},['1,100 unit terjual']],
+  [{revenue:'MYR9,600'},['hampir 10,000 Ringgit']],
+  [{revenue:'RM9,500'},['hampir 10,000 Ringgit']],
+  [{revenue:'RM9,499'},['9,490 Ringgit']],
+  [{revenue:'RM8,600'},['8,600 Ringgit']],
+  [{orders:'1,000'},['1,000 pesanan']],
+  [{orders:'1,050'},['lebih daripada 1,000 pesanan']],
+  [{orders:'1,051'},['1,050 pesanan']],
+  [{units:'455'},['455 unit terjual']],
+  [{revenue:'4,200'},['hasil jualan 4,200']],
+  [{views:'450k'},[]],
+] as const){
+  assert.deepEqual(openingPerformanceHeadlines(metrics),headlines);
+  const spoken=v2OpeningQuestion(openingProduct,metrics).ms;
+  assert.match(spoken,/^Sama-sama rakam video produk sejenis, kenapa video ni .+\?$/u);
+  assert(headlines.every(headline=>spoken.includes(headline)));
+  if(!headlines.length)assert.match(spoken,/rasa nak beli/u);
+}
+assert.equal(v2OpeningQuestion(openingProduct,null).ms,
+  'Sama-sama rakam video produk sejenis, kenapa video ni lebih buat orang berhenti skrol dan rasa nak beli?');
+const elapsedOpening=v2OpeningQuestion(openingProduct,{orders:'455',elapsed:{days:7,relation:'less_than'}});
+assert.match(elapsedOpening.ms,/455 pesanan dalam masa kurang daripada 7 hari\?$/u);
+assert.match(elapsedOpening.zh,/不到7天/u);
 const promotionalTitle = v2OpeningQuestion({name:'Dijamin berkesan',category:'aksesori meja'});
 assert.match(promotionalTitle.ms,/^Sama-sama rakam video aksesori meja,/u);
 assert.doesNotMatch(promotionalTitle.zh,/Dijamin/u);
@@ -468,7 +498,7 @@ try {
   const sales = await still('sales','#112244');
   const media = {...project,assets:[source,product,poster,sales]};
   const panelDelivery = {productAssetId:product.id,productAssetHash:product.sourceContentHash,
-    salesAssetId:'sales',ctaAssetId:poster.id,ctaAssetHash:poster.sourceContentHash,audience:'new_contact' as const};
+    ctaAssetId:poster.id,ctaAssetHash:poster.sourceContentHash,audience:'new_contact' as const};
   const single: ProductionTask = {...recoveryTask,input:{...recoveryTask.input,panelDelivery,
     voice:{provider:'minimax',voiceId:'fixture'}}};
   {
@@ -476,9 +506,11 @@ try {
     const version = await adaptV2Blueprint({doc:media,task:single,source,dossier,result});
     const sections = deliverySectionsFromDoc(version);
     assert.deepEqual(sections.map(section => section.section_id),['performance_opening',audience]);
-    assert.equal(sections[0].line.meaning_zh,'同样都是拍Test，为什么这支视频更能让人停下来看，还愿意下单？');
-    assert.match(sections[0].line.narration_ms,/^Sama-sama rakam video Test, kenapa .* rasa nak beli\?$/u);
-    assert(sections[0].picture.layout?.kind==='original_underlay'&&!sections[0].picture.layout.show_sales);
+    assert.equal(sections[0].line.meaning_zh,'同样都是拍fixture，为什么这支视频更能让人停下来看，还愿意下单？');
+    assert.match(sections[0].line.narration_ms,/^Sama-sama rakam video fixture, kenapa .* rasa nak beli\?$/u);
+    assert(sections[0].picture.layout?.kind==='original_underlay'&&!sections[0].picture.layout.show_sales&&sections[0].picture.layout.show_product);
+    assert.deepEqual(sections[0].picture.layout.headline,[]);
+    assert.equal(sections[0].picture.asset_id,product.id);
     assert.match(sections[0].picture.description,/商品图/u);
     const metrics={views:'1.2m',units:'3.4k',revenue:'RM56.7k'};
     await assert.rejects(adaptV2Blueprint({doc:media,task:single,source,dossier:{...dossier,metrics},result}),
@@ -489,10 +521,10 @@ try {
     const performance=await adaptV2Blueprint({doc:media,task:performanceTask,source,dossier:{...dossier,metrics},result});
     const [scoredOpening]=deliverySectionsFromDoc(performance);
     assert.equal(scoredOpening.line.narration_ms,
-      'Sama-sama rakam video Test, kenapa video ni boleh capai 1.2m tontonan dan jualan RM56.7k?');
-    assert.equal(scoredOpening.line.meaning_zh,'同样都是拍Test，为什么这支视频能拿到 1.2m 次播放、做出 RM56.7k 的营收？');
+      'Sama-sama rakam video fixture, kenapa video ni boleh capai 1.2 juta tontonan dan hasil jualan 56,700 Ringgit?');
+    assert.equal(scoredOpening.line.meaning_zh,'同样都是拍fixture，为什么这支视频能拿到 1,200,000 次播放，做到 56,700 林吉特的销售额？');
     assert(scoredOpening.picture.layout?.kind==='original_underlay'&&scoredOpening.picture.layout.show_sales);
-    assert.ok(scoredOpening.picture.layout.headline.includes('3.4k unit terjual'));
+    assert.deepEqual(scoredOpening.picture.layout.headline,['1.2 juta tontonan','56,700 Ringgit']);
     const unsafe = structuredClone(version);
     const first = unsafe.clipMentorAnalysis!.blueprint[0];
     const activePlan = first.internal_review as {picture:{delivery_sections:typeof sections}};

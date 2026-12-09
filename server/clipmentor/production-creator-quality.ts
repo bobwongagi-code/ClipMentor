@@ -1,3 +1,4 @@
+import {openingPerformanceShape} from '../../shared/clipmentor-opening-metrics';
 import {bindBlueprintClaims,sentenceWithoutClaim,type BlueprintClaim,type BlueprintClaimLine} from './production-blueprint-claim-review';
 import {earlierPlayback} from './production-review-evidence';
 import {creatorTeachingLines,teachingLineMirrorMatches} from '../../src/clipmentor/teaching-line-binding';
@@ -44,12 +45,7 @@ export function creatorNarrationRelationships(guidance: readonly SourceTeachingG
 }
 
 export function creatorOpeningMetricsValid(results: OpeningComparisonCriterion['results']) {
-  if (!results) return false;
-  const number = /^(?:[0-9]+(?:[., ][0-9]+)*)(?:\s*(?:[kmb]|ribu|juta|bilion|万|亿))?$/iu;
-  const currency = /^(?:\p{Sc}|[A-Z]{2,3})\s*|\s*(?:\p{Sc}|[A-Z]{2,3})$/gu;
-  const readable = (value: string) => value.normalize('NFKC').trim();
-  return number.test(readable(results.views)) && number.test(readable(results.units))
-    && number.test(readable(results.revenue).replace(currency,''));
+  return openingPerformanceShape(results);
 }
 
 // The editor and the independent selector compare topics against the same editorial question.

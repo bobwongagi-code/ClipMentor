@@ -16,9 +16,9 @@ import type {OpeningComparisonCriterion,SourcePerformanceCriterion} from '../../
 
 import {registeredSourceBound} from './production-source-policy';
 
-export function declaredPanelOpening(doc:ProjectDoc,criterion:SourcePerformanceCriterion|undefined,sourceId:string,salesId:string):OpeningComparisonCriterion{
+export function declaredPanelOpening(doc:ProjectDoc,criterion:SourcePerformanceCriterion|undefined,sourceId:string,salesId?:string):OpeningComparisonCriterion{
  if(!criterion)return panelOpeningComparison();
- if(criterion.source.assetId!==sourceId||criterion.evidence.assetId!==salesId
+ if(!salesId||criterion.source.assetId!==sourceId||criterion.evidence.assetId!==salesId
   ||!registeredSourceBound(doc,criterion.source)
   ||!doc.assets.some(asset=>asset.id===salesId&&asset.kind==='image'&&asset.sourceContentHash===criterion.evidence.sha256))
   throw Error('source_performance_binding_changed');
@@ -26,14 +26,19 @@ export function declaredPanelOpening(doc:ProjectDoc,criterion:SourcePerformanceC
 }
 
 export function panelOpeningComparison():OpeningComparisonCriterion{
- return {kind:'opening_comparison',quote:'同样是拍这款商品，为什么这支视频能拿到这样的播放量和营收？'};
+ return {kind:'opening_comparison',quote:'同样是拍这类商品，为什么这支视频更能让人停下来看并愿意下单？'};
 }
 
 /** The operator uploads this slot as the source video's performance evidence. */
 export function panelSalesEvidence(sourceId:string,salesId:string,results?:OpeningComparisonCriterion['results']):AnalysisEvidence{
+ const counts=results&&[
+  results.views&&`播放 ${results.views}`,results.orders&&`订单 ${results.orders} 笔`,
+  results.units&&`销量 ${results.units} 件`,results.revenue&&`Revenue ${results.revenue}`,
+  results.elapsed&&`发布后${results.elapsed.relation==='less_than'?'不到':''}${results.elapsed.days}天内`,
+ ].filter(Boolean);
  return {evidence_id:'panel-sales-'+createHash('sha256').update(sourceId+':'+salesId).digest('hex').slice(0,20),
   kind:'operator_supplied',text:'用户提供的原片成绩图，图中成绩属于本任务原片。统计窗口按图中信息；没有显示的日期留未知。'
-   +(results?`已确认播放 ${results.views}、销量 ${results.units} 件、Revenue ${results.revenue}。`:''),
+   +(counts?.length?`已确认${counts.join('、')}。`:''),
   status:'operator_provided_not_independently_verified',source_ids:[sourceId,salesId],supporting_evidence_ids:[],
   provenance:'操作者在原片成绩图上传槽提供，按用户确认的业务口径登记'};
 }
@@ -109,7 +114,7 @@ export async function preparePanelStoryboardForAuthor(doc:ProjectDoc,signal:Abor
 export function boundPanelSalesEvidence(doc:ProjectDoc,scope:NonNullable<ProductionTask['input']['panelDelivery']>){
  const analysis=doc.clipMentorAnalysis;
  const evidence=analysis?.evidence.find(item=>item.evidence_id===scope.salesEvidenceId);
- if(evidence?.kind==='operator_supplied'&&evidence.call_status!=='failed'
+ if(scope.salesAssetId&&evidence?.kind==='operator_supplied'&&evidence.call_status!=='failed'
   &&evidence.source_ids.includes(scope.salesAssetId)&&evidence.source_ids.includes(analysis!.source.asset_id)
   &&createHash('sha256').update(evidence.text).digest('hex')===scope.salesEvidenceSha256)return evidence;
 }
@@ -129,11 +134,11 @@ export function panelDeliveryIssues(doc:ProjectDoc,scope:NonNullable<ProductionT
   ...(scope.audience&&(invited.length!==1||invited[0].section_id!==scope.audience)?['delivery_audience_scope_mismatch']:[]),
   ...(layered?(layout?.kind!=='original_underlay'?['opening_original_underlay_missing']:[])
    :(!opening||opening.picture.asset_id!==scope.productAssetId||opening.picture.sha256!==scope.productAssetHash?['opening_product_image']:[])),
-  ...(layered&&layout?.kind==='original_underlay'&&(layout.show_sales!==!!scope.salesEvidenceId
-   ||(layout.show_sales&&(!salesAllowed||opening!.picture.asset_id!==scope.salesAssetId||opening!.picture.sha256!==scope.salesAssetHash)))?['opening_sales_binding_invalid']:[]),
+  ...(layered&&layout?.kind==='original_underlay'&&layout.show_sales
+   &&(!salesAllowed||opening!.picture.asset_id!==scope.salesAssetId||opening!.picture.sha256!==scope.salesAssetHash)?['opening_sales_binding_invalid']:[]),
   ...(layered&&layout?.kind==='original_underlay'&&!layout.show_sales&&
    (opening!.picture.asset_id!==scope.productAssetId||opening!.picture.sha256!==scope.productAssetHash)?['opening_product_evidence_mismatch']:[]),
-  ...((!layered||!salesAllowed)&&opening?.evidence_ids.some(id=>doc.clipMentorAnalysis?.evidence.find(e=>e.evidence_id===id)?.source_ids.includes(scope.salesAssetId))
+  ...(scope.salesAssetId&&(!layered||!salesAllowed)&&opening?.evidence_ids.some(id=>doc.clipMentorAnalysis?.evidence.find(e=>e.evidence_id===id)?.source_ids.some(sourceId=>sourceId===scope.salesAssetId))
    ?['opening_sales_attribution_unconfirmed']:[]),
   ...(scope.audience==='existing_partner'?[]:!poster||poster.asset_id!==scope.ctaAssetId||poster.sha256!==scope.ctaAssetHash
    ||fresh?.picture.asset_id!==scope.ctaAssetId||fresh.picture.sha256!==scope.ctaAssetHash?['new_contact_cta_image']:[]),

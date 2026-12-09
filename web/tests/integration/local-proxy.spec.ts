@@ -1,3 +1,4 @@
+import {intakeSlots} from '../../../shared/clipmentor-intake'
 import {approvedFixtureReview} from '../review-controls'
 import { createServer, request } from 'node:http'
 import { expect, test } from '@playwright/test'
@@ -77,7 +78,7 @@ test('workspace dev proxy routes only the selected task to its saved inputs',asy
     const data=url.pathname.endsWith('/task-workspace')
       ?{running:0,limit:5,tasks:[{id,name:'示例任务',status:'materials',updatedAt:1,outputs:[]}]}
       :url.searchParams.get('projectId')!==id?null
-        :url.pathname.endsWith('/material-intake')?{receipt:{projectId:id,assets:['source.mp4','product.png','sales.png','cta.png'].map((name,id)=>({name,id:String(id)}))}}
+        :url.pathname.endsWith('/material-intake')?{receipt:{projectId:id,assets:['source.mp4','product.png','sales.png','cta.png'].map((name,id)=>({name,id:String(id),slot:intakeSlots[id],sourceContentHash:String(id).repeat(64)}))}}
         :{task:null}
     res.writeHead(data?200:404,{'Content-Type':'application/json'}).end(JSON.stringify(data))
   })

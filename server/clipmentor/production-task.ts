@@ -236,7 +236,7 @@ export function validateProductionInput(v:ProductionInput){
  for(const config of [v.author,v.reviewer])if(!config?.model?.trim()||!LLM_PROVIDER_PRESETS.some(p=>p.id===config.provider)||!['responses','chat'].includes(config.apiMode))throw new Error('Explicit API author/reviewer configuration required');
  if(v.panelDelivery){
   const {productAssetId,productAssetHash,salesAssetId,ctaAssetId,ctaAssetHash}=v.panelDelivery;
-  const ids=[v.sourceAssetId,productAssetId,salesAssetId,ctaAssetId];
+  const ids=[v.sourceAssetId,productAssetId,ctaAssetId,...(salesAssetId===undefined?[]:[salesAssetId])];
   if(v.panelDelivery.audience!==undefined&&!['new_contact','existing_partner'].includes(v.panelDelivery.audience))throw Error('Invalid panel audience');
   if(!v.humanBlueprintReview||ids.some(id=>typeof id!=='string'||!id.trim())||new Set(ids).size!==ids.length
    ||(v.panelDelivery.bookends!==undefined&&v.panelDelivery.bookends!=='layered-v1')
@@ -252,6 +252,7 @@ export function validateProductionInput(v:ProductionInput){
    ||((v.panelDelivery.salesEvidenceId!==undefined||v.panelDelivery.salesEvidenceSha256!==undefined)
     &&(v.panelDelivery.bookends!=='layered-v1'||typeof v.panelDelivery.salesEvidenceId!=='string'||!v.panelDelivery.salesEvidenceId.trim()
      ||![v.panelDelivery.salesEvidenceSha256,v.panelDelivery.salesAssetHash].every(hash=>typeof hash==='string'&&/^[a-f0-9]{64}$/.test(hash))))
+   ||(salesAssetId===undefined&&(v.panelDelivery.salesAssetHash!==undefined||v.panelDelivery.salesEvidenceId!==undefined))
    ||productAssetHash===ctaAssetHash
    ||![productAssetHash,ctaAssetHash].every(hash=>typeof hash==='string'&&/^[a-f0-9]{64}$/.test(hash)))throw new Error('Invalid panel delivery bindings');
  }

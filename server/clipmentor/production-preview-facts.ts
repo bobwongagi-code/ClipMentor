@@ -117,8 +117,12 @@ export function productionPreviewFacts(doc:ProjectDoc,t:TimelineState,packet:Tea
   const matching=sounding.filter(i=>i.kind==='audio'&&i.sourceAssetId===audio.id);
   if(matching.length!==1)throw Error('preview_delivery_audio_binding_invalid:'+section.section_id);
   const item=matching[0],id='delivery/'+section.section_id,layout=section.picture.layout;
+  const openingForeground=layout?.kind==='original_underlay'
+   ?[layout.show_sales?'前景成绩截图完整可读并及时退出':'画面与口播均不归入未确认成绩',
+     ...(layout.show_product?['前景显示绑定商品图并及时退出']:[])].join('；')
+   :'';
   const goal=layout?.kind==='original_underlay'
-   ?`在导出画面核实际运动原片底层与暗色蒙层；${layout.show_sales?'前景成绩截图完整可读并及时退出；':'画面与口播均不归入未确认成绩；'}开场过渡后切入清晰原片。`
+   ?`在导出画面核实际运动原片底层与暗色蒙层；${openingForeground}；开场过渡后切入清晰原片。`
    :layout?.kind==='recruitment_card'?'核导出画面完整保留用户上传的招商卡且清晰可辨。原图印字仅作为素材。事实复核针对新增口播、字幕和短标，口播邀请联系合作。'
     :layout?.kind==='product_commission'?'在导出画面核商品与已确认佣金在同一屏可辨，且口播邀请联系合作。'
      :layout?.kind==='product_storyboard'?'在导出画面核独立商品图和本片 Rootify Storyboard 并排，以及到货后开拍邀请。'

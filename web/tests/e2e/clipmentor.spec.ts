@@ -1,9 +1,12 @@
+import {intakeSlots} from '../../../shared/clipmentor-intake'
 import {acknowledgeOverallFeedback,approvedFixtureReview,checkFinalReview} from '../review-controls'
 import { expect, test } from '@playwright/test'
 import { fileURLToPath } from 'node:url'
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 
+const fixtureAsset = (name:string,index:number,sourceContentHash=String(index).repeat(64)) =>
+  ({id:String(index),name,slot:intakeSlots[index],sourceContentHash})
 const source = fileURLToPath(new URL('../fixtures/preflight.webm', import.meta.url))
 const image = {
   name: 'image.png',
@@ -29,12 +32,12 @@ for (const matching of [true, false]) {
         await route.abort('failed')
         return
       }
-      const assets = files.map(({name},index) => ({id:String(index),name,sourceContentHash:hashes[index]}))
+      const assets = files.map(({name},index) => fixtureAsset(name,index,hashes[index]))
       await route.fulfill({json:{receipt:submissions?{projectId:'fixture',assets}:null}})
     })
     await page.route('**/api/clipmentor/production', route => route.fulfill({json:{task:null}}))
     await page.goto('/')
-    for(const [index,label] of ['爆款原片','商品图','销量截图','合作海报'].entries()){
+    for(const [index,label] of ['爆款原片','商品图','销量截图（选填）','合作海报'].entries()){
       await page.getByLabel(label,{exact:true}).setInputFiles(files[index])
     }
     await page.getByRole('button',{name:'上传素材'}).click()
@@ -57,7 +60,7 @@ test('upload errors use business copy for known reasons and hide raw diagnostics
   await page.route('**/api/clipmentor/production',route=>route.fulfill({json:{task:null}}))
   await page.goto('/')
   await page.getByLabel('爆款原片').setInputFiles(source)
-  for(const name of ['商品图','销量截图','合作海报'])await page.getByLabel(name).setInputFiles(image)
+  for(const name of ['商品图','销量截图（选填）','合作海报'])await page.getByLabel(name).setInputFiles(image)
   const upload=page.getByRole('button',{name:'上传素材'})
   await upload.click()
   await expect(page.getByRole('alert')).toHaveText('原片无法播放或没有声音，请检查后再上传。')
@@ -82,7 +85,7 @@ test('materials lead to blueprint confirmation, preview feedback, then demo down
   await page.goto('/?demo=1')
   await page.getByLabel('爆款原片').setInputFiles(source)
   await page.getByLabel('商品图').setInputFiles(image)
-  await page.getByLabel('销量截图').setInputFiles({ ...image, name: 'sales.png' })
+  await page.getByLabel('销量截图（选填）').setInputFiles({ ...image, name: 'sales.png' })
   await expect(page.getByRole('button', { name: '开始制作' })).toBeDisabled()
   await page.getByLabel('合作海报').setInputFiles({ ...image, name: 'cta.gif' })
   await expect(page.getByText('支持 PNG、JPG、WebP')).toBeVisible()
@@ -106,6 +109,35 @@ test('materials lead to blueprint confirmation, preview feedback, then demo down
   await expect(page.getByRole('link', { name: '下载演示文件' })).toHaveCount(0)
 })
 
+test('three materials can start a task without a sales screenshot', async ({page}) => {
+  const assets=[fixtureAsset('source.webm',0),fixtureAsset('product.png',1),fixtureAsset('cta.png',3)]
+  let started=false
+  await page.route('**/api/clipmentor/intake',route=>{
+    if(route.request().method()==='GET')return route.fulfill({json:{receipt:null}})
+    const body=route.request().postDataBuffer()!.toString('latin1')
+    expect(body).toContain('name="cta"')
+    expect(body).not.toContain('name="sales"')
+    return route.fulfill({json:{projectId:'fixture',assets}})
+  })
+  await page.route('**/api/clipmentor/production*',route=>{
+    if(route.request().method()==='GET')return route.fulfill({json:{task:null}})
+    expect(route.request().postDataJSON()).toEqual({action:'start'})
+    started=true
+    return route.fulfill({json:{accepted:true}})
+  })
+  await page.goto('/')
+  await expect(page.getByLabel('销量截图（选填）',{exact:true})).toBeVisible()
+  await page.getByLabel('爆款原片',{exact:true}).setInputFiles(source)
+  await page.getByLabel('商品图',{exact:true}).setInputFiles({...image,name:'product.png'})
+  await expect(page.getByRole('button',{name:'上传素材'})).toBeDisabled()
+  await page.getByLabel('合作海报',{exact:true}).setInputFiles({...image,name:'cta.png'})
+  await page.getByRole('button',{name:'上传素材'}).click()
+  await expect(page.getByText('所选素材都已保存。')).toBeVisible()
+  await expect(page.getByRole('group',{name:'核对成绩图'})).toHaveCount(0)
+  await page.getByRole('button',{name:'开始制作',exact:true}).click()
+  await expect.poll(()=>started).toBe(true)
+})
+
 test('mobile upload page fits the viewport', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 })
   await page.goto('/?demo=1')
@@ -115,7 +147,7 @@ test('mobile upload page fits the viewport', async ({ page }) => {
 
 for (const status of ['blocked', 'awaiting_blueprint']) test(`current saved draft stays reviewable with feedback while task is ${status}`, async ({ page }) => {
   await page.route('**/api/clipmentor/intake', route => route.fulfill({ json: {
-    receipt: { projectId: 'fixture', assets: ['source.mp4', 'product.png', 'sales.png', 'cta.png'].map((name, i) => ({ id: String(i), name })) },
+    receipt: { projectId: 'fixture', assets: ['source.mp4', 'product.png', 'sales.png', 'cta.png'].map((name,index)=>fixtureAsset(name,index)) },
   } }))
   let feedback = ''
   let posts = 0
@@ -151,7 +183,7 @@ for (const status of ['blocked', 'awaiting_blueprint']) test(`current saved draf
 test('saved materials lead to board, preview and download on the same page', async ({ page }) => {
   const names = ['source.mp4', 'product.png', 'sales.png', 'cta.png']
   await page.route('**/api/clipmentor/intake', route => route.fulfill({ json: {
-    receipt: { projectId: 'fixture', assets: names.map((name, index) => ({ id: String(index), name })) },
+    receipt: { projectId: 'fixture', assets: names.map((name,index)=>fixtureAsset(name,index)) },
   } }))
   let task: Record<string, unknown> | null = null
   const actions: string[] = []
@@ -251,7 +283,7 @@ test('saved materials lead to board, preview and download on the same page', asy
 })
 
 test('one confirmation starts both outputs without an audience choice',async({page})=>{
-  await page.route('**/api/clipmentor/intake',route=>route.fulfill({json:{receipt:{projectId:'fixture',assets:['source.mp4','product.png','sales.png','cta.png'].map((name,i)=>({id:String(i),name}))}}}))
+  await page.route('**/api/clipmentor/intake',route=>route.fulfill({json:{receipt:{projectId:'fixture',assets:['source.mp4','product.png','sales.png','cta.png'].map((name,index)=>fixtureAsset(name,index))}}}))
   let submitted=false
   const reviewEndings=[
     {id:'existing_partner',label:'已合作达人版',materials:[{id:'storyboard',name:'Storyboard.pdf'},{id:'product',name:'商品图.png'}]},
@@ -291,7 +323,7 @@ test('one confirmation starts both outputs without an audience choice',async({pa
 
 
 test('both previews keep feedback, approval and downloads bound to their own ending',async({page})=>{
-  await page.route('**/api/clipmentor/intake',route=>route.fulfill({json:{receipt:{projectId:'fixture',assets:['source.mp4','product.png','sales.png','cta.png'].map((name,i)=>({id:String(i),name}))}}}))
+  await page.route('**/api/clipmentor/intake',route=>route.fulfill({json:{receipt:{projectId:'fixture',assets:['source.mp4','product.png','sales.png','cta.png'].map((name,index)=>fixtureAsset(name,index))}}}))
   const accepted=new Set<string>(),actions:string[]=[]
   await page.route('**/api/clipmentor/production*',async route=>{
     const request=route.request(),url=new URL(request.url()),audience=url.searchParams.get('audience')
@@ -339,7 +371,7 @@ test('both previews keep feedback, approval and downloads bound to their own end
 
 
 test('blueprint approval has optional opinions even when the server returns legacy review fields',async({page})=>{
-  await page.route('**/api/clipmentor/intake',route=>route.fulfill({json:{receipt:{projectId:'fixture',assets:['source','product','sales','cta'].map(id=>({id,name:id}))}}}))
+  await page.route('**/api/clipmentor/intake',route=>route.fulfill({json:{receipt:{projectId:'fixture',assets:['source','product','sales','cta'].map((name,index)=>({...fixtureAsset(name,index),id:name}))}}}))
   const writes:unknown[]=[]
   await page.route('**/api/clipmentor/production*',route=>{
     if(route.request().method()==='POST'){
@@ -378,7 +410,7 @@ test('blueprint approval has optional opinions even when the server returns lega
 
 test('the business board confirms saved feedback without printing an author summary or diagnostic',async({page})=>{
   const points=['INTERNAL_SUMMARY_SENTINEL 审核回执未绑定。']
-  await page.route('**/api/clipmentor/intake',route=>route.fulfill({json:{receipt:{projectId:'fixture',assets:['source','product','sales','cta'].map(id=>({id,name:id}))}}}))
+  await page.route('**/api/clipmentor/intake',route=>route.fulfill({json:{receipt:{projectId:'fixture',assets:['source','product','sales','cta'].map((name,index)=>({...fixtureAsset(name,index),id:name}))}}}))
   await page.route('**/api/clipmentor/production*',route=>new URL(route.request().url()).searchParams.get('view')==='panel_board'
     ?route.fulfill({contentType:'text/html',body:'<h2>审核蓝图</h2>'})
     :route.fulfill({json:{task:{...approvedFixtureReview,status:'blocked',stage:'copy_review',active:false,sequence:1,blueprintRevision:'r1',hasBlueprintFeedback:true,blueprintFeedbackSummary:points,canConfirmBlueprint:true,
@@ -394,7 +426,7 @@ test('the business board confirms saved feedback without printing an author summ
 
 test('board identity refreshes a changed sibling or requirement at the same draft revision', async ({ page }) => {
   await page.clock.install()
-  await page.route('**/api/clipmentor/intake', route => route.fulfill({json:{receipt:{projectId:'fixture',assets:['source.mp4','product.png','sales.png','cta.png'].map((name,id)=>({id:String(id),name}))}}}))
+  await page.route('**/api/clipmentor/intake', route => route.fulfill({json:{receipt:{projectId:'fixture',assets:['source.mp4','product.png','sales.png','cta.png'].map((name,index)=>fixtureAsset(name,index))}}}))
   let identity='board-one', presentation='headings-old', reads=0
   await page.route('**/api/clipmentor/production*', async route => {
     const request=route.request(), url=new URL(request.url())
@@ -423,7 +455,7 @@ test('board identity refreshes a changed sibling or requirement at the same draf
 
 test('a late cache reload cannot replace a newer board', async ({ page }) => {
   await page.clock.install()
-  await page.route('**/api/clipmentor/intake', route=>route.fulfill({json:{receipt:{projectId:'fixture',assets:['source.mp4','product.png','sales.png','cta.png'].map((name,id)=>({id:String(id),name}))}}}))
+  await page.route('**/api/clipmentor/intake', route=>route.fulfill({json:{receipt:{projectId:'fixture',assets:['source.mp4','product.png','sales.png','cta.png'].map((name,index)=>fixtureAsset(name,index))}}}))
   let revision='r1', boardReads=0, release!:()=>void
   const held=new Promise<void>(resolve=>{release=resolve})
   await page.route('**/api/clipmentor/production*', async route=>{
@@ -455,7 +487,7 @@ test('a late cache reload cannot replace a newer board', async ({ page }) => {
 
 test('connection failures remain visible after a saved state and clear on recovery', async ({ page }) => {
   await page.clock.install()
-  await page.route('**/api/clipmentor/intake', route=>route.fulfill({json:{receipt:{projectId:'fixture',assets:['source.mp4','product.png','sales.png','cta.png'].map((name,id)=>({id:String(id),name}))}}}))
+  await page.route('**/api/clipmentor/intake', route=>route.fulfill({json:{receipt:{projectId:'fixture',assets:['source.mp4','product.png','sales.png','cta.png'].map((name,index)=>fixtureAsset(name,index))}}}))
   let failing=false,reads=0
   await page.route('**/api/clipmentor/production*',async route=>{
     if(new URL(route.request().url()).searchParams.get('view')==='panel_board'){
@@ -484,7 +516,7 @@ test('connection failures remain visible after a saved state and clear on recove
 
 test('late successful acceptance cannot download an older render', async ({ page }) => {
   await page.clock.install()
-  await page.route('**/api/clipmentor/intake', route=>route.fulfill({json:{receipt:{projectId:'fixture',assets:['source.mp4','product.png','sales.png','cta.png'].map((name,id)=>({id:String(id),name}))}}}))
+  await page.route('**/api/clipmentor/intake', route=>route.fulfill({json:{receipt:{projectId:'fixture',assets:['source.mp4','product.png','sales.png','cta.png'].map((name,index)=>fixtureAsset(name,index))}}}))
   let sequence=1, posts=0, downloads=0
   let release!:()=>void
   const held=new Promise<void>(resolve=>{release=resolve})
@@ -523,7 +555,7 @@ test('late successful acceptance cannot download an older render', async ({ page
 
 test('a poll started before a confirmed action cannot restore a different old task', async ({ page }) => {
   await page.clock.install()
-  await page.route('**/api/clipmentor/intake',route=>route.fulfill({json:{receipt:{projectId:'fixture',assets:['source.mp4','product.png','sales.png','cta.png'].map((name,id)=>({id:String(id),name}))}}}))
+  await page.route('**/api/clipmentor/intake',route=>route.fulfill({json:{receipt:{projectId:'fixture',assets:['source.mp4','product.png','sales.png','cta.png'].map((name,index)=>fixtureAsset(name,index))}}}))
   let posted=false,holdPoll=false,oldPollStarted=false
   let release!:()=>void
   const delayed=new Promise<void>(resolve=>{release=resolve})
@@ -566,7 +598,7 @@ test('a poll started before a confirmed action cannot restore a different old ta
 test('an open two-output tab observes an externally persisted newer shared blueprint', async ({ page, context }) => {
   await page.clock.install()
   let changed=false
-  await context.route('**/api/clipmentor/intake',route=>route.fulfill({json:{receipt:{projectId:'fixture',assets:['source','product','sales','cta'].map(id=>({id,name:id}))}}}))
+  await context.route('**/api/clipmentor/intake',route=>route.fulfill({json:{receipt:{projectId:'fixture',assets:['source','product','sales','cta'].map((name,index)=>({...fixtureAsset(name,index),id:name}))}}}))
   await context.route('**/api/clipmentor/production*',async route=>{
     const request=route.request(),url=new URL(request.url()),audience=url.searchParams.get('audience')
     if(url.searchParams.get('view')==='panel_board'){
@@ -597,7 +629,7 @@ test('an open two-output tab observes an externally persisted newer shared bluep
 test('two tabs keep attachment and accepted download identities separate for both outputs', async ({ page, context }) => {
   await page.clock.install()
   const accepted=new Set<string>()
-  await context.route('**/api/clipmentor/intake',route=>route.fulfill({json:{receipt:{projectId:'fixture',assets:['source','product','sales','cta'].map(id=>({id,name:id}))}}}))
+  await context.route('**/api/clipmentor/intake',route=>route.fulfill({json:{receipt:{projectId:'fixture',assets:['source','product','sales','cta'].map((name,index)=>({...fixtureAsset(name,index),id:name}))}}}))
   await context.route('**/api/clipmentor/production*',async route=>{
     const request=route.request(),url=new URL(request.url()),audience=url.searchParams.get('audience')
     if(url.searchParams.get('view')==='panel_video'){await route.fulfill({status:404});return}
@@ -670,7 +702,7 @@ test('teaching excerpt loads only from the current sandboxed review board', asyn
   const identity = 'fixture-excerpt-identity'
   let requests = 0
   await page.route('**/api/clipmentor/intake', route => route.fulfill({json:{receipt:{
-    projectId:'fixture',assets:['source','product','sales','cta'].map(id=>({id,name:id})),
+    projectId:'fixture',assets:['source','product','sales','cta'].map((name,index)=>({...fixtureAsset(name,index),id:name})),
   }}}))
   await page.route('**/api/clipmentor/production*', async route => {
     const query = new URL(route.request().url()).searchParams
@@ -712,7 +744,7 @@ test('teaching excerpt loads only from the current sandboxed review board', asyn
 
 test('materials and a paused blueprint have no maintenance upload controls', async ({ page }) => {
   await page.route('**/api/clipmentor/intake', route => route.fulfill({ json: {
-    receipt: { projectId: 'fixture', assets: ['source.mp4','product.png','sales.png','cta.png'].map((name,id)=>({id:String(id),name})) },
+    receipt: { projectId: 'fixture', assets: ['source.mp4','product.png','sales.png','cta.png'].map((name,index)=>fixtureAsset(name,index)) },
   } }))
   let task: Record<string,unknown>|null=null
   const posts: Array<Record<string,unknown>>=[]
@@ -741,7 +773,7 @@ test('materials and a paused blueprint have no maintenance upload controls', asy
 
 test('the saved blueprint is readable after an observation 502', async ({ page }) => {
   await page.route('**/api/clipmentor/intake', route => route.fulfill({json:{
-    receipt:{projectId:'fixture',assets:['source.mp4','product.png','sales.png','cta.png'].map((name,id)=>({id:String(id),name}))},
+    receipt:{projectId:'fixture',assets:['source.mp4','product.png','sales.png','cta.png'].map((name,index)=>fixtureAsset(name,index))},
   }}))
   let writes=0
   await page.route('**/api/clipmentor/production*', route => {
@@ -775,7 +807,7 @@ test('the saved blueprint is readable after an observation 502', async ({ page }
 
 test('opening numbers can only be confirmed against the recognised screenshot', async ({ page }) => {
   await page.route('**/api/clipmentor/intake',route=>route.fulfill({json:{
-    receipt:{projectId:'fixture',assets:['source.mp4','product.png','sales.png','cta.png'].map((name,id)=>({id:String(id),name}))},
+    receipt:{projectId:'fixture',assets:['source.mp4','product.png','sales.png','cta.png'].map((name,index)=>fixtureAsset(name,index))},
   }}))
   const crop='data:image/png;base64,'+image.buffer.toString('base64')
   const posts:unknown[]=[]
@@ -789,8 +821,9 @@ test('opening numbers can only be confirmed against the recognised screenshot', 
     return route.fulfill({json:{accepted:true}})
   })
   await page.goto('/')
-  await expect(page.getByText('没有读清三项总数，请核对成绩图。')).toBeVisible()
-  await expect(page.getByRole('button',{name:'开始制作',exact:true})).toBeDisabled()
+  await expect(page.getByText('没有读清成绩数字，可以不使用成绩开始制作。')).toBeVisible()
+  await page.getByRole('button',{name:'不使用成绩，开始制作'}).click()
+  await expect.poll(()=>posts).toEqual([{action:'start',omitOpeningMetrics:true}])
   readable=true
   await page.reload()
   await expect(page.getByRole('group',{name:'核对成绩图'}).getByText('RM5.31k')).toBeVisible()
@@ -799,13 +832,12 @@ test('opening numbers can only be confirmed against the recognised screenshot', 
   await page.setViewportSize({width:390,height:844})
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
   await page.getByRole('button',{name:'确认成绩并开始'}).click()
-  await expect.poll(()=>posts.length).toBe(1)
-  expect(posts[0]).toEqual({action:'start',confirmOpeningMetrics:'bound-read'})
+  await expect.poll(()=>posts.at(-1)).toEqual({action:'start',confirmOpeningMetrics:'bound-read'})
 })
 
 test('confirmed blueprint is visible before start and a missing expected blueprint holds start', async ({page}) => {
   await page.route('**/api/clipmentor/intake',route=>route.fulfill({json:{
-    receipt:{projectId:'fixture',assets:['source.mp4','product.png','sales.png','cta.png'].map((name,id)=>({id:String(id),name}))},
+    receipt:{projectId:'fixture',assets:['source.mp4','product.png','sales.png','cta.png'].map((name,index)=>fixtureAsset(name,index))},
   }}))
   const posts:unknown[]=[]
   let confirmation:{status:string;revision?:string;fields?:string[];pictureReferencesIncomplete?:true}={status:'unavailable'}
@@ -841,13 +873,13 @@ test('intake for another project uses the same neutral upload instructions', asy
   await page.route('**/api/clipmentor/intake',route=>route.fulfill({json:{receipt:null}}))
   await page.goto('/')
   await expect(page.getByRole('heading',{name:'上传制作素材'})).toBeVisible()
-  await expect(page.getByText('上传原片、商品图、销量截图和合作海报。')).toBeVisible()
+  await expect(page.getByText('上传原片、商品图和合作海报，销量截图可选。')).toBeVisible()
   await expect(page.getByText(/JUDYDOLL/)).toHaveCount(0)
 })
 
 test('a saved blueprint opens with a missing upload and restores only its registered slot', async ({ page }) => {
   const assets = ['source.mp4', 'product.png', 'sales.png', 'cta.png'].map((name, index) => ({
-    id: String(index), name, sourceContentHash: index === 3 ? createHash('sha256').update(image.buffer).digest('hex') : String(index).repeat(64),
+    ...fixtureAsset(name,index,index === 3 ? createHash('sha256').update(image.buffer).digest('hex') : undefined),
   }))
   const receipt = { projectId: 'saved-project', assets }
   let repaired = false, submissions = 0
@@ -889,7 +921,7 @@ test('a recovered board can be opened in place after the read retries stop', asy
   await page.clock.install()
   let boardReads = 0, healthy = false
   await page.route('**/api/clipmentor/intake', route => route.fulfill({ json: { receipt: {
-    projectId: 'fixture', assets: ['source', 'product', 'sales', 'cta'].map(id => ({ id, name: id })),
+    projectId: 'fixture', assets: ['source', 'product', 'sales', 'cta'].map((name,index)=>({...fixtureAsset(name,index),id:name})),
   } } }))
   await page.route('**/api/clipmentor/production*', route => {
     if (new URL(route.request().url()).searchParams.get('view') === 'panel_board') {
@@ -924,7 +956,7 @@ test('restore a registered source by its bytes when the browser cannot decode it
   const original = Buffer.from('opaque registered video bytes')
   const hash = createHash('sha256').update(original).digest('hex')
   const assets = ['camera.mov', 'product.png', 'sales.png', 'cta.png'].map((name, i) => ({
-    id: String(i), name, sourceContentHash: i === 0 ? hash : String(i).repeat(64),
+    ...fixtureAsset(name,i,i === 0 ? hash : undefined),
   }))
   const receipt = { projectId: 'existing-project', assets }
   let posts = 0
@@ -953,7 +985,7 @@ test('restore a registered source by its bytes when the browser cannot decode it
 test('a repair cannot adopt a different asset manifest from the same project', async ({ page }) => {
   const hash = createHash('sha256').update(image.buffer).digest('hex')
   const assets = ['source.mp4', 'product.png', 'sales.png', 'cta.png'].map((name, i) => ({
-    id: 'original-' + i, name, sourceContentHash: i === 3 ? hash : String(i).repeat(64),
+    ...fixtureAsset(name,i,i === 3 ? hash : undefined), id: 'original-' + i,
   }))
   const receipt = { projectId: 'same-project', assets }
   const changed = { ...receipt, assets: [{ ...assets[0], id: 'another-source' }, ...assets.slice(1)] }
@@ -981,7 +1013,7 @@ test('pending preview keeps a timed opinion across variant and review changes wi
   const clip=await readFile(source)
   const posts:unknown[]=[]
   let reviewed=false
-  await page.route('**/api/clipmentor/intake',route=>route.fulfill({json:{receipt:{projectId:'fixture',assets:['source','product','sales','cta'].map(id=>({id,name:id}))}}}))
+  await page.route('**/api/clipmentor/intake',route=>route.fulfill({json:{receipt:{projectId:'fixture',assets:['source','product','sales','cta'].map((name,index)=>({...fixtureAsset(name,index),id:name}))}}}))
   await page.route('**/api/clipmentor/production*',async route=>{
     const request=route.request(),url=new URL(request.url())
     const audience=url.searchParams.get('audience')

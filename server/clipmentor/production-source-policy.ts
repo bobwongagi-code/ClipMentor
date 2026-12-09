@@ -15,14 +15,14 @@ export function registeredSourceBound(doc:ProjectDoc,binding:SourceAssetBinding)
 }
 
 /** An explicit editor declaration can travel to a new intake of the same bytes. */
-export function bindPanelSourceCriteria(value:unknown,source:{id:string;sourceContentHash?:string},sales:{id:string;sourceContentHash?:string}){
+export function bindPanelSourceCriteria(value:unknown,source:{id:string;sourceContentHash?:string},sales?:{id:string;sourceContentHash?:string}){
  const criteria=parseProductionSourceCriteria(value);
  if(!criteria.length)throw Error('source_criteria_empty');
  return criteria.map(criterion=>{
   if(criterion.source.sha256!==source.sourceContentHash)throw Error('source_criteria_original_changed');
   const bound={...criterion,source:{...criterion.source,assetId:source.id}};
   if(criterion.kind==='source_teaching')return applyIntakeLessonCorrection({...criterion,source:bound.source});
-  if(criterion.evidence.sha256!==sales.sourceContentHash)throw Error('source_criteria_sales_changed');
+  if(!sales||criterion.evidence.sha256!==sales.sourceContentHash)throw Error('source_criteria_sales_changed');
   return {...criterion,source:bound.source,evidence:{...criterion.evidence,assetId:sales.id}};
  });
 }

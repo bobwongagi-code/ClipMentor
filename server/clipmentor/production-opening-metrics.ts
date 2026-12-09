@@ -1,20 +1,17 @@
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import sharp from 'sharp';
-import type {OpeningComparisonCriterion} from '../../shared/clipmentor-handoff';
-
-type Performance=NonNullable<OpeningComparisonCriterion['results']>;
-type Metric=keyof Performance;
+import {readOpeningAmount,type OpeningPerformanceResults as Performance,type OpeningMetric as Metric,
+ type OpeningElapsed} from '../../shared/clipmentor-opening-metrics';
 type Box={left:number;top:number;width:number;height:number};
 type Word=Box&{text:string};
 type Recognize=(image:Buffer,layout:'sparse'|'line')=>Promise<string>;
 export type OpeningMetricsRead=
- |{status:'ready';results:Performance;images:Record<Metric,string>}
+ |{status:'ready';results:Performance;images:Partial<Record<Metric,string>>}
  |{status:'unreadable'|'unavailable'};
 
 export const openingMetricImageLimit=12*1024*1024;
 const run=promisify(execFile);
-const fields=['views','units','revenue'] as const;
 const digitCropBorder=10;
 const smallDigitCropMaxHeight=24;
 const bottom=(box:Box)=>box.top+box.height;
@@ -44,8 +41,8 @@ function readMetric(text:string,metric:Metric){
  const match=/^(RM|MYR)?\s*([0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(\.[0-9]+)?\s*([kmb])?$/iu.exec(text.trim());
  if(!match)return;
  const [,currency,number,decimal='',suffix='']=match;
- if(metric!=='revenue'&&(currency||decimal&&!suffix))return;
- return (currency?.toUpperCase()??'')+number+decimal+suffix.toLowerCase();
+ const value=(currency?.toUpperCase()??'')+number+decimal+suffix.toLowerCase();
+ return readOpeningAmount(value,metric)?value:undefined;
 }
 
 function enclosingBox(words:readonly Word[],margin:number,width:number,height:number):Box{
@@ -55,37 +52,52 @@ function enclosingBox(words:readonly Word[],margin:number,width:number,height:nu
   height:Math.min(height,Math.max(...words.map(bottom))+margin)-top};
 }
 
+const metricLabels: Array<{metric:Metric; tokens:string[]}> = [
+ {metric:'views',tokens:['views']}, {metric:'orders',tokens:['orders']},
+ {metric:'units',tokens:['item','sold']}, {metric:'units',tokens:['items','sold']}, {metric:'revenue',tokens:['revenue']},
+];
+function rowText(words:Word[],anchor:Word) {
+ return words.filter(word=>sameRow(word,anchor)).sort((a,b)=>a.left-b.left);
+}
+const wordsText=(words:Word[])=>words.map(word=>word.text).join(' ');
+const nonVideoScope=/\b(?:(?:shop|store|account|catalog|product|affiliate)\s+(?:total|overview|performance|analytics|revenue|sales|orders|views|gmv)|(?:total|all)\s+(?:shop|store|products|videos)|commission|ad(?:s|vertising)?\s+(?:budget|spend))\b/iu;
 function metricWindows(words:Word[],width:number,height:number){
- const views=words.filter(word=>sameWord(word,'views'));
- const items=words.filter(word=>sameWord(word,'item'));
- const sales=words.filter(word=>sameWord(word,'sold'));
- const revenue=words.filter(word=>sameWord(word,'revenue'));
- if([views,items,sales,revenue].some(found=>found.length!==1))return;
- const [v]=views,[i]=items,[s]=sales,[r]=revenue;
- if(![i,s,r].every(word=>sameRow(v,word))||right(v)>=i.left||right(i)>s.left||right(s)>=r.left)return;
- const markers=[[v],[i,s],[r]];
- const labelHeight=Math.max(v.height,i.height,s.height,r.height);
- const labelBottom=Math.max(...markers.flat().map(bottom));
- const boundaries=[0,(right(v)+i.left)/2,(right(s)+r.left)/2,width];
- const columns=fields.map((metric,index)=>{
+ if(words.some(word=>nonVideoScope.test(wordsText(rowText(words,word)))))return;
+ const markers=metricLabels.flatMap(({metric,tokens})=>words.filter(word=>sameWord(word,tokens[0])).flatMap(anchor=>{
+  const row=rowText(words,anchor), group=row.slice(row.indexOf(anchor),row.indexOf(anchor)+tokens.length);
+  return group.length===tokens.length&&group.every((word,index)=>sameWord(word,tokens[index]))?[{metric,group}]:[];
+ })).sort((a,b)=>a.group[0].left-b.group[0].left);
+ if(!markers.length||new Set(markers.map(marker=>marker.metric)).size!==markers.length)return;
+ const anchors=markers.flatMap(marker=>marker.group);
+ if(!anchors.every(word=>sameRow(anchors[0],word)))return;
+ const labelHeight=Math.max(...anchors.map(word=>word.height));
+ const labelBottom=Math.max(...anchors.map(bottom));
+ const boundaries=[0,...markers.slice(1).map((marker,index)=>
+  (right(markers[index].group.at(-1)!)+marker.group[0].left)/2),width];
+ if(markers.slice(1).some((marker,index)=>right(markers[index].group.at(-1)!)>=marker.group[0].left))return;
+ const columns=markers.flatMap(({metric,group},index)=>{
   const values=words.filter(word=>word.left>=boundaries[index]&&right(word)<=boundaries[index+1]
    &&word.top>=labelBottom&&word.top<=labelBottom+labelHeight*2)
    .sort((a,b)=>a.left-b.left);
   const first=values[0];
-  if(!first||values.some(word=>!sameRow(first,word)))return;
-  const value=readMetric(values.map(word=>word.text).join(' '),metric);
-  if(!value)return;
-  // The second read sees only the selected total. The reviewer still sees its label and actual pixels.
+  if(!first||values.some(word=>!sameRow(first,word)))return [];
+  const value=readMetric(wordsText(values),metric);
+  if(!value)return [];
   const margin=Math.max(3,Math.floor(labelHeight*.35));
   const number=enclosingBox(values,margin,width,height);
-  const evidence=enclosingBox([...markers[index],...values],margin,width,height);
-  return {metric,value,anchor:first,number,evidence:{...evidence,
+  const evidence=enclosingBox([...group,...values],margin,width,height);
+  return [{metric,value,anchor:first,number,evidence:{...evidence,
    width:Math.floor(boundaries[index+1])-evidence.left,
-   height:Math.min(height,bottom(number)+labelHeight*3)-evidence.top}};
+   height:Math.min(height,bottom(number)+labelHeight*3)-evidence.top}}];
  });
- const [a,b,c]=columns;
- if(!a||!b||!c||!sameRow(a.anchor,b.anchor)||!sameRow(a.anchor,c.anchor))return;
- return [a,b,c];
+ if(columns.length!==markers.length||!columns.every(column=>sameRow(columns[0].anchor,column.anchor)))return;
+ return columns;
+}
+
+function readElapsed(text:string):OpeningElapsed|undefined{
+ const match=/^(within|less than) (\d{1,4}) days? (?:of|after) (?:posting|publication)\.?$/iu.exec(text.trim());
+ const days=Number(match?.[2]);
+ if(match&&days>0&&days<=3650)return {days,relation:match[1].toLowerCase()==='within'?'within':'less_than'};
 }
 
 /** Read recognised Sales & Traffic totals from current screenshot bytes. No provider call. */
@@ -98,7 +110,8 @@ export async function readOpeningMetrics(bytes:Buffer,read:Recognize=recognize):
  }catch{return {status:'unreadable'};}
  try{
   const {data:image,info:{width,height}}=prepared;
-  const columns=metricWindows(readWords(await read(image,'sparse'),width,height),width,height);
+  const words=readWords(await read(image,'sparse'),width,height);
+  const columns=metricWindows(words,width,height);
   if(!columns)return {status:'unreadable'};
   const results={} as Performance,images={} as Record<Metric,string>;
   for(const column of columns){
@@ -112,6 +125,17 @@ export async function readOpeningMetrics(bytes:Buffer,read:Recognize=recognize):
    const evidence=await sharp(image).extract(column.evidence).png().toBuffer();
    results[column.metric]=column.value;
    images[column.metric]='data:image/png;base64,'+evidence.toString('base64');
+  }
+  const periods=words.filter(word=>/^(within|less)$/iu.test(word.text)).flatMap(anchor=>{
+   const row=rowText(words,anchor);
+   const elapsed=readElapsed(wordsText(row));
+   return elapsed?[{row,elapsed}]:[];
+  });
+  if(periods.length===1){
+   const [{row,elapsed}]=periods;
+   const crop=await sharp(image).extract(enclosingBox(row,5,width,height)).png().toBuffer();
+   const confirmed=readElapsed(await read(crop,'line'));
+   if(confirmed?.days===elapsed.days&&confirmed.relation===elapsed.relation)results.elapsed=elapsed;
   }
   return {status:'ready',results,images};
  }catch{return {status:'unavailable'};}
