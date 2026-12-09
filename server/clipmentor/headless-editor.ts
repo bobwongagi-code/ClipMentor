@@ -31,6 +31,8 @@ import {sha256File} from '../../shared/node-content-hash';
 import {extractOneFrame} from '../plugins/extract-frames';
 import {copyReviewDependencies,reviewClipMentorCopy} from './copy-review';
 import {exportJobResultName} from '../plugins/export-runtime';
+import {assertWhatsappDeliveryBytes} from '../plugins/whatsapp-mp4';
+import type {ExportPlan} from '../plugins/export-plan';
 import {readStoryboardSnapshot,storyboardReadError} from './storyboard-api';
 import {apiCopyReviewDependencies,type ReviewApiConfig} from './copy-review-api';
 import {resolveRegisteredId} from './production-references';
@@ -185,7 +187,7 @@ export async function openHeadlessEditor(options:HeadlessOptions) {
   committed=doc;engine=makeDraft(doc);sync();return {saved:true,revision,projectId:options.projectId};
  });}
  const commit=()=>exclusive(async()=>{try{return await commitDraft();}catch(error){engine=makeDraft(committed);sync();throw error;}});
- async function readExport(id:string,binding?:RenderSnapshotBinding){
+ async function readExport(id:string,binding?:RenderSnapshotBinding,deliveryProfile?:ExportPlan['deliveryProfile']){
   options.signal?.throwIfAborted();
   if(!/^[a-zA-Z0-9_-]+$/.test(id))throw new Error('Render ID required');
   const response=await local(`/export/job/${id}`),result=await response.json();
@@ -194,7 +196,9 @@ export async function openHeadlessEditor(options:HeadlessOptions) {
   if(binding&&(binding.renderId!==id||binding.projectRevision!==result.params?.projectRevision
    ||binding.timelineId!==result.params?.timelineId||binding.attemptId!==attemptId))
    throw new Error('Render snapshot binding mismatch; inspect original job, no resubmission');
-  if(['completed','succeeded'].includes(result.status)&&typeof result.result?.path==='string'
+  const finished=['completed','succeeded'].includes(result.status);
+  if(finished&&deliveryProfile==='whatsapp')assertWhatsappDeliveryBytes(result.result?.sizeBytes);
+  if(finished&&typeof result.result?.path==='string'
    &&result.result.path.startsWith('/media/uploads/openchatcut-export-job-')){
    const temporary=exportJobResultName(result.result.path,String(result.result.assetId??''));
    if(!temporary)throw Error('Preview publication source binding mismatch');

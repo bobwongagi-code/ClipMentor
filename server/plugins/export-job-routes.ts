@@ -1,5 +1,5 @@
 import { h264EncoderProfile } from '../media-acceleration';
-import { fitWhatsappMp4 } from './whatsapp-mp4';
+import { assertWhatsappDeliveryBytes, fitWhatsappMp4 } from './whatsapp-mp4';
 import { randomUUID } from 'node:crypto';
 import { readFile, rename, stat, unlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -249,7 +249,9 @@ export function registerExportJobRoute(server: ViteDevServer): void {
               && await fitWhatsappMp4(stagedFilepath, controller.signal);
             const { size } = await stat(stagedFilepath);
             assertNonEmptyExportBytes(size);
-            if (tailInput && outDir === uploadDir()) {
+            if (plan.deliveryProfile === 'whatsapp') assertWhatsappDeliveryBytes(size);
+            // A second render can reuse an original-quality body only.
+            if (!compressed && tailInput && outDir === uploadDir()) {
               reuseSource = await captureTailReuseSource(tailInput, _jobId, stagedFilepath, controller.signal).catch(() => undefined);
             }
             controller.signal.throwIfAborted();

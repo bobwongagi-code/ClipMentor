@@ -59,6 +59,9 @@ try{
  await rm(join(root,'original.mp4'));await assert.rejects(productionAttachmentSlots(d,io),/required_delivery_source_unavailable/);
  await writeFile(join(root,'original.mp4'),'synthetic source for status');reads=0;
  const files=await productionDeliverables(d,io);assert.equal(files.length,1);assert.equal('src'in files[0],false,'a PDF record cannot pretend its bytes live at the PNG URL');assert.equal(reads,1,'read only current required output, not every old storyboard in the pool');assert.deepEqual(files[0].bytes,pdf);assert.equal(files[0].sha256,hash(pdf));assert.match(files[0].fileName,/Storyboard_.*\.pdf$/);assert.equal(JSON.stringify(d),before);
+ const usedRenders=renders;
+ assert.deepEqual(await productionDeliverables(d,io,undefined,undefined,'stale-asset'),[]);
+ assert.equal(renders,usedRenders,'a stale attachment link cannot render the current PDF');
  await writeFile(join(root,'attachment.png'),'wrong bytes');await assert.rejects(productionDeliverables(d,io),/output_changed/);
  await rm(join(root,'attachment.png'));await assert.rejects(productionDeliverables(d,io),'pool registration without bytes cannot certify delivery');
  assert.deepEqual(await productionDeliverables(projectDoc(),io),[],'a scoped task with no attachment does not require one');

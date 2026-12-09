@@ -1,4 +1,5 @@
 export type OpeningMetric = 'views' | 'orders' | 'units' | 'revenue';
+export type OpeningEvidenceImages = Partial<Record<OpeningMetric | 'elapsed', string>>;
 export type OpeningElapsed = {days: number; relation: 'within' | 'less_than'};
 export type OpeningPerformanceResults = Partial<Record<OpeningMetric, string>> & {elapsed?: OpeningElapsed};
 
@@ -8,16 +9,17 @@ export const GMV_LOW_HIDE_RM = 10_000;
 export const openingMetricKeys = ['views', 'orders', 'units', 'revenue'] as const;
 
 export function readOpeningAmount(raw: string, metric: OpeningMetric) {
-  const match = /^(RM|MYR)?\s*(\d+|\d{1,3}(?:[ ,]\d{3})+)(\.\d+)?\s*([kmb]|ribu|juta|bilion|万|亿)?$/iu.exec(raw.normalize('NFKC').trim());
-  if (!match || (metric !== 'revenue' && match[1])) return;
+  const match = /^(RM|MYR)?\s*(\d+|\d{1,3}(?:,\d{3})+|\d{1,3}(?: \d{3})+)(\.\d+)?\s*([kmb]|ribu|juta|bilion|万|亿)?\s*(RM|MYR)?$/iu.exec(raw.normalize('NFKC').trim());
+  if (!match) return;
+  const ringgit = !!(match[1] || match[5]);
+  if ((ringgit && metric !== 'revenue') || (match[1] && match[5])) return;
   const unit = match[4]?.toLowerCase();
-  const multiplier = unit === 'k' || unit === 'ribu' ? 1_000 : unit === '万' ? 10_000
-    : unit === 'm' || unit === 'juta' ? 1_000_000 : unit === '亿' ? 100_000_000
-    : unit === 'b' || unit === 'bilion' ? 1_000_000_000 : 1;
-  const value = Number(match[2].replace(/[ ,]/g, '') + (match[3] ?? '')) * multiplier;
+  const powers = {k:3, ribu:3, 万:4, m:6, juta:6, 亿:8, b:9, bilion:9} as const;
+  const power = unit ? powers[unit as keyof typeof powers] : 0;
+  const value = Number(`${match[2].replace(/[ ,]/g, '')}${match[3] ?? ''}e${power}`);
   if (!Number.isFinite(value) || value > Number.MAX_SAFE_INTEGER
     || (metric !== 'revenue' && (!Number.isSafeInteger(Math.round(value)) || Math.abs(value - Math.round(value)) > 1e-6))) return;
-  return {value: metric === 'revenue' ? value : Math.round(value), ringgit: !!match[1]};
+  return {value: metric === 'revenue' ? value : Math.round(value), ringgit};
 }
 
 export function openingPerformanceShape(value: unknown): value is OpeningPerformanceResults {
@@ -39,14 +41,21 @@ const labels = {
   orders: {ms:'pesanan', actionZh:'拿到', unitZh:'笔订单'},
   units: {ms:'unit terjual', actionZh:'卖出', unitZh:'件商品'},
 } as const;
-const digits = (value: number) => new Intl.NumberFormat('en-US', {maximumFractionDigits: 2}).format(value);
+const numeral = new Intl.NumberFormat('en-US', {maximumFractionDigits: 2});
+const digits = (value: number) => numeral.format(value);
+function floorSpokenAmount(value: number) {
+  // Shift the decimal representation so an exact cent such as 0.57
+  // does not become 56.999... before flooring.
+  const [mantissa, exponent] = value.toExponential().split('e');
+  const place = Math.max(-2, Number(exponent) - 2);
+  const shifted = Number(`${mantissa}e${Number(exponent) - place}`);
+  return Number(`${Math.floor(shifted)}e${place}`);
+}
 function speak(metric: OpeningMetric, amount: NonNullable<ReturnType<typeof readOpeningAmount>>) {
   const {value, ringgit} = amount;
   const landmark = [1_000_000, 10_000, 1_000].find(n => value > n && value <= n * 1.05);
   const near = [1_000_000, 10_000, 1_000].find(n => value < n && value >= n * 0.95);
-  const place = 10 ** Math.max(-2, Math.floor(Math.log10(value)) - 2);
-  const rounded = Math.floor(value / place) * place;
-  const base = landmark ?? near ?? rounded;
+  const base = landmark ?? near ?? floorSpokenAmount(value);
   const count = metric === 'views' && base >= 1_000_000 ? digits(base / 1_000_000) + ' juta' : digits(base);
   const msCount = (landmark ? 'lebih daripada ' : near ? 'hampir ' : '') + count;
   const zhCount = (landmark ? '超过 ' : near ? '接近 ' : '') + digits(base);

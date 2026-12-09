@@ -24,6 +24,7 @@ const old = plan(doc);
 const changed = structuredClone(doc);
 changed.timelines[0]!.items[1]!.transform!.x = 32;
 assert.equal(changedEndingFrame(old, plan(changed)), 60);
+assert.equal(changedEndingFrame(old, {...plan(changed),deliveryProfile:'whatsapp'}),undefined);
 
 const audio = structuredClone(changed);
 audio.timelines[0]!.items[2]!.volume = 0.5;

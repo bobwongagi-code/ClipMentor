@@ -22,7 +22,8 @@ const positionless = (item: TimelineItem) => {
 export function changedEndingFrame(before: ExportPlan, next: ExportPlan): number | undefined {
   if (!before.project || !next.project || !next.timelineId || before.timelineId !== next.timelineId
     || before.totalFrames !== next.totalFrames || before.scale !== next.scale
-    || before.videoBitrate !== next.videoBitrate || before.state.fps !== next.state.fps) return;
+    || before.videoBitrate !== next.videoBitrate || before.deliveryProfile !== next.deliveryProfile
+    || before.state.fps !== next.state.fps) return;
   const oldItems = before.state.items;
   const newItems = next.state.items;
   if (oldItems.length !== newItems.length) return;

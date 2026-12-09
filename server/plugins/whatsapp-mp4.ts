@@ -18,11 +18,17 @@ export function whatsappVideoBitrate(seconds: number): number {
   return bitrate;
 }
 
+export function assertWhatsappDeliveryBytes(size: unknown): asserts size is number {
+  if (typeof size !== 'number' || !Number.isSafeInteger(size) || size <= 0) {
+    throw Error('无法核对 WhatsApp 成片的文件大小');
+  }
+  if (size > WHATSAPP_MAX_BYTES) throw Error(`成片 ${size} 字节，超过 WhatsApp 32 MB 上限`);
+}
 export async function fitWhatsappBudget(seconds: number, encode: (bitrate: number) => Promise<number>) {
   const bitrate = whatsappVideoBitrate(seconds);
   let size = await encode(bitrate);
   if (size > WHATSAPP_TARGET_BYTES) size = await encode(Math.floor(bitrate * 0.95));
-  if (size > WHATSAPP_MAX_BYTES) throw Error(`成片 ${size} 字节，超过 WhatsApp 32 MB 上限`);
+  assertWhatsappDeliveryBytes(size);
   return size;
 }
 
@@ -36,7 +42,8 @@ export async function fitWhatsappMp4(path: string, signal?: AbortSignal): Promis
   try {
     await fitWhatsappBudget(Number(stdout.trim()), async bitrate => {
       const video = ['-hide_banner', '-loglevel', 'error', '-y', '-i', path, '-map', '0:v:0',
-        '-c:v', 'libx264', '-preset', 'medium', '-b:v', String(bitrate), '-vf', 'scale=out_range=tv,format=yuv420p', '-color_range', 'tv', '-pix_fmt', 'yuv420p',
+        '-c:v', 'libx264', '-preset', 'medium', '-b:v', String(bitrate),
+        '-vf', 'scale=out_range=tv,format=yuv420p', '-color_range', 'tv', '-pix_fmt', 'yuv420p',
         '-passlogfile', join(scratch, 'stats')];
       const run = (args: string[]) => runOwnedProcess({
         command: ffmpegBin(), args: [...video, ...args], signal, timeoutMs: 600_000,

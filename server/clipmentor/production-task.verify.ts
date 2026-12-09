@@ -419,6 +419,15 @@ assert.equal(await production.queueDraftBlueprintFeedback(expiredDraft,'current-
 assert.equal(expiredDraft.status,'blocked');assert.equal(expiredDraft.repairs,0);
 assert.deepEqual(expiredDraft.repairContext?.activeRepair?.pending_blueprint_feedback,{text:'过期时只保留原话',revision:'current-draft'});
 validateProductionInput(input);assert.throws(()=>validateProductionInput({...input,budget:{...input.budget,model:-1}}));
+const noScreenshotScope={productAssetId:'product',productAssetHash:'a'.repeat(64),
+ ctaAssetId:'cta',ctaAssetHash:'b'.repeat(64),salesAssetId:' ',salesAssetHash:''};
+const noScreenshot=production.freezeProductionInput({...input,humanBlueprintReview:true,panelDelivery:noScreenshotScope});
+assert.equal(noScreenshot.panelDelivery?.salesAssetId,undefined);
+assert.equal(noScreenshot.panelDelivery?.salesAssetHash,undefined);
+const jsonScope=JSON.parse(JSON.stringify({...noScreenshotScope,salesAssetId:null,salesAssetHash:null}));
+assert.deepEqual(production.freezeProductionInput({...input,humanBlueprintReview:true,panelDelivery:jsonScope}),noScreenshot);
+assert.throws(()=>production.freezeProductionInput({...input,humanBlueprintReview:true,
+ panelDelivery:{...noScreenshotScope,salesAssetHash:'c'.repeat(64)}}),/Invalid panel delivery bindings/);
 let calls:string[]=[];const task=fresh();
 await advanceProductionTask(task,async(t,c)=>{calls.push(t.stage);await c.effect('model',t.stage,async()=>({value:1}));return {artifact:{saved:true}};},store);
 assert.deepEqual(calls,[...PRODUCTION_STAGES]);assert.equal(task.status,'awaiting_review');assert.equal(task.attempts.model,7);

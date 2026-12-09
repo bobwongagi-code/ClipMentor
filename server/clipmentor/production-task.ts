@@ -271,9 +271,15 @@ export function validateProductionInput(v:ProductionInput){
 }
 /** New batches freeze recovery authority once; a resumed old task never infers it from spare calls. */
 export function freezeProductionInput(input:ProductionInput):ProductionInput{
- validateProductionInput(input);
- return {...structuredClone(input),gatewayRecovery:input.gatewayRecovery
-  ??(input.budget.routine&&!input.panelDelivery?.audience?'bounded':'none')};
+ const frozen=structuredClone(input);
+ const scope=frozen.panelDelivery;
+ if(scope){
+  if(scope.salesAssetId===null||typeof scope.salesAssetId==='string'&&!scope.salesAssetId.trim())delete scope.salesAssetId;
+  if(scope.salesAssetHash===null||typeof scope.salesAssetHash==='string'&&!scope.salesAssetHash.trim())delete scope.salesAssetHash;
+ }
+ validateProductionInput(frozen);
+ return {...frozen,gatewayRecovery:frozen.gatewayRecovery
+  ??(frozen.budget.routine&&!scope?.audience?'bounded':'none')};
 }
 export async function createProductionTask(input:ProductionInput,store?:TaskStore):Promise<ProductionTask>{
  input=freezeProductionInput(input);

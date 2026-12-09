@@ -390,11 +390,48 @@ try{
  assert.equal(Buffer.from(await pendingPdf.arrayBuffer()).subarray(0,5).toString(),'%PDF-');
  Object.assign(strictTask,strictReady);
  await productionTaskStore.save(strictTask);
+ const optionalDoc=structuredClone(strictDoc);
+ const optionalReview=optionalDoc.clipMentorAnalysis!.blueprint[0].internal_review as unknown as Record<string,unknown>;
+ const optionalPlan=optionalReview[String(optionalReview.current_picture_plan)] as {delivery_sections:typeof deliveryRows};
+ optionalPlan.delivery_sections=optionalPlan.delivery_sections.filter(section=>section.section_id!=='existing_partner');
+ const optionalProject='optional-pdf-retrieval';
+ const optionalTask=await createProductionTask({...strictTask.input,projectId:optionalProject,
+  panelDelivery:{...strictScope,audience:'new_contact'}});
+ await setStoredEntry('project:'+optionalProject,optionalDoc);
+ optionalTask.projectRevision=(await loadOfflineStoredProject(optionalProject))!.revision;
+ optionalTask.completed=structuredClone(strictReady.completed);
+ optionalTask.completed.export!.artifact.revision=optionalTask.projectRevision;
+ optionalTask.completed.self_check!.artifact.receipt={
+  projectId:optionalProject,videoSha256:createHash('sha256').update(strictVideo).digest('hex'),
+  status:'completed',scope:'rendered_preview_continuous_review',full_film_accepted:false,
+  effective_review:{status:'pass',can_use_as_pass:true,blockers:[],manifest_binding:'frozen_at_request'},
+  timeline_check:{status:'no_detected_conflict'},
+ };
+ optionalTask.status='completed';
+ await productionTaskStore.save(optionalTask);
+ const optionalRequest=(view:string)=>fetch(origin+'/api/clipmentor/production-task?'+new URLSearchParams({
+  view,projectId:optionalProject,assetId:cover.id,renderId:'delivery-fixture',
+ }),{headers:{Origin:origin,'Sec-Fetch-Site':'same-origin'}});
+ const optionalPdf=await optionalRequest('panel_attachment');
+ assert.equal(optionalPdf.status,200,'a verified optional same-source storyboard is available with the contact version');
+ await optionalPdf.arrayBuffer();
  const coverPath=join(media,cover.src.split('/').at(-1)!);
  await writeFile(coverPath,png);
  assert.equal((await downloadStrict()).status,409,'a nonempty replacement cannot satisfy the original attachment binding');
  await rm(coverPath);
  assert.equal((await downloadStrict()).status,409,'losing the bound attachment source makes the actual endpoint unavailable');
+ assert.equal((await optionalRequest('panel_attachment')).status,409,'a missing optional PDF is refused');
+ const optionalStatus=(await (await optionalRequest('panel')).json()).task;
+ assert.equal(optionalStatus.status,'completed');
+ assert.equal(optionalStatus.attachmentUnavailable,true);
+ assert.equal(optionalStatus.deliveryUnavailable,undefined);
+ const optionalVideo=await optionalRequest('panel_download');
+ assert.equal(optionalVideo.status,200,'an unavailable supplemental PDF does not block the finalized MP4');
+ await optionalVideo.arrayBuffer();
+ const {recoverServerRun,setRunStatus}=await import('../agent-runs/store');
+ const optionalRun=await recoverServerRun(optionalProject,optionalTask.taskId);
+ assert(optionalRun);
+ await setRunStatus(optionalRun,'completed');
  await writeFile(join(media,'fixture-preview.mp4'),placeholder);
 
  assert.equal((await download(undefined,'old-render')).status,409,'old export links cannot serve current attachments');

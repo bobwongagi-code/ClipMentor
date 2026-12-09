@@ -2,12 +2,12 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import sharp from 'sharp';
 import {readOpeningAmount,type OpeningPerformanceResults as Performance,type OpeningMetric as Metric,
- type OpeningElapsed} from '../../shared/clipmentor-opening-metrics';
+ type OpeningElapsed,type OpeningEvidenceImages} from '../../shared/clipmentor-opening-metrics';
 type Box={left:number;top:number;width:number;height:number};
 type Word=Box&{text:string};
 type Recognize=(image:Buffer,layout:'sparse'|'line')=>Promise<string>;
 export type OpeningMetricsRead=
- |{status:'ready';results:Performance;images:Partial<Record<Metric,string>>}
+ |{status:'ready';results:Performance;images:OpeningEvidenceImages}
  |{status:'unreadable'|'unavailable'};
 
 export const openingMetricImageLimit=12*1024*1024;
@@ -38,10 +38,11 @@ function readWords(tsv:string,width:number,height:number){
 }
 
 function readMetric(text:string,metric:Metric){
- const match=/^(RM|MYR)?\s*([0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(\.[0-9]+)?\s*([kmb])?$/iu.exec(text.trim());
+ const match=/^(RM|MYR)?\s*([0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(\.[0-9]+)?\s*([kmb])?\s*(RM|MYR)?$/iu.exec(text.trim());
  if(!match)return;
- const [,currency,number,decimal='',suffix='']=match;
- const value=(currency?.toUpperCase()??'')+number+decimal+suffix.toLowerCase();
+ const [,currency,number,decimal='',suffix='',trailingCurrency]=match;
+ if(currency&&trailingCurrency)return;
+ const value=((currency??trailingCurrency)?.toUpperCase()??'')+number+decimal+suffix.toLowerCase();
  return readOpeningAmount(value,metric)?value:undefined;
 }
 
@@ -60,7 +61,7 @@ function rowText(words:Word[],anchor:Word) {
  return words.filter(word=>sameRow(word,anchor)).sort((a,b)=>a.left-b.left);
 }
 const wordsText=(words:Word[])=>words.map(word=>word.text).join(' ');
-const nonVideoScope=/\b(?:(?:shop|store|account|catalog|product|affiliate)\s+(?:total|overview|performance|analytics|revenue|sales|orders|views|gmv)|(?:total|all)\s+(?:shop|store|products|videos)|commission|ad(?:s|vertising)?\s+(?:budget|spend))\b/iu;
+const nonVideoScope=/\b(?:(?:shop|store|account|catalog|product|affiliate)\s+(?:total|cumulative|lifetime|overview|performance|analytics|revenue|sales|orders|views|gmv|metrics|summary)|(?:total|all)\s+(?:shop|store|products?|videos)|commission|ad(?:s|vertising)?\s+(?:budget|spend))\b/iu;
 function metricWindows(words:Word[],width:number,height:number){
  if(words.some(word=>nonVideoScope.test(wordsText(rowText(words,word)))))return;
  const markers=metricLabels.flatMap(({metric,tokens})=>words.filter(word=>sameWord(word,tokens[0])).flatMap(anchor=>{
@@ -113,7 +114,7 @@ export async function readOpeningMetrics(bytes:Buffer,read:Recognize=recognize):
   const words=readWords(await read(image,'sparse'),width,height);
   const columns=metricWindows(words,width,height);
   if(!columns)return {status:'unreadable'};
-  const results={} as Performance,images={} as Record<Metric,string>;
+  const results:Performance={},images:OpeningEvidenceImages={};
   for(const column of columns){
    const crop=sharp(image).extract(column.number);
    // Give line recognition whitespace around short crops so it can retain small suffixes.
@@ -131,11 +132,17 @@ export async function readOpeningMetrics(bytes:Buffer,read:Recognize=recognize):
    const elapsed=readElapsed(wordsText(row));
    return elapsed?[{row,elapsed}]:[];
   });
-  if(periods.length===1){
+  const hasRollingRange=words.some(word=>/^(last|past|previous|rolling|recent)$/iu.test(word.text)
+   && /\b(last|past|previous|rolling|recent) \d+ (days?|weeks?|months?)\b/iu.test(wordsText(rowText(words,word))));
+  if(periods.length===1&&!hasRollingRange){
    const [{row,elapsed}]=periods;
    const crop=await sharp(image).extract(enclosingBox(row,5,width,height)).png().toBuffer();
-   const confirmed=readElapsed(await read(crop,'line'));
-   if(confirmed?.days===elapsed.days&&confirmed.relation===elapsed.relation)results.elapsed=elapsed;
+   // Period is independent of the two confirmed reads for each metric.
+   const confirmed=readElapsed(await read(crop,'line').catch(()=>''));
+   if(confirmed?.days===elapsed.days&&confirmed.relation===elapsed.relation){
+    results.elapsed=elapsed;
+    images.elapsed='data:image/png;base64,'+crop.toString('base64');
+   }
   }
   return {status:'ready',results,images};
  }catch{return {status:'unavailable'};}

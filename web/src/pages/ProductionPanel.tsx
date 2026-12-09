@@ -1,4 +1,4 @@
-import {openingMetricKeys, openingPerformanceShape, type OpeningMetric, type OpeningPerformanceResults} from '../../../shared/clipmentor-opening-metrics'
+import {openingMetricKeys, openingPerformanceShape, type OpeningEvidenceImages, type OpeningPerformanceResults} from '../../../shared/clipmentor-opening-metrics'
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { Check, Download, Play } from 'lucide-react'
 import { BLUEPRINT_OPINION_MAX_LENGTH, BLUEPRINT_OPINION_TOTAL_MAX_LENGTH, type BlueprintOpinion, type BlueprintOpinionConfirmation, type BlueprintOpinionDifference, type BlueprintOpinionPlacement } from '../../../shared/clipmentor-blueprint-opinions'
@@ -24,7 +24,7 @@ export type Task = {
   status: string; stage: string; revision?: string; active: boolean; sequence: number
   stopReason?: 'materials' | 'limit' | 'service' | 'maintenance'; feedbackUsed: boolean; renderId?: string; hasBlueprintFeedback?:boolean; dualBlueprint?: boolean
   visualCriteria?: { digest: string }; downloadName?:string
-  attachments?: {assetId:string;fileName:string}[]; deliveryUnavailable?:boolean
+  attachments?: {assetId:string;fileName:string}[]; attachmentUnavailable?:boolean; deliveryUnavailable?:boolean
   inheritedBlueprint?:ConfirmedBlueprintUse
   boardIdentity?:string; boardPresentation?:string; blueprintRevision?: string; canApproveBlueprint?: boolean; blueprintMessage?: string
   canSubmitBlueprintOpinions?: boolean
@@ -113,7 +113,7 @@ export const audienceTitleFor=(audience:Audience)=>audience==='new_contact'?'新
 const playbackTime=(seconds:number)=>`${Math.floor(seconds/60)}:${String(Math.floor(seconds%60)).padStart(2,'0')}`
 const openingMetricLabels={views:'播放量',orders:'订单量',units:'商品销量',revenue:'成交额'} as const
 type OpeningMetrics=
-  |{status:'ready';identity:string;results:OpeningPerformanceResults;images:Partial<Record<OpeningMetric,string>>}
+  |{status:'ready';identity:string;results:OpeningPerformanceResults;images:OpeningEvidenceImages}
   |{status:'unreadable'|'unavailable'}
 type State = { task: Task | null; unavailable?: string; openingMetrics?:OpeningMetrics; confirmedBlueprint?:IntakeBlueprintConfirmation;
   outputs?: {audience:Audience}[]; outputOwner?:{taskId:string;sequence:number} }
@@ -225,7 +225,7 @@ export async function readPanelState(response: Response): Promise<State | undefi
   if(metrics!==undefined&&(!metrics||data.task!==null||
     (metrics.status==='ready'?(typeof metrics.identity!=='string'||!metrics.identity
       ||!openingPerformanceShape(metrics.results)
-      ||openingMetricKeys.some(field=>metrics.results[field]!==undefined
+      ||[...openingMetricKeys,'elapsed' as const].some(field=>metrics.results[field]!==undefined
         && (typeof metrics.images?.[field]!=='string'||!metrics.images[field].startsWith('data:image/png;base64,'))))
      :metrics.status!=='unreadable'&&metrics.status!=='unavailable')))return
   if (data.outputs !== undefined && (!data.outputOwner || data.task !== null || !Array.isArray(data.outputs) ||
@@ -951,13 +951,17 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
             <figcaption>{openingMetricLabels[field]} <strong>{metrics.results[field]}</strong></figcaption>
             <img src={metrics.images[field]} alt={openingMetricLabels[field]+'原图局部'}/>
           </figure>)}
+          {metrics.results.elapsed&&<figure>
+            <figcaption>发布后统计周期 <strong>{metrics.results.elapsed.relation==='less_than'?'不到':''}{metrics.results.elapsed.days} 天</strong></figcaption>
+            <img src={metrics.images.elapsed} alt="统计周期原图局部"/>
+          </figure>}
         </div>}
         {(error||reviewIssue)&&<p className="cm-upload-error" role="alert">{error||displayReviewCopy(reviewIssue?.message??'')}</p>}
         <div className="cm-footer cm-action-bar">
           <p>{confirmedBlueprint?.status==='unavailable'?reviewMessages.confirmedBlueprintUnavailable
             :state?.unavailable ? serviceUnavailable : metrics?.status==='unreadable'?'没有读清成绩数字，可以不使用成绩开始制作。'
             :metrics?.status==='unavailable'?'当前无法识别成绩图，素材已保存。'
-            :metrics?.status==='ready'?'请核对数字，并确认各项都只统计这支原片的同一范围。'
+            :metrics?.status==='ready'?'请核对数字，并确认各项数字和所示周期都属于这支原片的同一统计范围。'
             :state?'蓝图生成后请你审核，确认了才开始剪辑。':'正在获取进度…'}</p>
           <button className="cm-button" disabled={!state||!!state.unavailable||confirmedBlueprint?.status==='unavailable'||pending||slotsFull} onClick={() => void action('start')}>
             <Play size={17} /> {slotsFull?'等待空位':metricsIdentity?'确认成绩并开始':metrics?'不使用成绩，开始制作':'开始制作'}
@@ -1204,7 +1208,7 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
                 className="cm-button secondary"
                 href={`${assetUrl('panel_attachment','renderId',task.renderId!)}&${new URLSearchParams({assetId:file.assetId})}`}
                 download={file.fileName}><Download size={17} /> 下载原片分镜（Storyboard PDF）</a>)}</div>
-              : <p>{task.deliveryUnavailable?'原片分镜暂时下载不了。':'本版暂无随片分镜。'}</p>}
+              : <p>{task.attachmentUnavailable?'原片分镜暂时下载不了。':'本版暂无随片分镜。'}</p>}
           </section>
           {(awaitingPreview||completed||task.audience==='new_contact')&&
           <section className="cm-preview-card" aria-label="确认成片">
@@ -1231,7 +1235,6 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
               <button type="button" className="cm-button secondary" onClick={discardPreviewDraft}>放弃草稿</button>
             </div>}
             {task.audience==='new_contact'&&<p>请核对佣金等合作数字是否正确。</p>}
-            {task.deliveryUnavailable&&reviewIssue?.message!==reviewMessages.deliveryCheckUnavailable&&<p role="alert">随片资料暂时下载不了。</p>}
           </section>}
         </div>
       </div>

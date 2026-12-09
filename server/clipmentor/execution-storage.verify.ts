@@ -107,6 +107,19 @@ try{
  }
  console.log('Actual production export stage: missing narration blocks submission, restored approved fixture exports, releases project before polling, retains committed edits after job failure; fake jobs, zero renders');
 
+ // A resumed export may have a job receipt older than the delivery size policy.
+ const capped=await openHeadlessEditor({projectId:id,runId:'capped',origin:'http://127.0.0.1:5199',
+  review:{provider:'openai',model:'fixture',origin:'http://127.0.0.1:5199',apiMode:'responses'},
+  browserConnected:()=>false,effect:async()=>{throw Error('A saved job must not resubmit');},
+  fetch:async(request)=>{
+   assert.equal(new URL(String(request)).pathname,'/export/job/uncapped-job',
+    'an oversized saved job must fail before the promotion route');
+   return Response.json({id:'uncapped-job',status:'succeeded',
+    result:{path:'/media/uploads/openchatcut-export-job-fixture.mp4',sizeBytes:32_000_001}});
+  }});
+ await capped.close();
+ await assert.rejects(capped.readExport('uncapped-job',undefined,'whatsapp'),/32 MB/);
+
  // Lose the enqueue acknowledgement after a job receipt exists. Resume
  // through the persisted task with real job reads and promotion.
  const {advanceProductionTask,createProductionTask}=await import('./production-task');

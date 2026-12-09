@@ -814,8 +814,9 @@ test('opening numbers can only be confirmed against the recognised screenshot', 
   let readable=false
   await page.route('**/api/clipmentor/production*',route=>{
     if(route.request().method()==='GET')return route.fulfill({json:{task:null,openingMetrics:readable?{
-      status:'ready',identity:'bound-read',results:{views:'339.32k',units:'135',revenue:'RM5.31k'},
-      images:{views:crop,units:crop,revenue:crop},
+      status:'ready',identity:'bound-read',
+      results:{views:'339.32k',units:'135',revenue:'RM5.31k',elapsed:{days:7,relation:'less_than'}},
+      images:{views:crop,units:crop,revenue:crop,elapsed:crop},
     }:{status:'unreadable'}}})
     posts.push(route.request().postDataJSON())
     return route.fulfill({json:{accepted:true}})
@@ -828,6 +829,8 @@ test('opening numbers can only be confirmed against the recognised screenshot', 
   await page.reload()
   await expect(page.getByRole('group',{name:'核对成绩图'}).getByText('RM5.31k')).toBeVisible()
   await expect(page.getByAltText('成交额原图局部')).toBeVisible()
+  await expect(page.getByAltText('统计周期原图局部')).toBeVisible()
+  await expect(page.getByText('不到7 天', {exact:true})).toBeVisible()
   await expect(page.getByRole('textbox')).toHaveCount(0)
   await page.setViewportSize({width:390,height:844})
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)

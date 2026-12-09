@@ -11,6 +11,12 @@ import type {ProductionInput} from './production-task';
 import {sha256File} from '../../shared/node-content-hash';
 import {loadCreatorStoryboardDocument,currentCreatorDocument} from './creator-storyboard-document';
 
+/** A supplement without a declared storyboard layout does not gate the MP4. */
+export function storyboardAttachmentRequired(doc:ProjectDoc,scope?:ProductionInput['panelDelivery']){
+ return partnerStoryboardRequired(doc,scope)
+  ||deliverySectionsFromDoc(doc).some(section=>section.picture.layout?.kind==='product_storyboard');
+}
+
 /** The task determines obligations. The current plan supplies the bound output slots. */
 export async function productionAttachmentSlots(doc:ProjectDoc,io={resolve:resolveUploadFile,read:readFile},at=Date.now(),scope?:ProductionInput['panelDelivery']){
  const outputs=[],sections=deliverySectionsFromDoc(doc);
@@ -53,8 +59,10 @@ export async function productionAttachmentSlots(doc:ProjectDoc,io={resolve:resol
  return outputs;
 }
 
-export async function productionDeliverables(doc:ProjectDoc,io={resolve:resolveUploadFile,read:readFile,storyboard:creatorStoryboard},at=Date.now(),scope?:ProductionInput['panelDelivery']){
- const slots=await productionAttachmentSlots(doc,io,at,scope);
+export async function productionDeliverables(doc:ProjectDoc,io={resolve:resolveUploadFile,read:readFile,storyboard:creatorStoryboard},
+ at=Date.now(),scope?:ProductionInput['panelDelivery'],assetId?:string){
+ const registered=await productionAttachmentSlots(doc,io,at,scope);
+ const slots=assetId===undefined?registered:registered.filter(slot=>slot.assetId===assetId);
  if(!slots.length)return [];
  const document=await io.storyboard(doc);
  if(document.bytes.subarray(0,5).toString('ascii')!=='%PDF-'||document.pages<1)throw Error('required_delivery_pdf_unreadable');

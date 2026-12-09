@@ -42,7 +42,7 @@ import {revisionOf} from '../../src/agent/external-edit-session';
 import {runProjectMigrations} from '../../src/persist/migrations';
 import {handoffKey,readHandoffPolicy} from './handoff';
 import {deliverySectionsFromDoc,openingMaxLineCharacters,openingPerformanceHeadlines} from '../../src/clipmentor/delivery-bindings';
-import {productionDeliverables,productionAttachmentSlots} from './production-deliverables';
+import {productionDeliverables,productionAttachmentSlots,storyboardAttachmentRequired} from './production-deliverables';
 import {verifyProductionOutput} from './production-format';
 import {pendingProductionPreview,openPendingProductionPreview} from './production-playable-preview';
 import {isProductionCapacityFull} from './production-capacity';
@@ -449,7 +449,7 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
         await (await openVerifiedPreview(task,preview)).close();
         return saved;
       };
-      const deliveryOutputs=async()=>{
+      const deliveryOutputs=async(assetId:string)=>{
         if(!task||!preview&&!pendingPreview||query.get('renderId')!==task.completed.export?.artifact.renderId)throw Error('这个预览已过期或文件缺失');
         const saved=pendingPreview?await boundPreviewProject():(await verifyPreview())??await snapshot();
         if(pendingPreview){
@@ -457,15 +457,13 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
           await handle.close();
           await assertCurrentPendingPreview();
         }
-        if(!task.input.panelDelivery&&(saved.revision!==task.projectRevision||saved.revision!==task.completed.export?.artifact.revision))
-          throw Error('预览已变化，请刷新');
-        const outputs=await productionDeliverables(saved.doc,undefined,task.completed.export!.at,task.input.panelDelivery);
+        if(!matchesExportedPreviewProject(task.completed.export?.artifact,saved))throw Error('预览已变化，请刷新');
+        const outputs=await productionDeliverables(saved.doc,undefined,task.completed.export!.at,task.input.panelDelivery,assetId);
         if(pendingPreview)await assertCurrentPendingPreview();
         const current=await currentPreviewTask();
         if(!current||current.taskId!==task.taskId||current.sequence!==task.sequence||current.updatedAt!==task.updatedAt)
           throw Error('预览已变化，请刷新');
-        if(task.input.panelDelivery)await boundPreviewProject();
-        else if((await snapshot()).revision!==saved.revision)throw Error('预览已变化，请刷新');
+        if(!matchesExportedPreviewProject(task.completed.export?.artifact,await snapshot()))throw Error('预览已变化，请刷新');
         return outputs;
       };
       if(view==='panel_poster'){
@@ -487,7 +485,9 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
         }finally{await media.handle.close();}
       }
       if(view==='panel_attachment'){
-        const output=(await deliveryOutputs()).find(o=>o.assetId===query.get('assetId'));
+        const assetId=query.get('assetId');
+        if(!assetId)throw Error('随片资料不存在');
+        const [output]=await deliveryOutputs(assetId);
         if(!output)throw Error('随片资料不存在');
         if(task?.blueprintApproval)await publishedProductionParent(task,{playbackOnly:true});
         res.setHeader('Content-Type','application/pdf');
@@ -688,7 +688,8 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
         if (!file || query.get('renderId') !== task?.completed.export?.artifact.renderId) throw new Error('这个预览已过期或文件缺失');
         if(task.input.panelDelivery){
           const saved=await boundPreviewProject();
-          if(view==='panel_download')await productionAttachmentSlots(saved.doc,undefined,task.completed.export!.at,task.input.panelDelivery);
+          if(view==='panel_download'&&storyboardAttachmentRequired(saved.doc,task.input.panelDelivery))
+            await productionAttachmentSlots(saved.doc,undefined,task.completed.export!.at,task.input.panelDelivery);
         }
         const handle=task.input.panelDelivery?await openVerifiedPreview(task,file):undefined;
         try{
@@ -840,7 +841,7 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
         :!previewReviewAvailable?blueprintNotices.service
         :stopReason||task&&needsSourceRequirementsMaintenance(task)?blueprintNotices.checkStopped
         :blueprintNotices.checking);
-      let attachments:Array<{assetId:string;fileName:string}>=[],deliveryUnavailable=false;
+      let attachments:Array<{assetId:string;fileName:string}>=[],deliveryUnavailable=false,attachmentUnavailable=false;
       let playablePreview=preview;
       let verifiedProject:Awaited<ReturnType<typeof verifyPreview>>;
       const needPreview=!!task?.input.panelDelivery&&['awaiting_review','completed'].includes(task.status);
@@ -865,14 +866,17 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
             &&(saved.revision!==task.projectRevision||saved.revision!==task.completed.export?.artifact.revision))
             throw Error('Preview changed');
           previewProject=saved;
-          attachments=(await productionAttachmentSlots(saved.doc,undefined,task.completed.export!.at,task.input.panelDelivery)).map(({assetId,fileName})=>({assetId,fileName}));
         }catch{deliveryUnavailable=true;}
       }
-      if(task&&pendingProject){
+      const attachmentProject=pendingProject??(!deliveryUnavailable&&playablePreview?previewProject:undefined);
+      if(task&&attachmentProject){
         try{
-          attachments=(await productionAttachmentSlots(pendingProject.doc,undefined,task.completed.export!.at,task.input.panelDelivery))
+          attachments=(await productionAttachmentSlots(attachmentProject.doc,undefined,task.completed.export!.at,task.input.panelDelivery))
             .map(({assetId,fileName})=>({assetId,fileName}));
-        }catch{deliveryUnavailable=true;}
+        }catch{
+          attachmentUnavailable=true;
+          if(storyboardAttachmentRequired(attachmentProject.doc,task.input.panelDelivery))deliveryUnavailable=true;
+        }
       }
       const outputUnavailable=needPreview&&(!playablePreview||task?.status==='completed'&&deliveryUnavailable);
       let sharedDeliveryHeld=false;
@@ -950,7 +954,8 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
         ...(pendingPreviewRenderId?{renderId:pendingPreviewRenderId,previewPending:true,canAcceptPreview:false,
           ...(previewHasBoundContentIssue(task)?{previewNeedsChanges:true}:{})}:{}),
         ...(sharedDeliveryHeld?{deliveryHeld:true}:{}),
-        ...(attachments.length?{attachments}:{}),...(deliveryUnavailable?{deliveryUnavailable:true}:{}),
+        ...(attachments.length?{attachments}:{}),...(attachmentUnavailable?{attachmentUnavailable:true}:{}),
+        ...(deliveryUnavailable?{deliveryUnavailable:true}:{}),
       } : null,
         openingMetrics,
         confirmedBlueprint:sourceIntake?.confirmation,

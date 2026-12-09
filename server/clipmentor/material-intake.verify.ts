@@ -538,12 +538,26 @@ try {
     :['339.32k','135','RM5.31k','Within 7 days of posting'][periodReads++]);
   assert(orderTotals.status==='ready');
   assert.deepEqual(orderTotals.results,{views:'339.32k',orders:'135',revenue:'RM5.31k',elapsed:{days:7,relation:'within'}});
+  assert.match(orderTotals.images.elapsed??'',/^data:image\/png;base64,/u,'the confirmed period is shown with its screenshot evidence');
+  let optionalRead=0;
+  const periodUnavailable=await readOpeningMetrics(screenshot,async(_bytes,layout)=>{
+    if(layout==='sparse')return [...orderLabels,...totals,...explicitPeriod].join('\n');
+    if(optionalRead===3)throw Error('Optional period OCR timed out');
+    return ['339.32k','135','RM5.31k'][optionalRead++];
+  });
+  assert(periodUnavailable.status==='ready');
+  assert.equal(periodUnavailable.results.elapsed,undefined);
+  assert.equal(periodUnavailable.images.elapsed,undefined);
   const recent=['Last','7','days'].map((text,index)=>word(35+index*65,20,53,20,text));
+  const combinedRange=await readOpeningMetrics(screenshot,async(_bytes,layout)=>layout==='sparse'
+    ? [labels[3],totals[2],...explicitPeriod,...['Last','7','days'].map((value,index)=>word(35+index*65,60,53,20,value))].join('\n') : 'RM5.31k');
+  assert(combinedRange.status==='ready');
+  assert.deepEqual(combinedRange.results,{revenue:'RM5.31k'},'conflicting range headings cannot time-qualify the total');
   const partial=await readOpeningMetrics(screenshot,async(_bytes,layout)=>layout==='sparse'
     ?[labels[3],totals[2],...recent].join('\n'):'RM5.31k');
   assert(partial.status==='ready');
   assert.deepEqual(partial.results,{revenue:'RM5.31k'},'rolling date ranges do not imply time since posting');
-  for(const foreign of [['Shop','Total'],['Product','Performance'],['Commission'],['Ad','Budget']]){
+  for(const foreign of [['Shop','Total'],['Product','Performance'],['Product','Cumulative','Sales'],['Commission'],['Ad','Budget']]){
     const words=foreign.map((text,index)=>word(35+index*100,20,98,20,text));
     assert.deepEqual(await readOpeningMetrics(screenshot,async(_bytes,layout)=>{
       assert.equal(layout,'sparse');
