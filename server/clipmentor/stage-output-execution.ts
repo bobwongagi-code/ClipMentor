@@ -41,9 +41,10 @@ const mobileTeaching = '宿主按 execution.audio[].caption_cards 放置唯一�
   + '为画面中下部字幕预留空间，避免原片自带字与短标签堆叠。'
   + '讲解必须执行本组 explanation.picture 的已审教学剪法，不能整段平铺静音原片。'
   + '画中画、贴图和口碑图用 save_clipmentor_source_frame 截本组证据帧，清晰停留，适度放大或用柔和边框突出，避免用箭头指敏感细节。'
-  + '连续展示按原顺序用两到三张本组已登记的关键动作帧，或结合短回看与定格。局部放大或并排对照只取本组已审源窗。'
-  + '执行 line.labels 的短标签，匹配讲到该动作的时段，用黄底黑字卡，位置在分页字幕上方，与原片文字错开。'
-  + '建立原声、讲解、实际定格、已审短标签和完整片尾后，核对所有配音位置。';
+  + 'action_steps 优先用两三张本组动作关键帧。只有同窗内可见状态变化才可用一段连续动态示范，单段最多 6 秒，全片最多两组，动态期间叠本组已审短标。静态口播、重复构图不可充数。'
+  + '短标随动作出现，同屏最多一张黄底黑字短标，与下方至多两行的白字黑描边字幕和原片文字错开。'
+  + '局部放大、对照只取本组源窗。'
+  + '核对原声、教学画面、已审短标签及各段配音位置。';
 
 async function authorEdit(task: ProductionTask, stage: StageContext, editor: Editor, reflow: boolean) {
   const doc = editor.getDoc();
@@ -67,6 +68,7 @@ async function authorEdit(task: ProductionTask, stage: StageContext, editor: Edi
       + '禁止编造词级时间戳。'
       + '仅可对原片素材查询转写，禁止对生成配音调用 read_transcript 或 find_transcript。'
       + '用 edit_item 的 adds 在空时间线创建实例，用已有实例差异适配精修。各段版面竖屏清楚。片尾完整保留已审图片。'
+      + '禁止独立纯字教学章卡替代证据画面。不得在片尾前复播成绩图，不得自行裁切放大片头成绩图。'
       + openingUnderlay
       + (mobile ? mobileTeaching : '')
       + '若图像时长不足，使用已登记同组证据，不慢放、循环或扩展到未审源窗。按实际组合帧自查，不改稿或自行导出。'

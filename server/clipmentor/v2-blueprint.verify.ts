@@ -78,6 +78,34 @@ bad.groups[1].narration_ms = 'Dia terus buktikan semua penggunaan akan menjamin 
   });
   assert.equal(repaired.review.status,'revised');
 }
+{
+  const generate = (label: string, visible: string, speech: string, reviewed: boolean) => {
+    const blueprint = structuredClone(draft);
+    blueprint.groups[0].callout_labels = [label];
+    blueprint.groups[0].visible_action = visible;
+    const source = structuredClone(dossier);
+    source.sentences[0].text = speech;
+    return generateV2Blueprint({dossier:source, product:{name:'',category:''}, brief:'', signal:AbortSignal.timeout(5000),
+      request:async (_instruction,_input,_schema,_images,phase) => {
+        if (phase === 'draft') return blueprint;
+        if (!reviewed) throw Error('review unavailable');
+        return {verdict:'retain',note:'checked',blueprint};
+      }});
+  };
+  for (const id of ['Kod 01','Shade 03','3 warna','2 lapisan','Model X02']) {
+    assert.equal((await generate(id, '帧中标有 '+id, '', true)).review.status, 'retained');
+    assert.equal((await generate(id, '手持样品。', 'Ini '+id+'.', false)).review.status, 'unavailable');
+    await assert.rejects(generate(id, '帧中标有 '+id, '', false), /visual_review_required/);
+    await assert.rejects(generate(id, '手持样品。', 'Ini kod 013.', true), /客观标识/);
+  }
+  for (const [label, observation] of [
+    ['Kod 01 · Uji cawan', '杯身印有 Code 01。'], ['Model T7', '外壳写着型号 T7。'],
+    ['3 warna', '同框可点出 3 种颜色。'], ['2 lapisan', '可见 2 层。'],
+  ]) assert.equal((await generate(label, observation, '', true)).review.status, 'retained');
+  for (const label of ['RM19','2.6M tontonan','50% off','1000 terjual','01 02','1 juta','Kod 01 harga','2 ribu']) {
+    await assert.rejects(generate(label, label, label, true), /业绩、价格、折扣/);
+  }
+}
 const originalFetch = globalThis.fetch;
 const originalGatewayKey = getKey('ROOTIFY_GATEWAY_API_KEY');
 const requestedModels: string[] = [];

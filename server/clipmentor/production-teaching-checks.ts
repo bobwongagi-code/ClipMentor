@@ -9,6 +9,8 @@ type MeasuredVoice={lineId:string;assetId:string;durationSeconds:number};
 const flat=(text:unknown)=>typeof text==='string'?text.replace(/\s+/gu,' ').trim():'';
 const techniques=['freeze_overlay','action_steps','closeup_focus','split_compare'] as const;
 const end=(item:TimelineItem)=>item.startFrame+item.durationInFrames;
+const overlapFrames = (a: TimelineItem, b: TimelineItem) =>
+  Math.max(0, Math.min(end(a), end(b)) - Math.max(a.startFrame, b.startFrame));
 
 function emphasis(unit:TeachingPacket['units'][number]){
   const phases=unit.picture_plan?.execution_plan?.content.phases;
@@ -41,6 +43,7 @@ export function teachingPictureIssues(doc:ProjectDoc,packet:TeachingPacket,bindi
   const byId=new Map(timeline.items.map(item=>[item.id,item]));
   const visible=(item:TimelineItem)=>!timeline.tracks?.[item.track]?.hidden&&(item.transform?.opacity??1)>0;
   const minFrames=Math.max(1,Math.round(timeline.fps*.4));
+  let dynamicGroups = 0;
   return packet.units.flatMap(unit=>{
     const technique=emphasis(unit);
     if(!technique)return [];
@@ -49,7 +52,7 @@ export function teachingPictureIssues(doc:ProjectDoc,packet:TeachingPacket,bindi
       && narration.has((asset.props?.generation as {text:string}|undefined)?.text??'')).map(asset=>asset.id));
     const groupVoices=timeline.items.filter(item=>item.kind==='audio'&&voiceAssets.has(item.sourceAssetId??'')&&visible(item));
     const illustrates=(item:TimelineItem)=>groupVoices.some(voice=>
-      Math.min(end(voice),end(item))-Math.max(voice.startFrame,item.startFrame)>=minFrames);
+      overlapFrames(voice,item)>=minFrames);
     const pictures=bindings.filter(binding=>binding.unit_id===unit.unit_id&&binding.phase==='explanation').flatMap(binding=>{
       const item=byId.get(binding.item_id);
       return item&&visible(item)&&canAppearOnCanvas(timeline,item)&&illustrates(item)?[{item,source:binding.source_range_seconds}]:[];
@@ -58,24 +61,53 @@ export function teachingPictureIssues(doc:ProjectDoc,packet:TeachingPacket,bindi
     const sourceStarts=new Set(pictures.map(({source})=>Math.round(source[0]*timeline.fps)));
     const split=pictures.some(({item:a,source},i)=>pictures.slice(i+1).some(({item:b,source:other})=>
       source[0]!==other[0]&&a.track!==b.track
-      && Math.min(end(a),end(b))-Math.max(a.startFrame,b.startFrame)>=minFrames
+      && overlapFrames(a,b)>=minFrames
       && ((a.transform?.x??0)!==(b.transform?.x??0)||(a.transform?.y??0)!==(b.transform?.y??0))));
-    const implemented=technique==='freeze_overlay'?stills.length>0
-      :technique==='closeup_focus'?stills.length>0||pictures.some(({item})=>zoomed(item))
-        :technique==='split_compare'?split:sourceStarts.size>=2&&stills.length>0;
-    const issues:Array<{code:string;id:string;targets:string[]}>=implemented?[]
-      :[{code:'teaching_picture_technique_missing',id:unit.unit_id,targets:[technique]}];
+    const issues: Array<{code:string;id:string;targets:string[]}> = [];
+    const labelsOnScreen: TimelineItem[] = [];
     for(const line of unit.lines){
       const assetIds=new Set(doc.assets.filter(asset=>asset.kind==='audio'
         && (asset.props?.generation as {text?:unknown}|undefined)?.text===line.narration_ms).map(asset=>asset.id));
       const voices=timeline.items.filter(item=>item.kind==='audio'&&assetIds.has(item.sourceAssetId??'')&&visible(item));
-      const labels=new Set(timeline.items.filter(item=>item.kind==='text'&&visible(item)&&canAppearOnCanvas(timeline,item)
+      const callouts=timeline.items.filter(item=>item.kind==='text'&&visible(item)&&canAppearOnCanvas(timeline,item)
         && item.track!==productionCaptionTrack&&item.props?.placement!=='top_strip'
         && voices.some(voice=>item.startFrame>=voice.startFrame&&end(item)<=end(voice))
-        && item.durationInFrames>=minFrames).map(item=>flat(item.props?.text)));
+        && item.durationInFrames>=minFrames && line.labels.some(label => flat(label) === flat(item.props?.text)));
+      labelsOnScreen.push(...callouts);
+      const labels=new Set(callouts.map(item=>flat(item.props?.text)));
       const missing=line.labels.filter(label=>!labels.has(flat(label)));
       if(missing.length)issues.push({code:'teaching_callout_missing',id:line.line_id,targets:missing});
     }
+    const spans = [...new Set(labelsOnScreen)].sort((a,b)=>a.startFrame-b.startFrame);
+    if (spans.some((item,index)=>index>0 && item.startFrame<end(spans[index-1]))) {
+      issues.push({code:'teaching_callout_overlap',id:unit.unit_id,targets:unit.lines.flatMap(line=>line.labels)});
+    }
+    let implemented: boolean;
+    switch (technique) {
+      case 'freeze_overlay': implemented = stills.length > 0; break;
+      case 'closeup_focus': implemented = stills.length > 0 || pictures.some(({item}) => zoomed(item)); break;
+      case 'split_compare': implemented = split; break;
+      case 'action_steps': {
+        if (sourceStarts.size >= 2 && stills.length > 0) {
+          implemented = true;
+          break;
+        }
+        const shot = pictures.length === 1 ? pictures[0].item : undefined;
+        if (!shot || shot.kind !== 'video' || shot.durationInFrames > 6 * timeline.fps) {
+          implemented = false;
+          break;
+        }
+        const required = Math.min(shot.durationInFrames, Math.max(minFrames, Math.round(shot.durationInFrames * 0.5)));
+        const covered = spans.reduce((total, label) => total + overlapFrames(shot, label), 0);
+        implemented = covered >= required;
+        if (implemented) {
+          dynamicGroups++;
+          implemented = dynamicGroups <= 2;
+        }
+        break;
+      }
+    }
+    if (!implemented) issues.push({code:'teaching_picture_technique_missing',id:unit.unit_id,targets:[technique]});
     return issues;
   });
 }

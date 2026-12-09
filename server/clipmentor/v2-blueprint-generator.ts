@@ -64,17 +64,18 @@ export interface V2Generation {
 }
 
 const boundary = '只讲实际可见动作与有归因的原作者口播。单个动作或个例不能写成“直接证明”、terus buktikan 或“受众很广”。禁止把未呈现或未证实的功效、清洁因果写成事实。';
-const peerVoice = '像和同行指着画面聊天，直接说原作者做了什么、哪句关键话和观众为什么愿意接着看。'
-  + '禁用导演命令、镜头报幕和教研或结构套话，如拆解、表达节奏、接住前面的痛点、建立舒适感或信心、收尾时、回扣、这一组、这段、承上启下、结构上，'
+const peerVoice = '像和同行指着画面聊天，原声保留当事人的即时反应、语气反转和真实经历。旁白只补原话没讲清的动作顺序、用途或可复拍做法，不报幕。'
+  + '每组最多一句直接动作提示，须有同组证据、具体物件或角色、先后顺序和目的。禁空泛命令、训话、镜头报幕和教研或结构套话，如拆解、表达节奏、接住前面的痛点、建立舒适感或信心、收尾时、回扣、这一组、这段、承上启下、结构上，'
   + '以及 bedah rentak、susunan struktur、bahagian penutup。'
   + '中文按马来西亚口语在上下文里的真实含义自然表达。去掉“顺着讲”“接着她”“然后她”等机械顺承填充词，直接说动作与观众反应。';
 const openingVoice = '开场 hook 双语各用一句短句，用简短同品类对比留住同行。类目不清时用 produk sejenis，省略长商品名或品牌。'
   + '以“Sama-sama rakam …, kenapa video ni …?”同行口吻设问。代码只接入这支视频已核对的至多两项指标及明确发布后时长，不自行报数或添加判断。'
   + '无成绩时问为什么这条视频更能让人停下来看并愿意下单。禁止剧透第 1 组的镜头动作、画面内容或拍摄细节，去掉“一起拆解”式过渡。';
 const coreHighlights = '通常只挑 2–4 个最值得同行复用的拍法或表达巧思，只有额外亮点确有独立价值时才用 5 组。'
-  + '沿原片时间排序，跳过平淡过渡和重复铺垫，组间可以留白。回放窗只收能讲清本组亮点的动作和完整原话，'
+  + '以观众判断改变处选点，保留必要前因或动作、转折、结果或反应的最小完整片段。删掉一组若不改变观众的疑问或判断，就舍弃。沿时间排序，组间可以留白，'
   + '无需从 0 秒无缝覆盖到结尾，避免机械均分。';
-const visualTechnique = '看帧时特别找画中画、贴图、截图、局部特写和道具演示，避免只选举产品说话的画面。'
+const visualTechnique = '可见结果先找观众能核对的参照物，同条件只变一项。不可见体验保留谁先问、谁何时改口或亲自试用，只归因给说话者。'
+  + '看帧时特别找画中画、贴图、截图、局部特写和道具演示，避免只选举产品说话的画面。'
   + '区分两种用途：用痛点示意、现象或痕迹、前后对比、实验图或道具把痛点和卖点说具体；'
   + '用消费者口碑、评价反馈、资质或检测认证图回应买家顾虑。'
   + '核对图出现时原作者在说什么、做什么，确认图的内容和时机服务于当时讲的痛点、卖点或背书。'
@@ -87,10 +88,10 @@ const endingVoice = '两段片尾分别进入两支独立成片，定向发给�
   + 'existing_partner 直接对已合作达人说，承接前面讲的拍法，请对方参考商品图和原片分镜开拍或沿用节奏。'
   + 'new_contact 直接发出合作邀约，请对方看画面中的招募海报了解合作方式并联系，不编造海报之外的政策或数字。';
 const storyboardShotMaxLength = 200;
-const teachingPicture = '每组另给 1–2 条 2–5 词的马来语 callout_labels，只命名可见手法或动作，不写数字、功效判断或广告承诺。'
-  + 'visual_emphasis 选一种讲解剪法：freeze_overlay 定格突出叠加图，action_steps 用 2–3 张动作关键帧，'
-  + 'closeup_focus 定格或放大可见细节，split_compare 用原片支持的两帧对照。detail 简述要突出哪里，'
-  + '有明确时间时可引用回放窗内的帧号和动作发生时点。只基于本组看得见的证据，禁止凭空指定画面。';
+const teachingPicture = '每组另给 1–2 条 2–5 词的马来语 callout_labels，不重复分页字幕，不写功效、价格、折扣或业绩数字。仅可引用该组原话或绑定帧能核实的客观编号、型号或数量。'
+  + '若依据帧，visible_action 原样记下对应标识或可点数的数量与对象。呼应前组可复用本组也有证据的标识，或用半句旁白回扣，禁止跨窗借帧。'
+  + '紧密因果选入同一连续源窗。freeze_overlay 突出叠加图；closeup_focus 放大细节；split_compare 做组内双帧对照。'
+  + 'action_steps 用两三张动作帧，或在状态确实变化时用一段最多 6 秒的连续动态回看，叠同组已审短标，全片最多两组。detail 写明看哪里及可见变化。';
 const storyboardVoice = '为 storyboard_frames 每行返回一条 storyboard_shots，原样保留 id 与 frame_ids。'
   + '先在拼图中找到画面上方同时标有本行 R 编号与对应 F 编号的格子。shot_ms 只按该行 frame_ids 描述，禁止借用相邻格、其他分镜或蓝图回放中的动作和道具。'
   + '先写第一张绑定帧可见的主体或动作，只有第二张绑定帧显示不同动作才补一句。用自然马来语。'
@@ -103,30 +104,32 @@ const drafting = '写给马来西亚带货创作者。素材是证据。按源�
   + peerVoice
   + '马来语正文 7–45 词，中文忠实对应。安心感用 rasa selesa 或 rasa yakin，避开 jaminan 和 dijamin。'
   + '每组保留 1–5 条相邻原话的 ID、中文大意和一张范围内的关键帧 ID。visible_action 只描述那张帧直接可见的状态。'
-  + 'design_why_zh 写一句 15–30 字左右的教学要点，点明可复用的拍法或解决的转化问题，避免复述中文口播。'
+  + 'design_why_zh 写一句 15–30 字左右的教学要点，点明可复用的拍法或解决的转化问题，禁止用“吸引注意力”“增强可信度”等泛标签代替具体判断，避免复述口播。'
   + openingVoice + endingVoice
   + '有人工意见时优先落实。保持锁定组的顺序与内容。preserveDelivery 时可改选中组的口播、画面和回放证据，保持组数、片头和片尾。' + boundary;
 const critique = '只做一轮轻审校，直接输出结构化结果。只修有明确依据的问题，首稿代码校验问题非空时逐项修好并返回 revise。'
-  + '核对五项。① 去掉教研分析腔、结构套话和开场重复过渡，发现即返回 revise。' + peerVoice + openingVoice
+  + '核对五项。① 去掉教研分析腔、结构套话和开场重复过渡，发现即返回 revise。每组直接动作提示超过一句须改写并返回 revise。' + peerVoice + openingVoice
   + '按原语境反译马来语核对中文，发现中马语义偏差、词不达意或明显翻译腔，必须返回 revise 修正。'
   + '停下滑动用 berhenti skrol，berhenti menonton 是停止观看。'
   + '② 复合促单有没有真实购买邀约和额外理由，购买入口须有原话或画面支持。'
   + '③ 是否漏掉从痛点亮包装、报品名或后续用法。口播提到的具体用法要落在该组原话和回放窗里。'
   + coreHighlights + '④ 核对是否漏掉有效的视觉辅助手法，是否硬夸无关配图或把叠加图说成实证。发现即返回 revise。' + visualTechnique
-  + teachingPicture + '核对短标签和讲解剪法是否有同组可见证据。'
+  + teachingPicture + '逐组读旁白：此刻看哪只手、哪处物件、哪位说话者？纠正嘴说 A 画面停在 B 或同构图干播。逐字核对短标编号与数量是否属于本组原话或绑定帧，不清楚就删数字。'
   + '仅凭外观无法确认的使用经历、状态和效果应删去。'
   + '⑤ 两段片尾是否直接对各自受众说话，发现条件分流句必须返回 revise。' + endingVoice
   + '尊重本轮人工意见和锁定组。preserveDelivery 时保留已审片头和片尾。没有改善时返回 retain。' + boundary;
 
 const examples = [
-  {source: 'NIUMO', avoid: '你直接切近景，然后摸一次手机。', zh: '他先问夜充会不会伤电池，边充边贴屏回应，观众先对上自己的顾虑才会接着看快充。',
-    ms: 'Dia bangkitkan kebimbangan cas semalaman sambil sentuh skrin. Penonton kenal masalah tu dulu, baru nak tengok cas laju.'},
-  {source: 'Green Makes · GM-L04', avoid: '杯口证明亮面唇色绝对不沾。', zh: '她摸过又用透明杯喝水，杯缘留给观众自己检查有没有沾色。',
-    ms: 'Dia uji sentuhan dan minum. Tepi gelas jernih tu beri penonton tempat untuk tengok sendiri ada kesan warna atau tak.'},
-  {source: 'TeaShell', avoid: '这组证明两边的肤色变白。', zh: '她把两只手背并排，让大家顺着她的说法看当时两边的观感。',
-    ms: 'Dia rapatkan belakang kedua-dua tangan supaya penonton boleh ikut perbandingan yang dia sebut dan tengok rupanya masa tu.'},
-  {source: 'Green Makes · GM-L06', avoid: '只说便宜就拆促单组。', zh: '比完颜色，她手持三支重提买一送二，把到手数量和价格接到购买入口。',
-    ms: 'Lepas banding warna, dia pegang tiga produk dan ulang beli satu percuma dua sebelum tunjuk beg kuning.'},
+  {avoid: '照着拍就能吸引注意力。', zh: '他先说出担心哪一步，再当场试，观众知道接下来看哪里。',
+    ms: 'Dia sebut dulu apa yang dia risaukan. Bila dia cuba, orang tahu bahagian mana nak diperhatikan.'},
+  {avoid: '杯口证明一定不留痕。', zh: '她喝完把透明杯转过来，停在刚碰过的杯沿，让观众自己找痕迹。',
+    ms: 'Lepas minum dia pusing gelas jernih tu. Orang boleh periksa sendiri bahagian yang kena bibir tadi.'},
+  {avoid: '这个结果证明每次都一样。', zh: '她把两边放在同一光线下，手停在交界处，观众可以自己比。',
+    ms: 'Dia letak kedua-duanya bawah cahaya yang sama. Jarinya berhenti di tengah supaya senang orang bandingkan.'},
+  {avoid: '两个人都喜欢，说明效果好。', zh: '同伴起先把东西推回去，听完才伸手说想试。原声留下那句改口，观众听得出是谁改变了主意。',
+    ms: 'Mula-mula kawannya tolak balik. Lepas dengar jawapan, dia hulur tangan dan kata nak cuba. Dengar sendiri bila dia tukar fikiran.'},
+  {avoid: '最后说便宜就拆成促单组。', zh: '她把整套拿到一起点清数量，才说怎么买。观众先弄明白会收到什么。',
+    ms: 'Dia kumpulkan satu set dan kira isinya sebelum ajak beli. Orang dah tahu apa yang akan sampai.'},
 ];
 
 type Schema = {
@@ -160,14 +163,37 @@ function v2PeerVoiceErrors({ms, zh}: V2Bilingual) {
   return errors;
 }
 
-function v2TeachingErrors(group: V2Group) {
+const commercialLabel = /[%$€£¥]|\b(?:rm|myr)(?:\b|(?=\d))|\b(?:juta|ribu|terjual|tontonan|harga|diskaun|jualan|rebat|views?|sold|sales|gmv|ringgit|percent|peratus|discount)\b|(?<!cut[- ])\boff\b|\d\s*(?:[km]|juta|ribu)\b/iu;
+const objectiveIdentifier = /\b(?:(?:kod|code|model|shade)\s+[a-z]*\d+[a-z\d-]*|\d+\s+(?:warna|lapisan|unit|helai|keping|batang|botol|pek))\b/giu;
+
+function hasIdentifier(text: string, id: string) {
+  // Compare the object and its identifier together. Keep significant leading zeroes.
+  const canonical = (value: string) => value.normalize('NFKC').toLowerCase()
+    .replace(/(?:色号|编号)\s*[:：]?\s*|\bcode\s+/gu, ' kod ')
+    .replace(/型号\s*[:：]?\s*/gu, ' model ')
+    .replace(/(\d+)\s*(?:种颜色|色可选)/gu, '$1 warna')
+    .replace(/(\d+)\s*层/gu, '$1 lapisan')
+    .replace(/\s+/gu, ' ').trim();
+  return canonical(text).match(objectiveIdentifier)?.includes(canonical(id)) === true;
+}
+
+function v2TeachingErrors(group: V2Group, quotes: string[]) {
   const errors = v2PeerVoiceErrors({ms: group.narration_ms, zh: group.narration_zh});
   const captionCopy=new Set(teachingCaptionLines(group.narration_ms).map(teachingCopyKey));
   const seenLabels=new Set<string>();
+  let needsLabelReview = false;
   for (const label of group.callout_labels) {
-    const words = label.match(/[\p{L}]+(?:[-’'][\p{L}]+)*/gu)?.length ?? 0;
-    if (words < 2 || words > 5 || /[\p{N}\p{Script=Han}\r\n]/u.test(label) || Array.from(label).length > 36)
-      errors.push('画面短标签须为 2–5 个马来语词，不含数字或换行');
+    const normalized = label.normalize('NFKC');
+    const words = normalized.match(/[\p{L}\p{N}]+(?:[-’'][\p{L}\p{N}]+)*/gu) ?? [];
+    if (words.length < 2 || words.length > 5 || /[\p{Script=Han}\r\n]/u.test(label) || Array.from(label).length > 36)
+      errors.push('画面短标签须为 2–5 个马来语词，限 36 字符且不可含中文或换行');
+    if (commercialLabel.test(normalized) || /\p{N}/u.test(normalized.replace(objectiveIdentifier, '')))
+      errors.push('画面短标签不可含业绩、价格、折扣或无对象的数字');
+    for (const id of normalized.match(objectiveIdentifier) ?? []) {
+      if (quotes.some(text => hasIdentifier(text, id))) continue;
+      if (hasIdentifier(group.visible_action, id)) needsLabelReview = true;
+      else errors.push('短标签的客观标识须能对应本组原话或绑定帧：' + id);
+    }
     errors.push(...v2ClaimErrors({ms:label,zh:''}));
     const key=teachingCopyKey(label);
     if(captionCopy.has(key)||seenLabels.has(key))errors.push('画面短标签须彼此区分，并与分页字幕区分');
@@ -181,7 +207,7 @@ function v2TeachingErrors(group: V2Group) {
   if (/从未(?:使用|用过)|未曾使用|(?:未|没(?:有)?)使用过|未使用的/u.test(observable)) {
     errors.push('画面描述不可凭外观断定使用状态，请写可见的物品、动作或原图文字');
   }
-  return errors;
+  return {errors, needsLabelReview};
 }
 
 const chineseAudienceCondition =
@@ -238,6 +264,7 @@ function validate(raw: unknown, dossier: V2SourceDossier, product: {name: string
   const snapStart = (n: number) => clamp(Math.floor(n * fps + 1e-7) / fps);
   const snapEnd = (n: number) => n >= duration ? duration : clamp(Math.ceil(n * fps - 1e-7) / fps);
   let prior = -1;
+  let needsLabelReview = false;
   for (const [i, current] of blueprint.groups.entries()) {
     const fail = (message: string) => errors.push('第 ' + (i + 1) + ' 组 ' + message);
     const indexes = current.sentence_ids.map(id => dossier.sentences.findIndex(sentence => sentence.id === id));
@@ -264,14 +291,17 @@ function validate(raw: unknown, dossier: V2SourceDossier, product: {name: string
     prior = from;
     v2GroupErrors(current).forEach(fail);
     if (!revision?.locked.includes(i)) {
-      v2TeachingErrors(current).forEach(fail);
+      const quotes = dossier.sentences.filter(sentence => current.sentence_ids.includes(sentence.id));
+      const teaching = v2TeachingErrors(current, quotes.map(sentence => sentence.text));
+      teaching.errors.forEach(fail);
+      needsLabelReview ||= teaching.needsLabelReview;
       const namedFrames=current.visual_emphasis.detail.match(/\bF\d{2,4}\b/gu)??[];
       if(namedFrames.some(id=>!dossier.frames.some(candidate=>candidate.id===id&&candidate.seconds>=from&&candidate.seconds<stop)))
         fail('教学剪法引用的关键帧必须来自该组已审回放窗');
     }
   }
   if (!revision?.preserveDelivery) blueprint.opening.hook = v2OpeningQuestion(product);
-  return {blueprint, errors};
+  return {blueprint, errors, needsLabelReview};
 }
 
 type StoryboardCheck = {
@@ -346,7 +376,7 @@ export async function generateV2Blueprint(input: {
     storyboard={rows:storyboardPlan,shots};
     raw=authored.blueprint;
   }
-  const initial=frozenBlueprint?{blueprint:frozenBlueprint.blueprint,errors:[]}:validate(raw,dossier,product,revision);
+  const initial=frozenBlueprint?{blueprint:frozenBlueprint.blueprint,errors:[],needsLabelReview:false}:validate(raw,dossier,product,revision);
   const visual = await input.visualReview?.({blueprint:initial.blueprint,storyboard});
   const checkSchema = object({
     id: text, picture_stage: text, answer: {type: 'STRING', enum: ['yes', 'no', 'unknown']}, observation: text,
@@ -402,5 +432,8 @@ export async function generateV2Blueprint(input: {
     review = {status: 'unavailable', note: error instanceof Error ? error.message : String(error)};
   }
   if (final.errors.length) throw new V2PayloadError('blueprint_v2_validation:' + final.errors.join('，'));
+  if (final.needsLabelReview && review.status === 'unavailable') {
+    throw new V2PayloadError('blueprint_numeric_callout_visual_review_required');
+  }
   return {blueprint:final.blueprint,review,generationRetries,...(storyboard?{storyboard}:{}),...(visualReview?{visualReview}:{})};
 }
