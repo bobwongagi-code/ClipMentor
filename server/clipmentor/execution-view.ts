@@ -84,7 +84,10 @@ async function executionView(doc:ProjectDoc,prepared:Awaited<ReturnType<typeof c
  const audio=await Promise.all(lines.map(async line=>{
   try{
    const section=sections.find(s=>s.line.line_id===line.line_id);
-   const match=section?(()=>{const v=deliveryAudio(doc,section);return{assetId:v.asset.id,durationSeconds:Number(section.voice.existing_audio?.durationSeconds??(v.asset.props?.generation as Record<string,unknown>|undefined)?.durationSeconds??v.frames/t.fps)};})():matchMeasuredNarration([line],doc.assets,voice,bindings)[0];
+   const match=section?(()=>{
+    const {asset,durationSeconds}=deliveryAudio(doc,section);
+    return {assetId:asset.id,durationSeconds};
+   })():matchMeasuredNarration([line],doc.assets,voice,bindings)[0];
    const asset=doc.assets.find(x=>x.id===match.assetId)!;
    const registered=bindings.find(b=>b.lineId===line.line_id&&b.assetId===match.assetId&&b.text===line.narration_ms);
    const pages=a.import_origin==='blueprint_v2'?teachingCaptionLines(line.narration_ms):undefined;

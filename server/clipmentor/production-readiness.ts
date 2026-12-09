@@ -13,7 +13,12 @@ import {verifyTeachingEdit} from './production-teaching-checks';
 /** Structural binding only. Neither this nor a successful render certifies teaching quality. */
 export async function verifyProductionNarration(doc:ProjectDoc,voice?:{provider:string;voiceId:string}){
  const packet=await copyTeachingPacketFromDoc(doc);
- return [...matchMeasuredNarration(packet.units.flatMap(u=>u.lines),doc.assets,voice,registeredAudioBindings(doc)),...deliverySectionsFromDoc(doc).map(s=>{const a=deliveryAudio(doc,s);return{lineId:s.line.line_id,assetId:a.asset.id,durationSeconds:a.frames/doc.timelines.find(t=>t.id===doc.activeTimelineId)!.fps};})];
+ const teaching=matchMeasuredNarration(packet.units.flatMap(u=>u.lines),doc.assets,voice,registeredAudioBindings(doc));
+ const delivery=deliverySectionsFromDoc(doc).map(section=>{
+  const {asset,durationSeconds}=deliveryAudio(doc,section);
+  return {lineId:section.line.line_id,assetId:asset.id,durationSeconds};
+ });
+ return [...teaching,...delivery];
 }
 export async function assertProductionAudioFile(asset:MediaAsset,expectedHash=asset.sourceContentHash){
  const prefix='/media/uploads/';

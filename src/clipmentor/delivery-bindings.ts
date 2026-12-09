@@ -209,7 +209,7 @@ export function deliverySectionsFromDoc(doc:ProjectDoc):DeliverySection[]{
  }
  return all.sort((a,b)=>a.kind===b.kind?0:a.kind==='performance_opening'?-1:1);
 }
-export function deliveryAudio(doc:ProjectDoc,s:DeliverySection):{asset:MediaAsset;frames:number}{
+export function deliveryAudio(doc:ProjectDoc,s:DeliverySection):{asset:MediaAsset;frames:number;durationSeconds:number}{
  const fps=doc.timelines.find(t=>t.id===doc.activeTimelineId)?.fps;
  if(!fps)throw new Error('delivery_timeline_missing');
  const old=s.voice.existing_audio;
@@ -218,7 +218,7 @@ export function deliveryAudio(doc:ProjectDoc,s:DeliverySection):{asset:MediaAsse
  });
  const seconds=old?.durationSeconds??(asset?.props?.generation as Row|undefined)?.durationSeconds;
  if(!asset||typeof seconds!=='number'||!Number.isFinite(seconds)||seconds<=0||![Math.round(seconds*fps),Math.ceil(seconds*fps)].includes(asset.durationInFrames))throw new Error('delivery_audio_missing:'+s.section_id);
- return{asset,frames:asset.durationInFrames};
+ return{asset,frames:asset.durationInFrames,durationSeconds:seconds};
 }
 /** One range contract for review/readback, save protection and export. Never infer it from prose or MG code. */
 export function deliveryPictureRanges(section: DeliverySection, frames: number | undefined, fps: number, anchor = 0): FrameRange[] {

@@ -3,6 +3,8 @@ import {nativeExecutionMapping,checkSourceBreakdown,registerGroupedPlayback} fro
 import {deliveryTimeline,deliverySectionsFromDoc} from '../../src/clipmentor/delivery-sections';
 import {productionPreviewFacts,productionPreviewReviewInput} from './production-preview-facts';
 import {productionTeachingPresentation} from './production-teaching-presentation';
+import {currentExecutionView} from './execution-view';
+import {verifyProductionNarration} from './production-readiness';
 import {productionPreviewChapters,productionPreviewCues} from './production-preview-chapters';
 import {stageCuePalette,stageCueTopStripProps} from '../../src/clipmentor/blueprint-picture-notices';
 import {makeDraft} from '../../src/editor/store';
@@ -534,6 +536,20 @@ reject('reference hidden',d=>{d.timelines[0].items.find(i=>i.id==='ref')!.transf
 reject('source on non-picture track',d=>{d.timelines[0].items.find(i=>i.id==='revisit2')!.track='A1';},/picture_missing/);
 
 reject('narration wrong order',d=>{d.timelines[0].items.find(i=>i.id==='line1')!.startFrame=0;},/unit_output_order/);
+{
+ const approved=structuredClone(bookends.before) as unknown as ProjectDoc;
+ const sections=deliverySectionsFromDoc(approved);
+ const execution=await currentExecutionView(approved);
+ const verified=await verifyProductionNarration(approved);
+ for(const section of sections){
+  const authored=execution.audio.find(line=>line.line_id===section.line.line_id)!;
+  const measured=verified.find(line=>line.lineId===section.line.line_id)!;
+  const asset=approved.assets.find(entry=>entry.id===measured.assetId)!;
+  assert.notEqual(authored.durationSeconds,asset.durationInFrames/approved.timelines[0].fps);
+  assert.equal(measured.durationSeconds,authored.durationSeconds,
+   'delivery caption placement and verification must use the same measured seconds');
+ }
+}
 // Existing strict reviewed display ranges still take priority. Without exact
 // times the frozen layered layout permits an initial covered score stage and
 // a clear exit, never an all-film score card or an unshaded background.
@@ -544,8 +560,11 @@ const [top,middle,lower]=t.trackOrder!;s.picture.layout={kind:'original_underlay
 photo.track=top;photo.startFrame=0;photo.durationInFrames=157;
 t.items.push({...source,id:'opening-video',track:lower,startFrame:0,srcInFrame:0,durationInFrames:275},{id:'matte',kind:'solid',name:'shade',track:middle,startFrame:0,durationInFrames:157,props:{color:'#000000'},transform:{opacity:0.63}});
 assert.deepEqual(deliveryTimeline(layered,[s]).issues,[]);
-photo.durationInFrames=275;assert(deliveryTimeline(layered,[s]).issues.includes('delivery_opening_sales_layer_or_exit_missing'));photo.durationInFrames=157;
-t.items.find(i=>i.id==='matte')!.durationInFrames=1;assert(deliveryTimeline(layered,[s]).issues.includes('delivery_opening_sales_layer_or_exit_missing'));
-t.items.find(i=>i.id==='matte')!.durationInFrames=157;s.picture.display={fps:30,ranges:[[0,200]]};assert(deliveryTimeline(layered,[s]).issues.includes('delivery_opening_sales_layer_or_exit_missing'));
+const openingIssue=(code:string)=>assert(deliveryTimeline(layered,[s]).issues.some(issue=>issue.startsWith(code)));
+photo.durationInFrames=275;openingIssue('delivery_opening_transition_missing');photo.durationInFrames=157;
+t.items.find(i=>i.id==='matte')!.durationInFrames=1;openingIssue('delivery_opening_matte_foreground_timing_mismatch');
+t.items.find(i=>i.id==='matte')!.durationInFrames=157;s.picture.display={fps:30,ranges:[[0,200]]};
+openingIssue('delivery_opening_foreground_display_mismatch');
+openingIssue('delivery_opening_matte_display_uncovered');
 assert.equal(JSON.stringify(project),before,'positive and negative tests leave the saved source unchanged');
 console.log('native execution mapping: shared original block, measured audio, dynamic/reference coverage, empty gap maps, no blueprint writes; 16 invalid variants refused; layered opening exits and exact display protection passed');

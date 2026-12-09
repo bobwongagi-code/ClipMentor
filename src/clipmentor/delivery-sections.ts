@@ -1,6 +1,6 @@
 import { deliveryCropShape as cropShape, deliveryAudio, deliverySectionsFromDoc, deliveryPictureRanges, deliveryRangesCovered, isFixedRecruitmentPoster, nativeDeliveryPicture, type DeliverySection } from './delivery-bindings';
 export { deliveryAudio, deliverySectionsFromDoc, deliverySectionsShape, assertDeliveryPicturePreservation, type DeliverySection } from './delivery-bindings';
-import type { ProjectDoc } from '../editor/types';
+import type { ProjectDoc, Timeline, TimelineItem } from '../editor/types';
 import { renderedVisualFrameRect } from '../editor/visualFrameGeometry';
 import { flexCropRect, PREVIEW_CROP_MIN_SPAN } from '../editor/flexCrop';
 import { isBackgroundFillActive } from '../editor/backgroundFill';
@@ -148,6 +148,81 @@ export function deliveryPictureBindings(doc:ProjectDoc,sections?:DeliverySection
   catch(e){return{status:'unavailable' as const,section_id:s.section_id,reason:e instanceof Error?e.message:'delivery_crop_invalid'};}
  });}catch(e){return[{status:'unavailable' as const,reason:e instanceof Error?e.message:'delivery_crop_invalid'}];}
 }
+function openingUnderlayIssues(
+ timeline: Timeline, section: DeliverySection,
+ layout: Extract<NonNullable<DeliverySection['picture']['layout']>, {kind:'original_underlay'}>,
+ start: number, end: number, pictures: TimelineItem[], required: ReturnType<typeof deliveryPictureRanges>,
+ fitsCanvas: (item: TimelineItem) => boolean,
+) {
+ const issues: string[] = [];
+ const tracks = timelineTrackIds(timeline);
+ const endOf = (item: TimelineItem) => item.startFrame + item.durationInFrames;
+ const visible = (item: TimelineItem) => !timeline.tracks?.[item.track]?.hidden && item.transform?.opacity !== 0;
+ const hasKeys = (item: TimelineItem) => Object.values(item.keyframes ?? {}).some(frames => frames?.length);
+ const above = (item: TimelineItem, lower: TimelineItem) => tracks.indexOf(item.track) < tracks.indexOf(lower.track);
+ const source = timeline.items.find(item => item.kind === 'video' && visible(item)
+  && item.sourceAssetId === layout.source.asset_id && item.src === layout.source.src
+  && item.startFrame === start && endOf(item) === end && (item.playbackRate ?? 1) === 1
+  && (item.srcInFrame ?? 0) >= Math.round(layout.range[0] * timeline.fps)
+  && (item.srcInFrame ?? 0) + item.durationInFrames <= Math.round(layout.range[1] * timeline.fps));
+ if (!source) issues.push(`delivery_opening_source_underlay_invalid: required output frames [${start},${end})`);
+
+ const blackSolids = timeline.items.filter(item => item.kind === 'solid'
+  && item.startFrame < end && endOf(item) > start
+  && ['#000', '#000000', 'black'].includes(String(item.props?.color).toLowerCase()));
+ const matteTiming = (item: TimelineItem) => item.startFrame === start && endOf(item) <= end && endOf(item) > start;
+ const matteOpacity = (item: TimelineItem) => Math.abs((item.transform?.opacity ?? 1) - layout.shade) < 0.01;
+ const matteLayer = (item: TimelineItem) => !timeline.tracks?.[item.track]?.hidden && (!source || above(item, source));
+ const matteGeometry = (item: TimelineItem) => {
+  const t = item.transform;
+  return !(t?.x || t?.y || t?.rotation || t?.crop)
+   && [t?.scale, t?.scaleX, t?.scaleY].every(n => n === undefined || n === 1);
+ };
+ const matte = source && blackSolids.find(item => visible(item) && matteTiming(item) && matteOpacity(item)
+  && matteLayer(item) && matteGeometry(item) && !hasKeys(item));
+ if (!matte) {
+  const candidate = blackSolids.find(item => item.startFrame === start) ?? blackSolids[0];
+  if (!candidate) issues.push('delivery_opening_matte_black_solid_missing');
+  else {
+   if (!matteTiming(candidate)) issues.push(`delivery_opening_matte_timing_invalid: start ${start}, end <= ${end}`);
+   if (!matteOpacity(candidate) || !visible(candidate) && !timeline.tracks?.[candidate.track]?.hidden) {
+    issues.push(`delivery_opening_matte_opacity_invalid: expected ${layout.shade}, actual ${candidate.transform?.opacity ?? 1}`);
+   }
+   if (!matteLayer(candidate)) issues.push('delivery_opening_matte_layer_invalid: visible track above original');
+   if (!matteGeometry(candidate)) issues.push('delivery_opening_matte_geometry_invalid: use a full static black solid');
+   if (hasKeys(candidate)) issues.push('delivery_opening_matte_keyframes_invalid: remove all keyframes');
+  }
+ }
+ if (!layout.show_sales && !layout.show_product) {
+  if (pictures.length) issues.push('delivery_opening_unplanned_product_picture');
+  return issues;
+ }
+ if (!pictures.length) issues.push('delivery_opening_foreground_missing: place the bound image');
+ for (const item of pictures) {
+  if (matte && !above(item, matte)) issues.push('delivery_opening_foreground_layer_invalid: place above the matte');
+  if (hasKeys(item)) issues.push('delivery_opening_foreground_keyframes_invalid: remove all keyframes');
+  else if (!fitsCanvas(item)) issues.push('delivery_opening_foreground_geometry_invalid: keep the full image visible');
+ }
+ const ranges = pictures.map((item): [number, number] => [item.startFrame, endOf(item)]);
+ const expected = section.picture.display ? required : matte ? [[start, endOf(matte)] as [number, number]] : [];
+ if ((ranges.length && !ranges.some(([from]) => from === start)) || (expected.length && expected[0][0] !== start)) {
+  issues.push(`delivery_opening_foreground_start_invalid: start at frame ${start}, actual ${JSON.stringify(ranges)}`);
+ }
+ if (ranges.some(([, to]) => to >= end) || (expected.at(-1)?.[1] ?? 0) >= end) {
+  issues.push(`delivery_opening_transition_missing: foreground must end before voice frame ${end}`);
+ }
+ if (expected.length && pictures.length
+  && (!deliveryRangesCovered(expected, ranges) || !deliveryRangesCovered(ranges, expected))) {
+  issues.push(section.picture.display
+   ? `delivery_opening_foreground_display_mismatch: expected ${JSON.stringify(expected)}, actual ${JSON.stringify(ranges)}`
+   : `delivery_opening_matte_foreground_timing_mismatch: matte ${JSON.stringify(expected)}, foreground ${JSON.stringify(ranges)}`);
+ }
+ if (matte && section.picture.display && !deliveryRangesCovered(expected, [[start, endOf(matte)]])) {
+  issues.push(`delivery_opening_matte_display_uncovered: matte ends at ${endOf(matte)}, cover ${JSON.stringify(expected)}`);
+ }
+ return issues;
+}
+
 export function deliveryTimeline(doc:ProjectDoc,sections=deliverySectionsFromDoc(doc),nativePlacements?:Record<string,{explanation_frames:[number,number]}>){
  const timeline=doc.timelines.find(t=>t.id===doc.activeTimelineId);const issues:string[]=[];
  if(!sections.length)return{offset:0,issues};
@@ -229,27 +304,9 @@ export function deliveryTimeline(doc:ProjectDoc,sections=deliverySectionsFromDoc
     continue;
    }
    if(layout?.kind==='original_underlay'){
-    const tracks=timelineTrackIds(timeline),endOf=(i:typeof pictures[number])=>i.startFrame+i.durationInFrames;
-    const source=timeline.items.find(i=>i.kind==='video'&&visible(i)&&i.sourceAssetId===layout.source.asset_id&&i.src===layout.source.src
-     &&i.startFrame===start&&endOf(i)===end&&(i.playbackRate??1)===1&&(i.srcInFrame??0)>=Math.round(layout.range[0]*timeline.fps)
-     &&(i.srcInFrame??0)+i.durationInFrames<=Math.round(layout.range[1]*timeline.fps));
-    const matte=source&&timeline.items.find(i=>i.kind==='solid'&&visible(i)&&i.startFrame===start&&endOf(i)<=end&&endOf(i)>start
-     &&['#000','#000000','black'].includes(String(i.props?.color).toLowerCase())
-     &&Math.abs((i.transform?.opacity??1)-layout.shade)<0.01&&tracks.indexOf(i.track)<tracks.indexOf(source.track)
-     &&!(i.transform?.x||i.transform?.y||i.transform?.rotation||i.transform?.crop)
-     &&[i.transform?.scale,i.transform?.scaleX,i.transform?.scaleY].every(n=>n===undefined||n===1)
-     &&!Object.values(i.keyframes??{}).some(v=>v?.length));
-    if(!source||!matte)issues.push('delivery_opening_original_underlay_or_matte_missing');
-    if(layout.show_sales||layout.show_product){
-     const ranges=pictures.filter(i=>matte&&tracks.indexOf(i.track)<tracks.indexOf(matte.track)&&matchesCrop(i,null)
-      &&typeof i.width==='number'&&typeof i.height==='number'&&visibleBounds(i,renderedVisualFrameRect(timeline,{width:i.width,height:i.height},'contain')))
-      .map(i=>[i.startFrame,endOf(i)] as [number,number]);
-     const expected=s.picture.display?required:matte?[[start,endOf(matte)] as [number,number]]:[];
-     if(!expected.length||expected[0][0]!==start||expected.at(-1)![1]>=end
-      ||!deliveryRangesCovered(expected,ranges)||!deliveryRangesCovered(ranges,expected)||ranges.length!==pictures.length
-      ||matte&&!deliveryRangesCovered(expected,[[start,endOf(matte)]]))
-      issues.push(layout.show_sales?'delivery_opening_sales_layer_or_exit_missing':'delivery_opening_product_layer_or_exit_missing');
-    }else if(pictures.length)issues.push('delivery_opening_unplanned_product_picture');
+    issues.push(...openingUnderlayIssues(timeline,s,layout,start,end,pictures,required,
+     item=>matchesCrop(item,null)&&typeof item.width==='number'&&typeof item.height==='number'
+      &&!!visibleBounds(item,renderedVisualFrameRect(timeline,{width:item.width,height:item.height},'contain'))));
     continue;
    }
    const binding=s.picture.crop?deliveryPictureBinding(doc,s):null;
