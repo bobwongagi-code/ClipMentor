@@ -1,3 +1,4 @@
+import {fixtureIntakeReceipt} from '../fixtures/intake'
 import {acknowledgeOverallFeedback,checkFinalReview} from '../review-controls'
 import { execFileSync } from 'node:child_process'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
@@ -19,7 +20,9 @@ const build = (outDir: string, apiPath: string) => execFileSync(process.execPath
     stdio: 'pipe',
   })
 
-test('the built business frontend reads only the configured same-origin API', async ({ page }) => {
+for (const bound of [true, false]) test(bound
+  ? 'the built business frontend reads only the configured same-origin API'
+  : 'an incomplete upload receipt looks up the saved task before opening its board', async ({ page }) => {
   const outDir = await mkdtemp(join(tmpdir(), 'clipmentor-web-api-'))
   let server: Awaited<ReturnType<typeof preview>> | undefined
   try {
@@ -33,15 +36,15 @@ test('the built business frontend reads only the configured same-origin API', as
         configurePreviewServer(previewServer) {
           previewServer.middlewares.use(apiBasePath, (req, res) => {
             const url = new URL(req.url ?? '/', 'http://localhost')
-            requests.push(`${req.method} ${url.pathname}`)
+            requests.push(`${req.method} ${url.pathname}${url.searchParams.get('view') === 'panel_board' ? '?view=panel_board' : ''}`)
             const send = (status: number, value: object) => res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(value))
             if (req.method !== 'GET') { send(405, {}); return }
             if (url.pathname === '/intake') {
               if (!exists) { send(404, { error: '上传目标工程不存在' }); return }
-              send(200, { receipt: {
-                projectId: 'existing-fixture', revision,
-                assets: ['source.mp4', 'product.png', 'sales.png', 'cta.png'].map((name, id) => ({ id: String(id), name })),
-              } })
+              const receipt = fixtureIntakeReceipt('existing-fixture')
+              send(200, {receipt: bound ? receipt : {
+                projectId:receipt.projectId, assets:receipt.assets.map(({id, name}) => ({id, name})),
+              }})
               return
             }
             if (url.pathname !== '/production') { send(404, {}); return }
@@ -68,7 +71,9 @@ test('the built business frontend reads only the configured same-origin API', as
     const board = page.frameLocator('iframe[title="人审版蓝图"]')
     await expect(board.getByText('独立 CTA')).toBeVisible()
     await expect(board.getByText('现有 Storyboard')).toBeVisible()
-    expect(requests).toEqual(['GET /intake', 'GET /production', 'GET /production'])
+    expect(requests).toEqual([
+      'GET /intake', ...(bound ? [] : ['GET /production']), 'GET /production', 'GET /production?view=panel_board',
+    ])
 
     exists = false
     await page.reload()

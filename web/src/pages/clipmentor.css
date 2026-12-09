@@ -389,6 +389,7 @@
 .cm-workspace-v2 .cm-action-bar .cm-draft-download { display: block; padding: 4px 0; border: 0; background: transparent; color: var(--cm-mute); font-size: 12px; text-decoration: underline; white-space: normal; }
 .cm-workspace-v2 .cm-action-bar p { font-size: 13px; }
 .cm-delivery-files:empty { display: none; }
+.cm-workspace-v2 .cm-delivery-files .cm-button { white-space: normal; }
 .cm-workspace-v2 .cm-on-video-opinion { margin-top: 10px; width: 100%; padding: 8px; border-style: dashed; }
 .cm-preview-chapters { gap: 6px; justify-content: start; }
 .cm-workspace-v2 .cm-preview-chapters button { padding: 4px 12px; }

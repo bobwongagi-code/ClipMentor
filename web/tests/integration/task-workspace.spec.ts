@@ -1,10 +1,10 @@
-import {intakeSlots} from '../../../shared/clipmentor-intake'
+import {fixtureIntakeReceipt} from '../fixtures/intake'
 import { execFileSync } from 'node:child_process'
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { preview, type Plugin } from 'vite'
 
 const endpoints = '/workspace-api'
@@ -20,7 +20,6 @@ const boardTasks=[
     {audience:'new_contact',status:'preview',stage:'self_check',awaitingConfirmation:true},
   ]},
 ]
-const assets=['source.webm','product.png','sales.png','cta.png'].map((name,id)=>({name,id:String(id),slot:intakeSlots[id],sourceContentHash:String(id).repeat(64)}))
 const baseTask={sequence:1,active:false,feedbackUsed:false}
 const versionRead=(audience:string)=>(url:URL)=>url.pathname===`${endpoints}/production`
   &&!url.searchParams.has('view')&&url.searchParams.get('audience')===audience
@@ -92,9 +91,9 @@ test.beforeAll(async ()=>{
           if(req.method==='POST'){
             for await(const _chunk of req){ /* Drain the fixture request. */ }
             uploaded.add(id)
-            send(200,{projectId:id,assets});return
+            send(200,fixtureIntakeReceipt(id));return
           }
-          send(200,uploaded.has(id)||!created.has(id)?{receipt:{projectId:id,assets}}:{});return
+          send(200,uploaded.has(id)||!created.has(id)?{receipt:fixtureIntakeReceipt(id)}:{});return
         }
         if(url.pathname!=='/production'){send(404,{});return}
         if(req.method==='POST'){
@@ -105,7 +104,8 @@ test.beforeAll(async ()=>{
           const previous=flowPosts.get(id)??[]
           flowPosts.set(id,[...previous,body])
           if(body.action==='start'&&uploaded.has(id)){
-            if(name==='流程验收 成绩图待核'||name==='流程验收 成绩图确认'&&body.confirmOpeningMetrics!=='fixture-metrics-identity'){
+            if((name==='流程验收 成绩图待核' && (body.omitOpeningMetrics!==true || body.confirmOpeningMetrics!==undefined))
+              || (name==='流程验收 成绩图确认' && (body.confirmOpeningMetrics!=='fixture-metrics-identity' || body.omitOpeningMetrics!==undefined))){
               send(409,{reason:'opening_metrics_confirmation'});return
             }
             if(name.includes('复核暂停')&&previous.length===0){send(409,{reason:'capacity'});return}
@@ -191,7 +191,7 @@ test.beforeAll(async ()=>{
           send(200,{task:{...baseTask,taskId:`${id}-${audience}`,sourceTaskId:id,audience,stage:'self_check',blueprintConfirmed:true,previewDuration:28,
             previewChapters:[{id:'opening',label:'片头',seconds:0},{id:'group-1',label:'第 1 组',seconds:0.25},{id:'ending',label:'片尾',seconds:0.5}],
             ...(audience==='new_contact'?{status:'blocked',previewPending:true,deliveryHeld:held,renderId:'draft-contact',
-              materialAttachment:{assetId:'cta',label:'合作海报'}}:
+              attachments:[{assetId:'contact-pdf',fileName:'contact.pdf'}]}:
               {status:'completed',previewReviewed:true,deliveryHeld:partnerHeld,renderId:'ready-partner',confirmedAt:1770000000000,downloadName:'saved.mp4',
                 attachments:[{assetId:'board-pdf',fileName:'board.pdf'}]})}});return
         }
@@ -298,10 +298,19 @@ test('legacy download links use the film tab and isolate audience eligibility',a
   await expect(page.getByRole('button',{name:'成片',exact:true})).toHaveAttribute('aria-current','page')
   await partner.tab.click()
   await expect(partner.panel.getByRole('link',{name:'下载成片',exact:true})).toHaveAttribute('href',/renderId=ready-partner.*audience=existing_partner.*projectId=outputs/)
-  await expect(partner.panel.getByRole('link',{name:'下载原片分镜（PDF）'})).toBeVisible()
+  const expectAttachment = async (panel: Locator, audience: string, render: string, asset: string) => {
+    const link = panel.getByRole('link',{name:/下载原片分镜/})
+    await expect(link).toBeVisible()
+    const href = new URL(await link.evaluate((a:HTMLAnchorElement) => a.href))
+    expect(href.origin+href.pathname).toBe(origin+endpoints+'/production')
+    expect(Object.fromEntries(href.searchParams)).toEqual({
+      view:'panel_attachment', renderId:render, audience, projectId:exportsId, assetId:asset,
+    })
+  }
+  await expectAttachment(partner.panel,'existing_partner','ready-partner','board-pdf')
   await contact.tab.click()
   await expect(contact.panel.getByRole('link',{name:'先下未复核版'})).toHaveAttribute('href',/view=panel_draft_download.*renderId=draft-contact/)
-  await expect(contact.panel.getByRole('link',{name:'下载合作海报'})).toHaveAttribute('href',/view=panel_material.*renderId=draft-contact.*assetId=cta/)
+  await expectAttachment(contact.panel,'new_contact','draft-contact','contact-pdf')
   await expect(contact.panel.getByRole('button',{name:'确认成片',exact:true})).toBeDisabled()
   await expect(page.locator('video')).toHaveCount(1)
   held=true
@@ -823,6 +832,7 @@ for(const [scenario,width,height] of [['常规',1280,900],['复核暂停',390,84
       await page.getByRole('link',{name:/先下未复核版/}).click()
       expect((await download).suggestedFilename()).toMatch(/^未复核_/u)
       await page.getByRole('button',{name:'在这里提意见'}).click()
+      await expect(feedback).toBeFocused()
       await expect(page.getByLabel('开始（秒）')).toHaveValue(/^[0-9.]+$/)
       await expect(page.getByLabel('结束（秒）')).toHaveValue('')
       await page.getByLabel('结束（秒）').fill('2')
@@ -928,8 +938,11 @@ for(const state of ['确认','待核'] as const){
     const posts=()=>calls.filter(call=>call.projectId===id&&call.route==='POST /production panel')
     expect(posts()).toHaveLength(0)
     if(state==='待核'){
-      await expect(page.getByText('没有读清三项总数，请核对成绩图。')).toBeVisible()
-      await expect(page.getByRole('button',{name:'开始制作',exact:true})).toBeDisabled()
+      await expect(page.getByRole('group',{name:'核对成绩图'})).toHaveCount(0)
+      await expect(page.getByRole('button',{name:'确认成绩并开始'})).toHaveCount(0)
+      await page.getByRole('button',{name:'不使用成绩，开始制作',exact:true}).click()
+      await expect.poll(()=>flowPosts.get(id)).toEqual([{action:'start',omitOpeningMetrics:true}])
+      await expect(page.frameLocator('iframe[title="人审版蓝图"]').locator('body')).toBeVisible()
       return
     }
     await expect(page.getByRole('group',{name:'核对成绩图'}).getByText('8.59k')).toBeVisible()

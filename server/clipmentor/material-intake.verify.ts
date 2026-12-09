@@ -568,9 +568,9 @@ try {
   seedKeystore({ROOTIFY_GATEWAY_API_KEY:'fixture-only',MINIMAX_API_KEY:'fixture-only',LLM_OPENAI_API_KEY:'fixture-only',LLM_OPENAI_MODEL:'fixture'});
   const starts:import('./production-task').ProductionTask[]=[];
   let recognitions=0;
-  const openingPanel=createProductionPanel(task=>starts.push(task),()=>false,undefined,undefined,undefined,undefined,async()=>{
+  const openingPanel=createProductionPanel(task=>starts.push(task),()=>false,undefined,undefined,undefined,undefined,async bytes=>{
     recognitions++;
-    return accepted;
+    return bytes.equals(smallScreenshot) ? {status:'unreadable'} : accepted;
   });
   const openingServer=createServer((req,res)=>{
     const query=new URL(req.url!,'http://localhost').searchParams;
@@ -666,6 +666,27 @@ try {
     assert.equal(noSales.input.panelDelivery?.salesAssetId,undefined);
     assert.equal(noSales.input.panelDelivery?.salesAssetHash,undefined);
     assert.equal(noSales.input.panelDelivery?.salesEvidenceId,undefined);
+
+    const unreadableId = 'intake-unreadable-sales';
+    await setStoredEntry('project:'+unreadableId,empty);
+    const form = body();
+    form.set('sales',new Blob([new Uint8Array(smallScreenshot)],{type:'image/png'}),'sales.png');
+    const intake = await fetch(origin+'/?projectId='+unreadableId,{method:'POST',headers,body:form});
+    assert.equal(intake.status,200);
+    assert.deepEqual(await read(unreadableId),{status:'unreadable'});
+    const submitStart = (choice: {confirmOpeningMetrics?:string; omitOpeningMetrics?:true}) =>
+      fetch(panelUrl(unreadableId),{method:'POST',headers:{
+        Origin:openingOrigin,'Sec-Fetch-Site':'same-origin','Content-Type':'application/json',
+      },body:JSON.stringify({action:'start',...choice})});
+    for (const choice of [{},{confirmOpeningMetrics:shown.identity},{omitOpeningMetrics:true,confirmOpeningMetrics:shown.identity}] as const) {
+      assert.equal((await submitStart(choice)).status,409);
+      assert.equal(await latestPanelProductionTask(unreadableId),undefined);
+    }
+    assert.equal((await submitStart({omitOpeningMetrics:true})).status,200);
+    const skipped = starts.find(task=>task.projectId===unreadableId);
+    assert(skipped);
+    assert.equal(skipped.input.openingComparison?.results,undefined);
+    assert.equal(sourcePerformanceCriterion(skipped.input.doneCriteria??[]),undefined);
   }finally{await new Promise<void>(resolve=>openingServer.close(()=>resolve()));}
   console.log('material intake verified: real-byte receipts, exact-content missing/corrupt repair, stale-read refusal, post-commit preservation, origin, idempotence and cleanup');
 } finally {

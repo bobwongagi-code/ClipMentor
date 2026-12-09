@@ -97,7 +97,7 @@ test('workspace dev proxy routes only the selected task to its saved inputs',asy
     if(!origin)throw Error('Workspace development server unavailable')
     await page.goto(origin)
     await page.getByRole('link',{name:'查看素材',exact:true}).click()
-    await expect(page.getByText('四份素材都已保存。')).toBeVisible()
+    await expect(page.getByRole('listitem').filter({hasText:'source.mp4'})).toBeVisible()
     expect(calls).toContain('/api/clipmentor/task-workspace:')
     expect(calls).toContain('/api/clipmentor/material-intake:'+id)
     expect(calls).toContain('/api/clipmentor/production-task:'+id)

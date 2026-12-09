@@ -85,7 +85,7 @@ for (const timing of ['request', 'response'] as const) for (const replacement of
       const partner = (p: Page) => p.getByRole('tabpanel', { name: '已合作达人版', exact: true })
       await page.goto(origin)
       const inputs = (await audit()).inputs
-      for (const [label, key] of [['爆款原片', 'source'], ['商品图', 'product'], ['销量截图', 'sales'], ['合作海报', 'cta']]) await page.getByLabel(label, { exact: true }).setInputFiles(inputs[key])
+      for (const [label, key] of [[/^爆款原片/, 'source'], [/^商品图/, 'product'], [/^销量截图/, 'sales'], [/^合作海报/, 'cta']] as const) await page.getByLabel(label).setInputFiles(inputs[key])
       await page.getByRole('button', { name: '上传素材' }).click()
       await expect(page.frameLocator('iframe').locator('body')).toContainText('剪辑蓝图', { timeout: 30_000 })
     await page.getByRole('button', { name: '确认蓝图，开始制作' }).click()
