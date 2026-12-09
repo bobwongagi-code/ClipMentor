@@ -35,21 +35,40 @@ export function viewingWords(asr:SourceTranscription):V2Sentence[] {
   return result;
 }
 
-export function reviewReplayContext(groups:readonly {replay_window:[number,number]; narration_ms:string}[],
-  words:V2Sentence[], sentences:V2Sentence[], opening:string, endings:string[],
-  turns:readonly {window:readonly [number,number]; payoff_anchor:string}[]) {
+type ReplayGroup = {replay_window:[number,number]; narration_ms:string; sentence_ids:readonly string[]};
+type ReviewTurn = {window:readonly [number,number]; payoff_anchor:string; quote_window?:readonly [number,number]};
+
+export function reviewReplayContext(groups:readonly ReplayGroup[], words:V2Sentence[], sentences:V2Sentence[],
+  opening:string, endings:string[], turns:readonly ReviewTurn[]) {
   const count = (text:string) => text.trim().split(/\s+/u).filter(Boolean).length;
   const replay = groups.reduce((n,g) => n + g.replay_window[1] - g.replay_window[0],0);
   const narration = count(opening) + groups.reduce((n,g) => n + count(g.narration_ms),0);
   return {
     // The longer cut includes one audience-specific ending. Measured audio remains authoritative downstream.
     longest_estimated_seconds: Math.ceil(replay + (narration + Math.max(...endings.map(count))) / 2.5),
+    turn_coverage:turns.map(turn => {
+      const anchor = turn.quote_window ?? words.find(w => w.id === turn.payoff_anchor)?.window
+        ?? sentences.find(s => s.id === turn.payoff_anchor)?.window;
+      const [first,last] = anchor ?? [turn.window[1],turn.window[1]];
+      const cited = anchor && sentences.filter(s => speechOverlaps(s.window,[first,last]));
+      const lead_in_groups:number[] = [];
+      const reply_groups:number[] = [];
+      const missing_quote_groups:number[] = [];
+      for (const [i,group] of groups.entries()) {
+        const [start,end] = group.replay_window;
+        // Frames are instantaneous; a word or quote ending at the cut is fully audible.
+        if (start <= first && end > first && end >= last) {
+          if (cited?.some(s => !group.sentence_ids.includes(s.id))) missing_quote_groups.push(i+1);
+          else reply_groups.push(i+1);
+        } else if (start < first && end > turn.window[0] && end <= last) lead_in_groups.push(i+1);
+      }
+      return {payoff_anchor:turn.payoff_anchor,lead_in_groups,reply_groups,missing_quote_groups};
+    }),
     cuts:groups.map(({replay_window:[start,end]},i) => {
       const nextSentence = sentences.find(s => s.window[0] >= end - 0.05);
       const through = nextSentence?.window[1] ?? sentences.at(-1)?.window[1] ?? end;
       const previousEnd = i ? groups[i-1].replay_window[1] : start;
       return {
-        cut_before_payoff:turns.filter(t => t.window[0] < end && end < t.window[1]).map(t=>t.payoff_anchor),
         previous_overlap_seconds:Math.max(0,Math.min(previousEnd,end)-start),
         last_words:words.filter(w => w.window[0] >= start && w.window[1] <= end).slice(-8),
         following_words:words.filter(w => w.window[1] > end && w.window[0] < through),
@@ -86,7 +105,8 @@ export function locateExchangePayoff(words:V2Sentence[], quote:string) {
       excerpt = [excerpt,...tokens(words[end].text)].filter(Boolean).join(' ');
       if (excerpt === target) {
         if (match) return;
-        match=words[end];
+        match={id:words[end].id,window:[words[start].window[0],words[end].window[1]],
+          text:words.slice(start,end+1).map(w=>w.text).join(' ')};
         break;
       }
       if (!target.startsWith(excerpt+' ')) break;

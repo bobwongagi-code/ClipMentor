@@ -73,6 +73,7 @@ export interface V2Generation {
 const boundary = '同组原声语气、表情或问答顺序能够定位的试探、调侃、态度与价格预期反差，保留并归于具体人物。'
   + '物理动作只写画面中确实发生的；价格或促销只引同组画面或原话明确给出的信息。成分、功效与因果不得超出核实事实。分镜 shot_ms 只描述绑定帧内肉眼可见的物件、动作和状态。单个动作或个例不能写成“直接证明”、terus buktikan 或“受众很广”。禁止把未呈现或未证实的功效、清洁因果写成事实。';
 const peerVoice = '像和同行指着画面聊天，原声保留当事人的即时反应、语气反转和真实经历。旁白只补原话没讲清的动作顺序、用途或可复拍做法，不报幕。'
+  + '每组马来语正文 7–45 词，建议 14–34 词，中文忠实对应。合组时用自己的短句讲一次转折，不拼接两段旧旁白。'
   + '每组最多一句直接动作提示，须有同组证据、具体物件或角色、先后顺序和目的。禁空泛命令、训话、镜头报幕和教研或结构套话，如拆解、表达节奏、接住前面的痛点、建立舒适感或信心、收尾时、回扣、这一组、这段、承上启下、结构上，'
   + '以及 bedah rentak、susunan struktur、bahagian penutup。'
   + '中文按马来西亚口语在上下文里的真实含义自然表达。去掉“顺着讲”“接着她”“然后她”等机械顺承填充词，直接说动作与观众反应。';
@@ -110,25 +111,25 @@ const exchangeListening = '先听 unread_exchange 的原声，依次填 exchange
   + '即使你觉得立场没变也先摘原话，听不到相关对白才填 none。歌曲和无关购买话题不用摘。'
   + '再读潜台词：措辞和语气可以相反；两人一方盘问、另一方用不同评价顶回去，也能构成关系反差，无须同一人改口。'
   + 'reading 判断这半句有无给原来的态度或价值判断添一层意思，observation 对照谁先说什么、后来用了什么措辞。'
-  + '若选了这个互动，不能只播抛问而删掉使对手戏成立的答话。说话人有疑义时用两句原话的对照讲清，不认领给某个人。收在有用的回话词尾，下一话题留在窗外。';
+  + '若选了这场互动，把发问、顶回去的原话和反应放进同一组。用引文词尾和对应 S 句号一次划窗；不要先拿同一段发问开一组，再为答话重播铺垫。说话人有疑义时用两句原话的对照讲清，不认领给某个人。收在有用的回话词尾，下一话题留在窗外。';
 const drafting = viewingBoundary + '看片笔记提供候选。引用填 S 句号，可以在本句要保留的完整 W 词尾收住回放和译文。' + '人审指定回放终点时，严格使用 reviewedQuotes 中截止该时刻的原话与时间，义译、讲解均不得带入后文。'
   + '写给马来西亚带货创作者。素材是证据。按源片顺序选 2–5 组，首组 hook 或 pain_or_hook。'
   + coreHighlights + visualTechnique + teachingPicture
   + '突出滑停、买家顾虑、怎么引出商品、核心演示以及真实体感，完整保留使用闭环。可以自然合组。'
   + '最多一组 advanced_cta 且必须收尾，购买邀约之外还需核心卖点或痛点回扣、从众理由或组合价值。'
   + peerVoice
-  + '马来语正文 7–45 词，中文忠实对应。安心感用 rasa selesa 或 rasa yakin，避开 jaminan 和 dijamin。'
+  + '安心感用 rasa selesa 或 rasa yakin，避开 jaminan 和 dijamin。'
   + '每组保留 1–5 条相邻原话的 ID、中文大意和一张范围内的关键帧 ID。visible_action 只描述那张帧直接可见的状态。'
   + 'design_why_zh 写一句 15–30 字左右的教学要点，点明可复用的拍法或解决的转化问题，禁止用“吸引注意力”“增强可信度”等泛标签代替具体判断，避免复述口播。'
   + openingVoice + endingVoice
   + '有人工意见时优先落实。保持锁定组的顺序与内容。preserveDelivery 时可改选中组的口播、画面和回放证据，保持组数、片头和片尾。' + boundary;
 const critique = viewingBoundary
-  + '逐组比对 replay_context 的收句和下一句完整原词。cut_before_payoff 指出收在已观察到的回应之前的候选窗。'
+  + '逐条看 turn_coverage：lead_in_groups 播到铺垫，reply_groups 已播全并引用回话或展示结果帧；missing_quote_groups 已播全但漏引对应原句，只补证据和译文即可。若相邻两组拆了同一问答且重复回放铺垫，合成一个最小完整源窗，用一段双语旁白讲清前后反差。确有两个独立要点时，从能独立开讲的新源句起第二组。'
   + 'exchange_read 记录了初稿对漏听段的逐句判断。先独立读 closing_quote 再判断 reading 是否合理。一人改口或两人评价相反都可能构成转折；发话人不清时保留有据的对话顺序，不强行归因。该互动入选时，对照原话词尾、回放和双语旁白，漏掉第二层意思须 revise。无可定位引文不编造。'
   + '短片按较长单版估时，预计超过180秒须优先合并重复组或缩短旁白，保留必要转折。'
   + 'previous_overlap_seconds 是引用句对齐后的实际重复回放，沿用同一句只推迟起点无效。'
   + '冗长伴唱带来的重复可合组，仍有独立亮点再留下一组。'
-  + '若只播了发问、漏了紧接着的首次态度反转，须 revise，补全引用、回放窗和双语讲解，遇到新话题就收住。'
+  + '若已选该互动却没有组播全关键回话，须 revise 补全引用、回放和双语讲解。已有组播全时保留原话，去掉重复铺垫。尊重锁定组。'
   + '分镜核验只看该行绑定帧。语气解读有同组锚点即保留；没有新信息的形式组应并回首组。'
   + '只做一轮轻审校，直接输出结构化结果。只修有明确依据的问题，首稿代码校验问题非空时逐项修好并返回 revise。'
   + '核对五项。① 去掉教研分析腔、结构套话和开场重复过渡，发现即返回 revise。按每种语言分别检查，每组直接动作提示超过一句须改写并返回 revise。' + peerVoice + openingVoice
@@ -137,7 +138,7 @@ const critique = viewingBoundary
   + '② 复合促单有没有真实购买邀约和额外理由，购买入口须有原话或画面支持。'
   + '③ 是否漏掉从痛点亮包装、报品名或后续用法。口播提到的具体用法要落在该组原话和回放窗里。'
   + coreHighlights + '④ 核对是否漏掉有效的视觉辅助手法，是否硬夸无关配图或把叠加图说成实证。发现即返回 revise。' + visualTechnique
-  + teachingPicture + '逐组读旁白：此刻看哪只手、哪处物件、哪位说话者？纠正嘴说 A 画面停在 B 或同构图干播。核对短标的编号、数量和所指对象是否与本组原话或绑定帧一致；销量不能当作套装数量，指代不清就删数字。'
+  + teachingPicture + '逐组读旁白：此刻看哪只手、哪处物件、哪位说话者？纠正嘴说 A 画面停在 B 或同构图干播。保留已有且准确的动作短标，只改有误或与合组后画面不符的标签。价值反差由原声和旁白交代，短标只指可见动作或反应；即使不带数值，也不能写 harga 等商业词。编号和数量须有同组原话或绑定帧依据，销量不能当作套装数量。'
   + '仅凭外观无法确认的使用经历、状态和效果应删去。'
   + '⑤ 两段片尾是否直接对各自受众说话，发现条件分流句必须返回 revise。' + endingVoice
   + '尊重本轮人工意见和锁定组。preserveDelivery 时保留已审片头和片尾。没有改善时返回 retain。' + boundary;
@@ -388,7 +389,7 @@ export async function generateV2Blueprint(input: {
   const payoff = hearing && omitted && locateExchangePayoff(omitted.words,hearing.closing_quote);
   const reviewedTurns = viewingNotes?.teaching_turns.map(turn =>
     hearing?.reading === 'reframes' && payoff && omitted && turn.window[0] === omitted.previous[0] && turn.window[1] === omitted.previous[1]
-      ? {window:[turn.window[0],payoff.window[1]] as const,payoff_anchor:payoff.id}
+      ? {window:[turn.window[0],payoff.window[1]] as const,payoff_anchor:payoff.id,quote_window:payoff.window}
       : turn) ?? [];
   const visual = await input.visualReview?.({blueprint:initial.blueprint,storyboard});
   const checkSchema = object({

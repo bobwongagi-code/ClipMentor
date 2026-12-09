@@ -228,14 +228,29 @@ try {
     {id:'S01',text:'Betul ke? Ya.',window:[1,3.5] as [number,number]},dossier.sentences[1],
   ]};
   const longReply = Array.from({length:23},(_,i)=>({id:'W'+i,text:'ok',window:[i,i+1] as [number,number]}));
-  const context = reviewReplayContext([{replay_window:[0,2],narration_ms:'satu dua'},
-    {replay_window:[1,4],narration_ms:'satu dua'}],longReply,[
+  const context = reviewReplayContext([{replay_window:[0,2],narration_ms:'satu dua',sentence_ids:['S01']},
+    {replay_window:[1,4],narration_ms:'satu dua',sentence_ids:['S01']}],longReply,[
       {id:'S01',window:[0,2],text:'Soalan.'},{id:'S02',window:[2,23],text:'Jawapan.'},
     ],'satu dua',['satu','satu dua tiga empat'],[{window:[0,22],payoff_anchor:'W21'}]);
-  assert.deepEqual(context.cuts[0].cut_before_payoff,['W21']);
+  assert.deepEqual(context.turn_coverage,[{payoff_anchor:'W21',lead_in_groups:[1,2],reply_groups:[],missing_quote_groups:[]}]);
+  const split=reviewReplayContext([{replay_window:[0,4],narration_ms:'a',sentence_ids:['S01']},
+    {replay_window:[2,9],narration_ms:'b',sentence_ids:['S02']}],[],[],'',[''],[
+      {window:[0,8],payoff_anchor:'W8',quote_window:[6,8]}]);
+  assert.deepEqual(split.turn_coverage,[{payoff_anchor:'W8',lead_in_groups:[1],reply_groups:[2],missing_quote_groups:[]}]);
+  assert.equal(split.cuts[1].previous_overlap_seconds,2);
+  const late=reviewReplayContext([{replay_window:[7,9],narration_ms:'a',sentence_ids:['S01']}],[],[],'',[''],[
+    {window:[0,8],payoff_anchor:'W8',quote_window:[6,8]}]);
+  assert.deepEqual(late.turn_coverage[0].reply_groups,[]);
+  const frameBoundary=reviewReplayContext([{replay_window:[0,2],narration_ms:'a',sentence_ids:['S01']},
+    {replay_window:[2,3],narration_ms:'b',sentence_ids:['S02']}],[],[],'',[''],[{window:[0,2],payoff_anchor:'F002'}]);
+  assert.deepEqual(frameBoundary.turn_coverage[0].reply_groups,[2]);
   assert.equal(context.cuts[0].following_words.at(-1)?.id,'W22');
   assert.equal(context.cuts[1].previous_overlap_seconds,1);
   assert.equal(context.longest_estimated_seconds,9);
+  const uncited = reviewReplayContext([{replay_window:[0,4],narration_ms:'a',sentence_ids:['S01']}],
+    [],[{id:'S01',window:[0,2],text:'Soalan.'},{id:'S02',window:[2,4],text:'Jawapan.'}],
+    '',[''],[{window:[0,4],payoff_anchor:'W8',quote_window:[1.8,4]}]);
+  assert.deepEqual(uncited.turn_coverage[0],{payoff_anchor:'W8',lead_in_groups:[],reply_groups:[],missing_quote_groups:[1]});
   const omitted = unreadExchange([{window:[0,1]},{window:[4,6]}],listeningDossier.sentences,viewingWords(speech));
   assert.deepEqual(omitted,{range:[1,3.5],words:viewingWords(speech),previous:[0,1]});
   const partial = unreadExchange([{window:[0,2]},{window:[4,6]}],listeningDossier.sentences,viewingWords(speech));
@@ -269,8 +284,8 @@ try {
       if (phase==='draft') return {exchange_read:{closing_quote:'ya',reading:'reframes',observation:'她回答 Ya。'},
         blueprint:scopedDraft,storyboard_shots:storyboardShots};
       const checked=input as {exchange_read:{payoff:{id:string;window:number[]}};
-        replay_context:{cuts:{cut_before_payoff:string[]}[]}};
-      assert.deepEqual(checked.replay_context.cuts[0].cut_before_payoff,['W3']);
+        replay_context:{turn_coverage:{payoff_anchor:string;lead_in_groups:number[];reply_groups:number[]}[]}};
+      assert.deepEqual(checked.replay_context.turn_coverage[0],{payoff_anchor:'W3',lead_in_groups:[1],reply_groups:[],missing_quote_groups:[]});
       assert.deepEqual(checked.exchange_read.payoff.window,[3,3.5]);
       const changed=structuredClone(scopedDraft);
       changed.groups[0].replay_window=[0,3.5];
@@ -282,7 +297,7 @@ try {
   assert.deepEqual(repairedGap.blueprint.groups[0].replay_window,[0,3.5]);
   assert.deepEqual(repairedGap.storyboard?.shots,storyboardShots);
   assert.ok(!('exchange_read' in repairedGap.blueprint));
-  assert.equal(locateExchangePayoff(viewingWords(speech),'ke? Ya.')?.id,'W3');
+  assert.deepEqual(locateExchangePayoff(viewingWords(speech),'ke? Ya.'),{id:'W3',text:'ke? Ya.',window:[1.7,3.5]});
   assert.equal(locateExchangePayoff(viewingWords(speech),'Tak tahu'),undefined);
   assert.equal(locateExchangePayoff([...viewingWords(speech),...viewingWords(speech)],'ya'),undefined);
   const signal = AbortSignal.timeout(5000);
