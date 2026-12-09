@@ -619,7 +619,7 @@ test('two tabs keep attachment and accepted download identities separate for bot
     for(const [audience,title] of [['existing_partner','已合作达人版'],['new_contact','新建联达人版']] as const){
       const first=page.getByRole('tabpanel',{name:title,exact:true}),second=other.getByRole('tabpanel',{name:title,exact:true})
       for(const window of [page,other])await window.getByRole('tab',{name:new RegExp(title)}).click()
-      const attachment=first.getByRole('link',{name:'下载原片分镜（PDF）'})
+      const attachment=first.getByRole('link',{name:'下载原片分镜（Storyboard PDF）'})
       const url=new URL((await attachment.getAttribute('href'))!,'http://fixture')
       expect(Object.fromEntries(url.searchParams)).toEqual({view:'panel_attachment',renderId:`render-${audience}`,audience,assetId:`storyboard-${audience}`})
       await checkFinalReview(second)
@@ -636,7 +636,7 @@ test('two tabs keep attachment and accepted download identities separate for bot
 })
 
 test('reopening the panel reads the saved acceptance without replaying the action', async ({ page }) => {
-  await page.route('**/api/clipmentor/intake',route=>route.fulfill({json:{receipt:{projectId:'fixture',assets:['source.mp4','product.png','sales.png','cta.png'].map((name,id)=>({id:String(id),name}))}}}))
+  await page.route('**/api/clipmentor/intake',route=>route.fulfill({json:{receipt:{projectId:'fixture',assets:['source.mp4','product.png','sales.png','cta.png'].map((name,index)=>fixtureAsset(name,index))}}}))
   let posts=0,downloadRequests=0
   let release!:()=>void
   const held=new Promise<void>(resolve=>{release=resolve})
@@ -1004,12 +1004,18 @@ test('pending preview keeps a timed opinion across variant and review changes wi
     await route.fulfill({json:{task:{taskId:audience,sourceTaskId:'parent',audience,sequence:reviewed?2:1,status:reviewed?'awaiting_review':'blocked',stage:'self_check',active:false,blueprintConfirmed:true,
       renderId:'existing-render',previewPending:!reviewed,previewReviewed:reviewed,canAcceptPreview:reviewed,previewDuration:.2,
       ...(reviewed?{visualCriteria:{digest:'reviewed-digest'}}:{}),
+      attachments:[{assetId:'bound-storyboard',fileName:'Original-Storyboard.pdf'}],
       previewChapters:[{id:'group',label:'第 1 组',seconds:.12}],reviewGroups:[{id:'group',label:'第 1 组'}]}}})
   })
   await page.goto('/')
   const tab=page.getByRole('tab',{name:/已合作达人版/})
   const panel=page.getByRole('tabpanel',{name:'已合作达人版'})
   await expect(tab).toHaveAttribute('aria-selected','true')
+  const materials=panel.getByRole('region',{name:'随片资料'})
+  const storyboard=materials.getByRole('link',{name:'下载原片分镜（Storyboard PDF）'})
+  await expect(storyboard).toHaveAttribute('download','Original-Storyboard.pdf')
+  await expect(storyboard).toHaveAttribute('href',/view=panel_attachment.*renderId=existing-render.*assetId=bound-storyboard/)
+  await expect(materials.getByRole('link',{name:/商品图|海报/})).toHaveCount(0)
   await expect(panel.getByRole('button',{name:'在这里提意见',exact:true})).toBeEnabled()
   await panel.getByRole('navigation',{name:'视频章节'}).getByRole('button',{name:/第 1 组/}).click()
   await expect.poll(()=>panel.locator('video').evaluate((video:HTMLVideoElement)=>video.currentTime)).toBeCloseTo(.12,2)
@@ -1028,8 +1034,10 @@ test('pending preview keeps a timed opinion across variant and review changes wi
   expect(posts).toHaveLength(0)
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
   reviewed=true
-  await page.clock.fastForward(8000)
-  await expect(panel.getByRole('button',{name:'提交修改'})).toBeEnabled()
+  await expect(async()=>{
+    await page.clock.fastForward(4000)
+    await expect(panel.getByRole('button',{name:'提交修改'})).toBeEnabled({timeout:700})
+  }).toPass({timeout:8000})
   await expect(panel.getByRole('textbox',{name:'修改意见'})).toHaveValue('检查工具移开的时机')
   await panel.getByRole('button',{name:'提交修改'}).click()
   expect(posts).toHaveLength(1)

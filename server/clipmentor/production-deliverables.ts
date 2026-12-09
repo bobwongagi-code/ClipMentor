@@ -15,35 +15,39 @@ import {loadCreatorStoryboardDocument,currentCreatorDocument} from './creator-st
 export async function productionAttachmentSlots(doc:ProjectDoc,io={resolve:resolveUploadFile,read:readFile},at=Date.now(),scope?:ProductionInput['panelDelivery']){
  const outputs=[],sections=deliverySectionsFromDoc(doc);
  const required=partnerStoryboardRequired(doc,scope);
- if(required){
-  const layout=sections.find(s=>s.section_id==='existing_partner')?.picture.layout;
-  if(layout?.kind!=='product_storyboard'||panelStoryboardAsset(doc,await currentCreatorDocument(doc))?.id!==layout.attachment.asset_id)
+ const slots=sections.flatMap(section=>section.picture.layout?.kind==='product_storyboard'
+  ?[{sectionId:section.section_id,expected:section.picture.layout.attachment}]:[]);
+ const sourceId=doc.clipMentorAnalysis?.source.asset_id;
+ const hasStoryboardCover=sourceId&&doc.assets.some(asset=>asset.props?.clipmentorStoryboardSource===sourceId);
+ if(required||scope?.audience&&hasStoryboardCover){
+  const attachment=panelStoryboardAsset(doc,await currentCreatorDocument(doc));
+  if(required&&!slots.some(slot=>slot.sectionId==='existing_partner'&&slot.expected.asset_id===attachment?.id))
    throw Error('required_delivery_output_unbound:existing_partner');
+  if(!slots.length&&attachment?.sourceContentHash)slots.push({sectionId:scope?.audience??'existing_partner',
+   expected:{asset_id:attachment.id,src:attachment.src,sha256:attachment.sourceContentHash}});
  }
- for(const section of sections){
-  const layout=section.picture.layout;
-  if(layout?.kind!=='product_storyboard')continue;
-  const expected=layout.attachment,asset=doc.assets.find(a=>a.id===expected.asset_id);
+ for(const {sectionId,expected} of slots){
+  const asset=doc.assets.find(a=>a.id===expected.asset_id);
   const name=expected.src.startsWith('/media/uploads/')?expected.src.slice('/media/uploads/'.length):'';
   const file=isSafeUploadName(name)?io.resolve(name):null;
   if(!asset||asset.kind!=='image'||asset.src!==expected.src||asset.sourceContentHash!==expected.sha256||!file)
-   throw Error('required_delivery_output_unavailable:'+section.section_id);
+   throw Error('required_delivery_output_unavailable:'+sectionId);
   const bytes=await io.read(file);
   if(!bytes.length||createHash('sha256').update(bytes).digest('hex')!==expected.sha256)
-   throw Error('required_delivery_output_changed:'+section.section_id);
+   throw Error('required_delivery_output_changed:'+sectionId);
   const metadata=await sharp(bytes).metadata();
-  if(!metadata.width||!metadata.height)throw Error('required_delivery_output_unreadable:'+section.section_id);
+  if(!metadata.width||!metadata.height)throw Error('required_delivery_output_unreadable:'+sectionId);
   const {source}=creatorStoryboardSource(doc);
   const original=doc.assets.find(a=>a.id===source.asset_id);
   const sourceName=original?.src.startsWith('/media/uploads/')?original.src.slice('/media/uploads/'.length):'';
   const sourceFile=original?.kind==='video'&&original.sourceContentHash===source.sourceContentHash&&isSafeUploadName(sourceName)
    ?io.resolve(sourceName):null;
   const sourceInfo=sourceFile?await stat(sourceFile).catch(()=>null):null;
-  if(!sourceInfo?.isFile()||!sourceInfo.size)throw Error('required_delivery_source_unavailable:'+section.section_id);
-  if(required&&await sha256File(sourceFile!)!==source.sourceContentHash)
-   throw Error('required_delivery_source_changed:'+section.section_id);
+  if(!sourceInfo?.isFile()||!sourceInfo.size)throw Error('required_delivery_source_unavailable:'+sectionId);
+  if((required||scope?.audience)&&await sha256File(sourceFile!)!==source.sourceContentHash)
+   throw Error('required_delivery_source_changed:'+sectionId);
   const document=await loadCreatorStoryboardDocument(doc);
-  outputs.push({sectionId:section.section_id,assetId:asset.id,
+  outputs.push({sectionId,assetId:asset.id,
    fileName:deliveryFileName(document.title??doc.clipMentorAnalysis!.product.name,undefined,'storyboard',at)});
  }
  return outputs;

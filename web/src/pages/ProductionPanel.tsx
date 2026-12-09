@@ -38,7 +38,7 @@ export type Task = {
   previewDuration?:number; previewReviewed?:boolean
   canAcceptPreview?:boolean; previewPending?:boolean; previewNeedsChanges?:boolean; previewFeedbackUnavailable?:boolean; deliveryHeld?:boolean; reviewIssue?:ReviewIssue
   canConfirmBlueprint?: boolean; audience?: 'new_contact' | 'existing_partner';blueprintConfirmed?:boolean
-  confirmedAt?: number; materialAttachment?: {assetId:string;label:string}; materialAttachmentUnavailable?:boolean
+  confirmedAt?: number
   canContinueAnalysis?: boolean; canContinueBlueprintReview?: boolean
   selectionReview?: SelectionReviewSummary
   finalBlueprintReview?:boolean; canPauseBlueprint?:boolean; canResumeBlueprint?:boolean
@@ -1197,9 +1197,18 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
             {task.feedbackUsed&&<><p>意见已提交。</p>{task.renderId&&<p>改后的预览已生成。<span>这一版的修改次数已用完，可联系维护人员。</span></p>}</>}
             {task.productionDifferences&&<ProductionChanges differences={task.productionDifferences} />}
           </section>}
-          {(awaitingPreview||completed||task.materialAttachment||task.materialAttachmentUnavailable||task.deliveryUnavailable||task.audience==='new_contact')&&
-          <section className="cm-preview-card" aria-label={pendingPreview?'随片资料':'确认成片'}>
-            <h2>{pendingPreview?'随片资料':'确认成片'}</h2>
+          <section className="cm-preview-card" aria-label="随片资料">
+            <h2>随片资料</h2>
+            {task.renderId&&task.attachments?.length
+              ? <div className="cm-preview-actions cm-delivery-files">{task.attachments.map(file=><a key={file.assetId}
+                className="cm-button secondary"
+                href={`${assetUrl('panel_attachment','renderId',task.renderId!)}&${new URLSearchParams({assetId:file.assetId})}`}
+                download={file.fileName}><Download size={17} /> 下载原片分镜（Storyboard PDF）</a>)}</div>
+              : <p>{task.deliveryUnavailable?'原片分镜暂时下载不了。':'本版暂无随片分镜。'}</p>}
+          </section>
+          {(awaitingPreview||completed||task.audience==='new_contact')&&
+          <section className="cm-preview-card" aria-label="确认成片">
+            <h2>确认成片</h2>
             {awaitingPreview&&<>
               <fieldset className="cm-preview-confirm" disabled={pending||!task.renderId||task.deliveryHeld} aria-label="成片确认">
                 <label className="cm-preview-check"><input type="checkbox" checked={previewWatched} onChange={event=>setPreviewConfirmation('watched',event.target.checked)} /> 我已看过成片</label>
@@ -1221,15 +1230,6 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
               <p className="cm-draft-text">{feedback}</p>
               <button type="button" className="cm-button secondary" onClick={discardPreviewDraft}>放弃草稿</button>
             </div>}
-            <div className="cm-preview-actions cm-delivery-files">
-              {(awaitingPreview||completed)&&task.renderId&&task.attachments?.map(file=><a key={file.assetId} className="cm-button secondary"
-                href={`${assetUrl('panel_attachment','renderId',task.renderId!)}&${new URLSearchParams({assetId:file.assetId})}`}
-                download={file.fileName}><Download size={17} /> 下载原片分镜（PDF）</a>)}
-              {task.renderId&&task.materialAttachment&&<a className="cm-button secondary"
-                href={`${assetUrl('panel_material','renderId',task.renderId)}&${new URLSearchParams({assetId:task.materialAttachment.assetId})}`}
-                download><Download size={17}/> 下载{task.materialAttachment.label}</a>}
-            </div>
-            {task.materialAttachmentUnavailable&&<p>随片图片暂时下载不了。</p>}
             {task.audience==='new_contact'&&<p>请核对佣金等合作数字是否正确。</p>}
             {task.deliveryUnavailable&&reviewIssue?.message!==reviewMessages.deliveryCheckUnavailable&&<p role="alert">随片资料暂时下载不了。</p>}
           </section>}

@@ -163,18 +163,12 @@ try{
   assert.equal(thumbnail.headers.get('content-type'),'image/jpeg');
   assert.deepEqual(Buffer.from(await thumbnail.arrayBuffer()).subarray(0,3),Buffer.from([255,216,255]));
   assert.equal((await download('panel_poster',undefined,'wrong-version')).status,409);
-  const material=await download('panel_material','cta');
-  assert.equal(material.status,200);
-  assert.deepEqual(Buffer.from(await material.arrayBuffer()),poster);
-  assert.equal((await download('panel_material','product')).status,409,'different audience material is not offered');
-  const panelTask=async()=>((await (await download('panel')).json()) as {task:{materialAttachment?:{assetId:string};materialAttachmentUnavailable?:boolean;renderId?:string}}).task;
-  assert.equal((await panelTask()).materialAttachment?.assetId,'cta');
+  assert.equal((await download('panel_attachment','product')).status,409,'the product image is not a storyboard');
+  assert.equal((await download('panel_attachment','cta')).status,409,'the poster is not a storyboard');
+  const panelTask=async()=>((await (await download('panel')).json()) as {task:{attachments?:unknown[];renderId?:string}}).task;
+  assert.equal((await panelTask()).attachments,undefined,'a preview with no bound storyboard has no download');
   await writeFile(posterFile,Buffer.from('different bytes'));
-  assert.equal((await download('panel_material','cta')).status,409,'mutated attachment is rejected');
-  const staleMaterial=await panelTask();
-  assert.equal(staleMaterial.materialAttachment,undefined,'do not show a dead attachment link');
-  assert.equal(staleMaterial.materialAttachmentUnavailable,true);
-  assert.equal(staleMaterial.renderId,'workspace-render','supplemental image availability does not remove a playable preview');
+  assert.equal((await panelTask()).renderId,'workspace-render','the absence of a storyboard does not remove a playable preview');
   assert.equal((await download('panel_draft_download')).status,200,'the supplemental image does not gate a saved early download');
   const issue='point:teaching:not_supported';
   task.repairContext=readProductionRepairContext({receipt:{projectId,videoSha256:hash(videoBytes),scope:'rendered_preview_continuous_review',full_film_accepted:false,

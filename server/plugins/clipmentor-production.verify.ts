@@ -365,14 +365,31 @@ try{
   projectId:strictProject,assetId:cover.id,renderId:'delivery-fixture'}),{headers:{Origin:origin,'Sec-Fetch-Site':'same-origin'}});
  // Verify the independent attachment route against a real playable MP4 in this fixture.
  const placeholder=await readFile(join(media,'fixture-preview.mp4'));
- execFileSync(ffmpegBin(),['-hide_banner','-loglevel','error','-y','-f','lavfi','-i','color=c=white:s=720x1280:r=10',
-  '-frames:v','1','-c:v','libx264','-pix_fmt','yuv420p',join(media,'fixture-preview.mp4')]);
+ execFileSync(ffmpegBin(),['-hide_banner','-loglevel','error','-y','-f','lavfi','-i','color=c=white:s=720x1280:r=30',
+  '-f','lavfi','-i','anullsrc','-t','0.4','-c:v','libx264','-pix_fmt','yuv420p','-c:a','aac',
+  join(media,'fixture-preview.mp4')]);
  await saveStrict();assert.equal((await downloadStrict()).status,409,'cover-only output has no downloadable PDF under the task requirement');
  strictEnding.picture={...strictPicture,description:'Complete'};
  await saveStrict();
  const strictResponse=await downloadStrict();assert.equal(strictResponse.status,200,strictResponse.statusText);
  assert.match(strictResponse.headers.get('content-disposition')??'',/Storyboard_.*\.pdf/);
  await assertCreatorDocumentPdf(Buffer.from(await strictResponse.arrayBuffer()),creatorDoc.rows.flatMap(row=>[row.shot_ms,row.information_ms]),Math.ceil(creatorDoc.rows.length/3));
+ const strictVideo=await readFile(join(media,'fixture-preview.mp4'));
+ const strictReady=structuredClone(strictTask);
+ strictTask.status='blocked';
+ strictTask.stage='self_check';
+ delete strictTask.completed.self_check;
+ Object.assign(strictTask.completed.export!.artifact,{
+  videoSha256:createHash('sha256').update(strictVideo).digest('hex'),sizeBytes:strictVideo.length,
+  durationSeconds:.4,width:720,height:1280,fps:30,facts_digest:'f'.repeat(64),
+ });
+ await productionTaskStore.save(strictTask);
+ const pendingPdf=await downloadStrict();
+ assert.equal(pendingPdf.status,200,'a playable pending preview exposes the same bound PDF');
+ assert.equal(pendingPdf.headers.get('content-type'),'application/pdf');
+ assert.equal(Buffer.from(await pendingPdf.arrayBuffer()).subarray(0,5).toString(),'%PDF-');
+ Object.assign(strictTask,strictReady);
+ await productionTaskStore.save(strictTask);
  const coverPath=join(media,cover.src.split('/').at(-1)!);
  await writeFile(coverPath,png);
  assert.equal((await downloadStrict()).status,409,'a nonempty replacement cannot satisfy the original attachment binding');

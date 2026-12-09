@@ -450,11 +450,23 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
         return saved;
       };
       const deliveryOutputs=async()=>{
-        if(!task||!preview||query.get('renderId')!==task.completed.export?.artifact.renderId)throw Error('这个预览已过期或文件缺失');
-        const saved=(await verifyPreview())??await snapshot();
+        if(!task||!preview&&!pendingPreview||query.get('renderId')!==task.completed.export?.artifact.renderId)throw Error('这个预览已过期或文件缺失');
+        const saved=pendingPreview?await boundPreviewProject():(await verifyPreview())??await snapshot();
+        if(pendingPreview){
+          const {handle}=await openPendingProductionPreview(pendingPreview);
+          await handle.close();
+          await assertCurrentPendingPreview();
+        }
         if(!task.input.panelDelivery&&(saved.revision!==task.projectRevision||saved.revision!==task.completed.export?.artifact.revision))
           throw Error('预览已变化，请刷新');
-        return productionDeliverables(saved.doc,undefined,task.completed.export!.at,task.input.panelDelivery);
+        const outputs=await productionDeliverables(saved.doc,undefined,task.completed.export!.at,task.input.panelDelivery);
+        if(pendingPreview)await assertCurrentPendingPreview();
+        const current=await currentPreviewTask();
+        if(!current||current.taskId!==task.taskId||current.sequence!==task.sequence||current.updatedAt!==task.updatedAt)
+          throw Error('预览已变化，请刷新');
+        if(task.input.panelDelivery)await boundPreviewProject();
+        else if((await snapshot()).revision!==saved.revision)throw Error('预览已变化，请刷新');
+        return outputs;
       };
       if(view==='panel_poster'){
         if(!task||query.get('renderId')!==task.completed.export?.artifact.renderId)throw Error('预览已变化，请刷新');
@@ -482,28 +494,6 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
         res.setHeader('Content-Disposition',attachmentDisposition(output.fileName));
         res.setHeader('X-Content-Type-Options','nosniff');
         res.setHeader('Cache-Control','no-store');res.end(output.bytes);return;
-      }
-      if(view==='panel_material'){
-        const delivery=task?.input.panelDelivery;
-        const role=delivery?.audience;
-        if(!task||!delivery||!role||query.get('renderId')!==task.completed.export?.artifact.renderId
-          ||!preview&&!pendingPreview)throw Error('随片资料暂不可用');
-        const id=role==='new_contact'?delivery.ctaAssetId:delivery.productAssetId;
-        const hash=role==='new_contact'?delivery.ctaAssetHash:delivery.productAssetHash;
-        const saved=await boundPreviewProject();
-        const asset=saved.doc.assets.find(item=>item.id===id&&item.kind==='image'&&item.sourceContentHash===hash);
-        if(!asset||query.get('assetId')!==id)throw Error('随片资料暂不可用');
-        const {file,handle,unchanged}=await openPanelMaterial(asset);
-        try{
-          const current=await currentPreviewTask();
-          if(!current||current.taskId!==task.taskId||current.sequence!==task.sequence
-            ||current.updatedAt!==task.updatedAt||!await unchanged())throw Error('预览已变化，请刷新');
-          await boundPreviewProject();
-          const extension=file.match(/\.(?:png|jpe?g|webp)$/i)?.[0]??'.png';
-          res.setHeader('Content-Disposition',attachmentDisposition((role==='new_contact'?'合作海报':'商品图')+extension));
-          await serveDiskFile(req,res,file,handle);
-        }finally{await handle.close();}
-        return;
       }
       if(view==='panel_board'&&task?.blueprintRequests?.direction&&!task.blueprintRequests.direction.adopted
         &&query.get('boardIdentity')===task.blueprintRequests.direction.id){
@@ -878,6 +868,12 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
           attachments=(await productionAttachmentSlots(saved.doc,undefined,task.completed.export!.at,task.input.panelDelivery)).map(({assetId,fileName})=>({assetId,fileName}));
         }catch{deliveryUnavailable=true;}
       }
+      if(task&&pendingProject){
+        try{
+          attachments=(await productionAttachmentSlots(pendingProject.doc,undefined,task.completed.export!.at,task.input.panelDelivery))
+            .map(({assetId,fileName})=>({assetId,fileName}));
+        }catch{deliveryUnavailable=true;}
+      }
       const outputUnavailable=needPreview&&(!playablePreview||task?.status==='completed'&&deliveryUnavailable);
       let sharedDeliveryHeld=false;
       let previewFeedbackUnavailable=false;
@@ -909,12 +905,6 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
       if(needPreview&&task?.status==='awaiting_review'&&!canAcceptPreview)
         reviewIssue??={kind:'binding',message:reviewMessages.previewUnavailable};
       const delivery=task?.input.panelDelivery;
-      const audience=delivery?.audience;
-      const materialId=audience==='new_contact'?delivery?.ctaAssetId:audience==='existing_partner'?delivery?.productAssetId:undefined;
-      const materialHash=audience==='new_contact'?delivery?.ctaAssetHash:audience==='existing_partner'?delivery?.productAssetHash:undefined;
-      const attachment=currentPreviewProject?.doc.assets.find(asset=>asset.kind==='image'&&asset.id===materialId&&asset.sourceContentHash===materialHash);
-      const material=attachment&&await openPanelMaterial(attachment).catch(()=>undefined);
-      if(material)await material.handle.close();
       send({ task:task ? {
         taskId:task.taskId,...(task.blueprintApproval?{sourceTaskId:task.blueprintApproval.sourceTaskId}:{}),
         status: outputUnavailable||!running&&!queued&&uncheckedDraft?'blocked':queued?'queued':waiting?'waiting':running && task.status === 'blocked' ? 'running' : stopped ? 'blocked' : task.status,
@@ -960,8 +950,6 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
         ...(pendingPreviewRenderId?{renderId:pendingPreviewRenderId,previewPending:true,canAcceptPreview:false,
           ...(previewHasBoundContentIssue(task)?{previewNeedsChanges:true}:{})}:{}),
         ...(sharedDeliveryHeld?{deliveryHeld:true}:{}),
-        ...(material&&attachment?{materialAttachment:{assetId:attachment.id,label:audience==='new_contact'?'合作海报':'商品图'}}
-          :materialId&&currentPreviewProject?{materialAttachmentUnavailable:true}:{}),
         ...(attachments.length?{attachments}:{}),...(deliveryUnavailable?{deliveryUnavailable:true}:{}),
       } : null,
         openingMetrics,
