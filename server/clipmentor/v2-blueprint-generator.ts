@@ -7,6 +7,7 @@ import {v2ClaimErrors} from './v2-copy-claims';
 import {teachingCopyKey} from '../../src/clipmentor/teaching-selection';
 
 const stages = ['hook', 'pain_or_hook', 'core_proof', 'reassurance', 'advanced_cta'] as const;
+const visualTechniques = ['freeze_overlay', 'action_steps', 'closeup_focus', 'split_compare'] as const;
 export type V2Stage = typeof stages[number];
 const text = {type: 'STRING'} as const;
 const number = {type: 'NUMBER'} as const;
@@ -17,6 +18,8 @@ const groupSchema = object({
   stage: {type: 'STRING', enum: stages}, replay_window: list(number, 2, 2),
   sentence_ids: list(text, 1, 5), quote_zh: text, frame_id: text, visible_action: text,
   design_why_zh: text, narration_ms: text, narration_zh: text, claim_boundary: text,
+  callout_labels: list(text, 1, 2),
+  visual_emphasis: object({technique: {type:'STRING', enum:visualTechniques}, detail:text}),
 });
 const blueprintSchema = object({
   opening: object({hook: bilingual}),
@@ -28,6 +31,8 @@ export type V2Bilingual = {ms: string; zh: string};
 export type V2Group = {
   stage: V2Stage; replay_window: V2Window; sentence_ids: string[]; quote_zh: string; frame_id: string;
   visible_action: string; design_why_zh: string; narration_ms: string; narration_zh: string; claim_boundary: string;
+  callout_labels: string[];
+  visual_emphasis: {technique: typeof visualTechniques[number]; detail: string};
 };
 export interface V2Blueprint {
   opening: {hook: V2Bilingual};
@@ -81,13 +86,17 @@ const endingVoice = '两段片尾分别进入两支独立成片，定向发给�
   + 'existing_partner 直接对已合作达人说，承接前面讲的拍法，请对方参考商品图和原片分镜开拍或沿用节奏。'
   + 'new_contact 直接发出合作邀约，请对方看画面中的招募海报了解合作方式并联系，不编造海报之外的政策或数字。';
 const storyboardShotMaxLength = 200;
+const teachingPicture = '每组另给 1–2 条 2–5 词的马来语 callout_labels，只命名可见手法或动作，不写数字、功效判断或广告承诺。'
+  + 'visual_emphasis 选一种讲解剪法：freeze_overlay 定格突出叠加图，action_steps 用 2–3 张动作关键帧，'
+  + 'closeup_focus 定格或放大可见细节，split_compare 用原片支持的两帧对照。detail 简述要突出哪里，'
+  + '有明确时间时可引用回放窗内的帧号和动作发生时点。只基于本组看得见的证据，禁止凭空指定画面。';
 const storyboardVoice = '为 storyboard_frames 每行返回一条 storyboard_shots，原样保留 id 与 frame_ids。'
   + '先在拼图中找到画面上方同时标有本行 R 编号与对应 F 编号的格子。shot_ms 只按该行 frame_ids 描述，禁止借用相邻格、其他分镜或蓝图回放中的动作和道具。'
   + '先写第一张绑定帧可见的主体或动作，只有第二张绑定帧显示不同动作才补一句。用自然马来语。'
   + `建议不超过 140 字符，硬上限 ${storyboardShotMaxLength} 字符（含空格）。`
   + '无需报时间，左右手、动作方向和前后变化看不清就省略。不得依据台词猜测动作、使用经历、身份、状态或功效。';
 const drafting = '写给马来西亚带货创作者。素材是证据。按源片顺序选 2–5 组，首组 hook 或 pain_or_hook。'
-  + coreHighlights + visualTechnique
+  + coreHighlights + visualTechnique + teachingPicture
   + '突出滑停、买家顾虑、怎么引出商品、核心演示以及真实体感，完整保留使用闭环。可以自然合组。'
   + '最多一组 advanced_cta 且必须收尾，购买邀约之外还需核心卖点或痛点回扣、从众理由或组合价值。'
   + peerVoice
@@ -103,6 +112,7 @@ const critique = '只做一轮轻审校，直接输出结构化结果。只修�
   + '② 复合促单有没有真实购买邀约和额外理由，购买入口须有原话或画面支持。'
   + '③ 是否漏掉从痛点亮包装、报品名或后续用法。口播提到的具体用法要落在该组原话和回放窗里。'
   + coreHighlights + '④ 核对是否漏掉有效的视觉辅助手法，是否硬夸无关配图或把叠加图说成实证。发现即返回 revise。' + visualTechnique
+  + teachingPicture + '核对短标签和讲解剪法是否有同组可见证据。'
   + '仅凭外观无法确认的使用经历、状态和效果应删去。'
   + '⑤ 两段片尾是否直接对各自受众说话，发现条件分流句必须返回 revise。' + endingVoice
   + '尊重本轮人工意见和锁定组。preserveDelivery 时保留已审片头和片尾。没有改善时返回 retain。' + boundary;
@@ -151,6 +161,13 @@ function v2PeerVoiceErrors({ms, zh}: V2Bilingual) {
 
 function v2TeachingErrors(group: V2Group) {
   const errors = v2PeerVoiceErrors({ms: group.narration_ms, zh: group.narration_zh});
+  for (const label of group.callout_labels) {
+    const words = label.match(/[\p{L}]+(?:[-’'][\p{L}]+)*/gu)?.length ?? 0;
+    if (words < 2 || words > 5 || /[\p{N}\p{Script=Han}\r\n]/u.test(label) || Array.from(label).length > 36)
+      errors.push('画面短标签须为 2–5 个马来语词，不含数字或换行');
+    errors.push(...v2ClaimErrors({ms:label,zh:''}));
+  }
+  if (Array.from(group.visual_emphasis.detail).length > 240) errors.push('教学剪法说明须简短');
   if (teachingCopyKey(group.design_why_zh) === teachingCopyKey(group.narration_zh)) {
     errors.push('教学要点不可复述整句中文口播，请写可复用的拍法');
   }

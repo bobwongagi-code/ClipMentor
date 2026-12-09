@@ -26,7 +26,7 @@ type Line = {
   source_seconds: V2Window; labels: string[];
 };
 type V2Unit = AnalysisUnit & {
-  v2: Pick<V2Group, 'stage' | 'sentence_ids' | 'quote_zh' | 'frame_id' | 'visible_action' | 'claim_boundary'>;
+  v2: Pick<V2Group, 'stage' | 'sentence_ids' | 'quote_zh' | 'frame_id' | 'visible_action' | 'claim_boundary' | 'visual_emphasis'>;
   v2OpeningHook?: V2Bilingual;
   internal_review: {
     current_script_candidate: 'copy'; current_picture_plan: 'picture';
@@ -84,15 +84,17 @@ function mapGroup(group: V2Group, index: number, dossier: V2DossierFacts, source
     review_status: 'pending', provenance: 'blueprint_v2',
   };
   const v2: V2Unit['v2'] = {stage: group.stage, sentence_ids: group.sentence_ids, quote_zh: group.quote_zh,
-    frame_id: group.frame_id, visible_action: group.visible_action, claim_boundary: group.claim_boundary};
+    frame_id: group.frame_id, visible_action: group.visible_action, claim_boundary: group.claim_boundary,
+    visual_emphasis: group.visual_emphasis};
   const unit: V2Unit = {unit_id: unitId, intent_zh: group.design_why_zh, point_ids: [pointId], line_guidance: group.claim_boundary, v2,
     internal_review: {current_script_candidate: 'copy', current_picture_plan: 'picture',
       copy: {lines: [{id: lineId, point_ids: [pointId], narration_ms: group.narration_ms,
-        zh: group.narration_zh, caption_lines: teachingCaptionLines(group.narration_ms), labels: [], source_seconds: window}]},
+        zh: group.narration_zh, caption_lines: teachingCaptionLines(group.narration_ms), labels: group.callout_labels, source_seconds: window}]},
       picture: {script_candidate_id: 'copy', source_binding: source,
         original_playback: {mode: 'selected_cuts', purpose: '回放原声及对应动作', ranges: [window]},
         phases: [{mode: 'original', source_range_seconds: window, picture: group.visible_action},
-          {mode: 'explanation', line_id: lineId, source_range_seconds: window, picture: group.visible_action}]},
+          {mode: 'explanation', line_id: lineId, source_range_seconds: window,
+            picture: group.visual_emphasis.technique + ' · ' + group.visual_emphasis.detail}]},
     },
   };
   return {evidence, segment, point, sourceUnit, analysisPoint, unit};
@@ -241,13 +243,12 @@ export async function adaptV2Blueprint(input: {
   const {doc: prepared, sections} = await prepareV2Delivery(doc, task, source, dossier, result, input.signal);
   const analysis = prepared.clipMentorAnalysis;
   const groups = result.blueprint.groups.map((group, index) => {
-    const entry = mapGroup(group, index, dossier, analysis.source);
-    if (!input.revision?.locked.includes(index)) return entry;
+    if (!input.revision?.locked.includes(index)) return mapGroup(group, index, dossier, analysis.source);
     const unit = previous?.blueprint[index] as V2Unit | undefined;
-    const sourceUnit = previous?.source_breakdown?.units.find(row => row.unit_id === entry.sourceUnit.unit_id);
-    const segment = previous?.source_breakdown?.segments.find(row => row.segment_id === entry.segment.segment_id);
-    const point = previous?.source_breakdown?.points.find(row => row.point_id === entry.point.point_id);
-    const analysisPoint = previous?.points.find(row => row.point_id === entry.analysisPoint.point_id);
+    const sourceUnit = previous?.source_breakdown?.units.find(row => row.unit_id === unit?.unit_id);
+    const segment = previous?.source_breakdown?.segments.find(row => row.segment_id === unit?.unit_id + '-source');
+    const point = previous?.source_breakdown?.points.find(row => row.point_id === unit?.point_ids[0]);
+    const analysisPoint = previous?.points.find(row => row.point_id === point?.point_id);
     if (!unit?.v2 || !sourceUnit || !point || !segment || !analysisPoint || !previous) throw Error('blueprint_locked_group_missing');
     return {unit: structuredClone(unit), sourceUnit, point, segment, analysisPoint,
       evidence: previous.evidence.filter(item => analysisPoint.evidence_ids.includes(item.evidence_id))};
@@ -281,9 +282,10 @@ export async function readV2Blueprint(doc: ProjectDoc): Promise<V2Blueprint> {
   const hook = units[0].v2OpeningHook;
   if (!hook) throw Error('blueprint_v2_opening_missing');
   return {opening: {hook}, groups: units.map(unit => {
-    const {narration_ms, meaning_zh} = subject.find(row => row.unit_id === unit.unit_id)!.lines[0];
+    const {narration_ms, meaning_zh, labels} = subject.find(row => row.unit_id === unit.unit_id)!.lines[0];
     const window = analysis.source_breakdown!.units.find(row => row.unit_id === unit.unit_id)!.original_source_ranges![0];
-    return {...unit.v2, design_why_zh: unit.intent_zh, narration_ms, narration_zh: meaning_zh, replay_window: window};
+    return {...unit.v2, design_why_zh: unit.intent_zh, narration_ms, narration_zh: meaning_zh,
+      replay_window: window, callout_labels: labels};
   }), endings: {existing_partner: speech('existing_partner'), new_contact: speech('new_contact')}};
 }
 

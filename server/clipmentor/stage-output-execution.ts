@@ -32,7 +32,12 @@ const forbiddenEditTools = new Set(['revise_clipmentor_analysis', 'submit_voice'
 
 const mobileTeaching = '逐卡放置 execution.audio[].caption_cards。秒数相对本条配音起点，按项目帧率换算；保留卡内换行和原文，'
   + '禁止把分页合成整段字幕。手机竖屏用 720p 字号 36、700 粗体、深色半透明底、左右留白，等比适配 1080p。'
-  + '字幕在中下部安全区，避开顶部阶段条、原片自带字幕和底部播放器。';
+  + '字幕在中下部安全区，避开顶部阶段条、原片自带字幕和底部播放器。'
+  + '讲解必须执行本组 explanation.picture 的已审教学剪法，不能整段平铺静音原片。'
+  + '画中画、贴图和口碑图用 save_clipmentor_source_frame 截本组证据帧，清晰停留，适度放大或用柔和边框突出，避免用箭头指敏感细节。'
+  + '连续展示按原顺序用两到三张本组已登记的关键动作帧，或结合短回看与定格。局部放大或并排对照只取本组已审源窗。'
+  + '执行 line.labels 的短标签，匹配讲到该动作的时段，用黄底黑字卡，位置在分页字幕上方，与原片文字错开。'
+  + '先建立原声与讲解时间线、实际定格画面、已审短标签和完整片尾，再逐卡核对。';
 
 async function authorEdit(task: ProductionTask, stage: StageContext, editor: Editor, reflow: boolean) {
   const doc = editor.getDoc();

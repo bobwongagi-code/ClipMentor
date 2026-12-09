@@ -48,9 +48,11 @@ const draft: V2Blueprint = {
   groups: [
     {stage:'hook', replay_window:[0,2], sentence_ids:['S01'], quote_zh:'看这里。', frame_id:'F001',
       visible_action:'手拿着透明杯。', design_why_zh:'她用杯口留住想看痕迹的人。', claim_boundary:'只描述这只杯。',
+      callout_labels:['Fokus tepi gelas'], visual_emphasis:{technique:'closeup_focus',detail:'定格透明杯边缘。'},
       narration_ms:'Dia angkat gelas supaya orang tahu bahagian mana nak diperiksa.', narration_zh:'她举起杯子，让大家知道可以看哪里。'},
     {stage:'core_proof', replay_window:[4,7.1], sentence_ids:['S02'], quote_zh:'我试一次。', frame_id:'F002',
       visible_action:'杯子靠近嘴边。', design_why_zh:'她用日常动作回应沾杯顾虑。', claim_boundary:'只比较杯缘这一处。',
+      callout_labels:['Tepi gelas jernih'], visual_emphasis:{technique:'freeze_overlay',detail:'停留在杯缘可辨的画面。'},
       narration_ms:'Dia minum dan biar penonton nampak tepi gelas dengan jelas.', narration_zh:'她喝水，让观众看清杯缘。'},
   ],
 };
@@ -220,6 +222,9 @@ const bound = await bindV2CopyReceipt({doc:mapped,taskId:'fixture',now:0,review:
 assert.equal(bound.gate.allowed,true);
 const packet = await copyTeachingPacketFromDoc(bound.doc);
 assert.equal(packet.units.length,2);
+assert.deepEqual(packet.units[0].lines[0].labels,draft.groups[0].callout_labels);
+const firstPhases=packet.units[0].picture_plan!.execution_plan!.content.phases as Array<{picture:string}>;
+assert.match(firstPhases[1].picture,/^closeup_focus/);
 assert.deepEqual(packet.units[1].picture_plan?.original_source_ranges,[[4,dossier.transcription.duration_seconds]]);
 const preparation = await createProductionPreparation(bound.doc);
 assert.equal(preparation.reviewed.subject.digest,bound.digest);

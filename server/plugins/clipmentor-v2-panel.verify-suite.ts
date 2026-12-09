@@ -78,6 +78,7 @@ export async function verifyV2PanelReview() {
   frames,sheets:[],metrics:null};
   const firstGroup:V2Group = {stage:'hook',replay_window:[0,2],sentence_ids:['S01'],quote_zh:'看这个颜色。',
     frame_id:'F01',visible_action:'红色布面充满画面。',design_why_zh:'先让观众看清颜色。',claim_boundary:'只讲这张画面。',
+    callout_labels:['Fokus pada warna'],visual_emphasis:{technique:'closeup_focus',detail:'定格布面和颜色。'},
     narration_ms:'Dia tunjuk warna itu dulu supaya penonton nampak warnanya.',narration_zh:'她先让观众看清颜色。'};
   const blueprint:V2Blueprint = {
     opening:{hook:{ms:'Nampak macam mana dia tunjuk warna ini?',zh:'看她怎么把这个颜色亮出来。'}},
