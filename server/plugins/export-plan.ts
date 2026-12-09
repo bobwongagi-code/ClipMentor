@@ -25,6 +25,7 @@ export type ExportRequest = {
   operationId?: unknown;
   submissionId?: unknown;
   tailReuseProjectId?: unknown;
+  deliveryProfile?: 'whatsapp';
   format?: 'video' | 'audio';
   codec?: 'h264' | 'vp8' | 'prores' | 'mp3' | 'wav';
   name?: string;
@@ -53,6 +54,7 @@ export const EXPORT_MEDIA = {
 export interface ExportPlan {
   /** Identity of the committed source, before temporary media materialization. */
   projectRevision?: string;
+  deliveryProfile?: 'whatsapp';
   state: TimelineState;
   project?: ProjectDoc;
   timelineId?: string;
@@ -184,6 +186,9 @@ export function planExport(body: ExportRequest | null): ExportPlan {
   if (format === 'video' && codec === 'prores' && body?.videoBitrate !== undefined) {
     throw new ExportRequestError('prores mezzanine export does not accept videoBitrate');
   }
+  if (body?.deliveryProfile !== undefined && (body.deliveryProfile !== 'whatsapp' || codec !== 'h264')) {
+    throw new ExportRequestError('whatsapp delivery requires H.264 MP4');
+  }
   validateVideoParams(body, format);
   const totalFrames = nestedDuration === undefined
     ? exportDuration(state)
@@ -201,6 +206,7 @@ export function planExport(body: ExportRequest | null): ExportPlan {
   return {
     state,
     project,
+    deliveryProfile: body?.deliveryProfile,
     projectRevision: project ? revisionOf(project) : undefined,
     timelineId,
     format,

@@ -1,3 +1,5 @@
+import { h264EncoderProfile } from '../media-acceleration';
+import { fitWhatsappMp4 } from './whatsapp-mp4';
 import { randomUUID } from 'node:crypto';
 import { readFile, rename, stat, unlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -243,6 +245,8 @@ export function registerExportJobRoute(server: ViteDevServer): void {
               await update({ phase: 'finalizing', progress: 99, processedFrames: plan.totalFrames, totalFrames: plan.totalFrames });
               server.config.logger.info(`[export] reused ${reused.cut} opening frames`);
             }
+            const compressed = plan.deliveryProfile === 'whatsapp'
+              && await fitWhatsappMp4(stagedFilepath, controller.signal);
             const { size } = await stat(stagedFilepath);
             assertNonEmptyExportBytes(size);
             if (tailInput && outDir === uploadDir()) {
@@ -259,7 +263,7 @@ export function registerExportJobRoute(server: ViteDevServer): void {
               durationSeconds: plan.durationSeconds,
               sizeBytes: size,
               codec: plan.media.codec,
-              ...encoding,
+              ...(compressed ? { encoder: h264EncoderProfile('libx264') } : encoding),
               ...(outputSize ? { ...outputSize, fps: plan.retimeFps ?? sourceFps } : {}),
               sourceStartSeconds: (plan.frameRange?.[0] ?? 0) / sourceFps,
             };

@@ -47,7 +47,7 @@ export async function runProductionExport(task:ProductionTask,editor:Awaited<Ret
  const facts=productionPreviewFacts(doc,editor.context.getState(),packet,{claimReview:task.input.blueprintGeneration?.claimReview});
  const alignmentDigest=previewBlueprintAlignmentDigest(productionPreviewReviewInput(doc,facts.input,packet,approvedClaimContract(task,facts.executionManifest.scenes)));
  const exportedRevision=editor.revision,factsDigest=previewFactsDigest(facts);
- const result=await editor.execute('submit_render_job',{format:'video',codec:'h264',resolution:'720p',videoBitrate:3000000,name:'ClipMentor-review-preview.mp4'},'export') as RenderSnapshotBinding;
+ const result=await editor.execute('submit_render_job',{format:'video',codec:'h264',resolution:'720p',videoBitrate:3000000,...(task.input.panelDelivery?{deliveryProfile:'whatsapp'}:{}),name:'ClipMentor-review-preview.mp4'},'export') as RenderSnapshotBinding;
  if(!result.renderId)throw new Error('Missing render ID');
  await editor.close(); // The queued export owns its snapshot, not the editable project.
  for(;;){
