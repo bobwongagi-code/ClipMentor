@@ -174,6 +174,8 @@ const project=nativeFixture;
  assert(teachingPictureIssues(moving,actionPacket,replayOnly).some(issue=>issue.code==='teaching_picture_technique_missing'));
  label.startFrame = shot.startFrame + shot.durationInFrames;
  assert(teachingPictureIssues(moving,actionPacket,replayOnly).some(issue=>issue.code==='teaching_picture_technique_missing'));
+ assert(teachingPictureIssues(moving,actionPacket,bindings).some(issue=>issue.code==='teaching_picture_technique_missing'),
+   'adding a still must not exempt a dynamic demonstration from callout coverage');
  // Two separated callouts reach the threshold together; frames after the shot do not count.
  label.startFrame = shot.startFrame + 2;
  label.durationInFrames = Math.floor(half / 2);
@@ -193,9 +195,18 @@ const project=nativeFixture;
  three.units=['U1','U2','U3'].map(unit_id=>({...actionPacket.units[0],unit_id}));
  const threeBindings=three.units.flatMap(({unit_id})=>replayOnly.filter(b=>b.unit_id==='U1').map(b=>({...b,unit_id})));
  assert.deepEqual(teachingPictureIssues(moving,three,threeBindings).map(issue=>issue.id),['U3']);
+ const mixedBindings=three.units.flatMap(({unit_id})=>bindings.filter(b=>b.unit_id==='U1').map(b=>({...b,unit_id})));
+ assert.deepEqual(teachingPictureIssues(moving,three,mixedBindings).map(issue=>issue.id),['U3']);
+ const stillBindings=bindings.filter(binding=>['ref','ref-detail'].includes(binding.item_id));
+ const detail=moving.timelines[0].items.find(item=>item.id==='ref-detail')!;
+ detail.startFrame-=2;
+ detail.durationInFrames+=2;
+ assert.deepEqual(teachingPictureIssues(moving,actionPacket,stillBindings),[]);
  shot.durationInFrames=label.durationInFrames=181;
  moving.timelines[0].items.find(item=>item.id==='line1')!.durationInFrames=181;
  assert(teachingPictureIssues(moving,actionPacket,replayOnly).some(issue=>issue.code==='teaching_picture_technique_missing'));
+ assert(teachingPictureIssues(moving,actionPacket,bindings).some(issue=>issue.code==='teaching_picture_technique_missing'),
+   'a supporting still cannot extend the six-second demonstration limit');
  next.timelines[0].items.find(item=>item.id==='key-label')!.startFrame=0;
  assert(teachingPictureIssues(next,packet,bindings).some(issue=>issue.code==='teaching_callout_missing'));
 }

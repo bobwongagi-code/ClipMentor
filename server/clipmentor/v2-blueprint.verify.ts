@@ -102,6 +102,20 @@ bad.groups[1].narration_ms = 'Dia terus buktikan semua penggunaan akan menjamin 
     ['Kod 01 · Uji cawan', '杯身印有 Code 01。'], ['Model T7', '外壳写着型号 T7。'],
     ['3 warna', '同框可点出 3 种颜色。'], ['2 lapisan', '可见 2 层。'],
   ]) assert.equal((await generate(label, observation, '', true)).review.status, 'retained');
+  assert.equal((await generate('Shade 03', '标有色号 03。', '', true)).review.status, 'retained');
+  await assert.rejects(generate('3 unit', '手持样品。', 'Jumlahnya 1.3 unit.', false), /客观标识/);
+  await assert.rejects(generate('Model X2', '手持样品。', 'Ini model X2.5.', false), /客观标识/);
+  for (const speech of ['Kod kosong satu.', 'Kod kos ong sa tu.']) {
+    assert.equal((await generate('Kod 01', '手持样品。', speech, false)).review.status, 'unavailable');
+  }
+  for (const speech of ['Kod satu.', 'Kod kosong satu dua.']) {
+    await assert.rejects(generate('Kod 01', '手持样品。', speech, false), /客观标识/);
+  }
+  await assert.rejects(generate('Kod 2', '手持样品。', 'Kod dua puluh.', false), /客观标识/);
+  assert.equal((await generate('3 warna', '手持样品。', 'Ada tiga warna.', false)).review.status, 'unavailable');
+  await assert.rejects(generate('3 warna', '手持样品。', 'Ada dua puluh tiga warna.', false), /客观标识/);
+  assert.equal((await generate('Tiga warna', '手持样品。', 'Ada 3 warna.', false)).review.status, 'unavailable');
+  await assert.rejects(generate('Tiga warna', '手持样品。', 'Ada dua warna.', false), /客观标识/);
   for (const label of ['RM19','2.6M tontonan','50% off','1000 terjual','01 02','1 juta','Kod 01 harga','2 ribu']) {
     await assert.rejects(generate(label, label, label, true), /业绩、价格、折扣/);
   }
@@ -332,6 +346,8 @@ reportVoice.groups[1].narration_zh = '现在我们一起拆解她的表达节奏
 const peerVoice = await generateV2Blueprint({dossier,product:task.input.product,brief:task.input.brief,
   signal:AbortSignal.timeout(5000),request:async(instruction,input)=>{
     assert.match(instruction,/指着画面聊天/);
+    assert.match(instruction,/保留能听清问答或判断转变的收句/u);
+    assert.match(instruction,/讲回应或改口就选当事人/u);
     assert.match(instruction,/开场 hook 双语各用一句短句/);
     assert.match(instruction,/画中画、贴图、截图/u);
     assert.match(instruction,/消费者口碑、评价反馈、资质或检测认证图/u);
@@ -343,6 +359,7 @@ const peerVoice = await generateV2Blueprint({dossier,product:task.input.product,
     assert(issues.some(issue=>issue.startsWith('opening:')&&issue.includes('元分析')));
     assert(issues.some(issue=>issue.startsWith('第 2 组')&&issue.includes('元分析')));
     assert.match(instruction,/硬夸无关配图或把叠加图说成实证。发现即返回 revise/u);
+    assert.match(instruction,/每组直接动作提示超过一句须改写并返回 revise/u);
     return {verdict:'revise',note:'改成指着画面讲。',blueprint:draft};
   }});
 assert.equal(peerVoice.review.status,'revised');

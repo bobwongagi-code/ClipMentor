@@ -58,7 +58,6 @@ export function teachingPictureIssues(doc:ProjectDoc,packet:TeachingPacket,bindi
       return item&&visible(item)&&canAppearOnCanvas(timeline,item)&&illustrates(item)?[{item,source:binding.source_range_seconds}]:[];
     });
     const stills=pictures.filter(({item})=>item.kind==='image');
-    const sourceStarts=new Set(pictures.map(({source})=>Math.round(source[0]*timeline.fps)));
     const split=pictures.some(({item:a,source},i)=>pictures.slice(i+1).some(({item:b,source:other})=>
       source[0]!==other[0]&&a.track!==b.track
       && overlapFrames(a,b)>=minFrames
@@ -88,12 +87,13 @@ export function teachingPictureIssues(doc:ProjectDoc,packet:TeachingPacket,bindi
       case 'closeup_focus': implemented = stills.length > 0 || pictures.some(({item}) => zoomed(item)); break;
       case 'split_compare': implemented = split; break;
       case 'action_steps': {
-        if (sourceStarts.size >= 2 && stills.length > 0) {
-          implemented = true;
+        const motion = pictures.filter(({item}) => item.kind === 'video');
+        if (motion.length === 0) {
+          implemented = new Set(stills.map(({source}) => Math.round(source[0] * timeline.fps))).size >= 2;
           break;
         }
-        const shot = pictures.length === 1 ? pictures[0].item : undefined;
-        if (!shot || shot.kind !== 'video' || shot.durationInFrames > 6 * timeline.fps) {
+        const shot = motion[0].item;
+        if (motion.length !== 1 || shot.durationInFrames > 6 * timeline.fps) {
           implemented = false;
           break;
         }

@@ -1,3 +1,4 @@
+import {checkCalloutEvidence} from './v2-callout-evidence';
 import {requestV2Structured, V2PayloadError, V2TransportError, type V2ModelRequest} from './v2-model-request';
 import type {V2Metrics, V2SourceDossier} from './v2-source-dossier';
 import type {V2Window} from './v2-source-sentences';
@@ -72,7 +73,7 @@ const openingVoice = '开场 hook 双语各用一句短句，用简短同品类�
   + '以“Sama-sama rakam …, kenapa video ni …?”同行口吻设问。代码只接入这支视频已核对的至多两项指标及明确发布后时长，不自行报数或添加判断。'
   + '无成绩时问为什么这条视频更能让人停下来看并愿意下单。禁止剧透第 1 组的镜头动作、画面内容或拍摄细节，去掉“一起拆解”式过渡。';
 const coreHighlights = '通常只挑 2–4 个最值得同行复用的拍法或表达巧思，只有额外亮点确有独立价值时才用 5 组。'
-  + '以观众判断改变处选点，保留必要前因或动作、转折、结果或反应的最小完整片段。删掉一组若不改变观众的疑问或判断，就舍弃。沿时间排序，组间可以留白，'
+  + '以观众判断改变处选点，保留必要前因或动作、转折、结果或反应的最小完整片段。从两端试删重复信息，保留能听清问答或判断转变的收句。删掉整组若不改变观众的疑问或判断，就舍弃。沿时间排序，组间可以留白，'
   + '无需从 0 秒无缝覆盖到结尾，避免机械均分。';
 const visualTechnique = '可见结果先找观众能核对的参照物，同条件只变一项。不可见体验保留谁先问、谁何时改口或亲自试用，只归因给说话者。'
   + '看帧时特别找画中画、贴图、截图、局部特写和道具演示，避免只选举产品说话的画面。'
@@ -80,7 +81,7 @@ const visualTechnique = '可见结果先找观众能核对的参照物，同条�
   + '用消费者口碑、评价反馈、资质或检测认证图回应买家顾虑。'
   + '核对图出现时原作者在说什么、做什么，确认图的内容和时机服务于当时讲的痛点、卖点或背书。'
   + '只有确实让观众更容易看懂、愿意接着看或更有理由相信时，才优先纳入核心组。装饰性或脱节的图直接跳过。'
-  + 'frame_id 选辅助画面清楚可见的帧，visible_action 客观写图和可见动作，口播讲清她怎样借这张图配合当时的原话或动作。'
+  + 'frame_id 对准旁白讲的对象：讲回应或改口就选当事人，讲视觉对照或辅助图就选细节清楚的帧。visible_action 写该帧可见事实，指代不明时只说能核对的差异。用辅助图时，口播讲清它怎样配合当时的原话或动作。'
   + '实验图、口碑和认证只说画面显示什么、原作者怎么说。禁止把图当成真实性、普遍效果或因果的实证，'
   + '禁止写成“直接证明有效”或“保证治愈”。';
 const endingVoice = '两段片尾分别进入两支独立成片，定向发给对应达人。'
@@ -108,7 +109,7 @@ const drafting = '写给马来西亚带货创作者。素材是证据。按源�
   + openingVoice + endingVoice
   + '有人工意见时优先落实。保持锁定组的顺序与内容。preserveDelivery 时可改选中组的口播、画面和回放证据，保持组数、片头和片尾。' + boundary;
 const critique = '只做一轮轻审校，直接输出结构化结果。只修有明确依据的问题，首稿代码校验问题非空时逐项修好并返回 revise。'
-  + '核对五项。① 去掉教研分析腔、结构套话和开场重复过渡，发现即返回 revise。每组直接动作提示超过一句须改写并返回 revise。' + peerVoice + openingVoice
+  + '核对五项。① 去掉教研分析腔、结构套话和开场重复过渡，发现即返回 revise。按每种语言分别检查，每组直接动作提示超过一句须改写并返回 revise。' + peerVoice + openingVoice
   + '按原语境反译马来语核对中文，发现中马语义偏差、词不达意或明显翻译腔，必须返回 revise 修正。'
   + '停下滑动用 berhenti skrol，berhenti menonton 是停止观看。'
   + '② 复合促单有没有真实购买邀约和额外理由，购买入口须有原话或画面支持。'
@@ -163,20 +164,6 @@ function v2PeerVoiceErrors({ms, zh}: V2Bilingual) {
   return errors;
 }
 
-const commercialLabel = /[%$€£¥]|\b(?:rm|myr)(?:\b|(?=\d))|\b(?:juta|ribu|terjual|tontonan|harga|diskaun|jualan|rebat|views?|sold|sales|gmv|ringgit|percent|peratus|discount)\b|(?<!cut[- ])\boff\b|\d\s*(?:[km]|juta|ribu)\b/iu;
-const objectiveIdentifier = /\b(?:(?:kod|code|model|shade)\s+[a-z]*\d+[a-z\d-]*|\d+\s+(?:warna|lapisan|unit|helai|keping|batang|botol|pek))\b/giu;
-
-function hasIdentifier(text: string, id: string) {
-  // Compare the object and its identifier together. Keep significant leading zeroes.
-  const canonical = (value: string) => value.normalize('NFKC').toLowerCase()
-    .replace(/(?:色号|编号)\s*[:：]?\s*|\bcode\s+/gu, ' kod ')
-    .replace(/型号\s*[:：]?\s*/gu, ' model ')
-    .replace(/(\d+)\s*(?:种颜色|色可选)/gu, '$1 warna')
-    .replace(/(\d+)\s*层/gu, '$1 lapisan')
-    .replace(/\s+/gu, ' ').trim();
-  return canonical(text).match(objectiveIdentifier)?.includes(canonical(id)) === true;
-}
-
 function v2TeachingErrors(group: V2Group, quotes: string[]) {
   const errors = v2PeerVoiceErrors({ms: group.narration_ms, zh: group.narration_zh});
   const captionCopy=new Set(teachingCaptionLines(group.narration_ms).map(teachingCopyKey));
@@ -187,13 +174,9 @@ function v2TeachingErrors(group: V2Group, quotes: string[]) {
     const words = normalized.match(/[\p{L}\p{N}]+(?:[-’'][\p{L}\p{N}]+)*/gu) ?? [];
     if (words.length < 2 || words.length > 5 || /[\p{Script=Han}\r\n]/u.test(label) || Array.from(label).length > 36)
       errors.push('画面短标签须为 2–5 个马来语词，限 36 字符且不可含中文或换行');
-    if (commercialLabel.test(normalized) || /\p{N}/u.test(normalized.replace(objectiveIdentifier, '')))
-      errors.push('画面短标签不可含业绩、价格、折扣或无对象的数字');
-    for (const id of normalized.match(objectiveIdentifier) ?? []) {
-      if (quotes.some(text => hasIdentifier(text, id))) continue;
-      if (hasIdentifier(group.visible_action, id)) needsLabelReview = true;
-      else errors.push('短标签的客观标识须能对应本组原话或绑定帧：' + id);
-    }
+    const evidence = checkCalloutEvidence(normalized, quotes, group.visible_action);
+    if (evidence.kind === 'invalid') errors.push(evidence.message);
+    needsLabelReview ||= evidence.kind === 'review_frame';
     errors.push(...v2ClaimErrors({ms:label,zh:''}));
     const key=teachingCopyKey(label);
     if(captionCopy.has(key)||seenLabels.has(key))errors.push('画面短标签须彼此区分，并与分页字幕区分');
