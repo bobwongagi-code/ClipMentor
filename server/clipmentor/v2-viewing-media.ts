@@ -4,6 +4,7 @@ import {readFile, stat} from 'node:fs/promises';
 import {join} from 'node:path';
 import {promisify} from 'node:util';
 import {ffmpegBin} from '../media-binaries';
+import {logViewing} from './v2-viewing-trace';
 import {prepareVideoMedia, VideoMediaError} from './video-media';
 
 export interface ViewingMedia {
@@ -28,7 +29,12 @@ async function compactVideo(path:string, output:string, signal:AbortSignal) {
 // Both encodings cover the complete source. A failed optional encoding cannot discard a usable one.
 export async function prepareViewingMedia(path:string, duration:number, scratch:string, encode:AudioEncoder,
   signal:AbortSignal):Promise<ViewingMedia | undefined> {
-  if (duration > 180) return;
+  const started = performance.now();
+  const elapsed = () => Math.round(performance.now()-started);
+  if (duration > 180) {
+    logViewing({stage:'prepare',route:'none',reason:'duration_limit',durationMs:elapsed()});
+    return;
+  }
   const output = join(scratch,'viewing.mp4');
   const [movie,sound] = await Promise.allSettled([
     compactVideo(path,output,signal),
@@ -38,18 +44,28 @@ export async function prepareViewingMedia(path:string, duration:number, scratch:
   const video = movie.status === 'fulfilled' ? movie.value : undefined;
   const audio = sound.status === 'fulfilled' && sound.value.byteLength && sound.value.byteLength <= maxBytes
     ? Buffer.from(sound.value) : undefined;
-  if (!video && !audio) {
-    console.warn('ClipMentor viewing media unavailable; using transcript and frames');
-    return;
+  const sizes = {videoBytes:video?.length,audioBytes:audio?.length};
+  if (!video) {
+    logViewing({stage:'prepare',route:audio?'inline_audio':'none',reason:'video_unavailable',...sizes,durationMs:elapsed()});
+    return audio ? {audio} : undefined;
   }
-  if (!video) return {audio};
+  const r2Start = performance.now();
+  const r2Ms = () => Math.round(performance.now()-r2Start);
+  let deadline:AbortSignal | undefined;
   try {
     const hash = createHash('sha256').update(video).digest('hex');
-    const prepared = await prepareVideoMedia(output,hash,AbortSignal.any([signal,AbortSignal.timeout(30_000)]));
-    if ('fileData' in prepared.part) return {video,audio,videoUrl:prepared.part.fileData.fileUri};
+    deadline = AbortSignal.timeout(30_000);
+    const prepared = await prepareVideoMedia(output,hash,AbortSignal.any([signal,deadline]));
+    if ('fileData' in prepared.part) {
+      logViewing({stage:'prepare',route:'r2',...sizes,durationMs:elapsed(),r2Ms:r2Ms(),
+        reused:prepared.receipt.reused,readbackBytes:prepared.receipt.downloaded_bytes});
+      return {video,audio,videoUrl:prepared.part.fileData.fileUri};
+    }
+    logViewing({stage:'prepare',route:'inline_video',...sizes,durationMs:elapsed(),reason:'inline_selected'});
   } catch (error) {
     signal.throwIfAborted();
-    console.warn('ClipMentor viewing URL unavailable',error instanceof VideoMediaError ? error.code : 'transfer_failed');
+    logViewing({stage:'prepare',route:'inline_video',...sizes,durationMs:elapsed(),r2Ms:r2Ms(),
+      reason:deadline?.aborted ? 'timeout' : error instanceof VideoMediaError ? error.stage+'/'+error.code : 'transfer_failed'});
   }
   return {video,audio};
 }

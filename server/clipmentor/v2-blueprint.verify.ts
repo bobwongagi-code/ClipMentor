@@ -1,3 +1,4 @@
+import {withViewingTrace} from './v2-viewing-trace';
 import type {ProjectDoc} from '../../src/editor/types';
 import {assertHandoffCopy} from '../../src/clipmentor/handoff-copy';
 import type {AgentContext} from '../../src/agent/context';
@@ -371,10 +372,39 @@ try {
       return attempts.length===2 ? new Response('cannot read media',{status:400})
         : Response.json({candidates:[{finishReason:'STOP',content:{parts:[{text:'{}'}]}}]});
     };
-    const rejectedUrl=requestV2Structured([],signal,{videoUrl:'https://media.invalid/example'});
-    await rejectedUrl('',{}, {},undefined,'notes');
-    await rejectedUrl('',{}, {},undefined,'draft',[1,3.5]);
+    const originalInfo=console.info;
+    const traceLines:string[]=[];
+    const requestIds:string[]=[];
+    const respond=globalThis.fetch;
+    globalThis.fetch=async (url,init)=>{
+      requestIds.push(new Headers(init?.headers).get('x-request-id')!);
+      const response=await respond(url,init);
+      response.headers.set('x-oneapi-request-id','api-trace-42');
+      response.headers.set('x-request-id','media-routing-test');
+      return response;
+    };
+    try {
+      console.info=(_tag,line)=>traceLines.push(line);
+      await withViewingTrace('trace-test',async ()=>{
+        const rejectedUrl=requestV2Structured([],signal,{videoUrl:'https://media.invalid/example'});
+        await rejectedUrl('',{}, {},undefined,'notes');
+        await rejectedUrl('',{}, {},undefined,'draft',[1,3.5]);
+        await optionalViewingNotes({...dossier,viewingMedia:media},async()=>({}),signal);
+      });
+    } finally {console.info=originalInfo;}
     assert.deepEqual(attempts,['url','url','frames']);
+    const events=traceLines.map(line=>JSON.parse(line));
+    assert.ok(events.every(e=>e.taskId==='trace-test' && e.runId===events[0].runId));
+    assert.deepEqual(events.slice(0,3).map(e=>[e.stage,e.route,e.attempt,e.status]),[
+      ['notes','r2',1,200],['draft','r2',1,400],['draft','frames',2,200]]);
+    assert.deepEqual(events.slice(0,3).map(e=>e.requestId),requestIds);
+    assert.equal(new Set(requestIds).size,3);
+    assert.deepEqual(events[2].listeningWindow,[1,3.5]);
+    assert.deepEqual(events[1].sentWindow,{startOffset:'1.000s',endOffset:'3.500s'});
+    assert.equal(events[2].sentWindow,undefined);
+    assert.deepEqual(events[1].responseIds,{'x-oneapi-request-id':'api-trace-42'});
+    assert.equal(events[3].outcome,'validation_rejected');
+    assert.ok(traceLines.every(s=>!s.includes('media.invalid') && !s.includes('media-routing-test')));
     await run(true,[],[['r2'],[],[]]);
     await run(false,[],[['video/mp4'],[],[]]);
     await run(true,['r2','video/mp4'],[['r2'],['video/mp4'],['audio/mp3'],[],[]]);

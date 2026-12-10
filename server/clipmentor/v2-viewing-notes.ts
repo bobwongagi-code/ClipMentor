@@ -1,3 +1,4 @@
+import {logViewing} from './v2-viewing-trace';
 import {viewingWords} from './v2-viewing-evidence';
 import type {V2ModelRequest} from './v2-model-request';
 import type {V2SourceDossier} from './v2-source-dossier';
@@ -16,6 +17,7 @@ const instruction = '先看片听原声。format_hook 最多一句概括形式�
   + 'setup_anchor 对准铺垫，turn_anchor 指向引发变化的动作或接话，payoff_anchor 指向该互动或展示第一次得到结果的完整词 W 或动作帧 F。若有追问、回嘴、发问者自己流露真实态度的三拍，要看到发问者的回应再结束。没有后续回应时 payoff_anchor 与 turn_anchor 相同。observation 指出说话者及那半句原话或具体动作。'
   + '辨认发问、回应和改口各是谁；身份或说话人不确定就只记问答顺序。音调与停顿只按实际原声。成分、体验和反馈只归因于原作者，不推导功效。'
   + viewingBoundary;
+class ViewingNotesInvalid extends Error {}
 const sentencesInHook = new Intl.Segmenter('zh',{granularity:'sentence'});
 const text = {type:'STRING'};
 
@@ -33,16 +35,16 @@ export async function readViewingNotes(dossier:V2SourceDossier, request:V2ModelR
       typeof raw.format_hook!=='string' || hasEmptyResultClaim(raw.format_hook) ||
       [...sentencesInHook.segment(raw.format_hook.trim())].length>1 ||
       !Array.isArray(raw.teaching_turns) || raw.teaching_turns.length<2 || raw.teaching_turns.length>4)
-    throw Error('blueprint_viewing_notes_invalid');
+    throw new ViewingNotesInvalid('blueprint_viewing_notes_invalid');
   const teaching_turns=raw.teaching_turns.map((turn:unknown)=>{
     if (!turn || typeof turn!=='object' || !('setup_anchor' in turn) || !('turn_anchor' in turn) ||
         !('payoff_anchor' in turn) || typeof turn.payoff_anchor!=='string' ||
         !('observation' in turn) || typeof turn.setup_anchor!=='string' || typeof turn.turn_anchor!=='string' ||
         typeof turn.observation!=='string' || !turn.observation.trim() || hasEmptyResultClaim(turn.observation))
-      throw Error('blueprint_viewing_turn_invalid');
+      throw new ViewingNotesInvalid('blueprint_viewing_turn_invalid');
     const start=anchors.get(turn.setup_anchor), pivot=anchors.get(turn.turn_anchor), end=anchors.get(turn.payoff_anchor);
     if (!start || !pivot || !end || pivot[1]<start[0] || end[1]<Math.max(start[0],pivot[0])) {
-      throw Error('blueprint_viewing_anchor_invalid');
+      throw new ViewingNotesInvalid('blueprint_viewing_anchor_invalid');
     }
     return {setup_anchor:turn.setup_anchor,turn_anchor:turn.turn_anchor,payoff_anchor:turn.payoff_anchor,window:[start[0],end[1]] as const,observation:turn.observation};
   });
@@ -51,13 +53,21 @@ export async function readViewingNotes(dossier:V2SourceDossier, request:V2ModelR
 
 // Notes enrich the draft. An unavailable or unusable observation must not replace verified source evidence.
 export async function optionalViewingNotes(dossier:V2SourceDossier, request:V2ModelRequest, signal:AbortSignal, words=viewingWords(dossier.transcription)) {
-  if (!dossier.viewingMedia) return;
+  if (!dossier.viewingMedia) {
+    logViewing({stage:'notes_result',outcome:'no_media'});
+    return;
+  }
   try {
-    return await readViewingNotes(dossier,request,words);
+    const notes=await readViewingNotes(dossier,request,words);
+    logViewing({stage:'notes_result',outcome:'accepted'});
+    return notes;
   } catch (error) {
     signal.throwIfAborted();
-    console.warn('ClipMentor viewing notes unavailable; drafting from transcript and frames',
-      error instanceof Error ? error.name : 'request_failed');
+    if (error instanceof ViewingNotesInvalid) {
+      logViewing({stage:'notes_result',outcome:'validation_rejected',reason:error.message});
+    } else {
+      logViewing({stage:'notes_result',outcome:'request_failed'});
+    }
     return;
   }
 }

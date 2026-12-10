@@ -1,3 +1,4 @@
+import {withViewingTrace} from './v2-viewing-trace';
 import {handoffDigest} from '../../shared/clipmentor-handoff';
 import {sha256File} from '../../shared/node-content-hash';
 import {checkCopyProduction, copyReviewSubject, type V2CopyAttempt} from '../../src/clipmentor/production-gate';
@@ -111,7 +112,7 @@ async function previousVisualPlan(task: ProductionTask, doc: ProjectDoc, criteri
   if (parentCriteria) return reviewedVisualPlan(original.doc, parentCriteria);
 }
 
-export const runV2BlueprintStage: StageWorker = async (task, stage) => {
+export const runV2BlueprintStage: StageWorker = (task, stage) => withViewingTrace(task.taskId,async () => {
   const finalFeedback = task.repairContext?.activeRepair?.final_feedback;
   const editor = await openHeadlessEditor({
     projectId: task.projectId, runId: task.taskId, origin: task.input.author.origin, review: task.input.reviewer,
@@ -231,4 +232,4 @@ export const runV2BlueprintStage: StageWorker = async (task, stage) => {
   } finally {
     await editor.close();
   }
-};
+});
