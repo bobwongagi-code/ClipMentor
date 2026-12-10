@@ -1,3 +1,4 @@
+import {teachingMotionPlan} from './v2-teaching-motion';
 import {modelReplayCut, locateExchangePayoff, reviewReplayContext, unreadExchange, viewingWords} from './v2-viewing-evidence';
 import {logViewing, observeCopyReview} from './v2-viewing-trace';
 import {optionalViewingNotes, viewingBoundary, hasEmptyResultClaim} from './v2-viewing-notes';
@@ -100,7 +101,7 @@ const endingVoice = '两段片尾分别进入两支独立成片，定向发给�
 const teachingPicture = '每组另给 1–2 条 2–5 词的马来语 callout_labels，不重复分页字幕，不写功效、价格、折扣或业绩数字。仅可引用该组原话或绑定帧能核实的客观编号、型号或数量。'
   + '若依据帧，visible_action 原样记下对应标识或可点数的数量与对象。呼应前组可复用本组也有证据的标识，或用半句旁白回扣，禁止跨窗借帧。'
   + '紧密因果选入同一连续源窗，detail 写明看哪里及可见变化。静态实物或局部差异用定格、closeup_focus；freeze_overlay 突出叠加图，split_compare 比较组内可见状态。若回放能听到重拍又能看到同刻切镜，这是本组的剪辑动作。即使起草或审校只看静帧，已采纳的看片转折明确记下了这一拍、相应切镜也落在本组源窗时，中马旁白各用半句指出哪一拍切了什么。只写直接切、只在笔记或画面说明里提及都算漏讲。'
-  + 'action_steps 可用两三张动作帧。选连续动态回看时，detail 写本组内实际连播的起止秒，按 frames 的秒数核算，最长 6 秒；原声回放窗可更长。超出就缩到变化发生的短段，无法讲清则收紧旁白。叠同组已审短标，全片最多两组。双人接话、神态松动或态度反转要靠过程辨认时，选 action_steps 连续动态回看，detail 指明源窗内哪句接哪句、看谁的反应；否则把旁白收紧到声画均可核对的问答动作。一两张静态表情帧撑不起笑场松口或改口。';
+  + 'action_steps 可用两三张动作帧。选连续动态回看时，detail 用“连播 起点–终点 秒”标明唯一教学短段，描述该段实际可见的接话或动作，按 frames 的秒数核算，最长 6 秒；原声回放窗可更长。超出就缩到变化发生的短段，无法讲清则收紧旁白。叠同组已审短标，全片最多两组。双人接话、神态松动或态度反转要靠过程辨认时，选 action_steps 连续动态回看，detail 指明源窗内哪句接哪句、看谁的反应；否则把旁白收紧到声画均可核对的问答动作。一两张静态表情帧撑不起笑场松口或改口。';
 const storyboardVoice = '为 storyboard_frames 每行返回一条 storyboard_shots，原样保留 id 与 frame_ids。'
   + '先在拼图中找到画面上方同时标有本行 R 编号与对应 F 编号的格子。shot_ms 只按该行 frame_ids 描述，禁止借用相邻格、其他分镜或蓝图回放中的动作和道具。'
   + '先写第一张绑定帧可见的主体或动作，只有第二张绑定帧显示不同动作才补一句。用自然马来语。'
@@ -270,6 +271,7 @@ function validate(phase:'draft'|'review', raw: unknown, dossier: V2SourceDossier
   const clamp = (n: number) => Math.max(0, Math.min(duration, n));
   const snapStart = (n: number) => clamp(Math.floor(n * fps + 1e-7) / fps);
   const snapEnd = (n: number) => n >= duration ? duration : clamp(Math.ceil(n * fps - 1e-7) / fps);
+  let motionCount = 0;
   let prior = -1;
   let needsLabelReview = false;
   for (const [i, current] of blueprint.groups.entries()) {
@@ -307,6 +309,11 @@ function validate(phase:'draft'|'review', raw: unknown, dossier: V2SourceDossier
     prior = from;
     if (!revision?.locked.includes(i) && [current.design_why_zh,current.narration_zh,current.narration_ms].some(hasEmptyResultClaim))
       fail('用可复拍的动作、语气和信息顺序替换无依据的传播或成交评语');
+    const motion = teachingMotionPlan(current,dossier.frames);
+    if (motion) {
+      motionCount++;
+      if (motion.error && !revision?.locked.includes(i)) fail(motion.error);
+    }
     v2GroupErrors(current).forEach(fail);
     if (!revision?.locked.includes(i)) {
       const quotes = dossier.sentences.filter(sentence => current.sentence_ids.includes(sentence.id))
@@ -320,6 +327,7 @@ function validate(phase:'draft'|'review', raw: unknown, dossier: V2SourceDossier
         fail('教学剪法引用的关键帧必须来自该组已审回放窗');
     }
   }
+  if (motionCount > 2) errors.push('整片连续动态回看最多两组');
   if (!revision?.preserveDelivery) blueprint.opening.hook = v2OpeningQuestion(product);
   return {blueprint, errors, needsLabelReview};
 }

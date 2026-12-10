@@ -41,6 +41,7 @@ import {prepareV2VisualPlanReview} from './v2-visual-plan';
 import {getKey, seedKeystore} from '../keystore';
 import {planReviewBoards} from './blueprint-review-board';
 import {panelOpeningComparison} from './production-panel-delivery';
+import {teachingMotionPlan} from './v2-teaching-motion';
 import {v2OpeningQuestion} from './v2-opening';
 
 function buildFakeSourceTranscript(): V2SourceDossier {
@@ -69,6 +70,39 @@ const draft: V2Blueprint = {
       narration_ms:'Dia minum dan biar penonton nampak tepi gelas dengan jelas.', narration_zh:'她喝水，让观众看清杯缘。'},
   ],
 };
+// A timed-out review must never reinstate an explicitly overlong continuous demonstration.
+{
+  const candidate = structuredClone(draft);
+  candidate.groups[0].visual_emphasis = {technique:'action_steps',detail:'连播 0–6.1 秒：回看手部动作。'};
+  const attempt = (detail:string) => {
+    candidate.groups[0].visual_emphasis.detail=detail;
+    return generateV2Blueprint({dossier,product:{name:'',category:''},brief:'',signal:new AbortController().signal,
+      request:async (_instruction,_input,_schema,_frames,phase)=>{
+        if (phase === 'draft') return candidate;
+        throw new V2TransportError('timeout','review timed out');
+      }});
+  };
+  await assert.rejects(attempt('连播 0–6.1 秒：回看手部动作。'),/6 秒/u);
+  await assert.rejects(attempt('连播 0–3 秒：回看手部动作。'),/本组/u);
+  assert.equal((await attempt('连播 0–1.5 秒：回看手部动作。')).review.status,'unavailable');
+}
+{
+  const frames = [{id:'F001',seconds:0,frame:0},{id:'F002',seconds:6,frame:180},{id:'F003',seconds:8,frame:240}];
+  const group:V2Blueprint['groups'][number] = {...draft.groups[0],replay_window:[0,10],
+    visual_emphasis:{technique:'action_steps',detail:''}};
+  const plan = (detail:string) => teachingMotionPlan({...group,visual_emphasis:{technique:'action_steps',detail}},frames);
+  assert.match(plan('用F001至F003的连续问答过程。')?.error ?? '',/6 秒/u);
+  assert.equal(plan('连播 F001–F002：留住回答。')?.error,null);
+  assert.equal(plan('并排定格 F001 和 F003，对照两种状态。'),undefined);
+  assert.match(plan('连播 0–3 秒，再连播 4–5 秒。')?.error ?? '',/一段/u);
+
+  const three = structuredClone(draft);
+  three.groups.push(structuredClone(three.groups[1]));
+  for (const g of three.groups) g.visual_emphasis={technique:'action_steps',
+    detail:g===three.groups[0]?'连播 0–1 秒：手的动作。':'连播 5–6 秒：手的动作。'};
+  await assert.rejects(generateV2Blueprint({dossier,product:{name:'',category:''},brief:'',signal:new AbortController().signal,
+    request:async (_i,_s,_schema,_frames,phase)=>phase==='draft'?three:{verdict:'retain',note:'保留',blueprint:three}}),/最多两组/u);
+}
 const bad = structuredClone(draft);
 bad.groups[1].narration_ms = 'Dia terus buktikan semua penggunaan akan menjamin hasil yang sama.';
 {
