@@ -3,7 +3,7 @@ import {logViewing, observeCopyReview} from './v2-viewing-trace';
 import {optionalViewingNotes, viewingBoundary, hasEmptyResultClaim} from './v2-viewing-notes';
 import {sentenceThrough, type ReviewedReplayEnd} from './v2-replay-end';
 import {checkCalloutEvidence} from './v2-callout-evidence';
-import {requestV2Structured, V2PayloadError, V2TransportError, type V2ModelRequest} from './v2-model-request';
+import {requestV2Draft, requestV2Structured, V2PayloadError, V2TransportError, type V2ModelRequest} from './v2-model-request';
 import type {V2Metrics, V2SourceDossier} from './v2-source-dossier';
 import type {V2Window} from './v2-source-sentences';
 import {sameStoryboardFrameIds, type V2Storyboard, type V2StoryboardPlan, type V2StoryboardShot} from './v2-storyboard-plan';
@@ -362,14 +362,9 @@ export async function generateV2Blueprint(input: {
   const mainSchema = wrapper ? {...object(fields),propertyOrdering:Object.keys(fields)} : blueprintSchema;
   const instruction = (frozenBlueprint ? '' : (omitted ? exchangeListening : '') + drafting)
     + (storyboardPlan ? storyboardVoice : '');
-  let generationRetries = 0;
-  let raw: unknown;
-  try {raw = await request(instruction, mainInput, mainSchema, undefined, 'draft',omitted?.range);}
-  catch (error) {
-    if (!(error instanceof V2TransportError)) throw error;
-    generationRetries = 1;
-    raw = await request(instruction, mainInput, mainSchema, undefined, 'draft');
-  }
+  const generated = await requestV2Draft(request, instruction, mainInput, mainSchema, signal, omitted?.range);
+  const generationRetries = generated.generationRetries;
+  let raw = generated.raw;
   let storyboard = input.reviewedStoryboard;
   let hearing:ExchangeRead | undefined;
   if (wrapper) {
@@ -467,6 +462,9 @@ export async function generateV2Blueprint(input: {
       storyboard = reviewedStoryboard;
       if (visual && visual_checks) visualReview = {planDigest: visual.planDigest, checks: visual_checks};
     } catch (error) {
+      if (observation.reason === 'request_failed' && error instanceof V2TransportError && error.reason !== 'media_unavailable') {
+        observation.reason = error.reason;
+      }
       if (observation.reason === 'request_failed' && (error instanceof V2PayloadError || error instanceof SyntaxError
         || error instanceof Error && error.message === 'blueprint_unexpected_model_tool')) {
         observation.reason = 'invalid_response';

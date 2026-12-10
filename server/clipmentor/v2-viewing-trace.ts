@@ -8,7 +8,7 @@ export function withViewingTrace<T>(taskId:string, run:()=>T):T {
 }
 
 type ReviewVerdict = 'retain' | 'revise' | 'unknown';
-type ReviewReason = 'request_failed' | 'invalid_response' | 'storyboard_rejected' | 'validation_errors'
+type ReviewReason = 'timeout' | 'http_5xx' | 'request_failed' | 'invalid_response' | 'storyboard_rejected' | 'validation_errors'
   | 'visual_plan_rejected' | 'visual_check_failed' | 'initial_invalid';
 type ReviewObservation = {verdict:ReviewVerdict; reason:ReviewReason};
 
@@ -19,7 +19,7 @@ type TraceEvent =
   | {stage:'prepare'; route:'none'|'r2'|'inline_video'|'inline_audio'; durationMs:number; videoBytes?:number;
       audioBytes?:number; r2Ms?:number; reused?:boolean; readbackBytes?:number; reason?:string}
   | {stage:'notes_result'; outcome:'accepted'|'no_media'|'validation_rejected'|'request_failed'; reason?:string}
-  | {stage:'notes'|'draft'; requestId:string; attempt:number; route:'r2'|'inline_video'|'inline_audio'|'frames';
+  | {stage:'notes'|'draft'|'review'; requestId:string; attempt:number; route:'r2'|'inline_video'|'inline_audio'|'frames';
       listeningWindow?:readonly [number,number]; sentWindow?:{startOffset:string;endOffset:string}; jpegBytes:number; requestBytes:number; startedAt:string;
       headersMs?:number; elapsedMs:number; status?:number; responseIds?:ReturnType<typeof responseTraceIds>; outcome:string};
 

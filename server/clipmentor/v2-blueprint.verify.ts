@@ -1,3 +1,4 @@
+import {verifyDraftBudget} from './v2-draft-budget.verify-suite';
 import {withViewingTrace} from './v2-viewing-trace';
 import type {ProjectDoc} from '../../src/editor/types';
 import {assertHandoffCopy} from '../../src/clipmentor/handoff-copy';
@@ -20,7 +21,7 @@ import {uploadDir} from '../media-dir';
 import {ASR_AUDIO, FUNASR_MODEL} from '../../shared/clipmentor-asr';
 import {checkCopyProduction, copyTeachingPacketFromDoc} from '../../src/clipmentor/production-gate';
 import {generateV2Blueprint, type V2Blueprint} from './v2-blueprint-generator';
-import {requestV2Structured, V2PayloadError, V2TransportError} from './v2-model-request';
+import {requestV2Draft, requestV2Structured, V2PayloadError, V2TransportError} from './v2-model-request';
 import {adaptV2Blueprint, bindV2CopyReceipt} from './v2-doc-adapter';
 import type {V2SourceDossier} from './v2-source-dossier';
 import {StoryboardReviewError} from './v2-storyboard-review';
@@ -263,7 +264,8 @@ try {
     for (const [error,reason] of [
       [new V2PayloadError('blueprint_response_incomplete'),'invalid_response'],
       [new SyntaxError('Unexpected end of JSON input'),'invalid_response'],
-      [new V2TransportError('http_5xx','HTTP 500'),'request_failed'],
+      [new V2TransportError('http_5xx','HTTP 500'),'http_5xx'],
+      [new V2TransportError('timeout','review deadline'),'timeout'],
     ] as const) {
       logs.length = 0;
       await generateV2Blueprint({...base,request:async (_p,_i,_s,_f,phase)=>{
@@ -441,6 +443,7 @@ try {
       assert.ok(part && 'inlineData' in part);
       assert.equal(part.videoMetadata?.endOffset,input.video ? '3.500s' : undefined);
     }
+    await verifyDraftBudget();
     const attempts:string[]=[];
     globalThis.fetch=async (_url,init)=>{
       const parts=JSON.parse(String(init?.body)).contents[0].parts;
@@ -464,7 +467,7 @@ try {
       await withViewingTrace('trace-test',async ()=>{
         const rejectedUrl=requestV2Structured([],signal,{videoUrl:'https://media.invalid/example'});
         await rejectedUrl('',{}, {},undefined,'notes');
-        await rejectedUrl('',{}, {},undefined,'draft',[1,3.5]);
+        assert.equal((await requestV2Draft(rejectedUrl,'',{}, {},signal,[1,3.5])).generationRetries,1);
         await optionalViewingNotes({...dossier,viewingMedia:media},async()=>({}),signal);
       });
     } finally {console.info=originalInfo;}
