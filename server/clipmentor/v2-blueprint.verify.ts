@@ -699,6 +699,10 @@ reportVoice.groups[1].narration_zh = '现在我们一起拆解她的表达节奏
 const peerVoice = await generateV2Blueprint({dossier,product:task.input.product,brief:task.input.brief,
   signal:AbortSignal.timeout(5000),request:async(instruction,input)=>{
     assert.match(instruction,/指着画面聊天/);
+    assert.match(instruction,/不把回话或夸奖归给画面焦点人物/u);
+    assert.match(instruction,/选 action_steps 连续动态回看/u);
+    assert.match(instruction,/静态实物或局部差异用定格、closeup_focus/u);
+    assert.match(instruction,/已采纳的看片转折明确记下了这一拍.*中马旁白各用半句指出哪一拍切了什么/u);
     assert.match(instruction,/保留能听清问答或判断转变的收句/u);
     assert.match(instruction,/讲回应或改口就选当事人/u);
     assert.match(instruction,/开场 hook 双语各用一句短句/);
@@ -713,6 +717,8 @@ const peerVoice = await generateV2Blueprint({dossier,product:task.input.product,
     assert(issues.some(issue=>issue.startsWith('第 2 组')&&issue.includes('元分析')));
     assert.match(instruction,/硬夸无关配图或把叠加图说成实证。发现即返回 revise/u);
     assert.match(instruction,/每组直接动作提示超过一句须改写并返回 revise/u);
+    assert.match(instruction,/指出“就是这一刻”吗/u);
+    assert.match(instruction,/漏讲有声画依据的关键卡点，必须返回 revise/u);
     return {verdict:'revise',note:'改成指着画面讲。',blueprint:draft};
   }});
 assert.equal(peerVoice.review.status,'revised');
