@@ -91,8 +91,13 @@ const draft: V2Blueprint = {
   const group:V2Blueprint['groups'][number] = {...draft.groups[0],replay_window:[0,10],
     visual_emphasis:{technique:'action_steps',detail:''}};
   const plan = (detail:string) => teachingMotionPlan({...group,visual_emphasis:{technique:'action_steps',detail}},frames);
+  assert.ok(plan('连看F001发问、F003接话，讲态度变化。')?.error);
+  assert.equal(plan('定格：并排 F001 和 F003，不做连续回看。'),undefined);
+  assert.match(plan('连播 F001–F003：听清两句原话。')?.error ?? '',/6 秒/u);
   assert.match(plan('用F001至F003的连续问答过程。')?.error ?? '',/6 秒/u);
   assert.equal(plan('连播 F001–F002：留住回答。')?.error,null);
+  assert.equal(plan('连播 0–6 秒：从原声 0–10 秒中挑能听清的问答。')?.error,null);
+  assert.ok(plan('定格：看两手；连播 0–8 秒。')?.error);
   assert.equal(plan('并排定格 F001 和 F003，对照两种状态。'),undefined);
   assert.match(plan('连播 0–3 秒，再连播 4–5 秒。')?.error ?? '',/一段/u);
 
@@ -102,6 +107,15 @@ const draft: V2Blueprint = {
     detail:g===three.groups[0]?'连播 0–1 秒：手的动作。':'连播 5–6 秒：手的动作。'};
   await assert.rejects(generateV2Blueprint({dossier,product:{name:'',category:''},brief:'',signal:new AbortController().signal,
     request:async (_i,_s,_schema,_frames,phase)=>phase==='draft'?three:{verdict:'retain',note:'保留',blueprint:three}}),/最多两组/u);
+  const existing = structuredClone(three);
+  for (const g of existing.groups) g.visual_emphasis.detail='沿用已审画面说明';
+  const revise = (locked:number[]) => generateV2Blueprint({dossier,product:{name:'',category:''},brief:'',
+    signal:new AbortController().signal,revision:{current:existing,feedback:'仅调整未锁定组',locked},
+    request:async (_i,_s,_schema,_frames,phase)=>phase==='draft'?three:{verdict:'retain',note:'保留',blueprint:three}});
+  assert.deepEqual((await revise([0,1,2])).blueprint.groups.map(g=>g.visual_emphasis),
+    existing.groups.map(g=>g.visual_emphasis));
+  await assert.rejects(revise([0,1]),/最多两组/u);
+
 }
 const bad = structuredClone(draft);
 bad.groups[1].narration_ms = 'Dia terus buktikan semua penggunaan akan menjamin hasil yang sama.';

@@ -101,17 +101,17 @@ const endingVoice = '两段片尾分别进入两支独立成片，定向发给�
 const teachingPicture = '每组另给 1–2 条 2–5 词的马来语 callout_labels，不重复分页字幕，不写功效、价格、折扣或业绩数字。仅可引用该组原话或绑定帧能核实的客观编号、型号或数量。'
   + '若依据帧，visible_action 原样记下对应标识或可点数的数量与对象。呼应前组可复用本组也有证据的标识，或用半句旁白回扣，禁止跨窗借帧。'
   + '紧密因果选入同一连续源窗，detail 写明看哪里及可见变化。静态实物或局部差异用定格、closeup_focus；freeze_overlay 突出叠加图，split_compare 比较组内可见状态。若回放能听到重拍又能看到同刻切镜，这是本组的剪辑动作。即使起草或审校只看静帧，已采纳的看片转折明确记下了这一拍、相应切镜也落在本组源窗时，中马旁白各用半句指出哪一拍切了什么。只写直接切、只在笔记或画面说明里提及都算漏讲。'
-  + 'action_steps 可用两三张动作帧。选连续动态回看时，detail 用“连播 起点–终点 秒”标明唯一教学短段，描述该段实际可见的接话或动作，按 frames 的秒数核算，最长 6 秒；原声回放窗可更长。超出就缩到变化发生的短段，无法讲清则收紧旁白。叠同组已审短标，全片最多两组。双人接话、神态松动或态度反转要靠过程辨认时，选 action_steps 连续动态回看，detail 指明源窗内哪句接哪句、看谁的反应；否则把旁白收紧到声画均可核对的问答动作。一两张静态表情帧撑不起笑场松口或改口。';
+  + 'action_steps 的 detail 开头明确选一种：静态步骤写“定格”，指明要并看或依次看的两三张动作帧；“连看”无法区分定格与动态。选连续动态回看时，detail 用“连播 起点–终点 秒”标明唯一教学短段，描述该段实际可见的接话或动作，按 frames 的秒数核算，最长 6 秒；原声回放窗可更长。超出就缩到变化发生的短段，无法讲清则收紧旁白。叠同组已审短标，全片最多两组。双人接话、神态松动或态度反转要靠过程辨认时，选 action_steps 连续动态回看，detail 指明源窗内哪句接哪句、看谁的反应；否则把旁白收紧到声画均可核对的问答动作。一两张静态表情帧撑不起笑场松口或改口。';
 const storyboardVoice = '为 storyboard_frames 每行返回一条 storyboard_shots，原样保留 id 与 frame_ids。'
   + '先在拼图中找到画面上方同时标有本行 R 编号与对应 F 编号的格子。shot_ms 只按该行 frame_ids 描述，禁止借用相邻格、其他分镜或蓝图回放中的动作和道具。'
   + '先写第一张绑定帧可见的主体或动作，只有第二张绑定帧显示不同动作才补一句。用自然马来语。'
   + `建议不超过 140 字符，硬上限 ${storyboardShotMaxLength} 字符（含空格）。`
   + '无需报时间，左右手、动作方向和前后变化看不清就省略。不得依据台词猜测动作、使用经历、身份、状态或功效。';
 type ExchangeRead = {closing_quote:string; reading:'reframes'|'same_meaning'|'unclear'; observation:string};
-const exchangeListening = '核对 unread_exchange，先填 exchange_read，再写蓝图。本次附原声时听这段对话；仅有拼图和转写时只摘可定位的措辞，不据此认定语气、笑声或重拍。'
+const exchangeListening = '核对 unread_exchange，先填 exchange_read，再写蓝图。起草使用已采纳的看片笔记。仅有拼图和转写时只摘可定位的措辞，不据此认定语气、笑声或重拍。'
   + '先逐字摘 closing_quote：从换题处往回越过重复的追问，找最后一次给这件事添了新意思的评价或顶回去的回话。摘能在词表中唯一定位的连续原词。'
   + '立场没变也先摘原话，没有可定位的相关对白才填 none。歌曲和无关购买话题不用摘。'
-  + '仅凭措辞看不出立场就选 unclear；有原声时再核对语气。两人一方盘问、另一方用不同评价顶回去，也能构成关系反差，无须同一人改口。'
+  + '仅凭措辞看不出立场就选 unclear；语气只引同组看片笔记已听清的线索。两人一方盘问、另一方用不同评价顶回去，也能构成关系反差，无须同一人改口。'
   + 'reading 判断这半句有无给原来的态度或价值判断添一层意思，observation 对照谁先说什么、后来用了什么措辞。'
   + '若选了这场互动，把发问、顶回去的原话和反应放进同一组。用引文词尾和对应 S 句号一次划窗；不要先拿同一段发问开一组，再为答话重播铺垫。说话人有疑义时用两句原话的对照讲清，不认领给某个人。收在有用的回话词尾，下一话题留在窗外。';
 const drafting = viewingBoundary + '看片笔记提供候选。引用填 S 句号，可以在本句要保留的完整 W 词尾收住回放和译文。' + '人审指定回放终点时，严格使用 reviewedQuotes 中截止该时刻的原话与时间，义译、讲解均不得带入后文。'
@@ -272,6 +272,7 @@ function validate(phase:'draft'|'review', raw: unknown, dossier: V2SourceDossier
   const snapStart = (n: number) => clamp(Math.floor(n * fps + 1e-7) / fps);
   const snapEnd = (n: number) => n >= duration ? duration : clamp(Math.ceil(n * fps - 1e-7) / fps);
   let motionCount = 0;
+  let hasNewMotion = false;
   let prior = -1;
   let needsLabelReview = false;
   for (const [i, current] of blueprint.groups.entries()) {
@@ -312,7 +313,12 @@ function validate(phase:'draft'|'review', raw: unknown, dossier: V2SourceDossier
     const motion = teachingMotionPlan(current,dossier.frames);
     if (motion) {
       motionCount++;
-      if (motion.error && !revision?.locked.includes(i)) fail(motion.error);
+      // A locked description without a declared mode reserves a slot when adding motion.
+      // A text-only revision must not reopen previously approved pictures.
+      if (!revision?.locked.includes(i)) {
+        hasNewMotion = true;
+        if (motion.error) fail(motion.error);
+      }
     }
     v2GroupErrors(current).forEach(fail);
     if (!revision?.locked.includes(i)) {
@@ -327,7 +333,7 @@ function validate(phase:'draft'|'review', raw: unknown, dossier: V2SourceDossier
         fail('教学剪法引用的关键帧必须来自该组已审回放窗');
     }
   }
-  if (motionCount > 2) errors.push('整片连续动态回看最多两组');
+  if (hasNewMotion && motionCount > 2) errors.push('整片连续动态回看最多两组');
   if (!revision?.preserveDelivery) blueprint.opening.hook = v2OpeningQuestion(product);
   return {blueprint, errors, needsLabelReview};
 }
