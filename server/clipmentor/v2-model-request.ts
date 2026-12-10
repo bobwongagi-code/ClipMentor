@@ -5,7 +5,7 @@ import {getKey} from '../keystore';
 
 export class V2PayloadError extends Error {}
 export class V2TransportError extends Error {
-  readonly reason: 'timeout' | 'http_5xx' | 'media_unavailable';
+  readonly reason: 'timeout' | 'http_5xx';
   constructor(reason: V2TransportError['reason'], message: string) {
     super(message);
     this.reason = reason;
@@ -13,18 +13,18 @@ export class V2TransportError extends Error {
 }
 type RequestPhase = 'notes' | 'draft' | 'review';
 export type V2ModelRequest = (instruction: string, input: unknown, schema: unknown,
-  visualFrames: Buffer[] | undefined, phase: RequestPhase, listeningWindow?:readonly [number,number],
+  visualFrames: Buffer[] | undefined, phase: RequestPhase,
   draftDeadline?: AbortSignal) => Promise<unknown>;
 
 const requestTimeoutMs = {notes:75_000, draft: 180_000, review: 120_000} satisfies Record<RequestPhase, number>;
 
-// Both draft attempts share one clock. Only a local re-listen gets a shorter first attempt.
+// A transport retry spends only the time remaining in the original draft budget.
 export async function requestV2Draft(request: V2ModelRequest, instruction: string, input: unknown, schema: unknown,
-  signal: AbortSignal, listeningWindow?: readonly [number, number]) {
+  signal: AbortSignal) {
   const deadline = AbortSignal.timeout(requestTimeoutMs.draft);
-  const send = (window?: readonly [number, number]) => request(instruction, input, schema, undefined, 'draft', window, deadline);
+  const send = () => request(instruction, input, schema, undefined, 'draft', deadline);
   try {
-    return {raw: await send(listeningWindow), generationRetries: 0};
+    return {raw: await send(), generationRetries: 0};
   } catch (error) {
     signal.throwIfAborted();
     if (!(error instanceof V2TransportError) || deadline.aborted) throw error;
@@ -32,27 +32,13 @@ export async function requestV2Draft(request: V2ModelRequest, instruction: strin
   }
 }
 
-async function rejectedMedia(response: Response, externalFile: boolean, phase: RequestPhase) {
-  if (response.status === 413 || response.status === 415) return true;
-  const fileStatus = externalFile && [400,403,404,422].includes(response.status);
-  if (phase === 'notes' && fileStatus) return true;
-  if (!fileStatus && response.status !== 400) return false;
-  const detail = await response.text();
-  if (phase === 'notes') return /media|mime|video|audio|payload|too large|size limit/i.test(detail);
-  if (/response[_ ]?schema|generation[_ ]?config|api[_ ]?key/iu.test(detail)) return false;
-  return /file[_ ]?(?:uri|data)|videoMetadata|mime|cannot read media|(?:fetch|download|retrieve).{0,40}(?:url|uri|file|video|audio)|unsupported (?:media|video|audio)|payload too large|size limit/iu.test(detail);
-}
-
 export function requestV2Structured(sheets: Buffer[], signal: AbortSignal, media?:ViewingMedia): V2ModelRequest {
   const key = getKey('ROOTIFY_GATEWAY_API_KEY');
   if (!key) throw Error('blueprint_model_credential_required');
   const endpoint = 'https://rootifyaiapi.rootifyglobal.com/v1beta/models/gemini-3.8-flash:generateContent';
   const images = sheets.map(sheet => ({inlineData: {mimeType: 'image/jpeg', data: sheet.toString('base64')}}));
-  type MediaPart = ({fileData:{mimeType:string;fileUri:string}} | {inlineData:{mimeType:string;data:string}})
-    & {videoMetadata?:{startOffset:string;endOffset:string}};
-  let heardMedia:MediaPart | undefined;
+  type MediaPart = {fileData:{mimeType:string;fileUri:string}} | {inlineData:{mimeType:string;data:string}};
   const attempts = {notes:0,draft:0,review:0};
-  let draftWindow:readonly [number,number] | undefined;
   function* viewingInputs(value:ViewingMedia): Generator<MediaPart> {
     if (value.videoUrl) yield {fileData:{mimeType:'video/mp4',fileUri:value.videoUrl}};
     if (value.video) yield {inlineData:{mimeType:'video/mp4',data:value.video.toString('base64')}};
@@ -72,7 +58,7 @@ export function requestV2Structured(sheets: Buffer[], signal: AbortSignal, media
     const start = performance.now();
     const trace = {
       stage:phase, attempt:++attempts[phase], requestId:randomUUID(), startedAt:new Date().toISOString(),
-      requestBytes:Buffer.byteLength(body), listeningWindow:phase==='draft' ? draftWindow : undefined,
+      requestBytes:Buffer.byteLength(body),
       jpegBytes:[...(includeSheets ? sheets : []),...visualFrames].reduce((n,v)=>n+v.length,0),
     };
     let response:Response | undefined;
@@ -85,7 +71,9 @@ export function requestV2Structured(sheets: Buffer[], signal: AbortSignal, media
       const failure = `Blueprint ${phase} HTTP ${response.status}`;
       if (response.status === 408) throw new V2TransportError('timeout', failure);
       if (response.status >= 500 && response.status < 600) throw new V2TransportError('http_5xx', failure);
-      if (!response.ok && part && await rejectedMedia(response,'fileData' in part,phase)) {
+      if (part && (response.status === 413 || response.status === 415 ||
+          'fileData' in part && [400,403,404,422].includes(response.status) || response.status === 400 &&
+          /media|mime|video|audio|payload|too large|size limit/i.test(await response.text()))) {
         throw new UnsupportedMedia(failure);
       }
       if (!response.ok) throw Error(failure);
@@ -121,44 +109,23 @@ export function requestV2Structured(sheets: Buffer[], signal: AbortSignal, media
         void response.body?.cancel().catch(() => {});
       }
       const route = !part ? 'frames' : 'fileData' in part ? 'r2' : hasVideo ? 'inline_video' : 'inline_audio';
-      logViewing({...trace,route,sentWindow:part?.videoMetadata,outcome,elapsedMs:Math.round(performance.now()-start),headersMs,
+      logViewing({...trace,route,outcome,elapsedMs:Math.round(performance.now()-start),headersMs,
         status:response?.status,responseIds:response && responseTraceIds(response.headers,key)});
     }
   };
-  return async (instruction,input,schema,frames=[],phase,listeningWindow,draftDeadline) => {
-    if (phase === 'draft' && listeningWindow) draftWindow = listeningWindow;
+  return async (instruction,input,schema,frames=[],phase,draftDeadline) => {
     if (phase === 'notes' && media) {
       const deadline = AbortSignal.timeout(requestTimeoutMs.notes);
       for (const part of viewingInputs(media)) {
         if (deadline.aborted) break;
         try {
-          const result = await send(instruction,input,schema,frames,phase,part,deadline);
-          heardMedia = part;
-          return result;
+          return await send(instruction,input,schema,frames,phase,part,deadline);
         } catch (error) {
           signal.throwIfAborted();
           if (!(error instanceof UnsupportedMedia || error instanceof V2TransportError || error instanceof TypeError)) throw error;
         }
       }
       throw new UnsupportedMedia('blueprint_viewing_inputs_unavailable');
-    }
-    if (phase === 'draft' && heardMedia && listeningWindow) {
-      const part = heardMedia;
-      heardMedia = undefined; // Any existing draft transport retry uses the verified transcript and frames.
-      try {
-        const videoMetadata = 'inlineData' in part && part.inlineData.mimeType === 'audio/mp3' ? undefined : {
-          startOffset:listeningWindow[0].toFixed(3)+'s',endOffset:listeningWindow[1].toFixed(3)+'s',
-        };
-        const mediaDeadline = AbortSignal.timeout(75_000);
-        const deadline = draftDeadline ? AbortSignal.any([draftDeadline, mediaDeadline]) : mediaDeadline;
-        return await send(instruction,input,schema,frames,phase,{...part,videoMetadata},deadline);
-      } catch (error) {
-        signal.throwIfAborted();
-        if (error instanceof UnsupportedMedia || error instanceof TypeError) {
-          throw new V2TransportError('media_unavailable', 'Blueprint draft media unavailable');
-        }
-        throw error;
-      }
     }
     return send(instruction,input,schema,frames,phase,undefined,draftDeadline);
   };

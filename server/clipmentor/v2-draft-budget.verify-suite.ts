@@ -28,50 +28,25 @@ export async function verifyDraftBudget() {
         ? Response.json({candidates:[{finishReason:'STOP',content:{parts:[{text:'{}'}]}}]})
         : new Response(message,{status});
       await scoped('',{}, {},undefined,'notes');
-      await assert.rejects(requestV2Draft(scoped,'',{}, {},signal,[1,2]),new RegExp('HTTP '+status));
+      await assert.rejects(requestV2Draft(scoped,'',{}, {},signal),new RegExp('HTTP '+status));
       assert.equal(sends,2,'a request-level rejection must not send the same draft again');
     }
 
-    // Drive the actual fetch signal without sleeping. The fallback inherits the original deadline.
-    for (const expiry of ['media', 'fallback', 'total'] as const) {
-      const stageClock = new AbortController();
-      const mediaClock = new AbortController();
-      const routes: string[] = [];
-      const timers: number[] = [];
-      const request = requestV2Structured([Buffer.from('jpeg')], signal, {videoUrl:'https://media.invalid/example'});
-      const ok = () => Response.json({candidates:[{finishReason:'STOP',content:{parts:[{text:'{}'}]}}]});
-      globalThis.fetch = async (_url, init) => {
-        const parts = JSON.parse(String(init?.body)).contents[0].parts as {fileData?:unknown}[];
-        routes.push(parts.some(part => part.fileData) ? 'r2' : 'frames');
-        if (routes.length === 1) return ok();
-        assert.ok(init?.signal && !init.signal.aborted);
-        if (routes.length === 2) {
-          (expiry === 'total' ? stageClock : mediaClock).abort();
-          init.signal.throwIfAborted();
-          assert.fail('media must be cancelled');
-        }
-        if (expiry === 'fallback') {
-          stageClock.abort();
-          init.signal.throwIfAborted();
-          assert.fail('frames must stop at the draft deadline');
-        }
-        return ok();
-      };
-      await request('',{}, {},undefined,'notes');
-      try {
-        AbortSignal.timeout = ms => {
-          timers.push(ms);
-          if (ms === 180_000) return stageClock.signal;
-          assert.equal(ms,75_000);
-          return mediaClock.signal;
-        };
-        const draftRequest = requestV2Draft(request,'',{}, {},signal,[1,3.5]);
-        if (expiry === 'media') assert.equal((await draftRequest).generationRetries,1);
-        else await assert.rejects(draftRequest,/draft request timed out/);
-      } finally { AbortSignal.timeout = originalTimeout; }
-      assert.deepEqual(routes,expiry === 'total' ? ['r2','r2'] : ['r2','r2','frames']);
-      assert.deepEqual(timers,[180_000,75_000]);
-    }
+    // A stream stalled until the shared deadline cannot start another 180-second attempt.
+    const stageClock = new AbortController();
+    let started = 0;
+    AbortSignal.timeout = ms => {
+      assert.equal(ms,180_000);
+      return stageClock.signal;
+    };
+    globalThis.fetch = async (_url,init) => {
+      started++;
+      stageClock.abort();
+      init?.signal?.throwIfAborted();
+      assert.fail('draft must be cancelled');
+    };
+    await assert.rejects(requestV2Draft(requestV2Structured([],signal),'',{}, {},signal),/draft request timed out/);
+    assert.equal(started,1);
   } finally {
     globalThis.fetch = originalFetch;
     AbortSignal.timeout = originalTimeout;

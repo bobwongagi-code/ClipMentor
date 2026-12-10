@@ -462,32 +462,31 @@ try {
   };
   try {
     seedKeystore({ROOTIFY_GATEWAY_API_KEY:'media-routing-test'});
-    const sentParts:{fileData?:{fileUri:string};videoMetadata?:{startOffset:string;endOffset:string}}[][]=[];
+    const sentParts:{inlineData?:{mimeType:string};fileData?:{fileUri:string};videoMetadata?:{startOffset:string;endOffset:string}}[][]=[];
     globalThis.fetch=async (_url,init)=>{
       sentParts.push(JSON.parse(String(init?.body)).contents[0].parts);
       return Response.json({candidates:[{finishReason:'STOP',content:{parts:[{text:'{}'}]}}]});
     };
     const scopedRequest=requestV2Structured([Buffer.from('frame')],signal,{...media,videoUrl:'https://media.invalid/example'});
     await scopedRequest('',{}, {},undefined,'notes');
-    await scopedRequest('',{}, {},undefined,'draft',[1,3.5]);
+    await scopedRequest('',{}, {},undefined,'draft');
     await scopedRequest('',{}, {},undefined,'review');
     assert.equal(sentParts[0].find(p=>p.fileData)?.videoMetadata,undefined);
-    assert.deepEqual(sentParts[1].find(p=>p.fileData)?.videoMetadata,{startOffset:'1.000s',endOffset:'3.500s'});
+    assert.deepEqual(sentParts[1].slice(1).map(p=>p.inlineData?.mimeType),['image/jpeg']);
+    assert.ok(sentParts[1].every(p=>!p.fileData && !p.videoMetadata), 'draft uses source frames after successful R2 notes');
     assert.ok(sentParts[2].every(p=>!p.fileData && !p.videoMetadata));
     for (const input of [{video:media.video},{audio:media.audio}]) {
       const request = requestV2Structured([],signal,input);
       await request('',{}, {},undefined,'notes');
-      await request('',{}, {},undefined,'draft',[1,3.5]);
-      const part = sentParts.at(-1)?.[1];
-      assert.ok(part && 'inlineData' in part);
-      assert.equal(part.videoMetadata?.endOffset,input.video ? '3.500s' : undefined);
+      await request('',{}, {},undefined,'draft');
+      assert.equal(sentParts.at(-1)?.length,1, 'no second upload of inline audio or video');
     }
     await verifyDraftBudget();
     const attempts:string[]=[];
     globalThis.fetch=async (_url,init)=>{
       const parts=JSON.parse(String(init?.body)).contents[0].parts;
       attempts.push(parts.some((p:{fileData?:object})=>p.fileData) ? 'url' : 'frames');
-      return attempts.length===2 ? new Response('cannot read media',{status:400})
+      return attempts.length===2 ? new Response('upstream unavailable',{status:503})
         : Response.json({candidates:[{finishReason:'STOP',content:{parts:[{text:'{}'}]}}]});
     };
     const originalInfo=console.info;
@@ -506,20 +505,17 @@ try {
       await withViewingTrace('trace-test',async ()=>{
         const rejectedUrl=requestV2Structured([],signal,{videoUrl:'https://media.invalid/example'});
         await rejectedUrl('',{}, {},undefined,'notes');
-        assert.equal((await requestV2Draft(rejectedUrl,'',{}, {},signal,[1,3.5])).generationRetries,1);
+        assert.equal((await requestV2Draft(rejectedUrl,'',{}, {},signal)).generationRetries,1);
         await optionalViewingNotes({...dossier,viewingMedia:media},async()=>({}),signal);
       });
     } finally {console.info=originalInfo;}
-    assert.deepEqual(attempts,['url','url','frames']);
+    assert.deepEqual(attempts,['url','frames','frames']);
     const events=traceLines.map(line=>JSON.parse(line));
     assert.ok(events.every(e=>e.taskId==='trace-test' && e.runId===events[0].runId));
     assert.deepEqual(events.slice(0,3).map(e=>[e.stage,e.route,e.attempt,e.status]),[
-      ['notes','r2',1,200],['draft','r2',1,400],['draft','frames',2,200]]);
+      ['notes','r2',1,200],['draft','frames',1,503],['draft','frames',2,200]]);
     assert.deepEqual(events.slice(0,3).map(e=>e.requestId),requestIds);
     assert.equal(new Set(requestIds).size,3);
-    assert.deepEqual(events[2].listeningWindow,[1,3.5]);
-    assert.deepEqual(events[1].sentWindow,{startOffset:'1.000s',endOffset:'3.500s'});
-    assert.equal(events[2].sentWindow,undefined);
     assert.deepEqual(events[1].responseIds,{'x-oneapi-request-id':'api-trace-42'});
     assert.equal(events[3].outcome,'validation_rejected');
     assert.ok(traceLines.every(s=>!s.includes('media.invalid') && !s.includes('media-routing-test')));

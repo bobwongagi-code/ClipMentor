@@ -370,7 +370,7 @@ export async function generateV2Blueprint(input: {
   const mainSchema = wrapper ? {...object(fields),propertyOrdering:Object.keys(fields)} : blueprintSchema;
   const instruction = (frozenBlueprint ? '' : (omitted ? exchangeListening : '') + drafting)
     + (storyboardPlan ? storyboardVoice : '');
-  const generated = await requestV2Draft(request, instruction, mainInput, mainSchema, signal, omitted?.range);
+  const generated = await requestV2Draft(request, instruction, mainInput, mainSchema, signal);
   const generationRetries = generated.generationRetries;
   let raw = generated.raw;
   let storyboard = input.reviewedStoryboard;
@@ -470,7 +470,7 @@ export async function generateV2Blueprint(input: {
       storyboard = reviewedStoryboard;
       if (visual && visual_checks) visualReview = {planDigest: visual.planDigest, checks: visual_checks};
     } catch (error) {
-      if (observation.reason === 'request_failed' && error instanceof V2TransportError && error.reason !== 'media_unavailable') {
+      if (observation.reason === 'request_failed' && error instanceof V2TransportError) {
         observation.reason = error.reason;
       }
       if (observation.reason === 'request_failed' && (error instanceof V2PayloadError || error instanceof SyntaxError
