@@ -32,6 +32,17 @@ export async function requestV2Draft(request: V2ModelRequest, instruction: strin
   }
 }
 
+async function rejectedMedia(response: Response, externalFile: boolean, phase: RequestPhase) {
+  if (response.status === 413 || response.status === 415) return true;
+  const fileStatus = externalFile && [400,403,404,422].includes(response.status);
+  if (phase === 'notes' && fileStatus) return true;
+  if (!fileStatus && response.status !== 400) return false;
+  const detail = await response.text();
+  if (phase === 'notes') return /media|mime|video|audio|payload|too large|size limit/i.test(detail);
+  if (/response[_ ]?schema|generation[_ ]?config|api[_ ]?key/iu.test(detail)) return false;
+  return /file[_ ]?(?:uri|data)|videoMetadata|mime|cannot read media|(?:fetch|download|retrieve).{0,40}(?:url|uri|file|video|audio)|unsupported (?:media|video|audio)|payload too large|size limit/iu.test(detail);
+}
+
 export function requestV2Structured(sheets: Buffer[], signal: AbortSignal, media?:ViewingMedia): V2ModelRequest {
   const key = getKey('ROOTIFY_GATEWAY_API_KEY');
   if (!key) throw Error('blueprint_model_credential_required');
@@ -74,9 +85,7 @@ export function requestV2Structured(sheets: Buffer[], signal: AbortSignal, media
       const failure = `Blueprint ${phase} HTTP ${response.status}`;
       if (response.status === 408) throw new V2TransportError('timeout', failure);
       if (response.status >= 500 && response.status < 600) throw new V2TransportError('http_5xx', failure);
-      if (part && (response.status === 413 || response.status === 415 ||
-          'fileData' in part && [400,403,404,422].includes(response.status) || response.status === 400 &&
-          /media|mime|video|audio|payload|too large|size limit/i.test(await response.text()))) {
+      if (!response.ok && part && await rejectedMedia(response,'fileData' in part,phase)) {
         throw new UnsupportedMedia(failure);
       }
       if (!response.ok) throw Error(failure);

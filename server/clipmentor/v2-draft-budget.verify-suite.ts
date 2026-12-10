@@ -21,6 +21,17 @@ export async function verifyDraftBudget() {
     assert.equal(early.generationRetries,1);
     assert.equal(calls,2);
 
+    for (const [status,message] of [[400,'Invalid generationConfig.responseSchema for video'], [403,'API key denied']] as const) {
+      const scoped = requestV2Structured([],signal,{videoUrl:'https://media.invalid/example'});
+      let sends = 0;
+      globalThis.fetch = async () => ++sends === 1
+        ? Response.json({candidates:[{finishReason:'STOP',content:{parts:[{text:'{}'}]}}]})
+        : new Response(message,{status});
+      await scoped('',{}, {},undefined,'notes');
+      await assert.rejects(requestV2Draft(scoped,'',{}, {},signal,[1,2]),new RegExp('HTTP '+status));
+      assert.equal(sends,2,'a request-level rejection must not send the same draft again');
+    }
+
     // Drive the actual fetch signal without sleeping. The fallback inherits the original deadline.
     for (const expiry of ['media', 'fallback', 'total'] as const) {
       const stageClock = new AbortController();
