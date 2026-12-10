@@ -35,6 +35,25 @@ export function viewingWords(asr:SourceTranscription):V2Sentence[] {
   return result;
 }
 
+// Model timestamps rounded to hundredths can precede the last audible word by half a hundredth.
+const earlyRoundingSeconds = 0.005;
+
+export function modelReplayCut(words:readonly V2Sentence[], sentence:readonly [number,number], end:number, fps:number) {
+  let nearest:number | undefined;
+  let match:number | undefined;
+  for (const {window:[wordStart, wordEnd]} of words) {
+    if (wordStart < sentence[0] || wordEnd > sentence[1]) continue;
+    const distance = Math.abs(end - wordEnd);
+    if (nearest === undefined || distance < Math.abs(end - nearest)) nearest = wordEnd;
+    if (end >= wordEnd - earlyRoundingSeconds && end - wordEnd < 1 / fps
+      && (match === undefined || distance < Math.abs(end - match))) match = wordEnd;
+  }
+  if (nearest === undefined) return {outcome:'no_word_anchor' as const, stop:sentence[1]};
+  const deltaMs = Math.round((end - (match ?? nearest)) * 1e6) / 1000;
+  if (match === undefined) return {outcome:'word_miss' as const, stop:sentence[1], deltaMs};
+  return {outcome:'word_hit' as const, stop:Math.max(end, match), deltaMs};
+}
+
 type ReplayGroup = {replay_window:[number,number]; narration_ms:string; sentence_ids:readonly string[]};
 type ReviewTurn = {window:readonly [number,number]; payoff_anchor:string; quote_window?:readonly [number,number]};
 

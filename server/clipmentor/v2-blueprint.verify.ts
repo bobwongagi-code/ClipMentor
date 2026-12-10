@@ -228,6 +228,82 @@ try {
   const listeningDossier = {...dossier,transcription:speech, sentences:[
     {id:'S01',text:'Betul ke? Ya.',window:[1,3.5] as [number,number]},dossier.sentences[1],
   ]};
+  // Measure the real validation branches, including attempts that never produce a receipt.
+  const logs:string[] = [];
+  const info = console.info;
+  console.info = (tag,line) => { if (tag === '[clipmentor-viewing]') logs.push(line); };
+  const base = {dossier:listeningDossier,product:{name:'',category:''},brief:'',signal:new AbortController().signal};
+  const events = (stage:string) => logs.map(line=>JSON.parse(line)).filter(event=>event.stage===stage);
+  try {
+    for (const [end,outcome,delta,stop] of [
+      [1.999,'word_hit',-1,2], [1.997,'word_hit',-3,2], [1.995,'word_hit',-5,2],
+      [1.994,'word_miss',-6,3.5], [2.05,'word_miss',50,3.5], [2.62,'word_miss',620,3.5],
+      [2.01,'word_hit',10,61/30], [3.5,'excluded',0,3.5],
+    ] as const) {
+      logs.length = 0;
+      const candidate = structuredClone(scopedDraft);
+      candidate.groups[0].replay_window[1] = end;
+      const generated = await generateV2Blueprint({...base,request:async (_p,_i,_s,_f,phase)=>phase==='draft'?candidate:
+        {verdict:'revise',note:'checked',blueprint:candidate}});
+      assert.equal(generated.blueprint.groups[0].replay_window[1],stop);
+      const cuts = events('replay_end');
+      assert.deepEqual(cuts.map(e=>e.phase),outcome==='excluded'?[]:['draft','review']);
+      assert.ok(cuts.every(e=>e.group===1 && e.outcome===outcome));
+      if (outcome!=='excluded') assert.ok(cuts.every(e=>Math.abs(e.deltaMs-delta)<1e-6));
+      assert.deepEqual(events('review_result').map(e=>[e.verdict,e.outcome]),[['revise','revised']]);
+    }
+    // A rounded proposal exactly on a video frame must still include the complete word on the next frame.
+    const acrossFrame = structuredClone(listeningDossier);
+    acrossFrame.transcription.words[2].end_seconds = 2.003;
+    const aligned = await generateV2Blueprint({...base,dossier:acrossFrame,
+      request:async (_p,_i,_s,_f,phase)=>phase==='draft'?scopedDraft:{verdict:'retain',note:'checked',blueprint:scopedDraft}});
+    const stop = aligned.blueprint.groups[0].replay_window[1];
+    assert.equal(stop,61/30);
+    assert.match(sentenceThrough(acrossFrame.sentences[0],stop,acrossFrame.transcription.words)!.text,/ke$/u);
+    for (const [error,reason] of [
+      [new V2PayloadError('blueprint_response_incomplete'),'invalid_response'],
+      [new SyntaxError('Unexpected end of JSON input'),'invalid_response'],
+      [new V2TransportError('http_5xx','HTTP 500'),'request_failed'],
+    ] as const) {
+      logs.length = 0;
+      await generateV2Blueprint({...base,request:async (_p,_i,_s,_f,phase)=>{
+        if (phase==='review') throw error;
+        return scopedDraft;
+      }});
+      assert.deepEqual(events('review_result').map(e=>[e.verdict,e.outcome,e.reason]),
+        [['unknown','kept_initial',reason]]);
+    }
+    const cutReview = async (first:V2Blueprint,reply:V2Blueprint,visual=false) => {
+      logs.length = 0;
+      return generateV2Blueprint({...base,
+        visualReview:visual?async()=>({images:[],planDigest:'test',stages:[],accepts:async()=>false}):undefined,
+        request:async (_p,_i,_s,_f,phase)=>phase==='draft'?first:
+          {verdict:'revise',blueprint:reply,note:'checked',...(visual?{visual_checks:[]}:{})}});
+    };
+    const checkReview = (outcome:string,reason:string) => assert.deepEqual(
+      events('review_result').map(e=>[e.verdict,e.outcome,e.reason]),[['revise',outcome,reason]]);
+    assert.equal((await cutReview(draft,bad)).review.status,'unavailable');
+    checkReview('kept_initial','validation_errors');
+    assert.match((await cutReview(draft,draft,true)).review.note,/视觉计划/);
+    checkReview('kept_initial','visual_plan_rejected');
+    await assert.rejects(cutReview(bad,bad),/blueprint_v2_validation/);
+    checkReview('failed','validation_errors');
+    const numeric = structuredClone(draft);
+    numeric.groups[0].callout_labels=['Kod 01'];
+    numeric.groups[0].visible_action='帧中标有 Kod 01。';
+    await assert.rejects(cutReview(numeric,bad),/numeric_callout_visual_review_required/);
+    checkReview('failed','validation_errors');
+    logs.length = 0;
+    await generateV2Blueprint({...base,dossier:{...listeningDossier,transcription:{...speech,chunks:[]}},
+      request:async (_p,_i,_s,_f,phase)=>phase==='draft'?scopedDraft:{verdict:'retain',note:'checked',blueprint:scopedDraft}});
+    assert.deepEqual(events('replay_end').map(e=>e.outcome),['no_word_anchor']);
+    logs.length = 0;
+    const bounded = structuredClone(scopedDraft);
+    bounded.groups[1].replay_window[1]=6.2;
+    await generateV2Blueprint({...base,revision:{current:bounded,feedback:'测试',locked:[1],replayEnds:[{group:0,seconds:2}]},
+      request:async (_p,_i,_s,_f,phase)=>phase==='draft'?bounded:{verdict:'retain',note:'checked',blueprint:bounded}});
+    assert.deepEqual(events('replay_end'),[]);
+  } finally {console.info = info;}
   const longReply = Array.from({length:23},(_,i)=>({id:'W'+i,text:'ok',window:[i,i+1] as [number,number]}));
   const context = reviewReplayContext([{replay_window:[0,2],narration_ms:'satu dua',sentence_ids:['S01']},
     {replay_window:[1,4],narration_ms:'satu dua',sentence_ids:['S01']}],longReply,[

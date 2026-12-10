@@ -1,4 +1,5 @@
-import {locateExchangePayoff, reviewReplayContext, unreadExchange, viewingWords} from './v2-viewing-evidence';
+import {modelReplayCut, locateExchangePayoff, reviewReplayContext, unreadExchange, viewingWords} from './v2-viewing-evidence';
+import {logViewing, observeCopyReview} from './v2-viewing-trace';
 import {optionalViewingNotes, viewingBoundary, hasEmptyResultClaim} from './v2-viewing-notes';
 import {sentenceThrough, type ReviewedReplayEnd} from './v2-replay-end';
 import {checkCalloutEvidence} from './v2-callout-evidence';
@@ -231,7 +232,7 @@ export function v2GroupErrors({narration_ms, narration_zh}: Pick<V2Group, 'narra
 }
 
 const metricNumber = /(?:\bRM\s*\d|\d+(?:[.,]\d+)?\s*(?:[KM]\b|万|亿|次播放|件售出)|(?:播放量|销量|营收|tontonan|terjual)\s*\d)/iu;
-function validate(raw: unknown, dossier: V2SourceDossier, product: {name: string; category: string}, revision?: V2Revision, words:ReturnType<typeof viewingWords> = []) {
+function validate(phase:'draft'|'review', raw: unknown, dossier: V2SourceDossier, product: {name: string; category: string}, revision?: V2Revision, words:ReturnType<typeof viewingWords> = []) {
   assertShape(raw, blueprintSchema as Schema);
   const blueprint = structuredClone(raw) as V2Blueprint;
   const errors: string[] = [];
@@ -283,10 +284,13 @@ function validate(raw: unknown, dossier: V2SourceDossier, product: {name: string
       const first = dossier.sentences[indexes[0]], last = dossier.sentences[indexes.at(-1)!];
       if (first.window[0] > end + 2 || last.window[1] < start - 2) fail('原话与回放窗不相邻');
       if (!revision?.locked.includes(i)) {
-        const wordEnd = words.find(word => word.window[1] >= last.window[0] && word.window[1] <= end
-          && end - word.window[1] < 1/fps);
-        const quoteEnd = wordEnd ? end : Math.max(end,last.window[1]);
-        const stop = bound ? snapStart(end) : snapEnd(quoteEnd);
+        let stop = bound ? snapStart(end) : snapEnd(end);
+        if (!bound && proposedEnd < last.window[1]) {
+          const cut = modelReplayCut(words, last.window, proposedEnd, fps);
+          stop = snapEnd(cut.stop);
+          logViewing({stage:'replay_end',phase,group:i+1,proposedEnd,sentenceEnd:last.window[1],
+            outcome:cut.outcome,deltaMs:cut.deltaMs});
+        }
         current.replay_window = [snapStart(Math.min(start, first.window[0])),stop];
       }
     }
@@ -385,7 +389,7 @@ export async function generateV2Blueprint(input: {
       storyboard={rows:storyboardPlan,shots};
     }
   }
-  const initial=frozenBlueprint?{blueprint:frozenBlueprint.blueprint,errors:[],needsLabelReview:false}:validate(raw,dossier,product,revision,words);
+  const initial=frozenBlueprint?{blueprint:frozenBlueprint.blueprint,errors:[],needsLabelReview:false}:validate('draft',raw,dossier,product,revision,words);
   const payoff = hearing && omitted && locateExchangePayoff(omitted.words,hearing.closing_quote);
   const reviewedTurns = viewingNotes?.teaching_turns.map(turn =>
     hearing?.reading === 'reframes' && payoff && omitted && turn.window[0] === omitted.previous[0] && turn.window[1] === omitted.previous[1]
@@ -403,56 +407,78 @@ export async function generateV2Blueprint(input: {
     ...(visual?{visual_checks:list(checkSchema,visual.stages.length,visual.stages.length)}:{}),
     ...(storyboardPlan?{storyboard_checks:list(shotCheckSchema,storyboardPlan.length,storyboardPlan.length)}:{}),
   });
-  let final = initial;
-  let review: V2Generation['review'];
-  let visualReview: V2Generation['visualReview'];
-  try {
-    const instruction=(frozenBlueprint?'只核对本轮分镜和画面计划。已保存蓝图保持原样，仅填写本轮画面检查结果及说明。':critique)
-      +(visual?'末尾附逐项参照帧与计划帧，每项按先参照后计划排列。只按图回答 visual_checks，保持已取样的片头画面。':'')
-      +(storyboardPlan?'按 storyboard_frames 找到同时标有本行 R 编号和绑定 F 编号的画面，逐行独立核对 shot_ms。'
-        + '只在该行绑定图内核查每个动作、物品和状态。蓝图回放或其他行的画面不能为本行作证。'
-        + '原句完整可见则记 visible，replacement_ms 留空。若原句有无证据细节，只用本行原帧写一句修正句，'
-        + '重新核对修正句中的每个动作、物品与状态，确认全部可见且保留首张帧的重点后，记 corrected，replacement_ms 只填该句。'
-        + '没有足够可见内容可写时记 unsupported，replacement_ms 留空。逐行原样返回 id 和 frame_ids。':'');
-    const reviewed = initial.blueprint;
-    const reviewCopy = frozenBlueprint ? {} : {source,revision,reviewedQuotes,viewingNotes,blueprint:reviewed,
-      ...(hearing && omitted ? {exchange_read:{...hearing, payoff, previous:omitted.previous}} : {}),
-      replay_context:reviewReplayContext(reviewed.groups,words,dossier.sentences,v2OpeningQuestion(product,dossier.metrics).ms,
-        Object.values(reviewed.endings).map(ending=>ending.ms),reviewedTurns),
-    };
-    const result = await request(instruction, {...reviewCopy,
-      首稿代码校验问题:initial.errors,visual_stages:visual?.stages,
-      ...(storyboardPlan?{storyboard_frames:storyboardFrames,storyboard_shots:storyboard!.shots}:{})},schema,visual?.images,'review');
-    assertShape(result, schema as Schema);
-    const {verdict,note,blueprint,visual_checks,storyboard_checks}=result as {
-      verdict?: 'retain' | 'revise'; note: string; blueprint?: V2Blueprint; visual_checks?: V2VisualCheck[];
-      storyboard_checks?: StoryboardCheck[];
-    };
-    const reviewedStoryboard = storyboardPlan ? applyStoryboardReview(storyboard!, storyboard_checks!) : storyboard;
-    const proposed = verdict === 'revise' && !frozenBlueprint ? validate(blueprint, dossier, product, revision,words) : null;
-    if (proposed && !proposed.errors.length
-      && (!visual || await visual.accepts({blueprint:proposed.blueprint, storyboard:reviewedStoryboard}))) {
-      final = proposed;
-      review = {status: 'revised', note};
-    } else {
-      if (visual && reviewedStoryboard !== storyboard
-        && !await visual.accepts({blueprint:initial.blueprint, storyboard:reviewedStoryboard})) {
-        throw new V2PayloadError('blueprint_storyboard_visual_plan_changed');
+  return observeCopyReview(!!frozenBlueprint, async observation => {
+    let final = initial;
+    let review: V2Generation['review'];
+    let visualReview: V2Generation['visualReview'];
+    try {
+      const instruction=(frozenBlueprint?'只核对本轮分镜和画面计划。已保存蓝图保持原样，仅填写本轮画面检查结果及说明。':critique)
+        +(visual?'末尾附逐项参照帧与计划帧，每项按先参照后计划排列。只按图回答 visual_checks，保持已取样的片头画面。':'')
+        +(storyboardPlan?'按 storyboard_frames 找到同时标有本行 R 编号和绑定 F 编号的画面，逐行独立核对 shot_ms。'
+          + '只在该行绑定图内核查每个动作、物品和状态。蓝图回放或其他行的画面不能为本行作证。'
+          + '原句完整可见则记 visible，replacement_ms 留空。若原句有无证据细节，只用本行原帧写一句修正句，'
+          + '重新核对修正句中的每个动作、物品与状态，确认全部可见且保留首张帧的重点后，记 corrected，replacement_ms 只填该句。'
+          + '没有足够可见内容可写时记 unsupported，replacement_ms 留空。逐行原样返回 id 和 frame_ids。':'');
+      const reviewed = initial.blueprint;
+      const reviewCopy = frozenBlueprint ? {} : {source,revision,reviewedQuotes,viewingNotes,blueprint:reviewed,
+        ...(hearing && omitted ? {exchange_read:{...hearing, payoff, previous:omitted.previous}} : {}),
+        replay_context:reviewReplayContext(reviewed.groups,words,dossier.sentences,v2OpeningQuestion(product,dossier.metrics).ms,
+          Object.values(reviewed.endings).map(ending=>ending.ms),reviewedTurns),
+      };
+      const result = await request(instruction, {...reviewCopy,
+        首稿代码校验问题:initial.errors,visual_stages:visual?.stages,
+        ...(storyboardPlan?{storyboard_frames:storyboardFrames,storyboard_shots:storyboard!.shots}:{})},schema,visual?.images,'review');
+      // Keep a readable verdict even when a malformed candidate fails the envelope schema.
+      if (result && typeof result === 'object' && 'verdict' in result
+        && (result.verdict === 'retain' || result.verdict === 'revise')) observation.verdict = result.verdict;
+      observation.reason = 'invalid_response';
+      assertShape(result, schema as Schema);
+      const {verdict,note,blueprint,visual_checks,storyboard_checks}=result as {
+        verdict?: 'retain' | 'revise'; note: string; blueprint?: V2Blueprint; visual_checks?: V2VisualCheck[];
+        storyboard_checks?: StoryboardCheck[];
+      };
+      observation.reason = 'storyboard_rejected';
+      const reviewedStoryboard = storyboardPlan ? applyStoryboardReview(storyboard!, storyboard_checks!) : storyboard;
+      observation.reason = 'validation_errors';
+      const proposed = verdict === 'revise' && !frozenBlueprint ? validate('review',blueprint, dossier, product, revision,words) : null;
+      const acceptsPicture = async (candidate:V2Blueprint) => {
+        if (!visual) return true;
+        const previous = observation.reason;
+        observation.reason = 'visual_check_failed';
+        const accepted = await visual.accepts({blueprint:candidate,storyboard:reviewedStoryboard});
+        observation.reason = accepted ? previous : 'visual_plan_rejected';
+        return accepted;
+      };
+      if (proposed && !proposed.errors.length && await acceptsPicture(proposed.blueprint)) {
+        final = proposed;
+        review = {status: 'revised', note};
+      } else {
+        if (visual && reviewedStoryboard !== storyboard && !await acceptsPicture(initial.blueprint)) {
+          throw new V2PayloadError('blueprint_storyboard_visual_plan_changed');
+        }
+        if (frozenBlueprint) review = frozenBlueprint.review;
+        else if (verdict === 'retain' && !initial.errors.length) review = {status: 'retained', note};
+        else {
+          if (!proposed) observation.reason = 'initial_invalid';
+          const rejection = proposed && !proposed.errors.length ? '改稿与已审视觉计划不一致' : '首稿仍有校验问题';
+          review = {status:'unavailable',note:proposed?.errors.join('，') || rejection};
+        }
       }
-      if (frozenBlueprint) review = frozenBlueprint.review;
-      else if (verdict === 'retain' && !initial.errors.length) review = {status: 'retained', note};
-      else review = {status: 'unavailable', note: proposed?.errors.join('，') || '首稿仍有校验问题'};
+      storyboard = reviewedStoryboard;
+      if (visual && visual_checks) visualReview = {planDigest: visual.planDigest, checks: visual_checks};
+    } catch (error) {
+      if (observation.reason === 'request_failed' && (error instanceof V2PayloadError || error instanceof SyntaxError
+        || error instanceof Error && error.message === 'blueprint_unexpected_model_tool')) {
+        observation.reason = 'invalid_response';
+      }
+      signal.throwIfAborted();
+      if (storyboard || error instanceof Error && error.message === 'blueprint_unexpected_model_tool') throw error;
+      review = {status: 'unavailable', note: error instanceof Error ? error.message : String(error)};
     }
-    storyboard = reviewedStoryboard;
-    if (visual && visual_checks) visualReview = {planDigest: visual.planDigest, checks: visual_checks};
-  } catch (error) {
-    signal.throwIfAborted();
-    if (storyboard || error instanceof Error && error.message === 'blueprint_unexpected_model_tool') throw error;
-    review = {status: 'unavailable', note: error instanceof Error ? error.message : String(error)};
-  }
-  if (final.errors.length) throw new V2PayloadError('blueprint_v2_validation:' + final.errors.join('，'));
-  if (final.needsLabelReview && review.status === 'unavailable') {
-    throw new V2PayloadError('blueprint_numeric_callout_visual_review_required');
-  }
-  return {blueprint:final.blueprint,review,generationRetries,...(storyboard?{storyboard}:{}),...(visualReview?{visualReview}:{})};
+    if (final.errors.length) throw new V2PayloadError('blueprint_v2_validation:' + final.errors.join('，'));
+    if (final.needsLabelReview && review.status === 'unavailable') {
+      throw new V2PayloadError('blueprint_numeric_callout_visual_review_required');
+    }
+    return {blueprint:final.blueprint,review,generationRetries,...(storyboard?{storyboard}:{}),...(visualReview?{visualReview}:{})};
+  });
 }

@@ -7,7 +7,15 @@ export function withViewingTrace<T>(taskId:string, run:()=>T):T {
   return scope.run({taskId,runId:randomUUID()},run);
 }
 
+type ReviewVerdict = 'retain' | 'revise' | 'unknown';
+type ReviewReason = 'request_failed' | 'invalid_response' | 'storyboard_rejected' | 'validation_errors'
+  | 'visual_plan_rejected' | 'visual_check_failed' | 'initial_invalid';
+type ReviewObservation = {verdict:ReviewVerdict; reason:ReviewReason};
+
 type TraceEvent =
+  | {stage:'review_result'; verdict:ReviewVerdict; outcome:'retained'|'revised'|'kept_initial'|'failed'; reason?:ReviewReason}
+  | {stage:'replay_end'; phase:'draft'|'review'; group:number; proposedEnd:number; sentenceEnd:number;
+      outcome:'word_hit'|'word_miss'|'no_word_anchor'; deltaMs?:number}
   | {stage:'prepare'; route:'none'|'r2'|'inline_video'|'inline_audio'; durationMs:number; videoBytes?:number;
       audioBytes?:number; r2Ms?:number; reused?:boolean; readbackBytes?:number; reason?:string}
   | {stage:'notes_result'; outcome:'accepted'|'no_media'|'validation_rejected'|'request_failed'; reason?:string}
@@ -28,4 +36,20 @@ export function responseTraceIds(headers:Headers, key:string) {
       && !/^(?:Bearer|Basic|sk-|__OPENCHATCUT_URI__)/i.test(id)) ids[name] = id;
   }
   return ids;
+}
+
+// A storyboard-only recovery inherits a prior review. It has no new copy verdict to count.
+export async function observeCopyReview<T extends {review:{status:'retained'|'revised'|'unavailable'}}>(
+  storyboardOnly:boolean, run:(observation:ReviewObservation)=>Promise<T>,
+):Promise<T> {
+  const observation:ReviewObservation = {verdict:'unknown',reason:'request_failed'};
+  let outcome:'retained'|'revised'|'kept_initial'|'failed' = 'failed';
+  try {
+    const result = await run(observation);
+    outcome = result.review.status === 'unavailable' ? 'kept_initial' : result.review.status;
+    return result;
+  } finally {
+    if (!storyboardOnly) logViewing({stage:'review_result',verdict:observation.verdict,outcome,
+      reason:outcome === 'kept_initial' || outcome === 'failed' ? observation.reason : undefined});
+  }
 }
