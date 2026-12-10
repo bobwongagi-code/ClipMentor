@@ -358,8 +358,13 @@ try {
   const reviewGap = () => generateV2Blueprint({
     dossier:{...listeningDossier,viewingMedia:media},product:{name:'Test',category:'fixture'},
     signal:AbortSignal.timeout(5000),brief:'测试',storyboardPlan,
-    request:async (_instruction,input,_schema,_frames,phase)=>{
-      if (phase==='notes') return gapNotes;
+    request:async (instruction,input,_schema,_frames,phase)=>{
+      if (phase==='notes') {
+        assert.match(instruction,/不预设是同一个人改口/u);
+        return gapNotes;
+      }
+      if (phase==='draft') assert.match(instruction,/仅有拼图和转写时.*不据此认定语气、笑声或重拍/u);
+      if (phase==='review') assert.match(instruction,/引文只能核对措辞.*语气或说话人/u);
       if (phase==='draft') return {exchange_read:{closing_quote:'ya',reading:'reframes',observation:'她回答 Ya。'},
         blueprint:scopedDraft,storyboard_shots:storyboardShots};
       const checked=input as {exchange_read:{payoff:{id:string;window:number[]}};
@@ -701,6 +706,8 @@ const peerVoice = await generateV2Blueprint({dossier,product:task.input.product,
     assert.match(instruction,/指着画面聊天/);
     assert.match(instruction,/不把回话或夸奖归给画面焦点人物/u);
     assert.match(instruction,/选 action_steps 连续动态回看/u);
+    assert.match(instruction,/按 frames 的秒数核算.*6 秒/u);
+    assert.match(instruction,/没有原声或同组看片记录时.*语调/u);
     assert.match(instruction,/静态实物或局部差异用定格、closeup_focus/u);
     assert.match(instruction,/已采纳的看片转折明确记下了这一拍.*中马旁白各用半句指出哪一拍切了什么/u);
     assert.match(instruction,/保留能听清问答或判断转变的收句/u);
