@@ -106,6 +106,11 @@ export function requestV2Structured(sheets: Buffer[], signal: AbortSignal, media
       }
       throw error;
     } finally {
+      // A proxy may stream an error body after its status has already decided the route.
+      // Cancellation is cleanup; preserve the original HTTP error if the stream already failed.
+      if (response && !response.ok && !response.bodyUsed) {
+        void response.body?.cancel().catch(() => {});
+      }
       const route = !part ? 'frames' : 'fileData' in part ? 'r2' : hasVideo ? 'inline_video' : 'inline_audio';
       logViewing({...trace,route,sentWindow:part?.videoMetadata,outcome,elapsedMs:Math.round(performance.now()-start),headersMs,
         status:response?.status,responseIds:response && responseTraceIds(response.headers,key)});

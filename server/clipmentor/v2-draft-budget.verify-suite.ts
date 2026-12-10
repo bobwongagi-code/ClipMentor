@@ -6,6 +6,21 @@ export async function verifyDraftBudget() {
   const originalFetch = globalThis.fetch;
   const signal = new AbortController().signal;
   try {
+    // An early gateway rejection can keep streaming its body after sending headers.
+    // Release that response before starting the frames attempt.
+    let cancelled = false;
+    let calls = 0;
+    globalThis.fetch = async () => {
+      if (++calls === 1) {
+        return new Response(new ReadableStream({cancel() { cancelled = true; }}), {status:503});
+      }
+      assert.ok(cancelled, 'release the gateway error body before retrying');
+      return Response.json({candidates:[{finishReason:'STOP',content:{parts:[{text:'{}'}]}}]});
+    };
+    const early = await requestV2Draft(requestV2Structured([],signal),'',{}, {},signal);
+    assert.equal(early.generationRetries,1);
+    assert.equal(calls,2);
+
     // Drive the actual fetch signal without sleeping. The fallback inherits the original deadline.
     for (const expiry of ['media', 'fallback', 'total'] as const) {
       const stageClock = new AbortController();
