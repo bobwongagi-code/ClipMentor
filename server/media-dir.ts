@@ -3,7 +3,7 @@
 // and legacy-copy behavior. Isolated development profiles use only their profile media
 // directory: no legacy fallback, legacy copy, MEDIA_DIR override, or R2 read-through.
 import { randomUUID } from 'node:crypto';
-import { createReadStream, existsSync } from 'node:fs';
+import { constants, createReadStream, existsSync } from 'node:fs';
 import { copyFile, link, lstat, mkdir, readdir, rename, stat, unlink, writeFile, type FileHandle } from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -320,16 +320,23 @@ export async function serveDiskFile(req: IncomingMessage, res: ServerResponse, f
 
 // ── Start synchronization ────────────────────────────────────────────────────────
 
-async function matchingUpload(source: string, target: string): Promise<boolean> {
+async function compareUpload(source: string, target: string) {
   const existing = await lstat(target).catch((error: NodeJS.ErrnoException) => {
     if (error.code !== 'ENOENT') throw error;
     return null;
   });
-  if (!existing) return false;
-  if (!existing.isFile() || await sha256File(source) !== await sha256File(target)) {
-    throw new Error('the target contains a different upload with the same name');
+  if (!existing) return 'missing';
+  return existing.isFile() && await sha256File(source) === await sha256File(target) ? 'equal' : 'conflict';
+}
+
+async function publishMissingUpload(part: string, target: string) {
+  try {
+    await link(part, target);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (!code || !['EPERM', 'ENOSYS', 'ENOTSUP', 'EOPNOTSUPP'].includes(code)) throw error;
+    await copyFile(part, target, constants.COPYFILE_EXCL);
   }
-  return true;
 }
 
 /** Copy the missing assets in the old directory (the original files are retained;.sync transfer atoms are dropped).
@@ -347,20 +354,33 @@ export async function syncUploadDirectories(
     if (err.code === 'ENOENT') return [];
     throw err;
   });
-  let copied = 0;
+  const missing: string[] = [];
+  const conflicts: string[] = [];
   for (const entry of entries) {
     if (!entry.isFile() || !isSafeUploadName(entry.name)) continue;
     const sourceFile = join(source, entry.name);
     if (!await include(entry.name, sourceFile)) continue;
     const targetFile = join(target, entry.name);
-    if (verifyExisting ? await matchingUpload(sourceFile, targetFile) : existsSync(targetFile)) continue;
-    const part = join(target, `.${entry.name}${verifyExisting ? `.${randomUUID()}` : ''}.sync`);
+    if (verifyExisting) {
+      const match = await compareUpload(sourceFile, targetFile);
+      if (match === 'conflict') conflicts.push(entry.name);
+      if (match !== 'missing') continue;
+    } else if (existsSync(targetFile)) continue;
+    missing.push(entry.name);
+  }
+  if (conflicts.length) throw new Error('the target contains a different upload with the same name: ' + conflicts.join(', '));
+  let copied = 0;
+  for (const name of missing) {
+    const sourceFile = join(source, name);
+    const targetFile = join(target, name);
+    const part = join(target, `.${name}${verifyExisting ? `.${randomUUID()}` : ''}.sync`);
     try {
       await copyFile(sourceFile, part);
       if (verifyExisting) {
-        try { await link(part, targetFile); }
+        try { await publishMissingUpload(part, targetFile); }
         catch (error) {
-          if ((error as NodeJS.ErrnoException).code !== 'EEXIST' || !await matchingUpload(part, targetFile)) throw error;
+          if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+          if (await compareUpload(part, targetFile) !== 'equal') throw new Error('conflicting upload: ' + name);
           continue;
         }
       } else {

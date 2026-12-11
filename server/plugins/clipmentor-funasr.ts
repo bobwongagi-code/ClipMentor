@@ -1,3 +1,4 @@
+import {funAsrConfigurationError} from '../clipmentor/funasr-config';
 import {ExternalCallError,ExternalHttpError,readSavedExternalResponse} from '../clipmentor/external-call.ts';
 import {externalFetch} from '../clipmentor/external-fetch.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -118,8 +119,8 @@ export function parseFunAsrResponse(value: unknown, offset: number) {
 export async function transcribeClipMentorSource(input: unknown, deps: Dependencies, signal?: AbortSignal, resumePreparationOnly=false): Promise<SourceTranscription> {
   const request = parseRequest(input);
   const key = deps.key(), endpoint = deps.endpoint();
-  if (!key) throw new Error('ClipMentor Fun-ASR server credential is not configured');
-  if (!/^https:\/\/[a-z0-9-]+\.ap-southeast-1\.maas\.aliyuncs\.com\/api\/v1\/services\/aigc\/multimodal-generation\/generation$/.test(endpoint)) throw new Error('ClipMentor Fun-ASR Singapore endpoint is not configured');
+  const configError = funAsrConfigurationError(key, endpoint);
+  if (configError) throw new Error(configError);
   const file = deps.resolve(decodeURIComponent(request.src.slice('/media/uploads/'.length)));
   if (!file) throw new Error('Original uploaded master is unavailable');
   const sourceHash = await deps.hash(file);

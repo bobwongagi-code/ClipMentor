@@ -565,7 +565,7 @@ try {
     }),{status:'unreadable'});
   }
   const {seedKeystore}=await import('../keystore');
-  seedKeystore({ROOTIFY_GATEWAY_API_KEY:'fixture-only',MINIMAX_API_KEY:'fixture-only',LLM_OPENAI_API_KEY:'fixture-only',LLM_OPENAI_MODEL:'fixture'});
+  seedKeystore({CLIPMENTOR_FUNASR_API_KEY:'fixture-only',CLIPMENTOR_FUNASR_ENDPOINT:'https://test-workspace.ap-southeast-1.maas.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation',ROOTIFY_GATEWAY_API_KEY:'fixture-only',MINIMAX_API_KEY:'fixture-only',LLM_OPENAI_API_KEY:'fixture-only',LLM_OPENAI_MODEL:'fixture'});
   const starts:import('./production-task').ProductionTask[]=[];
   let recognitions=0;
   const openingPanel=createProductionPanel(task=>starts.push(task),()=>false,undefined,undefined,undefined,undefined,async bytes=>{

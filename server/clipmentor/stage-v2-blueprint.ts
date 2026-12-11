@@ -163,7 +163,7 @@ export const runV2BlueprintStage: StageWorker = (task, stage) => withViewingTrac
       const revision = await v2RevisionForTask(task, doc);
       const needsStoryboard=!!scope&&scope.audience!=='new_contact'&&!revision?.preserveDelivery;
       candidate = {...doc, assets: doc.assets.map(asset => asset.id === source.id ? source : asset)};
-      const prepare=()=>prepareV2SourceDossier({source,metrics:opening?.results??null,
+      const prepare=()=>prepareV2SourceDossier({taskId:task.taskId, projectId:task.projectId, source,metrics:opening?.results??null,
         signal: stage.signal, previous: doc.clipMentorAnalysis?.source_transcription, needsStoryboard});
       const draftDoc = candidate;
       const generate=(dossier:V2SourceDossier,frozenBlueprint?:V2Generation,reviewedStoryboard?:V2Storyboard)=>{

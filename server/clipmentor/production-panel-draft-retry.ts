@@ -1,13 +1,14 @@
 import type {ProjectDoc} from '../../src/editor/types';
 import {isProjectConnected} from '../external-agent/broker';
-import {failedDraftOperation} from './blueprint-draft-retry';
+import {funAsrConfigurationError} from './funasr-config';
+import {blueprintRecovery} from './blueprint-draft-retry';
 import {registeredAssets, registeredAssetsIntact} from './material-intake';
 import type {ProductionTask} from './production-types';
 import {isSavedV2StageResult} from './stage-v2-blueprint';
 
 export async function panelDraftRetry(task: ProductionTask, saved: {revision:string; doc:ProjectDoc}) {
-  const prior = failedDraftOperation(task);
-  if (!prior || task.projectRevision !== saved.revision || isProjectConnected(task.projectId)) return;
+  const prior = blueprintRecovery(task);
+  if (!prior || prior.kind === 'prepare' && funAsrConfigurationError() || task.projectRevision !== saved.revision || isProjectConnected(task.projectId)) return;
   const assets = registeredAssets(saved.doc.assets);
   const scope = task.input.panelDelivery!;
   if (!assets) return;

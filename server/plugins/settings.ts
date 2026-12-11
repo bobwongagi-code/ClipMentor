@@ -202,7 +202,7 @@ export function settingsPlugin(): Plugin {
             const saveOtherSettings = async (sizes?: ReadonlyMap<string, number | undefined>) => {
               if (nextMediaDir) {
                 const committed = sizes ?? await readCommittedExportSizes(true);
-                await syncUploadDirectories(previousMediaDir, nextMediaDir, log, false, includeCommittedMedia(committed));
+                await syncUploadDirectories(previousMediaDir, nextMediaDir, log, true, includeCommittedMedia(committed));
               }
               await setKeys(patch);
             };

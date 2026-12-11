@@ -1,7 +1,8 @@
+import {readClonedSkill} from './plugins/skill-install';
 // Runnable check: `npx tsx server/skills-files.verify.ts`.
 // Pure-fs layer of the user-visible skill files under ~/.openchatcut/skills/.
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, writeFile, rm, mkdir } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile, rm, mkdir, symlink, truncate } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -47,5 +48,31 @@ assert.equal(await removeSkillFile(root, '../escape'), false, 'unsafe slug never
 // display path is portable and human-readable
 assert.equal(displaySkillPath('demo'), join('~', '.openchatcut', 'skills', 'demo'));
 
+const clone = await mkdtemp(join(tmpdir(), 'occ-cloned-skill-'));
+try {
+  const main = join(clone, 'SKILL.md');
+  await symlink('missing', main);
+  await assert.rejects(readClonedSkill(clone), /symbolic link/);
+  await rm(main);
+  await writeFile(main, body);
+  await mkdir(join(clone,'assets'));
+  const asset = join(clone,'assets','sample');
+  await symlink('missing',asset);
+  await assert.rejects(readClonedSkill(clone),/symbolic link/);
+  await rm(asset);
+  await writeFile(asset,'image bytes');
+  assert.deepEqual((await readClonedSkill(clone)).map(e=>e.path).sort(),['SKILL.md','assets/sample']);
+  await truncate(asset,4*1024*1024+1);
+  await assert.rejects(readClonedSkill(clone),/size limit/);
+  await rm(asset);
+  for (let i=0;i<16;i++) {
+    const file = join(clone,'assets',String(i));
+    await writeFile(file,'');
+    await truncate(file,4*1024*1024);
+  }
+  await assert.rejects(readClonedSkill(clone),/size limit/);
+} finally {
+  await rm(clone,{recursive:true,force:true});
+}
 await rm(root, { recursive: true, force: true });
 console.log('skills-files.check: ok');

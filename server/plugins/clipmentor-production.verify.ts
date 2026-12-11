@@ -1418,7 +1418,7 @@ try{
     sourceContentHash:createHash('sha256').update(bytes).digest('hex')});
   }
   panelDoc.assets=assets;await setStoredEntry('project:'+projectId,panelDoc);
-  await setKeys({MINIMAX_API_KEY:'local-fixture-only',LLM_OPENAI_MODEL:'fixture',LLM_OPENAI_API_KEY:'local-fixture-only',ROOTIFY_GATEWAY_API_KEY:''});
+  await setKeys({CLIPMENTOR_FUNASR_API_KEY:'fixture-only',CLIPMENTOR_FUNASR_ENDPOINT:'https://test-workspace.ap-southeast-1.maas.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation',MINIMAX_API_KEY:'local-fixture-only',LLM_OPENAI_MODEL:'fixture',LLM_OPENAI_API_KEY:'local-fixture-only',ROOTIFY_GATEWAY_API_KEY:''});
   const intake=(action:unknown)=>fetch(origin+'/api/clipmentor/production-task?view=panel&projectId='+projectId,{method:'POST',
    headers:{Origin:origin,'Sec-Fetch-Site':'same-origin','Content-Type':'application/json'},body:JSON.stringify(action)});
   const source={assetId:'earlier-source',sha256:assets[0].sourceContentHash};
@@ -1431,6 +1431,13 @@ try{
   assert.equal((await intake({action:'start'})).status,409,'an unavailable preview reviewer must stop before task creation');
   assert.equal(await latestPanelProductionTask(projectId),undefined);
   await setKeys({ROOTIFY_GATEWAY_API_KEY:'local-fixture-only'});
+  for (const configuration of [{CLIPMENTOR_FUNASR_API_KEY:''},
+    {CLIPMENTOR_FUNASR_API_KEY:'fixture-only',CLIPMENTOR_FUNASR_ENDPOINT:'https://invalid.example'}]) {
+    await setKeys(configuration);
+    assert.equal((await intake({action:'start'})).status,409);
+    assert.equal(await latestPanelProductionTask(projectId),undefined);
+  }
+  await setKeys({CLIPMENTOR_FUNASR_API_KEY:'fixture-only',CLIPMENTOR_FUNASR_ENDPOINT:'https://test-workspace.ap-southeast-1.maas.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation'});
   await assert.rejects(registerPanelSourceCriteria(projectId,detached,assets[0],assets[2]),/source_criteria_sales_changed/);
   assert.equal((await intake({action:'start',doneCriteria:criteria})).status,409);
   await registerPanelSourceCriteria(projectId,criteria,assets[0],assets[2]);

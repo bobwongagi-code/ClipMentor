@@ -56,21 +56,19 @@ function SavedLineAudio({load,canAdjust,onEditLine,onPictureOpinion}:{
   </div>
 }
 
-export function BlueprintGroupEditor({group,label,pending,canLock,otherGroupPending,hasFeedback,onEdit,onClose,onDirtyChange,loadAudio,onPictureOpinion,error}:{
+export function BlueprintGroupEditor({group,label,pending,canLock,otherGroupPending,hasFeedback,onEdit,onClose,editing,setEditing,loadAudio,onPictureOpinion,error}:{
   group:EditorGroup;label:string;pending:boolean;canLock:boolean;otherGroupPending:boolean;hasFeedback:boolean;error:string
-  onEdit:(edit:GroupEdit)=>void;onClose:()=>void;onDirtyChange:(dirty:boolean)=>void
+  onEdit:(edit:GroupEdit)=>void;onClose:()=>void;editing?:{id:string;text:string};setEditing:(value:{id:string;text:string}|undefined)=>void
   loadAudio:(lineId:string,signal:AbortSignal)=>Promise<LineAudition>;onPictureOpinion?:()=>void
 }){
   const panel=useRef<HTMLElement>(null)
   const heading=useId()
-  const [editing,setEditing]=useState<{id:string;text:string}>()
   useEffect(()=>{panel.current?.focus({preventScroll:true})},[])
   const locked=group.locked
   const canReplace=(id:string)=>!locked&&!otherGroupPending&&(!group.needsReview||group.needsReviewLineId===id)
   const selected=group.lines.find(line=>line.id===editing?.id)
   const changed=!!editing&&editing.text!==selected?.text
   const invalidSpacing=!!editing&&editing.text!==editing.text.trim()
-  useEffect(()=>{onDirtyChange(changed);return ()=>onDirtyChange(false)},[changed,onDirtyChange])
   return <aside ref={panel} role="dialog" aria-modal="false" tabIndex={-1} className="cm-group-editor" aria-labelledby={heading}
     onKeyDown={event=>{if(event.key==='Escape'&&!pending&&!changed)onClose()}}>
     <header><h2 id={heading}>{label} · 口播</h2><button type="button" className="cm-button secondary" disabled={pending||changed} onClick={onClose}>关闭</button></header>

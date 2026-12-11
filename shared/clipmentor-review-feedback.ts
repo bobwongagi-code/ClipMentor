@@ -87,6 +87,8 @@ export function readReviewIssue(value:unknown):ReviewIssue|undefined {
   return {kind,message:typeof text==='string'&&(publishedMessages.has(text)||kind==='content'&&(opinionScopeText.test(text)||opinionClarificationText.test(text)))?text:fallback[kind]}
 }
 
+export const sourceAsrSetupNotice = '请先配置原片转写凭据和新加坡服务地址。';
+
 export const blueprintNotices={
   ...groupReviewNotices,
   saved:'意见已保存，正在修改蓝图。',

@@ -951,3 +951,31 @@ for(const state of ['确认','待核'] as const){
     expect(flowPosts.get(id)).toEqual([{action:'start',confirmOpeningMetrics:'fixture-metrics-identity'}])
   })
 }
+
+test('原句草稿跨素材和成片页签保留，取消前只在当前组显示',async({page})=>{
+  await page.route('**/workspace-api/production?**',async route=>{
+    const url=new URL(route.request().url())
+    if(url.searchParams.get('view')==='panel_board') {
+      return route.fulfill({contentType:'text/html',headers:{'X-ClipMentor-Board-Identity':a},
+        body:`<button onclick="parent.postMessage({type:'clipmentor:edit-blueprint-group',unitId:'group-1'},'*')">编辑本组</button>`})
+    }
+    return route.fulfill({json:{task:{...baseTask,taskId:a,status:'awaiting_blueprint',stage:'copy_review',
+      blueprintRevision:'r1',boardIdentity:a,canConfirmBlueprint:true,reviewGroups:[{id:'group-1',label:'第 1 组'}],
+      editorGroups:[{id:'group-1',locked:false,canLock:true,canReview:false,needsReview:false,lines:[{id:'line-1',text:'Asal.'}]}]}}})
+  })
+  await page.goto(origin+'/?task='+a+'&view=blueprint')
+  await page.frameLocator('iframe[title="人审版蓝图"]').getByText('编辑本组').click()
+  const dialog=page.getByRole('dialog')
+  await dialog.getByText('直接改第 1 句').click()
+  const draft=dialog.getByRole('textbox')
+  await draft.fill('Ayat baharu.')
+  const tabs=page.getByRole('navigation',{name:'任务详情'})
+  for(const name of ['素材','成片']) {
+    await tabs.getByRole('button',{name,exact:true}).click()
+    await expect(dialog).toHaveCount(0)
+    await tabs.getByRole('button',{name:'蓝图',exact:true}).click()
+    await expect(draft).toHaveValue('Ayat baharu.')
+  }
+  await dialog.getByRole('button',{name:'取消改句'}).click()
+  await expect(dialog.getByText('Asal.',{exact:true})).toBeVisible()
+})

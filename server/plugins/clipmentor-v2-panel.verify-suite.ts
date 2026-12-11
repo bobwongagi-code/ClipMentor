@@ -1,3 +1,5 @@
+import {setKeys} from '../keystore';
+import {missingAsrKey} from '../clipmentor/funasr-config';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {createHash, randomUUID} from 'node:crypto';
@@ -31,7 +33,7 @@ import type {V2SourceDossier} from '../clipmentor/v2-source-dossier';
 import {v2SourceSentences} from '../clipmentor/v2-source-sentences';
 import {planV2Storyboard} from '../clipmentor/v2-storyboard-plan';
 import {extractStoryboardSamples,storyboardSampleFile,storyboardSampleHash} from '../clipmentor/storyboard-frame-samples';
-import {currentDraftRetry, draftEffectKey, failedDraftOperation, retryDraftName} from '../clipmentor/blueprint-draft-retry';
+import {currentDraftRetry, draftEffectKey, blueprintRecovery, retryDraftName} from '../clipmentor/blueprint-draft-retry';
 import {runV2StoryboardEffect} from '../clipmentor/v2-storyboard-effect';
 import {verifyV2StoryboardBoundaries} from '../clipmentor/v2-storyboard-boundaries.verify-suite';
 import {setStoredEntry} from './project-store';
@@ -207,7 +209,7 @@ export async function verifyV2PanelReview() {
     return html;
   };
   const exerciseManualRetry = async (batch: ProductionTask, originalName:'blueprint-v2'|'blueprint-v2-revise-copy') => {
-    const message = originalName === 'blueprint-v2' ? 'Blueprint draft request timed out' : 'Blueprint draft HTTP 503';
+    const message = originalName === 'blueprint-v2' ? 'Blueprint draft HTTP 408' : 'Blueprint review HTTP 408';
     const initialCount = batch.attempts.model;
     await advanceProductionTask(batch,(_task,ctx)=>ctx.effect('model',originalName,async()=>{throw Error(message);}));
     const blocked = await productionTaskStore.load(projectId,batch.taskId);
@@ -216,26 +218,26 @@ export async function verifyV2PanelReview() {
     assert.equal(original.status,'failed');
     const snapshot = await state();
     assert.equal(snapshot.canRetryBlueprintDraft,true);
-    for (const retryable of ['Error: Blueprint review request timed out','Error: Blueprint review HTTP 503']) {
+    for (const retryable of ['Error: Blueprint draft HTTP 408','Error: Blueprint review HTTP 408','Error: Blueprint review request timed out','Error: Blueprint review HTTP 503']) {
       const accepted = structuredClone(blocked);
       accepted.error = accepted.effects[originalKey].error = retryable;
-      assert.deepEqual(failedDraftOperation(accepted),{originalName,priorOperationId:original.operationId});
+      assert.deepEqual(blueprintRecovery(accepted),{kind:'retry',originalName,priorOperationId:original.operationId});
     }
     for (const other of ['Error: blueprint_payload_invalid','Error: Blueprint draft HTTP 400','Error: Blueprint review HTTP 400']) {
       const rejected = structuredClone(blocked);
       rejected.error = rejected.effects[originalKey].error = other;
-      assert.equal(failedDraftOperation(rejected),undefined);
+      assert.equal(blueprintRecovery(rejected),undefined);
     }
     const capped = structuredClone(blocked);
     capped.attempts.model = capped.input.budget.model;
-    assert.equal(failedDraftOperation(capped),undefined);
-    assert.equal(failedDraftOperation(blocked,Infinity),undefined);
+    assert.equal(blueprintRecovery(capped),undefined);
+    assert.equal(blueprintRecovery(blocked,Infinity),undefined);
     const action = {action:'retry_blueprint_draft',taskId:blocked.taskId,sequence:blocked.sequence};
     const replies = await Promise.all([request({view:'panel'},action),request({view:'panel'},action)]);
     assert.equal(replies.filter(reply=>reply.ok).length,1,(await Promise.all(replies.map(reply=>reply.text()))).join(' / '));
     assert.equal(pending.length,1);
     const authorized = pending.pop()!;
-    const persisted = await productionTaskStore.load(projectId,authorized.taskId);
+    let persisted = await productionTaskStore.load(projectId,authorized.taskId);
     assert.deepEqual(persisted.blueprintDraftRetry,authorized.blueprintDraftRetry);
     assert.deepEqual(currentDraftRetry(persisted)?.priorOperationId,original.operationId);
     assert.deepEqual(authorized.effects[originalKey],original);
@@ -245,7 +247,17 @@ export async function verifyV2PanelReview() {
     const failedAgain = structuredClone(persisted);
     failedAgain.status = 'blocked';
     failedAgain.error = original.error;
-    assert.equal(failedDraftOperation(failedAgain),undefined);
+    assert.equal(blueprintRecovery(failedAgain),undefined);
+    await advanceProductionTask(persisted, async () => { throw Error(missingAsrKey); });
+    const interrupted = await state();
+    assert.equal(interrupted.canResumeSourcePreparation,true);
+    assert.equal(interrupted.canRetryBlueprintDraft,undefined);
+    const resume = {action:'resume_source_preparation',taskId:authorized.taskId,sequence:interrupted.sequence};
+    assert.equal((await request({view:'panel'},resume)).ok,true);
+    assert.equal((await request({view:'panel'},resume)).ok,false);
+    persisted = pending.pop()!;
+    assert.deepEqual(persisted.blueprintDraftRetry,authorized.blueprintDraftRetry);
+    assert.equal(persisted.attempts.model,initialCount+1);
     await advanceProductionTask(persisted,async(current,ctx)=>{
       if(current.stage==='blueprint') {
         assert.equal(currentDraftRetry(current)?.effectName,retryDraftName);
@@ -268,7 +280,20 @@ export async function verifyV2PanelReview() {
     task.projectRevision=(await loadOfflineStoredProject(projectId))!.revision;
     task.completed.analysis = {at:Date.now(),artifact:{source_sha256:source.sourceContentHash,revision:task.projectRevision}};
     await productionTaskStore.save(task);
-    await exerciseManualRetry(task,'blueprint-v2');
+    await advanceProductionTask(task,async()=>{throw Error(missingAsrKey);});
+    const stopped = await productionTaskStore.load(projectId,task.taskId);
+    const resume = {action:'resume_source_preparation',taskId:task.taskId,sequence:stopped.sequence};
+    await setKeys({CLIPMENTOR_FUNASR_API_KEY:''});
+    assert.equal((await state()).canResumeSourcePreparation,undefined);
+    assert.equal((await request({view:'panel'},resume)).ok,false);
+    await setKeys({CLIPMENTOR_FUNASR_API_KEY:'fixture-only',CLIPMENTOR_FUNASR_ENDPOINT:'https://test-workspace.ap-southeast-1.maas.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation'});
+    assert.equal((await state()).canResumeSourcePreparation,true);
+    assert.equal((await request({view:'panel'},resume)).ok,true);
+    assert.equal((await request({view:'panel'},resume)).ok,false);
+    const resumedTask=pending.pop()!;
+    assert.equal(resumedTask.attempts.model,0);
+    assert.equal(resumedTask.blueprintDraftRetry,undefined);
+    await exerciseManualRetry(resumedTask,'blueprint-v2');
     const initial = await state();
     assert.equal(initial.status,'awaiting_blueprint',(await productionTaskStore.load(projectId,task.taskId)).error);
     assert.equal(initial.canConfirmBlueprint,true);

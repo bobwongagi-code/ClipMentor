@@ -1,5 +1,5 @@
+import {funAsrConfigurationError} from './funasr-config';
 import type { OpeningPerformanceResults as V2Metrics } from '../../shared/clipmentor-opening-metrics';
-import {randomUUID} from 'node:crypto';
 import {mkdtemp, readFile, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -7,7 +7,7 @@ import sharp from 'sharp';
 import type {SourceTranscription} from '../../shared/clipmentor-asr';
 import type {MediaAsset} from '../../src/editor/types';
 import {isSafeUploadName, resolveUploadFile} from '../media-dir';
-import {clipMentorAsrDependencies, transcribeClipMentorSource} from '../plugins/clipmentor-funasr';
+import {clipMentorAsrDependencies, readClipMentorSourceAsr, transcribeClipMentorSource} from '../plugins/clipmentor-funasr';
 import {v2SourceSentences, type V2Sentence} from './v2-source-sentences';
 import {extractStoryboardSamples,storyboardSampleFile,storyboardSampleHash,type StoryboardFrameSample} from './storyboard-frame-samples';
 
@@ -84,23 +84,37 @@ async function frameSheets(captures: Awaited<ReturnType<typeof captureFrames>>, 
 
 export async function prepareV2SourceDossier(input: {
   source: MediaAsset; metrics: V2Metrics | null; signal: AbortSignal; previous?: SourceTranscription;
-  needsStoryboard?:boolean;
+  taskId:string; projectId:string; needsStoryboard?:boolean;
 }): Promise<V2SourceDossier> {
   const {source, metrics, signal, previous} = input;
   const path = v2UploadPath(source);
   const deps = clipMentorAsrDependencies();
   const hash = await deps.hash(path);
   if (hash !== source.sourceContentHash) throw Error('blueprint_source_hash_changed');
+  const projectTranscriptValid = previous?.status === 'completed' && previous.source_hash === hash
+    && (!input.needsStoryboard || previous.chunks.length > 0 && previous.chunks.every(chunk => chunk.display_sentences?.length));
+  let availableTranscript = projectTranscriptValid ? previous : undefined;
+  if (!availableTranscript) {
+    const saved = await readClipMentorSourceAsr({action:'read', operationId:input.taskId,
+      projectId:input.projectId, src:source.src, expectedSourceHash:hash}, deps, signal);
+    if (saved.state === 'completed') availableTranscript = saved.result;
+    else if (saved.state !== 'missing' && saved.state !== 'pending_or_unknown') {
+      throw Error('blueprint_source_asr_receipt_' + saved.state);
+    }
+  }
+  if (!availableTranscript) {
+    const reason = funAsrConfigurationError(deps.key(),deps.endpoint());
+    if (reason) throw Error(reason);
+  }
   const scratch = await mkdtemp(join(tmpdir(), 'clipmentor-v2-'));
   try {
     const probe = await deps.probe(path);
     if (!(probe.duration > 0 && probe.fps > 0)) throw Error('blueprint_source_clock_invalid');
     const jobs = await Promise.allSettled([
-      previous?.status === 'completed' && previous.source_hash === hash
-        && (!input.needsStoryboard||previous.chunks.length>0&&previous.chunks.every(chunk=>chunk.display_sentences?.length)) ? previous :
+      availableTranscript ??
         transcribeClipMentorSource({src: source.src, expectedSourceHash: hash, sourceSize: probe.bytes,
-          language: 'auto', operationId: randomUUID(), maxRequests: 12},
-        {...deps, directory: join(scratch, 'asr')}, signal),
+          language: 'auto', operationId: input.taskId, projectId: input.projectId, maxRequests: 12},
+        deps, signal),
       captureFrames(path, scratch, probe.fps, signal),
       prepareViewingMedia(path, probe.duration, scratch, deps.encode, signal),
     ]);

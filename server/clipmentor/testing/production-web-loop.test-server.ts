@@ -19,7 +19,7 @@ process.env.OPENCHATCUT_DEV_PROFILE_ID='11111111-1111-4111-8111-111111111111';
 // No runtime/profile-dependent module may be statically imported above this line.
 const {runtimeProfile}=await import('../../runtime-profile');assert.equal(runtimeProfile().rootDir,root);
 const {setKeys}=await import('../../keystore');
-await setKeys({ROOTIFY_GATEWAY_API_KEY:'local-fixture-only'});
+await setKeys({CLIPMENTOR_FUNASR_API_KEY:'fixture-only',CLIPMENTOR_FUNASR_ENDPOINT:'https://test-workspace.ap-southeast-1.maas.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation',ROOTIFY_GATEWAY_API_KEY:'local-fixture-only'});
 const {setStoredEntry}=await import('../../plugins/project-store');
 const {loadOfflineStoredProject}=await import('../../external-agent/offline-project-store');
 const {activateOfflineAgentRuntimeBackend}=await import('../../external-agent/agent-runtime-persistence');activateOfflineAgentRuntimeBackend();

@@ -9,7 +9,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Plugin } from 'vite';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomBytes } from 'node:crypto';
@@ -161,29 +161,42 @@ async function installViaApi(owner: string, repo: string, slug: string): Promise
   return { files: installed, source: 'api' };
 }
 
+export async function readClonedSkill(root: string) {
+  const entries: Array<{path: string; bytes: Buffer}> = [];
+  let total = 0;
+  async function walk(relative: string) {
+    for (const child of await readdir(join(root, relative))) {
+      if (child.startsWith('.')) continue;
+      const path = relative ? relative + '/' + child : child;
+      const file = join(root, path);
+      const stat = await lstat(file);
+      if (stat.isSymbolicLink()) throw new Error(`skill contains a symbolic link: ${path}`);
+      if (stat.isDirectory()) {
+        await walk(path);
+      } else if (isSkillPath(path)) {
+        if (!stat.isFile() || stat.size > MAX_FILE_BYTES || total + stat.size > MAX_TOTAL_BYTES) {
+          throw new Error(`unsupported skill file or size limit exceeded: ${path}`);
+        }
+        total += stat.size;
+        entries.push({path, bytes: await readFile(file)});
+      }
+    }
+  }
+  await walk('');
+  if (!entries.some(entry => entry.path === 'SKILL.md')) throw new Error('missing root SKILL.md');
+  return entries;
+}
+
 /** Shallow clone fallback for GitHub API rate limits (git must be available). */
 async function installViaClone(owner: string, repo: string, slug: string): Promise<{ files: string[]; source: string }> {
   const scratch = join(tmpdir(), `occ-skill-${randomBytes(6).toString('hex')}`);
   try {
     await execFileAsync('git', ['clone', '--depth', '1', `https://github.com/${owner}/${repo}`, scratch], { timeout: 120_000, maxBuffer: 8 * 1024 * 1024 });
-    const skill = await readFile(join(scratch, 'SKILL.md'));
-    const entries: Array<{ path: string; bytes: Buffer }> = [];
-    const walk = async (relative: string): Promise<void> => {
-      const absolute = join(scratch, relative);
-      const stat = await import('node:fs/promises').then((fs) => fs.stat(absolute));
-      if (stat.isDirectory()) {
-        if (relative === '.git' || relative.endsWith('/.git')) return;
-        const children = await import('node:fs/promises').then((fs) => fs.readdir(absolute));
-        for (const child of children) await walk(join(relative, child));
-      } else if (isSkillPath(relative)) {
-        entries.push({ path: relative, bytes: await import('node:fs/promises').then((fs) => fs.readFile(absolute)) });
-      }
-    };
-    await walk('');
+    const entries = await readClonedSkill(scratch);
     const dir = skillDirFor(skillFilesRoot(), slug);
     if (!dir) throw new Error(`invalid slug "${slug}"`);
     await mkdir(dir, { recursive: true });
-    const installed = await writeSkillFiles(dir, [{ path: 'SKILL.md', bytes: skill }, ...entries.filter((e) => e.path !== 'SKILL.md')]);
+    const installed = await writeSkillFiles(dir, entries);
     if (!installed.includes('SKILL.md')) throw new Error('SKILL.md download failed');
     return { files: installed, source: 'git-clone' };
   } finally {

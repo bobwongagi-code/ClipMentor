@@ -1,3 +1,5 @@
+import {sourceAsrSetupNotice} from '../../shared/clipmentor-review-feedback';
+import {funAsrConfigurationError} from './funasr-config';
 import type {MediaAsset} from '../../src/editor/types';
 import {adoptBlueprintDirection,readBlueprintDirectionBoard,visibleBlueprintDirections} from './production-blueprint-choices';
 import {editorGroupFingerprint,blueprintEditorLines,editedGroupAwaitingReview,editorWriteUnpublished,retainedEditorDisposition,replaceEditorLine,assertEditorLocks} from './production-editor-groups';
@@ -195,6 +197,9 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
     }
     return preflight.result;
   };
+
+  const startSettings = (fresh = false) => funAsrConfigurationError()
+    ? {unavailable:sourceAsrSetupNotice} : settings(fresh);
   const boards = new Map<string,{ identity:string; artifactIdentity:string; revision:string; criteriaDigest?:string; requirementsDigest?:string; siblingRevision?:string; unreadableGroups:Set<string>; timing:Map<string,TimingFinding>; timingReady:boolean; assertUnchanged?:()=>Promise<void>; file:Promise<string> }>();
   const pendingExcerpts=new Map<string,Promise<Buffer>>();
   let excerptTail=Promise.resolve();
@@ -711,7 +716,7 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
         finally{await handle?.close();}
         return;
       }
-      const config = task ? null : await settings();
+      const config = task ? null : await startSettings();
       const intakeSnapshot=task?null:await loadOfflineStoredProject(projectId);
       const intakeMaterials=intakeSnapshot&&registeredAssets(intakeSnapshot.doc.assets);
       const sourceIntake=intakeMaterials?await readPanelSourceIntake(projectId,intakeMaterials[0],intakeMaterials[2]):undefined;
@@ -925,7 +930,8 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
            &&(repairReady||task.status==='awaiting_blueprint'||task.status==='blocked'&&task.error===`Error: ${operatorBlueprintPause}`)
            &&(!pendingBlueprintRepairPublication(task)||repairReady)
            &&operatorPause.requirements===panelBlueprintRequirementsDigest(policy)&&Date.now()<productionWorkDeadline(task)}:{}),
-        ...(draftRetry?{canRetryBlueprintDraft:true}:{}),
+        ...(draftRetry && draftRetry.kind==='prepare'?{canResumeSourcePreparation:true}:{}),
+        ...(draftRetry && draftRetry.kind==='retry'?{canRetryBlueprintDraft:true}:{}),
         ...(canContinueAnalysis?{canContinueAnalysis:true}:{}),
         ...(selectionReview?{selectionReview:running||queued?{wholeFilmPassed:selectionReview.wholeFilmPassed,
           groups:selectionReview.groups.map(group=>group.passed?group:{position:group.position,passed:false,decision:'',takeaway:''})}:selectionReview}:{}),
@@ -963,7 +969,8 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
       } : null,
         openingMetrics,
         confirmedBlueprint:sourceIntake?.confirmation,
-        unavailable: (config && 'unavailable' in config) || (!task && isProjectConnected(projectId)) ? panelServiceUnavailable : undefined,
+        unavailable: config && 'unavailable' in config && config.unavailable===sourceAsrSetupNotice ? sourceAsrSetupNotice
+          : (config && 'unavailable' in config) || (!task && isProjectConnected(projectId)) ? panelServiceUnavailable : undefined,
       });
       return;
     }
@@ -982,7 +989,7 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
       }
       if (body.action === 'start') {
         if (existing) throw new Error('该工程已有制作任务，请刷新查看');
-        const config = await settings(true);
+        const config = await startSettings(true);
         if ('unavailable' in config) throw new Error(config.unavailable);
         if (isProjectConnected(projectId)) throw new Error('请先关闭该工程的 OpenChatCut 编辑器');
         const materials = registeredAssets(saved.doc.assets);
@@ -1054,14 +1061,16 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
           if(body.taskId!==existing.taskId||isProjectConnected(projectId))throw new PanelReviewIssue('binding',reviewMessages.refreshBoard);
           const revision=await adoptBlueprintDirection(existing,saved,body.requestId,body.choice,body.sequence,origin);
           send({accepted:true,revision});return;
-        } else if (body.action === 'retry_blueprint_draft') {
+        } else if (body.action === 'retry_blueprint_draft' || body.action === 'resume_source_preparation') {
           if (body.taskId !== existing.taskId || body.sequence !== existing.sequence || deferred(existing.taskId))
             throw new PanelReviewIssue('binding',reviewMessages.refreshBoard);
           const prior = await panelDraftRetry(existing,saved);
-          if (!prior || Date.now() >= productionWorkDeadline(existing) || isProjectConnected(projectId))
+          if (!prior || prior.kind !== (body.action === 'resume_source_preparation' ? 'prepare' : 'retry')
+              || Date.now() >= productionWorkDeadline(existing) || isProjectConnected(projectId))
             throw new PanelReviewIssue('binding',reviewMessages.updated);
           const next = structuredClone(existing);
-          next.blueprintDraftRetry = {...prior,effectName:retryDraftName,authorizedAt:Date.now()};
+          if (prior.kind === 'retry') next.blueprintDraftRetry = {originalName:prior.originalName,
+            priorOperationId:prior.priorOperationId,effectName:retryDraftName,authorizedAt:Date.now()};
           next.status = 'queued';
           delete next.error;
           next.input.author.origin = origin;

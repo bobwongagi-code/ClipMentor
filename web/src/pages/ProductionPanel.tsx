@@ -2,7 +2,7 @@ import {openingMetricKeys, openingPerformanceShape, type OpeningEvidenceImages, 
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { Check, Download, Play } from 'lucide-react'
 import { BLUEPRINT_OPINION_MAX_LENGTH, BLUEPRINT_OPINION_TOTAL_MAX_LENGTH, type BlueprintOpinion, type BlueprintOpinionConfirmation, type BlueprintOpinionDifference, type BlueprintOpinionPlacement } from '../../../shared/clipmentor-blueprint-opinions'
-import { blueprintNotices, confirmedPicturesIncomplete, readReviewIssue, reviewMessages, type ConfirmedBlueprintUse, type IntakeBlueprintConfirmation, type ReviewIssue, type SelectionReviewSummary } from '../../../shared/clipmentor-review-feedback'
+import { sourceAsrSetupNotice, blueprintNotices, confirmedPicturesIncomplete, readReviewIssue, reviewMessages, type ConfirmedBlueprintUse, type IntakeBlueprintConfirmation, type ReviewIssue, type SelectionReviewSummary } from '../../../shared/clipmentor-review-feedback'
 
 import { ProgressNode } from '../components/processing/ProgressNode'
 import { hasPlayablePreview, previewActions, previewStatus, previewSummary, productionProgress, productionActivity, productionPageTitle, reviewableBlueprintRevision, showSharedBlueprint } from './productionPanelState'
@@ -42,7 +42,7 @@ export type Task = {
   confirmedAt?: number
   canContinueAnalysis?: boolean; canContinueBlueprintReview?: boolean
   selectionReview?: SelectionReviewSummary
-  finalBlueprintReview?:boolean; canPauseBlueprint?:boolean; canResumeBlueprint?:boolean; canRetryBlueprintDraft?:boolean
+  finalBlueprintReview?:boolean; canPauseBlueprint?:boolean; canResumeBlueprint?:boolean; canRetryBlueprintDraft?:boolean; canResumeSourcePreparation?:boolean
   blueprintPause?:'stopping'|'saved'
   blueprintChoice?:BlueprintChoice
 }
@@ -307,7 +307,7 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
   const [boardError, setBoardError] = useState('')
   const [boardReload, setBoardReload] = useState(0)
   const [opinionReview,setOpinionReview]=useState<{key:string;draft?:OpinionDraft;entries:BlueprintOpinion[];confirmation?:BlueprintOpinionConfirmation;placement?:BlueprintOpinionPlacement}>()
-  const [editorDirty,setEditorDirty]=useState(false)
+  const [lineDraft,setLineDraft]=useState<{key:string;unitId:string;id:string;text:string}>()
   const [selectedEditor,setSelectedEditor]=useState<{taskId:string;unitId:string}>()
   const [opinionNotice,setOpinionNotice]=useState<{key:string;message:string}>()
   const [confirmation, setConfirmation] = useState<{key:string;watched?:boolean;language?:boolean;acknowledged?:boolean}>()
@@ -400,6 +400,8 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
   const opinionEntries=Array.isArray(opinionDraft?.entries)?opinionDraft.entries:undefined
   const editorGroup=selectedEditor&&selectedEditor.taskId===task?.taskId
     ?task?.editorGroups?.find(group=>group.id===selectedEditor.unitId):undefined
+  const editing = lineDraft?.key===boardKey && lineDraft.unitId===editorGroup?.id ? lineDraft : undefined
+  const editorDirty = !!editing && editing.text!==editorGroup?.lines.find(line=>line.id===editing.id)?.text
   const editorGroups=task?.editorGroups
   const pendingOpinion=opinionReview?.key===actionKey&&sameDraft(opinionReview.draft,opinionDraft)?opinionReview:undefined
   useEffect(()=>{
@@ -677,7 +679,7 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
           ...(name==='edit_blueprint_group'?{taskId:task?.taskId,sequence:task?.sequence,...groupEdit}:{}),
           ...(name==='start'&&metrics?(metricsIdentity?{confirmOpeningMetrics:metricsIdentity}:{omitOpeningMetrics:true}):{}),
           ...(name==='start'?{expectedCreatorReference}:{}),
-          ...(['continue_blueprint_review','continue_analysis','pause_blueprint','resume_blueprint','retry_blueprint_draft','choose_blueprint'].includes(name)?{taskId:task?.taskId,sequence:task?.sequence}:{}),
+          ...(['continue_blueprint_review','continue_analysis','pause_blueprint','resume_blueprint','retry_blueprint_draft','resume_source_preparation','choose_blueprint'].includes(name)?{taskId:task?.taskId,sequence:task?.sequence}:{}),
           ...(name==='choose_blueprint'?{requestId:task?.blueprintChoice?.id,choice}:{}),
           ...(name==='accept'?{previewWatched,languageConfirmed,visualCriteriaDigest:visual?.digest}:{}),
           ...(['approve_blueprint','produce_versions'].includes(name)?{blueprintReview:{scope:'whole_blueprint'}}:{}),
@@ -721,6 +723,7 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
         return
       }
       if (result?.accepted !== true) throw new Error('Missing production acknowledgement')
+      if(groupEdit?.operation==='replace')setLineDraft(undefined)
       if(name==='start')navigateTask?.('materials')
       if(name==='approve_blueprint'||name==='produce_versions')navigateTask?.('blueprint')
       if(name==='revise_preview')navigateTask?.('film')
@@ -839,6 +842,7 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
   const completed = task?.status === 'completed'
   const canWritePreviewOpinion=(awaitingPreview||pendingPreview)&&!task.feedbackUsed&&!task.deliveryHeld&&!task.previewNeedsChanges&&!!task.renderId
   const stopMessage = task?.blueprintMessage===blueprintNotices.directionsUnavailable ? task.blueprintMessage
+    : task?.canResumeSourcePreparation ? '转写配置已就绪，可以继续制作。'
     : task?.canRetryBlueprintDraft ? '可在本轮任务上重试起草。'
     :task?.stopReason === 'materials' ? '读不到已上传的原片，请核对素材。'
     : task?.stopReason === 'limit' || task?.stopReason === 'maintenance' ? displayReviewCopy(reviewMessages.paused)
@@ -937,9 +941,10 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
     </div>
   }
   const summary=task&&previewSummary(task,videoFailure===videoKey,canWritePreviewOpinion)
-  const draftRetry = task?.canRetryBlueprintDraft && showBoard && <div className="cm-footer cm-action-bar">
-    <p>本轮起草请求未完成。将重新看片并再次调用模型，本轮仅限一次。</p>
-    <button className="cm-button" disabled={pending||slotsFull} onClick={()=>void action('retry_blueprint_draft')}>重试本轮起草</button>
+  const draftRetry = (task?.canRetryBlueprintDraft || task?.canResumeSourcePreparation) && showBoard && <div className="cm-footer cm-action-bar">
+    <p>{task.canResumeSourcePreparation?'转写服务已配置，将使用已上传的素材继续。':'本轮起草请求未完成。将重新看片并再次调用模型，本轮仅限一次。'}</p>
+    <button className="cm-button" disabled={pending||slotsFull} onClick={()=>void action(task.canResumeSourcePreparation?'resume_source_preparation':'retry_blueprint_draft')}>
+      {task.canResumeSourcePreparation?'继续准备原片':'重试本轮起草'}</button>
   </div>
   const selectionReview=showBoard&&!boardRevision?task?.selectionReview:undefined
   return <>
@@ -965,7 +970,7 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
         {(error||reviewIssue)&&<p className="cm-upload-error" role="alert">{error||displayReviewCopy(reviewIssue?.message??'')}</p>}
         <div className="cm-footer cm-action-bar">
           <p>{confirmedBlueprint?.status==='unavailable'?reviewMessages.confirmedBlueprintUnavailable
-            :state?.unavailable ? serviceUnavailable : metrics?.status==='unreadable'?'没有读清成绩数字，可以不使用成绩开始制作。'
+            :state?.unavailable ? (state.unavailable===sourceAsrSetupNotice?state.unavailable:serviceUnavailable) : metrics?.status==='unreadable'?'没有读清成绩数字，可以不使用成绩开始制作。'
             :metrics?.status==='unavailable'?'当前无法识别成绩图，素材已保存。'
             :metrics?.status==='ready'?'请核对数字，并确认各项数字和所示周期都属于这支原片的同一统计范围。'
             :state?'蓝图生成后请你审核，确认了才开始剪辑。':'正在获取进度…'}</p>
@@ -1020,7 +1025,7 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
           group={editorGroup} label={groups.find(group=>group.id===editorGroup.id)?.label??'本组'}
           pending={pending} canLock={editorGroup.canLock} otherGroupPending={!!editorGroups?.some(group=>group.id!==editorGroup.id&&group.needsReview)} hasFeedback={hasOpinionDraft}
           error={error||(actionIssue?.key===actionKey?displayReviewCopy(actionIssue.issue.message):'')}
-          onClose={()=>setSelectedEditor(undefined)} onDirtyChange={setEditorDirty}
+          onClose={()=>setSelectedEditor(undefined)} editing={editing} setEditing={value=>setLineDraft(value?{...value,key:boardKey,unitId:editorGroup.id}:undefined)}
           onEdit={change=>void action('edit_blueprint_group',undefined,undefined,false,change)}
           onPictureOpinion={task.finalBlueprintReview?undefined:()=>{
             setSelectedEditor(undefined)
