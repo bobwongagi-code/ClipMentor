@@ -16,6 +16,7 @@ import type {ProductionTask, StageWorker} from './production-types';
 import {generateV2Blueprint, type V2Generation, type V2Revision} from './v2-blueprint-generator';
 import {adaptV2Blueprint, bindV2CopyReceipt, checkedV2CopySubject, prepareV2Delivery, readV2Blueprint} from './v2-doc-adapter';
 import {prepareV2SourceDossier, v2UploadPath, type V2SourceDossier} from './v2-source-dossier';
+import {currentDraftRetry, draftEffectKey} from './blueprint-draft-retry';
 import {runV2StoryboardEffect} from './v2-storyboard-effect';
 import {creatorDocumentFromSourceAsset} from './creator-storyboard-document';
 import type {V2Storyboard} from './v2-storyboard-plan';
@@ -182,12 +183,13 @@ export const runV2BlueprintStage: StageWorker = (task, stage) => withViewingTrac
       const document = needsStoryboard && revision && priorReview?.verdict === 'pass' &&
         priorReview.blueprint_validation?.method === 'structured-output'
         ? creatorDocumentFromSourceAsset(doc) : undefined;
-      const prior = task.effects[`blueprint:${task.feedbackUsed?'feedback':'initial'}:${task.repairs}:blueprint-v2`];
+      const prior = task.effects[draftEffectKey(task,'blueprint-v2')];
       const reuse = document ? {document, rejectedStoryboard: prior?.status === 'failed' &&
         !!prior.error?.startsWith('Error: blueprint_storyboard_review_unverified:')} : undefined;
-      const receipt=needsStoryboard?await runV2StoryboardEffect(stage,digest,prepare,generate,reuse):await (async()=>{
+      const retry=currentDraftRetry(task);
+      const receipt=needsStoryboard?await runV2StoryboardEffect(stage,digest,prepare,generate,reuse,retry):await (async()=>{
         const dossier=await prepare();
-        return {dossier,generation:await stage.effect('model','blueprint-v2',()=>generate(dossier))};
+        return {dossier,generation:await stage.effect('model',retry?.effectName ?? 'blueprint-v2',()=>generate(dossier))};
       })();
       generation=receipt.generation;
       candidate=await adaptV2Blueprint({doc:draftDoc,task,source,dossier:receipt.dossier,result:generation,revision,signal:stage.signal});

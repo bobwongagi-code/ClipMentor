@@ -42,7 +42,7 @@ export type Task = {
   confirmedAt?: number
   canContinueAnalysis?: boolean; canContinueBlueprintReview?: boolean
   selectionReview?: SelectionReviewSummary
-  finalBlueprintReview?:boolean; canPauseBlueprint?:boolean; canResumeBlueprint?:boolean
+  finalBlueprintReview?:boolean; canPauseBlueprint?:boolean; canResumeBlueprint?:boolean; canRetryBlueprintDraft?:boolean
   blueprintPause?:'stopping'|'saved'
   blueprintChoice?:BlueprintChoice
 }
@@ -677,7 +677,7 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
           ...(name==='edit_blueprint_group'?{taskId:task?.taskId,sequence:task?.sequence,...groupEdit}:{}),
           ...(name==='start'&&metrics?(metricsIdentity?{confirmOpeningMetrics:metricsIdentity}:{omitOpeningMetrics:true}):{}),
           ...(name==='start'?{expectedCreatorReference}:{}),
-          ...(['continue_blueprint_review','continue_analysis','pause_blueprint','resume_blueprint','choose_blueprint'].includes(name)?{taskId:task?.taskId,sequence:task?.sequence}:{}),
+          ...(['continue_blueprint_review','continue_analysis','pause_blueprint','resume_blueprint','retry_blueprint_draft','choose_blueprint'].includes(name)?{taskId:task?.taskId,sequence:task?.sequence}:{}),
           ...(name==='choose_blueprint'?{requestId:task?.blueprintChoice?.id,choice}:{}),
           ...(name==='accept'?{previewWatched,languageConfirmed,visualCriteriaDigest:visual?.digest}:{}),
           ...(['approve_blueprint','produce_versions'].includes(name)?{blueprintReview:{scope:'whole_blueprint'}}:{}),
@@ -839,6 +839,7 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
   const completed = task?.status === 'completed'
   const canWritePreviewOpinion=(awaitingPreview||pendingPreview)&&!task.feedbackUsed&&!task.deliveryHeld&&!task.previewNeedsChanges&&!!task.renderId
   const stopMessage = task?.blueprintMessage===blueprintNotices.directionsUnavailable ? task.blueprintMessage
+    : task?.canRetryBlueprintDraft ? '可在本轮任务上重试起草。'
     :task?.stopReason === 'materials' ? '读不到已上传的原片，请核对素材。'
     : task?.stopReason === 'limit' || task?.stopReason === 'maintenance' ? displayReviewCopy(reviewMessages.paused)
     : task?.stopReason === 'service' ? serviceUnavailable : undefined
@@ -936,8 +937,13 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
     </div>
   }
   const summary=task&&previewSummary(task,videoFailure===videoKey,canWritePreviewOpinion)
+  const draftRetry = task?.canRetryBlueprintDraft && showBoard && <div className="cm-footer cm-action-bar">
+    <p>本轮起草请求未完成。将重新看片并再次调用模型，本轮仅限一次。</p>
+    <button className="cm-button" disabled={pending||slotsFull} onClick={()=>void action('retry_blueprint_draft')}>重试本轮起草</button>
+  </div>
   const selectionReview=showBoard&&!boardRevision?task?.selectionReview:undefined
   return <>
+    {draftRetry}
     {!task ? outputAudience?<p role="status" className="cm-panel">这个版本的制作状态暂时无法获取。</p>:intakeReady&&<>
       <div className="cm-heading"><Title>素材已上传</Title><p>所选素材都已保存。</p></div>
       <section className="cm-panel">
@@ -1042,7 +1048,7 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
             value={opinionEntries?.find(entry=>entry.unitId===null)?.text??''} onChange={event=>writeOpinion(null,event.target.value)} aria-label="整体意见" />
           </details>
         </form>}
-        {task.status==='blocked'&&!task.canContinueBlueprintReview&&!task.canContinueAnalysis&&<details className="cm-stop-reason">
+        {task.status==='blocked'&&!draftRetry&&!task.canContinueBlueprintReview&&!task.canContinueAnalysis&&<details className="cm-stop-reason">
           <summary>查看原因</summary><p>{displayReviewCopy(reviewIssue?.message??stopMessage??'暂时不能继续，请联系维护人员。')}</p>
         </details>}
         <div className="cm-footer cm-action-bar">
@@ -1272,7 +1278,7 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
         </div>}
         {task.canContinueAnalysis&&<div className="cm-footer cm-action-bar"><button className="cm-button" disabled={pending||slotsFull} onClick={()=>void action('continue_analysis')}>{slotsFull?'等待空位':'继续分析'}</button></div>}
         {task.canContinueBlueprintReview&&<div className="cm-footer cm-action-bar"><button className="cm-button" disabled={pending||slotsFull} onClick={()=>void action('continue_blueprint_review')}>{slotsFull?'等待空位':'继续检查蓝图'}</button></div>}
-        {task.status==='blocked'&&!selectionReview&&!task.canContinueAnalysis&&!task.canContinueBlueprintReview&&<details className="cm-stop-reason">
+        {task.status==='blocked'&&!draftRetry&&!selectionReview&&!task.canContinueAnalysis&&!task.canContinueBlueprintReview&&<details className="cm-stop-reason">
           <summary>查看原因</summary><p>{displayReviewCopy((actionIssue?.key===actionKey?reviewIssue?.message:task.reviewIssue?.message)??'暂时不能继续，请联系维护人员。')}</p>
         </details>}
         {task.feedbackUsed&&<p className="cm-caption">意见已提交。</p>}

@@ -4,7 +4,7 @@ import {logViewing, observeCopyReview} from './v2-viewing-trace';
 import {optionalViewingNotes, viewingBoundary, hasEmptyResultClaim} from './v2-viewing-notes';
 import {sentenceThrough, type ReviewedReplayEnd} from './v2-replay-end';
 import {checkCalloutEvidence} from './v2-callout-evidence';
-import {requestV2Draft, requestV2Structured, V2PayloadError, V2TransportError, type V2ModelRequest} from './v2-model-request';
+import {requestV2Draft, requestV2Review, requestV2Structured, V2PayloadError, V2TransportError, type V2ModelRequest} from './v2-model-request';
 import type {V2Metrics, V2SourceDossier} from './v2-source-dossier';
 import type {V2Window} from './v2-source-sentences';
 import {sameStoryboardFrameIds, type V2Storyboard, type V2StoryboardPlan, type V2StoryboardShot} from './v2-storyboard-plan';
@@ -434,9 +434,9 @@ export async function generateV2Blueprint(input: {
         replay_context:reviewReplayContext(reviewed.groups,words,dossier.sentences,v2OpeningQuestion(product,dossier.metrics).ms,
           Object.values(reviewed.endings).map(ending=>ending.ms),reviewedTurns),
       };
-      const result = await request(instruction, {...reviewCopy,
+      const result = await requestV2Review(request, instruction, {...reviewCopy,
         首稿代码校验问题:initial.errors,visual_stages:visual?.stages,
-        ...(storyboardPlan?{storyboard_frames:storyboardFrames,storyboard_shots:storyboard!.shots}:{})},schema,visual?.images,'review');
+        ...(storyboardPlan?{storyboard_frames:storyboardFrames,storyboard_shots:storyboard!.shots}:{})},schema,visual?.images,signal);
       // Keep a readable verdict even when a malformed candidate fails the envelope schema.
       if (result && typeof result === 'object' && 'verdict' in result
         && (result.verdict === 'retain' || result.verdict === 'revise')) observation.verdict = result.verdict;

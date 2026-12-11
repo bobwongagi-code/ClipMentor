@@ -1,4 +1,4 @@
-import type {StageContext} from './production-types';
+import type {ProductionTask,StageContext} from './production-types';
 import type {CreatorStoryboardDocument} from './creator-storyboard-document';
 import type {V2Storyboard,V2StoryboardPlan} from './v2-storyboard-plan';
 import type {V2Generation} from './v2-blueprint-generator';
@@ -27,6 +27,7 @@ export async function runV2StoryboardEffect(
   stage:Pick<StageContext,'effect'|'hasEffect'>,sourceHash:string,prepare:()=>Promise<V2SourceDossier>,
   generate:(dossier:V2SourceDossier,frozen?:V2Generation,reviewed?:V2Storyboard)=>Promise<V2Generation>,
   revision?:{document:CreatorStoryboardDocument; rejectedStoryboard:boolean},
+  retry?:ProductionTask['blueprintDraftRetry'],
 ):Promise<StoryboardReceipt>{
   const copyOnly = 'blueprint-v2-revise-copy';
   let prepared:V2SourceDossier | undefined;
@@ -41,7 +42,14 @@ export async function runV2StoryboardEffect(
     });
   };
   let name = 'blueprint-v2';
-  if (revision && stage.hasEffect?.('model',copyOnly)) name=copyOnly;
+  if (retry) {
+    name = retry.effectName;
+    if (retry.originalName === copyOnly && !stage.hasEffect?.('model',name)) {
+      prepared = await prepare();
+      reviewed = revision && matchReviewedStoryboard(sourceHash,prepared.storyboardPlan!,revision.document);
+      if (!reviewed) throw Error('storyboard_document_v2_effect_binding_changed');
+    }
+  } else if (revision && stage.hasEffect?.('model',copyOnly)) name=copyOnly;
   else if (revision && (!stage.hasEffect?.('model',name) || revision.rejectedStoryboard)) {
     prepared=await prepare();
     reviewed=matchReviewedStoryboard(sourceHash,prepared.storyboardPlan!,revision.document);

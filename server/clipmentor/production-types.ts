@@ -57,6 +57,8 @@ export interface ProductionTask {
  productionChild?:{projectId:string;taskId:string;audience:ProductionAudience};
  productionChildren?:Array<{projectId:string;taskId:string;audience:ProductionAudience}>;
  sharedProduction?:{projectId:string;taskId:string;prepared?:true;endFrame?:number;digest?:string;workStartedAt?:number};
+ blueprintDraftRetry?:{priorOperationId:string;originalName:'blueprint-v2'|'blueprint-v2-revise-copy';
+  effectName:'blueprint-v2-retry-1';authorizedAt:number};
  previewReviewRetry?:{operationId:string;priorOperationId:string;renderId:string;videoSha256:string;reason:string;authorizedAt:number;readOnly?:true};
  sourceObservationContinuation?:{priorOperationId:string;analysisRevision:number;reason:string}&(
   {operationId:string;localEvidence?:never}|{operationId?:never;localEvidence:Array<{segmentId:string;evidence:AnalysisEvidence}>});

@@ -7,6 +7,8 @@ import {publicEndingSpeechFor} from './blueprint-review-board-ending';
 import {blueprintTimingFindings,withPictureTiming,type TimingFinding} from './blueprint-picture-timing';
 import {createLineAudition,exclusiveLineWindow} from './blueprint-line-audio';
 import {creatorOpeningMetricsValid} from './production-creator-quality';
+import {panelDraftRetry} from './production-panel-draft-retry';
+import {retryDraftName} from './blueprint-draft-retry';
 import {productionWorkDeadline} from './production-shared-clock';
 import {canContinueTeachingAnalysis,failedInitialBreakdownWrite} from './production-analysis-recovery';
 import {panelProductionBudget} from './production-budget';
@@ -732,6 +734,7 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
         :canResumeUndispatchedAnalysis(task)||canResumeSavedAnalysis(task)||failedInitialBreakdownWrite(task));
       const draft=task&&!running&&['blocked','awaiting_blueprint'].includes(task.status)&&['blueprint','copy_review'].includes(task.stage)
         ?await loadOfflineStoredProject(projectId):null;
+      const draftRetry=task && draft && !queued && !operatorPause && !choicePending && await panelDraftRetry(task,draft);
       const repairSnapshot=task&&pendingBlueprintRepairPublication(task)&&!running&&!queued
         ?draft??await loadOfflineStoredProject(projectId):null;
       const repairReady=!!task&&canContinueBlueprintRepair(task,repairSnapshot,policy);
@@ -922,6 +925,7 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
            &&(repairReady||task.status==='awaiting_blueprint'||task.status==='blocked'&&task.error===`Error: ${operatorBlueprintPause}`)
            &&(!pendingBlueprintRepairPublication(task)||repairReady)
            &&operatorPause.requirements===panelBlueprintRequirementsDigest(policy)&&Date.now()<productionWorkDeadline(task)}:{}),
+        ...(draftRetry?{canRetryBlueprintDraft:true}:{}),
         ...(canContinueAnalysis?{canContinueAnalysis:true}:{}),
         ...(selectionReview?{selectionReview:running||queued?{wholeFilmPassed:selectionReview.wholeFilmPassed,
           groups:selectionReview.groups.map(group=>group.passed?group:{position:group.position,passed:false,decision:'',takeaway:''})}:selectionReview}:{}),
@@ -1050,6 +1054,21 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
           if(body.taskId!==existing.taskId||isProjectConnected(projectId))throw new PanelReviewIssue('binding',reviewMessages.refreshBoard);
           const revision=await adoptBlueprintDirection(existing,saved,body.requestId,body.choice,body.sequence,origin);
           send({accepted:true,revision});return;
+        } else if (body.action === 'retry_blueprint_draft') {
+          if (body.taskId !== existing.taskId || body.sequence !== existing.sequence || deferred(existing.taskId))
+            throw new PanelReviewIssue('binding',reviewMessages.refreshBoard);
+          const prior = await panelDraftRetry(existing,saved);
+          if (!prior || Date.now() >= productionWorkDeadline(existing) || isProjectConnected(projectId))
+            throw new PanelReviewIssue('binding',reviewMessages.updated);
+          const next = structuredClone(existing);
+          next.blueprintDraftRetry = {...prior,effectName:retryDraftName,authorizedAt:Date.now()};
+          next.status = 'queued';
+          delete next.error;
+          next.input.author.origin = origin;
+          next.input.reviewer.origin = origin;
+          releaseSlot=reserveSlot(projectId);
+          await saveProductionControl(existing,next,productionTaskStore,undefined,saved.doc,existing.sequence);
+          launch(next);
         } else if (body.action === 'resume_blueprint') {
           const marker=paused;
           const policyKey=handoffKey(projectId),policyEntry=await getStoredEntry(policyKey);

@@ -239,7 +239,8 @@ try {
   const modelResponsesForTest = {blueprint:draft, storyboard_shots:storyboardShots};
   await scriptedFailure([408,503]);
   await scriptedFailure([401]);
-  await scriptedFailure([200,503]);
+  await scriptedFailure([200,503,503]);
+  await scriptedFailure([200,401]);
   let sends = 0;
   const controller = new AbortController();
   globalThis.fetch = async () => {
@@ -630,6 +631,31 @@ for (const failure of [new V2TransportError('http_5xx','503'), new V2PayloadErro
   await assert.rejects(generateV2Blueprint({dossier, product:{name:'Test',category:'fixture'}, brief:'测试',
     signal:new AbortController().signal, request:async()=>{requests++;throw failure;}}), error=>error===failure);
   assert.equal(requests,failure instanceof V2TransportError ? 2 : 1);
+}
+// Transient 5xx during storyboard review retries once in budget without discarding the completed draft.
+{
+  let draftCalls = 0;
+  let reviewCalls = 0;
+  const recovered = await generateV2Blueprint({...storyboardReviewInput,
+    request:async (_instruction, _input, _schema, _frames, phase) => {
+      if (phase === 'draft') { draftCalls++; return {blueprint:draft, storyboard_shots:storyboardShots}; }
+      reviewCalls++;
+      if (reviewCalls === 1) throw new V2TransportError('http_5xx', 'Blueprint review HTTP 503');
+      return {...retained, storyboard_checks:[retainedShot]};
+    },
+  });
+  assert.equal(draftCalls, 1);
+  assert.equal(reviewCalls, 2);
+  assert.equal(recovered.review.status, 'retained');
+  let payloadReviewCalls = 0;
+  await assert.rejects(generateV2Blueprint({...storyboardReviewInput,
+    request:async (_instruction, _input, _schema, _frames, phase) => {
+      if (phase === 'draft') return {blueprint:draft, storyboard_shots:storyboardShots};
+      payloadReviewCalls++;
+      throw new V2PayloadError('blueprint_response_incomplete');
+    },
+  }), /blueprint_response_incomplete/);
+  assert.equal(payloadReviewCalls, 1);
 }
 const amended = structuredClone(draft);
 amended.groups[0].narration_ms = 'Dia angkat gelas supaya pembeli terus nampak apa yang sedang diuji.';

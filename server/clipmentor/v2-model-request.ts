@@ -14,7 +14,7 @@ export class V2TransportError extends Error {
 type RequestPhase = 'notes' | 'draft' | 'review';
 export type V2ModelRequest = (instruction: string, input: unknown, schema: unknown,
   visualFrames: Buffer[] | undefined, phase: RequestPhase,
-  draftDeadline?: AbortSignal) => Promise<unknown>;
+  stageDeadline?: AbortSignal) => Promise<unknown>;
 
 const requestTimeoutMs = {notes:75_000, draft: 180_000, review: 120_000} satisfies Record<RequestPhase, number>;
 
@@ -29,6 +29,20 @@ export async function requestV2Draft(request: V2ModelRequest, instruction: strin
     signal.throwIfAborted();
     if (!(error instanceof V2TransportError) || deadline.aborted) throw error;
     return {raw: await send(), generationRetries: 1};
+  }
+}
+
+// A transport retry spends only the time remaining in the original review budget.
+export async function requestV2Review(request: V2ModelRequest, instruction: string, input: unknown, schema: unknown,
+  visualFrames: Buffer[] | undefined, signal: AbortSignal) {
+  const deadline = AbortSignal.timeout(requestTimeoutMs.review);
+  const send = () => request(instruction, input, schema, visualFrames, 'review', deadline);
+  try {
+    return await send();
+  } catch (error) {
+    signal.throwIfAborted();
+    if (!(error instanceof V2TransportError) || deadline.aborted) throw error;
+    return await send();
   }
 }
 
@@ -113,7 +127,7 @@ export function requestV2Structured(sheets: Buffer[], signal: AbortSignal, media
         status:response?.status,responseIds:response && responseTraceIds(response.headers,key)});
     }
   };
-  return async (instruction,input,schema,frames=[],phase,draftDeadline) => {
+  return async (instruction,input,schema,frames=[],phase,stageDeadline) => {
     if (phase === 'notes' && media) {
       const deadline = AbortSignal.timeout(requestTimeoutMs.notes);
       for (const part of viewingInputs(media)) {
@@ -127,6 +141,6 @@ export function requestV2Structured(sheets: Buffer[], signal: AbortSignal, media
       }
       throw new UnsupportedMedia('blueprint_viewing_inputs_unavailable');
     }
-    return send(instruction,input,schema,frames,phase,undefined,draftDeadline);
+    return send(instruction,input,schema,frames,phase,undefined,stageDeadline);
   };
 }
