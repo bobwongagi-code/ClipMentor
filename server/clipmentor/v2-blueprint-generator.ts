@@ -347,7 +347,8 @@ export async function generateV2Blueprint(input: {
   visualReview?: (candidate: Pick<V2Generation,'blueprint'|'storyboard'>) => Promise<V2VisualReview | undefined>;
 }): Promise<V2Generation> {
   const {dossier, product, brief, revision, signal, storyboardPlan, frozenBlueprint} = input;
-  const request = input.request ?? requestV2Structured(dossier.sheets, signal, frozenBlueprint ? undefined : dossier.viewingMedia);
+  const request = input.request ?? requestV2Structured(dossier.sheets, signal, frozenBlueprint ? undefined : dossier.viewingMedia,
+    frozenBlueprint ? undefined : dossier.productReference);
   const words = frozenBlueprint ? [] : viewingWords(dossier.transcription);
   const source = {product, brief, words, sentences:dossier.sentences,frames:dossier.frames.map(({id,seconds,frame})=>({id,seconds,frame})),
     duration: dossier.transcription.duration_seconds, metrics: dossier.metrics satisfies V2Metrics | null};

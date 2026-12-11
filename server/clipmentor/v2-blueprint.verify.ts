@@ -477,9 +477,14 @@ try {
   };
   try {
     seedKeystore({ROOTIFY_GATEWAY_API_KEY:'media-routing-test'});
-    const sentParts:{inlineData?:{mimeType:string};fileData?:{fileUri:string};videoMetadata?:{startOffset:string;endOffset:string}}[][]=[];
+    type SentPart = {text?:string; inlineData?:{mimeType:string;data:string}; fileData?:{fileUri:string};
+      videoMetadata?:{startOffset:string;endOffset:string}};
+    const sentParts:SentPart[][]=[];
+    let systemInstruction = '';
     globalThis.fetch=async (_url,init)=>{
-      sentParts.push(JSON.parse(String(init?.body)).contents[0].parts);
+      const body = JSON.parse(String(init?.body));
+      sentParts.push(body.contents[0].parts);
+      systemInstruction = body.systemInstruction.parts[0].text;
       return Response.json({candidates:[{finishReason:'STOP',content:{parts:[{text:'{}'}]}}]});
     };
     const scopedRequest=requestV2Structured([Buffer.from('frame')],signal,{...media,videoUrl:'https://media.invalid/example'});
@@ -492,6 +497,19 @@ try {
     assert.ok(sentParts[2].every(p=>!p.fileData && !p.videoMetadata));
     for (const input of [{video:media.video},{audio:media.audio}]) {
       const request = requestV2Structured([],signal,input);
+    const reference = Buffer.from('recognition-only');
+    const withProduct = requestV2Structured([Buffer.from('frame')],signal,media,reference);
+    for (const phase of ['notes','draft','review'] as const) {
+      await withProduct('instruction',{}, {},undefined,phase);
+      const parts=sentParts.at(-1)!;
+      const matches=parts.filter(p=>p.inlineData?.data===reference.toString('base64'));
+      assert.equal(matches.length,phase==='review'?0:1);
+      if (phase!=='review') {
+        assert.match(parts[0].text!,/非原片帧/u);
+        assert.equal(parts[1],matches[0]);
+        assert.match(systemInstruction,/不可用作原片卖点、原话、帧证据或口播承诺/u);
+      }
+    }
       await request('',{}, {},undefined,'notes');
       await request('',{}, {},undefined,'draft');
       assert.equal(sentParts.at(-1)?.length,1, 'no second upload of inline audio or video');

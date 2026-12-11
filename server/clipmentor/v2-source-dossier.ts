@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {funAsrConfigurationError} from './funasr-config';
 import type { OpeningPerformanceResults as V2Metrics } from '../../shared/clipmentor-opening-metrics';
 import {mkdtemp, readFile, rm} from 'node:fs/promises';
@@ -25,6 +26,7 @@ export interface V2DossierFacts {
 export interface V2SourceDossier extends V2DossierFacts {
   sheets: Buffer[];
   viewingMedia?: ViewingMedia;
+  productReference?: Buffer;
   storyboardPlan?: V2StoryboardPlan;
 }
 
@@ -35,6 +37,16 @@ export function v2UploadPath(asset: MediaAsset): string {
   const path = isSafeUploadName(name) && resolveUploadFile(name);
   if (!path) throw Error('blueprint_upload_missing:' + asset.id);
   return path;
+}
+
+export async function readV2ProductReference(assets: MediaAsset[], binding: {productAssetId:string;productAssetHash:string}) {
+  const {productAssetId:id, productAssetHash:expected} = binding;
+  const asset = assets.find(item => item.id === id && item.kind === 'image');
+  if (!asset || asset.sourceContentHash !== expected) throw Error('blueprint_image_binding:' + id);
+  const bytes = await readFile(v2UploadPath(asset));
+  if (createHash('sha256').update(bytes).digest('hex') !== expected) throw Error('blueprint_image_hash_changed:' + id);
+  return sharp(bytes).rotate().resize({width:768,height:768,fit:'inside',withoutEnlargement:true})
+    .flatten({background:'white'}).jpeg({quality:78}).toBuffer();
 }
 
 async function captureFrames(path: string, scratch: string, fps: number, signal: AbortSignal) {

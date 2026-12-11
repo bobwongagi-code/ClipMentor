@@ -15,7 +15,7 @@ import {assertConfirmedReviewGroups, panelBlueprintRequirementsDigest, productio
 import type {ProductionTask, StageWorker} from './production-types';
 import {generateV2Blueprint, type V2Generation, type V2Revision} from './v2-blueprint-generator';
 import {adaptV2Blueprint, bindV2CopyReceipt, checkedV2CopySubject, prepareV2Delivery, readV2Blueprint} from './v2-doc-adapter';
-import {prepareV2SourceDossier, v2UploadPath, type V2SourceDossier} from './v2-source-dossier';
+import {prepareV2SourceDossier, readV2ProductReference, v2UploadPath, type V2SourceDossier} from './v2-source-dossier';
 import {currentDraftRetry, draftEffectKey} from './blueprint-draft-retry';
 import {runV2StoryboardEffect} from './v2-storyboard-effect';
 import {creatorDocumentFromSourceAsset} from './creator-storyboard-document';
@@ -163,8 +163,12 @@ export const runV2BlueprintStage: StageWorker = (task, stage) => withViewingTrac
       const revision = await v2RevisionForTask(task, doc);
       const needsStoryboard=!!scope&&scope.audience!=='new_contact'&&!revision?.preserveDelivery;
       candidate = {...doc, assets: doc.assets.map(asset => asset.id === source.id ? source : asset)};
-      const prepare=()=>prepareV2SourceDossier({taskId:task.taskId, projectId:task.projectId, source,metrics:opening?.results??null,
-        signal: stage.signal, previous: doc.clipMentorAnalysis?.source_transcription, needsStoryboard});
+      const prepare = async () => {
+        const productReference = scope && await readV2ProductReference(doc.assets,scope);
+        const dossier = await prepareV2SourceDossier({taskId:task.taskId, projectId:task.projectId, source,
+          metrics:opening?.results??null, signal:stage.signal, previous:doc.clipMentorAnalysis?.source_transcription, needsStoryboard});
+        return {...dossier,productReference};
+      };
       const draftDoc = candidate;
       const generate=(dossier:V2SourceDossier,frozenBlueprint?:V2Generation,reviewedStoryboard?:V2Storyboard)=>{
         const plannedSections=async(draft:Pick<V2Generation,'blueprint'|'storyboard'>)=>
