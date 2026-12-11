@@ -82,8 +82,15 @@ const peerVoice = '像和同行指着画面聊天，原声保留当事人的即�
 const openingVoice = '开场 hook 双语各用一句短句，用简短同品类对比留住同行。类目不清时用 produk sejenis，省略长商品名或品牌。'
   + '以“Sama-sama rakam …, kenapa video ni …?”同行口吻设问。代码只接入这支视频已核对的至多两项指标及明确发布后时长，不自行报数或添加判断。'
   + '无成绩时问为什么这条视频更能让人停下来看并愿意下单。禁止剧透第 1 组的镜头动作、画面内容或拍摄细节，去掉“一起拆解”式过渡。';
+function sceneDirection(formatHook: string | undefined) {
+  if (!formatHook) return '全片灭灯。各组中马旁白只讲商品卖点、动作与原片证据，不讲互动形式、氛围或音乐。';
+  return '首组用半句点清 format_hook 如何呈现商品卖点。后续按回放窗内实际教授的动作或原话匹配转折：'
+    + '仅 uses_scene=true 可讲该场景、关系或节拍怎样放大本组的新卖点或出单动作，同一转折只用一次。'
+    + '未匹配、uses_scene=false 或纯验货、对比、参数、背书只讲产品证据；合组时也不向相邻动作借灯。';
+}
+
 const coreHighlights = '通常只挑 2–4 个最值得同行复用的拍法或表达巧思，只有额外亮点确有独立价值时才用 5 组。'
-  + '以观众判断改变处选点，保留必要前因或动作、转折、结果或反应的最小完整片段。从两端试删重复信息，保留能听清问答或判断转变的收句。互动形式或人设最多在首组点一次，说清它怎样呈现这件商品的具体卖点。后续每组须推进新的购买理由；删去不改变判断的重复铺垫。沿时间排序，组间可以留白，'
+  + '以观众判断改变处选点，保留必要前因或动作、转折、结果或反应的最小完整片段。从两端试删重复信息，保留能听清问答或判断转变的收句。后续每组须推进新的购买理由；删去不改变判断的重复铺垫。沿时间排序，组间可以留白，'
   + '无需从 0 秒无缝覆盖到结尾，避免机械均分。';
 const visualTechnique = '可见结果先找观众能核对的参照物，同条件只变一项。不可见体验保留谁先问、谁何时改口或亲自试用，只归因给说话者。'
   + '看帧时特别找画中画、贴图、截图、局部特写和道具演示，避免只选举产品说话的画面。'
@@ -100,7 +107,7 @@ const endingVoice = '两段片尾分别进入两支独立成片，定向发给�
   + 'new_contact 直接发出合作邀约，请对方看画面中的招募海报了解合作方式并联系，不编造海报之外的政策或数字。';
 const teachingPicture = '每组另给 1–2 条 2–5 词的马来语 callout_labels，不重复分页字幕，不写功效、价格、折扣或业绩数字。仅可引用该组原话或绑定帧能核实的客观编号、型号或数量。'
   + '若依据帧，visible_action 原样记下对应标识或可点数的数量与对象。呼应前组可复用本组也有证据的标识，或用半句旁白回扣，禁止跨窗借帧。'
-  + '紧密因果选入同一连续源窗，detail 写明看哪里及可见变化。静态实物或局部差异用定格、closeup_focus；freeze_overlay 突出叠加图，split_compare 比较组内可见状态。若回放能听到重拍又能看到同刻切镜，这是本组的剪辑动作。即使起草或审校只看静帧，已采纳的看片转折明确记下了这一拍、相应切镜也落在本组源窗时，中马旁白各用半句指出哪一拍切了什么。只写直接切、只在笔记或画面说明里提及都算漏讲。'
+  + '紧密因果选入同一连续源窗，detail 写明看哪里及可见变化。静态实物或局部差异用定格、closeup_focus；freeze_overlay 突出叠加图，split_compare 比较组内可见状态。仅当亮灯转折记下了重拍且相应切镜落在本组源窗，中马旁白各用半句指出哪一拍切了什么。'
   + 'action_steps 的 detail 开头明确选一种：静态步骤写“定格”，指明要并看或依次看的两三张动作帧；“连看”无法区分定格与动态。选连续动态回看时，detail 用“连播 起点–终点 秒”标明唯一教学短段，描述该段实际可见的接话或动作，按 frames 的秒数核算，最长 6 秒；原声回放窗可更长。超出就缩到变化发生的短段，无法讲清则收紧旁白。叠同组已审短标，全片最多两组。双人接话、神态松动或态度反转要靠过程辨认时，选 action_steps 连续动态回看，detail 指明源窗内哪句接哪句、看谁的反应；否则把旁白收紧到声画均可核对的问答动作。一两张静态表情帧撑不起笑场松口或改口。';
 const storyboardVoice = '为 storyboard_frames 每行返回一条 storyboard_shots，原样保留 id 与 frame_ids。'
   + '先在拼图中找到画面上方同时标有本行 R 编号与对应 F 编号的格子。shot_ms 只按该行 frame_ids 描述，禁止借用相邻格、其他分镜或蓝图回放中的动作和道具。'
@@ -115,7 +122,7 @@ const exchangeListening = '核对 unread_exchange，先填 exchange_read，再�
 const drafting = viewingBoundary + '看片笔记提供候选。引用填 S 句号，可以在本句要保留的完整 W 词尾收住回放和译文。' + '人审指定回放终点时，严格使用 reviewedQuotes 中截止该时刻的原话与时间，义译、讲解均不得带入后文。'
   + '写给马来西亚带货创作者。素材是证据。按源片顺序选 2–5 组，首组 hook 或 pain_or_hook。'
   + coreHighlights + visualTechnique + teachingPicture
-  + '先认清商品和买家顾虑，再讲作者怎样借场景中的动作或原话呈现卖点。验货或用法要看完整，可以自然合组。'
+  + '先认清商品和买家顾虑，再讲该组原片动作或原话怎样呈现卖点。验货或用法要看完整，可以自然合组。'
   + '最多一组 advanced_cta 且必须收尾，购买邀约之外还需核心卖点或痛点回扣、从众理由或组合价值。'
   + peerVoice
   + '安心感用 rasa selesa 或 rasa yakin，避开 jaminan 和 dijamin。'
@@ -124,13 +131,13 @@ const drafting = viewingBoundary + '看片笔记提供候选。引用填 S 句�
   + openingVoice + endingVoice
   + '有人工意见时优先落实。保持锁定组的顺序与内容。preserveDelivery 时可改选中组的口播、画面和回放证据，保持组数、片头和片尾。' + boundary;
 const critique = viewingBoundary
-  + '逐条看 turn_coverage：lead_in_groups 播到铺垫，reply_groups 已播全并引用回话或展示结果帧；missing_quote_groups 已播全但漏引对应原句，只补证据和译文即可。若相邻两组拆了同一问答且重复回放铺垫，合成一个最小完整源窗，用一段双语旁白讲清前后反差。确有两个独立要点时，从能独立开讲的新源句起第二组。'
+  + '按 turn_coverage 的 turn_anchor 和 uses_scene 核对本组所讲转折，只播到相邻转折不借灯。lead_in_groups 播到铺垫，reply_groups 已播全并引用回话或展示结果帧；missing_quote_groups 已播全但漏引对应原句，只补证据和译文即可。若相邻两组拆了同一问答且重复回放铺垫，合成一个最小完整源窗，用一段双语旁白讲清前后反差。确有两个独立要点时，从能独立开讲的新源句起第二组。'
   + 'exchange_read 记录了初稿对漏听段的逐句判断。先独立读 closing_quote 再判断 reading 是否合理。引文只能核对措辞；同组声画或看片笔记未坐实的语气或说话人，须收紧为可辨的问答顺序。只在回应改变商品评价时保留转折；对照原话词尾核实，不强认说话人。'
   + '短片按较长单版估时，预计超过180秒须优先合并重复组或缩短旁白，保留必要转折。'
   + 'previous_overlap_seconds 是引用句对齐后的实际重复回放，沿用同一句只推迟起点无效。'
   + '冗长伴唱带来的重复可合组，仍有独立亮点再留下一组。'
   + '若已选该互动却没有组播全关键回话，须 revise 补全引用、回放和双语讲解。已有组播全时保留原话，去掉重复铺垫。尊重锁定组。'
-  + '分镜核验只看该行绑定帧。同组有据的语气解读可留；把商品换成无关日用品，旁白仍然成立，或多组复述同一互动形式、漏选改变购买判断的实物验货、卖点展示，须 revise，改用原片里的具体证据。'
+  + '分镜核验只看该行绑定帧。同组有据的语气解读可留；把商品换成无关日用品，旁白仍然成立，或灭灯组硬扯形式、亮灯组漏讲或泛谈形式与卖点的关系、漏选改变购买判断的实物验货或卖点展示，须 revise，改用原片里的具体证据。'
   + '只做一轮轻审校，直接输出结构化结果。只修有明确依据的问题，首稿代码校验问题非空时逐项修好并返回 revise。'
   + '核对五项。① 去掉教研分析腔、结构套话和开场重复过渡，发现即返回 revise。按每种语言分别检查，每组直接动作提示超过一句须改写并返回 revise。' + peerVoice + openingVoice
   + '按原语境反译马来语核对中文，发现中马语义偏差、词不达意或明显翻译腔，必须返回 revise 修正。'
@@ -138,7 +145,7 @@ const critique = viewingBoundary
   + '② 复合促单有没有真实购买邀约和额外理由，购买入口须有原话或画面支持。'
   + '③ 是否漏掉从痛点亮包装、报品名或后续用法。口播提到的具体用法要落在该组原话和回放窗里。'
   + coreHighlights + '④ 核对是否漏掉有效的视觉辅助手法，是否硬夸无关配图或把叠加图说成实证。发现即返回 revise。' + visualTechnique
-  + teachingPicture + '逐组读旁白：达人能在刚才的原声回放和教学画面里指出“就是这一刻”吗？此刻看哪只手、哪处物件、哪位说话者？先对照本组看片转折与两种旁白的原句。定格撑不起态度变化、把接话认给错的人，或任一语言漏讲有声画依据的关键卡点，必须返回 revise，收紧归因、点明切点或调整 visual_emphasis。保留已有且准确的动作短标，只改有误或与合组后画面不符的标签。价值反差由原声和旁白交代，短标只指可见动作或反应；即使不带数值，也不能写 harga 等商业词。编号和数量须有同组原话或绑定帧依据，销量不能当作套装数量。'
+  + teachingPicture + '逐组读旁白：达人能在刚才的原声回放和教学画面里指出“就是这一刻”吗？此刻看哪只手、哪处物件、哪位说话者？先对照本组看片转折与两种旁白的原句。定格撑不起态度变化、把接话认给错的人，或任一语言漏讲亮灯转折有声画依据的关键卡点，必须返回 revise，收紧归因、点明切点或调整 visual_emphasis。保留已有且准确的动作短标，只改有误或与合组后画面不符的标签。价值反差由原声和旁白交代，短标只指可见动作或反应；即使不带数值，也不能写 harga 等商业词。编号和数量须有同组原话或绑定帧依据，销量不能当作套装数量。'
   + '双语旁白的卖点须能指回同组原话或原帧。仅商品参考图或看片笔记提到的属性、无法从原片核实的经历与效果，须 revise 删去。'
   + '⑤ 两段片尾是否直接对各自受众说话，发现条件分流句必须返回 revise。' + endingVoice
   + '尊重本轮人工意见和锁定组。preserveDelivery 时保留已审片头和片尾。没有改善时返回 retain。' + boundary;
@@ -360,6 +367,7 @@ export async function generateV2Blueprint(input: {
       .map(s => sentenceThrough(s,seconds,dossier.transcription.words)),
   }));
   const viewingNotes = frozenBlueprint ? undefined : await optionalViewingNotes(dossier,request,signal,words);
+  const scene = sceneDirection(viewingNotes?.format_hook);
   const omitted = viewingNotes && !revision ? unreadExchange(viewingNotes.teaching_turns,dossier.sentences,words) : undefined;
   const mainInput=frozenBlueprint?{storyboard_frames:storyboardFrames}
     :{source,examples,revision,reviewedQuotes,viewingNotes,unread_exchange:omitted,...(storyboardFrames?{storyboard_frames:storyboardFrames}:{})};
@@ -373,7 +381,7 @@ export async function generateV2Blueprint(input: {
       storyboardPlan.length,storyboardPlan.length)} : {}),
   };
   const mainSchema = wrapper ? {...object(fields),propertyOrdering:Object.keys(fields)} : blueprintSchema;
-  const instruction = (frozenBlueprint ? '' : (omitted ? exchangeListening : '') + drafting)
+  const instruction = (frozenBlueprint ? '' : (omitted ? exchangeListening : '') + drafting + scene)
     + (storyboardPlan ? storyboardVoice : '');
   const generated = await requestV2Draft(request, instruction, mainInput, mainSchema, signal);
   const generationRetries = generated.generationRetries;
@@ -401,7 +409,7 @@ export async function generateV2Blueprint(input: {
   const payoff = hearing && omitted && locateExchangePayoff(omitted.words,hearing.closing_quote);
   const reviewedTurns = viewingNotes?.teaching_turns.map(turn =>
     hearing?.reading === 'reframes' && payoff && omitted && turn.window[0] === omitted.previous[0] && turn.window[1] === omitted.previous[1]
-      ? {window:[turn.window[0],payoff.window[1]] as const,payoff_anchor:payoff.id,quote_window:payoff.window}
+      ? {...turn,window:[turn.window[0],payoff.window[1]] as const,payoff_anchor:payoff.id,quote_window:payoff.window}
       : turn) ?? [];
   const visual = await input.visualReview?.({blueprint:initial.blueprint,storyboard});
   const checkSchema = object({
@@ -420,7 +428,7 @@ export async function generateV2Blueprint(input: {
     let review: V2Generation['review'];
     let visualReview: V2Generation['visualReview'];
     try {
-      const instruction=(frozenBlueprint?'只核对本轮分镜和画面计划。已保存蓝图保持原样，仅填写本轮画面检查结果及说明。':critique)
+      const instruction=(frozenBlueprint?'只核对本轮分镜和画面计划。已保存蓝图保持原样，仅填写本轮画面检查结果及说明。':critique + scene)
         +(visual?'末尾附逐项参照帧与计划帧，每项按先参照后计划排列。只按图回答 visual_checks，保持已取样的片头画面。':'')
         +(storyboardPlan?'按 storyboard_frames 找到同时标有本行 R 编号和绑定 F 编号的画面，逐行独立核对 shot_ms。'
           + '只在该行绑定图内核查每个动作、物品和状态。蓝图回放或其他行的画面不能为本行作证。'

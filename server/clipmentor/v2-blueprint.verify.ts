@@ -359,26 +359,26 @@ try {
   const context = reviewReplayContext([{replay_window:[0,2],narration_ms:'satu dua',sentence_ids:['S01']},
     {replay_window:[1,4],narration_ms:'satu dua',sentence_ids:['S01']}],longReply,[
       {id:'S01',window:[0,2],text:'Soalan.'},{id:'S02',window:[2,23],text:'Jawapan.'},
-    ],'satu dua',['satu','satu dua tiga empat'],[{window:[0,22],payoff_anchor:'W21'}]);
-  assert.deepEqual(context.turn_coverage,[{payoff_anchor:'W21',lead_in_groups:[1,2],reply_groups:[],missing_quote_groups:[]}]);
+    ],'satu dua',['satu','satu dua tiga empat'],[{window:[0,22],turn_anchor:'W2',uses_scene:true,payoff_anchor:'W21'}]);
+  assert.deepEqual(context.turn_coverage,[{turn_anchor:'W2',uses_scene:true,payoff_anchor:'W21',lead_in_groups:[1,2],reply_groups:[],missing_quote_groups:[]}]);
   const split=reviewReplayContext([{replay_window:[0,4],narration_ms:'a',sentence_ids:['S01']},
     {replay_window:[2,9],narration_ms:'b',sentence_ids:['S02']}],[],[],'',[''],[
-      {window:[0,8],payoff_anchor:'W8',quote_window:[6,8]}]);
-  assert.deepEqual(split.turn_coverage,[{payoff_anchor:'W8',lead_in_groups:[1],reply_groups:[2],missing_quote_groups:[]}]);
+      {window:[0,8],turn_anchor:'W2',uses_scene:false,payoff_anchor:'W8',quote_window:[6,8]}]);
+  assert.deepEqual(split.turn_coverage,[{turn_anchor:'W2',uses_scene:false,payoff_anchor:'W8',lead_in_groups:[1],reply_groups:[2],missing_quote_groups:[]}]);
   assert.equal(split.cuts[1].previous_overlap_seconds,2);
   const late=reviewReplayContext([{replay_window:[7,9],narration_ms:'a',sentence_ids:['S01']}],[],[],'',[''],[
-    {window:[0,8],payoff_anchor:'W8',quote_window:[6,8]}]);
+    {window:[0,8],turn_anchor:'W2',uses_scene:false,payoff_anchor:'W8',quote_window:[6,8]}]);
   assert.deepEqual(late.turn_coverage[0].reply_groups,[]);
   const frameBoundary=reviewReplayContext([{replay_window:[0,2],narration_ms:'a',sentence_ids:['S01']},
-    {replay_window:[2,3],narration_ms:'b',sentence_ids:['S02']}],[],[],'',[''],[{window:[0,2],payoff_anchor:'F002'}]);
+    {replay_window:[2,3],narration_ms:'b',sentence_ids:['S02']}],[],[],'',[''],[{window:[0,2],turn_anchor:'F001',uses_scene:true,payoff_anchor:'F002'}]);
   assert.deepEqual(frameBoundary.turn_coverage[0].reply_groups,[2]);
   assert.equal(context.cuts[0].following_words.at(-1)?.id,'W22');
   assert.equal(context.cuts[1].previous_overlap_seconds,1);
   assert.equal(context.longest_estimated_seconds,9);
   const uncited = reviewReplayContext([{replay_window:[0,4],narration_ms:'a',sentence_ids:['S01']}],
     [],[{id:'S01',window:[0,2],text:'Soalan.'},{id:'S02',window:[2,4],text:'Jawapan.'}],
-    '',[''],[{window:[0,4],payoff_anchor:'W8',quote_window:[1.8,4]}]);
-  assert.deepEqual(uncited.turn_coverage[0],{payoff_anchor:'W8',lead_in_groups:[],reply_groups:[],missing_quote_groups:[1]});
+    '',[''],[{window:[0,4],turn_anchor:'W2',uses_scene:false,payoff_anchor:'W8',quote_window:[1.8,4]}]);
+  assert.deepEqual(uncited.turn_coverage[0],{turn_anchor:'W2',uses_scene:false,payoff_anchor:'W8',lead_in_groups:[],reply_groups:[],missing_quote_groups:[1]});
   const omitted = unreadExchange([{window:[0,1]},{window:[4,6]}],listeningDossier.sentences,viewingWords(speech));
   assert.deepEqual(omitted,{range:[1,3.5],words:viewingWords(speech),previous:[0,1]});
   const partial = unreadExchange([{window:[0,2]},{window:[4,6]}],listeningDossier.sentences,viewingWords(speech));
@@ -397,24 +397,30 @@ try {
   assert.equal(authored.blueprint.groups[0].replay_window[1],3.5);
   const media = {video:Buffer.from('video'),audio:Buffer.from('audio')};
   const notes = {format_hook:'',teaching_turns:[
-    {setup_anchor:'S01',turn_anchor:'F002',payoff_anchor:'F002',observation:'先提问，另一人接话时改口。'},
-    {setup_anchor:'F002',turn_anchor:'F003',payoff_anchor:'F003',observation:'先摆在一起，再分开比较。'},
+    {setup_anchor:'S01',turn_anchor:'F002',payoff_anchor:'F002',observation:'先提问，另一人接话时改口。',uses_scene:false},
+    {setup_anchor:'F002',turn_anchor:'F003',payoff_anchor:'F003',observation:'先摆在一起，再分开比较。',uses_scene:false},
   ]};
-  const gapNotes = {...notes,teaching_turns:[
-    {setup_anchor:'F001',turn_anchor:'W2',payoff_anchor:'W2',observation:'同伴问她。'},
-    {setup_anchor:'F004',turn_anchor:'F004',payoff_anchor:'F004',observation:'同伴接过实物查看开合处。'},
+  const gapNotes = {format_hook:'当面借用让单手开合的需要具体可见。',teaching_turns:[
+    {setup_anchor:'F001',turn_anchor:'W2',payoff_anchor:'W2',observation:'同伴问她。',uses_scene:true},
+    {setup_anchor:'F004',turn_anchor:'F004',payoff_anchor:'F004',observation:'同伴接过实物查看开合处。',uses_scene:false},
     notes.teaching_turns[1],
   ]};
+  type NotesSchema = {properties:{teaching_turns:{items:{properties:{uses_scene:unknown};required:string[]}}}};
   const reviewGap = () => generateV2Blueprint({
     dossier:{...listeningDossier,viewingMedia:media,frames:[...listeningDossier.frames,{id:'F004',seconds:3.8,frame:114}]},product:{name:'Test',category:'fixture'},
     signal:AbortSignal.timeout(5000),brief:'测试',storyboardPlan,
-    request:async (instruction,input,_schema,_frames,phase)=>{
+    request:async (instruction,input,schema,_frames,phase)=>{
       if (phase==='notes') {
-        assert.match(instruction,/format_hook 最多一句.*场景或形式怎样呈现该品类的具体卖点.*说不清就留空/u);
+        const {items} = (schema as NotesSchema).properties.teaching_turns;
+        assert.deepEqual(items.properties.uses_scene,{type:'BOOLEAN'});
+        assert.ok(items.required.includes('uses_scene'));
+        assert.match(instruction,/format_hook 留空，全片 uses_scene=false.*单个夸张动作/u);
         assert.match(instruction,/优先记推进购买理由的证据.*实物递交.*感官反馈/u);
         assert.match(instruction,/不预设是同一个人改口/u);
         return gapNotes;
       }
+      assert.match(instruction,/首组用半句点清 format_hook.*仅 uses_scene=true.*uses_scene=false/u);
+      assert.deepEqual((input as {viewingNotes:typeof gapNotes}).viewingNotes.teaching_turns.map(t=>t.uses_scene),[true,false,false]);
       if (phase==='draft') {
         assert.match(instruction,/仅有拼图和转写时.*不据此认定语气、笑声或重拍/u);
         assert.match(instruction,/只改变聊天气氛.*same_meaning/u);
@@ -424,14 +430,14 @@ try {
         blueprint:scopedDraft,storyboard_shots:storyboardShots};
       const checked=input as {exchange_read:{payoff:{id:string;window:number[]}};
         source:{frames:{id:string;seconds:number}[]}; viewingNotes:typeof gapNotes;
-        replay_context:{turn_coverage:{payoff_anchor:string;lead_in_groups:number[];reply_groups:number[]}[]}};
-      assert.deepEqual(checked.replay_context.turn_coverage[0],{payoff_anchor:'W3',lead_in_groups:[1],reply_groups:[],missing_quote_groups:[]});
+        replay_context:Pick<ReturnType<typeof reviewReplayContext>,'turn_coverage'>};
+      assert.deepEqual(checked.replay_context.turn_coverage[0],{turn_anchor:'W2',uses_scene:true,payoff_anchor:'W3',lead_in_groups:[1],reply_groups:[],missing_quote_groups:[]});
       assert.deepEqual(checked.exchange_read.payoff.window,[3,3.5]);
       // The draft skips the handoff. Review still sees its source timestamp, observation and uncovered frame.
       assert.equal(checked.source.frames.find(frame=>frame.id==='F004')?.seconds,3.8);
       assert.equal(checked.viewingNotes.teaching_turns[1].observation,gapNotes.teaching_turns[1].observation);
       assert.deepEqual(checked.replay_context.turn_coverage[1],
-        {payoff_anchor:'F004',lead_in_groups:[],reply_groups:[],missing_quote_groups:[]});
+        {turn_anchor:'F004',uses_scene:false,payoff_anchor:'F004',lead_in_groups:[],reply_groups:[],missing_quote_groups:[]});
       const changed=structuredClone(scopedDraft);
       changed.groups[0].replay_window=[0,3.5];
       return {verdict:'revise',note:'补回原声回答',blueprint:changed,
@@ -449,6 +455,28 @@ try {
   assert.equal(await prepareViewingMedia('',181,'',async()=>{throw Error('unexpected encode');},signal),undefined);
   await assert.rejects(readViewingNotes(dossier,async()=>({...notes,teaching_turns:[
     {...notes.teaching_turns[0],turn_anchor:'absent'},notes.teaching_turns[1]]})),/viewing_anchor_invalid/);
+  const sceneNotes = (format_hook:string, lights:unknown[]) => readViewingNotes(dossier, async () => ({
+    format_hook, teaching_turns:lights.map((uses_scene,i) => ({...notes.teaching_turns[Math.min(i,1)],uses_scene})),
+  }));
+  // A later lit demonstration listed first cannot stand in for the actual opening.
+  await assert.rejects(readViewingNotes(dossier, async () => ({
+    format_hook:gapNotes.format_hook, teaching_turns:[
+      {...notes.teaching_turns[1],uses_scene:true},notes.teaching_turns[0],
+    ],
+  })),/viewing_scene_invalid/);
+  const unlit = await sceneNotes('  ',[false,false]);
+  assert.equal(unlit.format_hook,'');
+  assert.deepEqual(unlit.teaching_turns.map(turn => turn.uses_scene),[false,false]);
+  for (const lights of [[true,false],[true,false,true],[true,true,false,true]]) {
+    const lit = await sceneNotes(gapNotes.format_hook,lights);
+    assert.deepEqual(lit.teaching_turns.map(turn => turn.uses_scene),lights);
+  }
+  for (const [hook,lights] of [
+    ['', [false,true]], [gapNotes.format_hook,[false,true]], [gapNotes.format_hook,[true,true,true,true]],
+    ['', [undefined,false]], ['', ['false',false]],
+  ] as const) {
+    await assert.rejects(sceneNotes(hook,[...lights]),/viewing_scene_invalid/);
+  }
   const longSentence={...dossier,sentences:[{id:'S01',window:[0,6] as [number,number],text:'Satu soalan.'}]};
   await assert.rejects(readViewingNotes(longSentence,async()=>({...notes,teaching_turns:[
     {...notes.teaching_turns[0],setup_anchor:'F002',turn_anchor:'S01',payoff_anchor:'F001'},notes.teaching_turns[1]]})),
@@ -475,6 +503,7 @@ try {
       const fields=body.generationConfig.responseSchema.properties;
       const data=JSON.parse(parts[0].text);
       if (!fields.format_hook) {
+        assert.match(body.systemInstruction.parts[0].text,/全片灭灯/u);
         if (expire || rejected.includes('audio/mp3')) assert.equal(data.viewingNotes,undefined);
         else assert.equal(data.viewingNotes.teaching_turns[0].window[1],5);
       }
@@ -811,7 +840,7 @@ const peerVoice = await generateV2Blueprint({dossier,product:task.input.product,
     assert.match(instruction,/按 frames 的秒数核算.*6 秒/u);
     assert.match(instruction,/没有原声或同组看片记录时.*语调/u);
     assert.match(instruction,/静态实物或局部差异用定格、closeup_focus/u);
-    assert.match(instruction,/已采纳的看片转折明确记下了这一拍.*中马旁白各用半句指出哪一拍切了什么/u);
+    assert.match(instruction,/仅当亮灯转折记下了重拍.*中马旁白各用半句指出哪一拍切了什么/u);
     assert.match(instruction,/保留能听清问答或判断转变的收句/u);
     assert.match(instruction,/讲回应或改口就选当事人/u);
     assert.match(instruction,/开场 hook 双语各用一句短句/);
@@ -820,7 +849,7 @@ const peerVoice = await generateV2Blueprint({dossier,product:task.input.product,
     assert.match(instruction,/核对图出现时原作者在说什么、做什么/u);
     assert.match(instruction,/装饰性或脱节的图直接跳过/u);
     assert.match(instruction,/禁止把图当成真实性、普遍效果或因果的实证/u);
-    assert.match(instruction,/互动形式或人设最多在首组点一次.*后续每组须推进新的购买理由/u);
+    assert.match(instruction,/全片灭灯。各组中马旁白只讲商品卖点、动作与原片证据/u);
     if(!('首稿代码校验问题' in (input as object))) {
       const {examples} = input as {examples:{avoid:string;zh:string;ms:string}[]};
       assert.ok(examples.some(e=>e.avoid.includes('跟着听对话') && e.zh.includes('单手打开') && e.ms.includes('sebelah tangan')));
@@ -828,14 +857,14 @@ const peerVoice = await generateV2Blueprint({dossier,product:task.input.product,
     }
     assert.match(instruction,/双语旁白的卖点.*同组原话或原帧.*商品参考图/u);
     assert.match(instruction,/把商品换成无关日用品，旁白仍然成立.*须 revise/u);
-    assert.match(instruction,/多组复述同一互动形式.*实物验货、卖点展示，须 revise/u);
+    assert.match(instruction,/灭灯组硬扯形式、亮灯组漏讲或泛谈形式与卖点的关系.*实物验货或卖点展示，须 revise/u);
     const {首稿代码校验问题:issues}=input as {首稿代码校验问题:string[]};
     assert(issues.some(issue=>issue.startsWith('opening:')&&issue.includes('元分析')));
     assert(issues.some(issue=>issue.startsWith('第 2 组')&&issue.includes('元分析')));
     assert.match(instruction,/硬夸无关配图或把叠加图说成实证。发现即返回 revise/u);
     assert.match(instruction,/每组直接动作提示超过一句须改写并返回 revise/u);
     assert.match(instruction,/指出“就是这一刻”吗/u);
-    assert.match(instruction,/漏讲有声画依据的关键卡点，必须返回 revise/u);
+    assert.match(instruction,/漏讲亮灯转折有声画依据的关键卡点，必须返回 revise/u);
     return {verdict:'revise',note:'改成指着画面讲。',blueprint:draft};
   }});
 assert.equal(peerVoice.review.status,'revised');

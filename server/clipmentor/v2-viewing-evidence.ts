@@ -55,7 +55,10 @@ export function modelReplayCut(words:readonly V2Sentence[], sentence:readonly [n
 }
 
 type ReplayGroup = {replay_window:[number,number]; narration_ms:string; sentence_ids:readonly string[]};
-type ReviewTurn = {window:readonly [number,number]; payoff_anchor:string; quote_window?:readonly [number,number]};
+type ReviewTurn = {
+  turn_anchor:string; uses_scene:boolean; window:readonly [number,number];
+  payoff_anchor:string; quote_window?:readonly [number,number];
+};
 
 export function reviewReplayContext(groups:readonly ReplayGroup[], words:V2Sentence[], sentences:V2Sentence[],
   opening:string, endings:string[], turns:readonly ReviewTurn[]) {
@@ -81,7 +84,8 @@ export function reviewReplayContext(groups:readonly ReplayGroup[], words:V2Sente
           else reply_groups.push(i+1);
         } else if (start < first && end > turn.window[0] && end <= last) lead_in_groups.push(i+1);
       }
-      return {payoff_anchor:turn.payoff_anchor,lead_in_groups,reply_groups,missing_quote_groups};
+      return {turn_anchor:turn.turn_anchor,uses_scene:turn.uses_scene,payoff_anchor:turn.payoff_anchor,
+        lead_in_groups,reply_groups,missing_quote_groups};
     }),
     cuts:groups.map(({replay_window:[start,end]},i) => {
       const nextSentence = sentences.find(s => s.window[0] >= end - 0.05);
