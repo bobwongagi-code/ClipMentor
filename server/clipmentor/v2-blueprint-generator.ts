@@ -74,7 +74,7 @@ export interface V2Generation {
 
 const boundary = '同组声画能定位的试探、调侃和预期反差可保留。没有原声或同组看片记录时，只从可定位的措辞和可见动作解读，不猜笑声、语调或节拍。双人同框且说话人不明时，只讲先哪句试探、再哪句回应及可见反应；不把回话或夸奖归给画面焦点人物，不写成同一人改口。'
   + '物理动作只写画面中确实发生的；价格或促销只引同组画面或原话明确给出的信息。成分、功效与因果不得超出核实事实。分镜 shot_ms 只描述绑定帧内肉眼可见的物件、动作和状态。单个动作或个例不能写成“直接证明”、terus buktikan 或“受众很广”。禁止把未呈现或未证实的功效、清洁因果写成事实。';
-const peerVoice = '像和同行指着画面聊天，原声保留当事人的即时反应、语气反转和真实经历。旁白只补原话没讲清的动作顺序、用途或可复拍做法，不报幕。'
+const peerVoice = '像和同行指着画面聊天，原声保留当事人的即时反应、语气反转和真实经历。旁白点明哪个动作引出商品、让人看清哪项卖点；删去只解释观众为何继续听的功能句。'
   + '每组马来语正文 7–45 词，建议 14–34 词，中文忠实对应。合组时用自己的短句讲一次转折，不拼接两段旧旁白。'
   + '每组最多一句直接动作提示，须有同组证据、具体物件或角色、先后顺序和目的。禁空泛命令、训话、镜头报幕和教研或结构套话，如拆解、表达节奏、接住前面的痛点、建立舒适感或信心、收尾时、回扣、这一组、这段、承上启下、结构上，'
   + '以及 bedah rentak、susunan struktur、bahagian penutup。'
@@ -83,7 +83,7 @@ const openingVoice = '开场 hook 双语各用一句短句，用简短同品类�
   + '以“Sama-sama rakam …, kenapa video ni …?”同行口吻设问。代码只接入这支视频已核对的至多两项指标及明确发布后时长，不自行报数或添加判断。'
   + '无成绩时问为什么这条视频更能让人停下来看并愿意下单。禁止剧透第 1 组的镜头动作、画面内容或拍摄细节，去掉“一起拆解”式过渡。';
 const coreHighlights = '通常只挑 2–4 个最值得同行复用的拍法或表达巧思，只有额外亮点确有独立价值时才用 5 组。'
-  + '以观众判断改变处选点，保留必要前因或动作、转折、结果或反应的最小完整片段。从两端试删重复信息，保留能听清问答或判断转变的收句。删掉整组若不改变观众的疑问或判断，就舍弃。沿时间排序，组间可以留白，'
+  + '以观众判断改变处选点，保留必要前因或动作、转折、结果或反应的最小完整片段。从两端试删重复信息，保留能听清问答或判断转变的收句。互动形式或人设最多在首组点一次，说清它怎样呈现这件商品的具体卖点。后续每组须推进新的购买理由；删去不改变判断的重复铺垫。沿时间排序，组间可以留白，'
   + '无需从 0 秒无缝覆盖到结尾，避免机械均分。';
 const visualTechnique = '可见结果先找观众能核对的参照物，同条件只变一项。不可见体验保留谁先问、谁何时改口或亲自试用，只归因给说话者。'
   + '看帧时特别找画中画、贴图、截图、局部特写和道具演示，避免只选举产品说话的画面。'
@@ -109,15 +109,13 @@ const storyboardVoice = '为 storyboard_frames 每行返回一条 storyboard_sho
   + '无需报时间，左右手、动作方向和前后变化看不清就省略。不得依据台词猜测动作、使用经历、身份、状态或功效。';
 type ExchangeRead = {closing_quote:string; reading:'reframes'|'same_meaning'|'unclear'; observation:string};
 const exchangeListening = '核对 unread_exchange，先填 exchange_read，再写蓝图。起草使用已采纳的看片笔记。仅有拼图和转写时只摘可定位的措辞，不据此认定语气、笑声或重拍。'
-  + '先逐字摘 closing_quote：从换题处往回越过重复的追问，找最后一次给这件事添了新意思的评价或顶回去的回话。摘能在词表中唯一定位的连续原词。'
-  + '立场没变也先摘原话，没有可定位的相关对白才填 none。歌曲和无关购买话题不用摘。'
-  + '仅凭措辞看不出立场就选 unclear；语气只引同组看片笔记已听清的线索。两人一方盘问、另一方用不同评价顶回去，也能构成关系反差，无须同一人改口。'
-  + 'reading 判断这半句有无给原来的态度或价值判断添一层意思，observation 对照谁先说什么、后来用了什么措辞。'
-  + '若选了这场互动，把发问、顶回去的原话和反应放进同一组。用引文词尾和对应 S 句号一次划窗；不要先拿同一段发问开一组，再为答话重播铺垫。说话人有疑义时用两句原话的对照讲清，不认领给某个人。收在有用的回话词尾，下一话题留在窗外。';
+  + 'closing_quote 摘换题前能在词表中唯一定位的最后一句相关原话。立场没变也摘，歌曲或无关话题填 none。'
+  + '若回话为商品体验、顾虑或价值添了新意思，reading 填 reframes；只改变聊天气氛填 same_meaning，话意不明填 unclear。observation 写出前后原话的差别。'
+  + '选用这条购买理由时，同组保留发问、关键回应和可见反应，收在相关词尾；两人观点不同也能成立。说话人有疑义时只讲问答顺序。';
 const drafting = viewingBoundary + '看片笔记提供候选。引用填 S 句号，可以在本句要保留的完整 W 词尾收住回放和译文。' + '人审指定回放终点时，严格使用 reviewedQuotes 中截止该时刻的原话与时间，义译、讲解均不得带入后文。'
   + '写给马来西亚带货创作者。素材是证据。按源片顺序选 2–5 组，首组 hook 或 pain_or_hook。'
   + coreHighlights + visualTechnique + teachingPicture
-  + '突出滑停、买家顾虑、怎么引出商品、核心演示以及真实体感，完整保留使用闭环。可以自然合组。'
+  + '先认清商品和买家顾虑，再讲作者怎样借场景中的动作或原话呈现卖点。验货或用法要看完整，可以自然合组。'
   + '最多一组 advanced_cta 且必须收尾，购买邀约之外还需核心卖点或痛点回扣、从众理由或组合价值。'
   + peerVoice
   + '安心感用 rasa selesa 或 rasa yakin，避开 jaminan 和 dijamin。'
@@ -127,12 +125,12 @@ const drafting = viewingBoundary + '看片笔记提供候选。引用填 S 句�
   + '有人工意见时优先落实。保持锁定组的顺序与内容。preserveDelivery 时可改选中组的口播、画面和回放证据，保持组数、片头和片尾。' + boundary;
 const critique = viewingBoundary
   + '逐条看 turn_coverage：lead_in_groups 播到铺垫，reply_groups 已播全并引用回话或展示结果帧；missing_quote_groups 已播全但漏引对应原句，只补证据和译文即可。若相邻两组拆了同一问答且重复回放铺垫，合成一个最小完整源窗，用一段双语旁白讲清前后反差。确有两个独立要点时，从能独立开讲的新源句起第二组。'
-  + 'exchange_read 记录了初稿对漏听段的逐句判断。先独立读 closing_quote 再判断 reading 是否合理。引文只能核对措辞；同组声画或看片笔记未坐实的语气或说话人，须收紧为可辨的问答顺序。一人改口或两人评价相反都可能构成转折；发话人不清时保留有据的对话顺序，不强行归因。该互动入选时，对照原话词尾、回放和双语旁白，漏掉第二层意思须 revise。无可定位引文不编造。'
+  + 'exchange_read 记录了初稿对漏听段的逐句判断。先独立读 closing_quote 再判断 reading 是否合理。引文只能核对措辞；同组声画或看片笔记未坐实的语气或说话人，须收紧为可辨的问答顺序。只在回应改变商品评价时保留转折；对照原话词尾核实，不强认说话人。'
   + '短片按较长单版估时，预计超过180秒须优先合并重复组或缩短旁白，保留必要转折。'
   + 'previous_overlap_seconds 是引用句对齐后的实际重复回放，沿用同一句只推迟起点无效。'
   + '冗长伴唱带来的重复可合组，仍有独立亮点再留下一组。'
   + '若已选该互动却没有组播全关键回话，须 revise 补全引用、回放和双语讲解。已有组播全时保留原话，去掉重复铺垫。尊重锁定组。'
-  + '分镜核验只看该行绑定帧。语气解读有同组锚点即保留；没有新信息的形式组应并回首组。'
+  + '分镜核验只看该行绑定帧。同组有据的语气解读可留；把商品换成无关日用品，旁白仍然成立，或多组复述同一互动形式、漏选改变购买判断的实物验货、卖点展示，须 revise，改用原片里的具体证据。'
   + '只做一轮轻审校，直接输出结构化结果。只修有明确依据的问题，首稿代码校验问题非空时逐项修好并返回 revise。'
   + '核对五项。① 去掉教研分析腔、结构套话和开场重复过渡，发现即返回 revise。按每种语言分别检查，每组直接动作提示超过一句须改写并返回 revise。' + peerVoice + openingVoice
   + '按原语境反译马来语核对中文，发现中马语义偏差、词不达意或明显翻译腔，必须返回 revise 修正。'
@@ -141,19 +139,19 @@ const critique = viewingBoundary
   + '③ 是否漏掉从痛点亮包装、报品名或后续用法。口播提到的具体用法要落在该组原话和回放窗里。'
   + coreHighlights + '④ 核对是否漏掉有效的视觉辅助手法，是否硬夸无关配图或把叠加图说成实证。发现即返回 revise。' + visualTechnique
   + teachingPicture + '逐组读旁白：达人能在刚才的原声回放和教学画面里指出“就是这一刻”吗？此刻看哪只手、哪处物件、哪位说话者？先对照本组看片转折与两种旁白的原句。定格撑不起态度变化、把接话认给错的人，或任一语言漏讲有声画依据的关键卡点，必须返回 revise，收紧归因、点明切点或调整 visual_emphasis。保留已有且准确的动作短标，只改有误或与合组后画面不符的标签。价值反差由原声和旁白交代，短标只指可见动作或反应；即使不带数值，也不能写 harga 等商业词。编号和数量须有同组原话或绑定帧依据，销量不能当作套装数量。'
-  + '仅凭外观无法确认的使用经历、状态和效果应删去。'
+  + '双语旁白的卖点须能指回同组原话或原帧。仅商品参考图或看片笔记提到的属性、无法从原片核实的经历与效果，须 revise 删去。'
   + '⑤ 两段片尾是否直接对各自受众说话，发现条件分流句必须返回 revise。' + endingVoice
   + '尊重本轮人工意见和锁定组。preserveDelivery 时保留已审片头和片尾。没有改善时返回 retain。' + boundary;
 
 const examples = [
-  {avoid: '照着拍就能吸引注意力。', zh: '他先说出担心哪一步，再当场试，观众知道接下来看哪里。',
-    ms: 'Dia sebut dulu apa yang dia risaukan. Bila dia cuba, orang tahu bahagian mana nak diperhatikan.'},
+  {avoid: '先让观众跟着听对话，最后顺着玩笑提醒下单。', zh: '同伴一只手提着袋子，她递过折好的东西，对方一按就能单手打开。一只手被占着，才看得出这个开合设计的用处。',
+    ms: 'Kawannya tengah jinjing beg. Dia hulurkan barang yang masih berlipat tu. Sekali tekan dengan sebelah tangan, terus terbuka walaupun tangan satu lagi penuh.'},
   {avoid: '杯口证明一定不留痕。', zh: '她喝完把透明杯转过来，停在刚碰过的杯沿，让观众自己找痕迹。',
     ms: 'Lepas minum dia pusing gelas jernih tu. Orang boleh periksa sendiri bahagian yang kena bibir tadi.'},
   {avoid: '这个结果证明每次都一样。', zh: '她把两边放在同一光线下，手停在交界处，观众可以自己比。',
     ms: 'Dia letak kedua-duanya bawah cahaya yang sama. Jarinya berhenti di tengah supaya senang orang bandingkan.'},
-  {avoid: '两个人都喜欢，说明效果好。', zh: '同伴起先把东西推回去，听完才伸手说想试。原声留下那句改口，观众听得出是谁改变了主意。',
-    ms: 'Mula-mula kawannya tolak balik. Lepas dengar jawapan, dia hulur tangan dan kata nak cuba. Dengar sendiri bila dia tukar fikiran.'},
+  {avoid: '两个人都喜欢，说明效果好。', zh: '同伴先说握久了硌手，接过来捏了捏握柄，又说这下握着舒服些。把这两句留给她自己说，软硬的差别才有了具体着落。',
+    ms: 'Mula-mula kawannya kata sakit tangan kalau pegang lama. Bila dapat cuba, dia picit pemegang tu dan kata yang ini lebih selesa digenggam. Dengar beza yang dia sendiri rasa.'},
   {avoid: '最后说便宜就拆成促单组。', zh: '她把整套拿到一起点清数量，才说怎么买。观众先弄明白会收到什么。',
     ms: 'Dia kumpulkan satu set dan kira isinya sebelum ajak beli. Orang dah tahu apa yang akan sampai.'},
 ];

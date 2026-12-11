@@ -402,24 +402,36 @@ try {
   ]};
   const gapNotes = {...notes,teaching_turns:[
     {setup_anchor:'F001',turn_anchor:'W2',payoff_anchor:'W2',observation:'同伴问她。'},
+    {setup_anchor:'F004',turn_anchor:'F004',payoff_anchor:'F004',observation:'同伴接过实物查看开合处。'},
     notes.teaching_turns[1],
   ]};
   const reviewGap = () => generateV2Blueprint({
-    dossier:{...listeningDossier,viewingMedia:media},product:{name:'Test',category:'fixture'},
+    dossier:{...listeningDossier,viewingMedia:media,frames:[...listeningDossier.frames,{id:'F004',seconds:3.8,frame:114}]},product:{name:'Test',category:'fixture'},
     signal:AbortSignal.timeout(5000),brief:'测试',storyboardPlan,
     request:async (instruction,input,_schema,_frames,phase)=>{
       if (phase==='notes') {
+        assert.match(instruction,/format_hook 最多一句.*场景或形式怎样呈现该品类的具体卖点.*说不清就留空/u);
+        assert.match(instruction,/优先记推进购买理由的证据.*实物递交.*感官反馈/u);
         assert.match(instruction,/不预设是同一个人改口/u);
         return gapNotes;
       }
-      if (phase==='draft') assert.match(instruction,/仅有拼图和转写时.*不据此认定语气、笑声或重拍/u);
+      if (phase==='draft') {
+        assert.match(instruction,/仅有拼图和转写时.*不据此认定语气、笑声或重拍/u);
+        assert.match(instruction,/只改变聊天气氛.*same_meaning/u);
+      }
       if (phase==='review') assert.match(instruction,/引文只能核对措辞.*语气或说话人/u);
       if (phase==='draft') return {exchange_read:{closing_quote:'ya',reading:'reframes',observation:'她回答 Ya。'},
         blueprint:scopedDraft,storyboard_shots:storyboardShots};
       const checked=input as {exchange_read:{payoff:{id:string;window:number[]}};
+        source:{frames:{id:string;seconds:number}[]}; viewingNotes:typeof gapNotes;
         replay_context:{turn_coverage:{payoff_anchor:string;lead_in_groups:number[];reply_groups:number[]}[]}};
       assert.deepEqual(checked.replay_context.turn_coverage[0],{payoff_anchor:'W3',lead_in_groups:[1],reply_groups:[],missing_quote_groups:[]});
       assert.deepEqual(checked.exchange_read.payoff.window,[3,3.5]);
+      // The draft skips the handoff. Review still sees its source timestamp, observation and uncovered frame.
+      assert.equal(checked.source.frames.find(frame=>frame.id==='F004')?.seconds,3.8);
+      assert.equal(checked.viewingNotes.teaching_turns[1].observation,gapNotes.teaching_turns[1].observation);
+      assert.deepEqual(checked.replay_context.turn_coverage[1],
+        {payoff_anchor:'F004',lead_in_groups:[],reply_groups:[],missing_quote_groups:[]});
       const changed=structuredClone(scopedDraft);
       changed.groups[0].replay_window=[0,3.5];
       return {verdict:'revise',note:'补回原声回答',blueprint:changed,
@@ -495,8 +507,6 @@ try {
     assert.deepEqual(sentParts[1].slice(1).map(p=>p.inlineData?.mimeType),['image/jpeg']);
     assert.ok(sentParts[1].every(p=>!p.fileData && !p.videoMetadata), 'draft uses source frames after successful R2 notes');
     assert.ok(sentParts[2].every(p=>!p.fileData && !p.videoMetadata));
-    for (const input of [{video:media.video},{audio:media.audio}]) {
-      const request = requestV2Structured([],signal,input);
     const reference = Buffer.from('recognition-only');
     const withProduct = requestV2Structured([Buffer.from('frame')],signal,media,reference);
     for (const phase of ['notes','draft','review'] as const) {
@@ -504,12 +514,16 @@ try {
       const parts=sentParts.at(-1)!;
       const matches=parts.filter(p=>p.inlineData?.data===reference.toString('base64'));
       assert.equal(matches.length,phase==='review'?0:1);
+      if (phase==='review') assert.deepEqual(parts.filter(p=>p.inlineData).map(p=>p.inlineData!.data),
+        [Buffer.from('frame').toString('base64')]);
       if (phase!=='review') {
         assert.match(parts[0].text!,/非原片帧/u);
         assert.equal(parts[1],matches[0]);
         assert.match(systemInstruction,/不可用作原片卖点、原话、帧证据或口播承诺/u);
       }
     }
+    for (const input of [{video:media.video},{audio:media.audio}]) {
+      const request = requestV2Structured([],signal,input);
       await request('',{}, {},undefined,'notes');
       await request('',{}, {},undefined,'draft');
       assert.equal(sentParts.at(-1)?.length,1, 'no second upload of inline audio or video');
@@ -806,7 +820,15 @@ const peerVoice = await generateV2Blueprint({dossier,product:task.input.product,
     assert.match(instruction,/核对图出现时原作者在说什么、做什么/u);
     assert.match(instruction,/装饰性或脱节的图直接跳过/u);
     assert.match(instruction,/禁止把图当成真实性、普遍效果或因果的实证/u);
-    if(!('首稿代码校验问题' in (input as object)))return reportVoice;
+    assert.match(instruction,/互动形式或人设最多在首组点一次.*后续每组须推进新的购买理由/u);
+    if(!('首稿代码校验问题' in (input as object))) {
+      const {examples} = input as {examples:{avoid:string;zh:string;ms:string}[]};
+      assert.ok(examples.some(e=>e.avoid.includes('跟着听对话') && e.zh.includes('单手打开') && e.ms.includes('sebelah tangan')));
+      return reportVoice;
+    }
+    assert.match(instruction,/双语旁白的卖点.*同组原话或原帧.*商品参考图/u);
+    assert.match(instruction,/把商品换成无关日用品，旁白仍然成立.*须 revise/u);
+    assert.match(instruction,/多组复述同一互动形式.*实物验货、卖点展示，须 revise/u);
     const {首稿代码校验问题:issues}=input as {首稿代码校验问题:string[]};
     assert(issues.some(issue=>issue.startsWith('opening:')&&issue.includes('元分析')));
     assert(issues.some(issue=>issue.startsWith('第 2 组')&&issue.includes('元分析')));
