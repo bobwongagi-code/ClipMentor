@@ -27,16 +27,6 @@ function finish(reason: string | undefined, text: string) {
   return parseJson(text);
 }
 
-export async function readNotesResponse(response: Response) {
-  const candidate: Candidate | undefined = (await response.json())?.candidates?.[0];
-  const parts = candidate?.content?.parts;
-  if (!Array.isArray(parts)) throw new V2PayloadError('blueprint_response_incomplete');
-  if (parts.some(p => p.functionCall || p.functionResponse || p.executableCode || p.codeExecutionResult)) {
-    throw Error('blueprint_unexpected_model_tool');
-  }
-  return finish(candidate?.finishReason, parts.filter(p => !p.thought).map(p => p.text).join(''));
-}
-
 export function streamLiveness() {
   const local = new AbortController();
   const expire = () => local.abort();

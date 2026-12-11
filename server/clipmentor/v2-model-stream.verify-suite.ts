@@ -12,11 +12,59 @@ export function streamReply(value: unknown) {
 }
 
 export function modelReply(url: Parameters<typeof fetch>[0], output: unknown) {
-  if (String(url).endsWith(':generateContent')) {
-    return Response.json({candidates:[{finishReason:'STOP',content:{parts:[{text:JSON.stringify(output)}]}}]});
-  }
+
   assert.ok(String(url).endsWith(':streamGenerateContent?alt=sse'));
   return streamReply(output);
+}
+
+// The R2 header timeout leaves 30 seconds for the next route, even while bytes keep arriving.
+async function verifyNotesMediaBudget(signal: AbortSignal) {
+  const originalTimeout = AbortSignal.timeout;
+  const routes: string[] = [];
+  let deadlines = 0;
+  let cancelled = false;
+  let body!: ReadableStreamDefaultController<Uint8Array>;
+  try {
+    AbortSignal.timeout = ms => {
+      assert.equal(ms,120_000);
+      deadlines++;
+      const deadline = new AbortController();
+      setTimeout(() => deadline.abort(),ms);
+      return deadline.signal;
+    };
+    globalThis.fetch = async (url,init) => {
+      assert.ok(String(url).endsWith(':streamGenerateContent?alt=sse'));
+      assert.equal(new Headers(init?.headers).get('accept'),'text/event-stream');
+      const parts = JSON.parse(String(init?.body)).contents[0].parts;
+      if (parts.some((p:{fileData?:object}) => p.fileData)) {
+        routes.push('r2');
+        const active = init!.signal!;
+        return new Promise<Response>((_resolve,reject) =>
+          active.addEventListener('abort', () => reject(active.reason), {once:true}));
+      }
+      routes.push(parts.at(-1).inlineData.mimeType);
+      return new Response(new ReadableStream({
+        start(controller) { body = controller; },
+        cancel() { cancelled = true; },
+      }), {headers:{'x-oneapi-request-id':'notes-deadline'}});
+    };
+    const media = {videoUrl:'https://media.invalid/example',video:Buffer.from('video'),audio:Buffer.from('audio')};
+    const notes = requestV2Structured([],signal,media);
+    const expired = assert.rejects(notes('',{}, {},undefined,'notes'), /blueprint_viewing_inputs_unavailable/);
+    mock.timers.tick(90_000);
+    await settle();
+    assert.deepEqual(routes,['r2','video/mp4']);
+    mock.timers.tick(29_999);
+    body.enqueue(Buffer.from(': ping\n\n'));
+    await settle();
+    mock.timers.tick(1);
+    await expired;
+    assert.ok(cancelled);
+    assert.equal(deadlines,1);
+    assert.deepEqual(routes,['r2','video/mp4']);
+  } finally {
+    AbortSignal.timeout = originalTimeout;
+  }
 }
 
 export async function verifyModelStream() {
@@ -69,6 +117,10 @@ export async function verifyModelStream() {
     }
 
     mock.timers.enable({apis:['setTimeout']});
+    await verifyNotesMediaBudget(signal);
+    assert.equal(logs.at(-1)?.stage,'notes');
+    assert.equal(logs.at(-1)?.outcome,'timeout');
+    assert.equal(logs.at(-1)?.responseIds?.['x-oneapi-request-id'],'notes-deadline');
     let calls = 0;
     globalThis.fetch = async (_url, init) => {
       if (++calls === 2) return streamReply('recovered');

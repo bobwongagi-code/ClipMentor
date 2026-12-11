@@ -26,7 +26,7 @@ export async function verifyDraftBudget() {
       const scoped = requestV2Structured([],signal,{videoUrl:'https://media.invalid/example'});
       let sends = 0;
       globalThis.fetch = async () => ++sends === 1
-        ? Response.json({candidates:[{finishReason:'STOP',content:{parts:[{text:'{}'}]}}]})
+        ? streamReply({})
         : new Response(message,{status});
       await scoped('',{}, {},undefined,'notes');
       await assert.rejects(requestV2Draft(scoped,'',{}, {},signal),new RegExp('HTTP '+status));

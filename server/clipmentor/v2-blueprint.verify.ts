@@ -511,7 +511,8 @@ try {
       }
       const output=fields.format_hook?notes:fields.storyboard_shots?{blueprint:draft,storyboard_shots:storyboardShots}:
         {...retained,storyboard_checks:[{id:'R1',frame_ids:['F001'],verdict:'visible',replacement_ms:[]}]};
-      assert.ok(String(_url).endsWith(fields.format_hook ? ':generateContent' : ':streamGenerateContent?alt=sse'));
+      assert.equal(new Headers(init?.headers).get('accept'), 'text/event-stream');
+      assert.equal(body.generationConfig.maxOutputTokens, fields.format_hook ? 4096 : 12288);
       return modelReply(_url,output);
     };
     const result=await generateV2Blueprint({dossier:{...dossier,viewingMedia:{...media,videoUrl:url?'https://media.invalid/example':undefined}},product:{name:'Test',category:'fixture'},
@@ -604,7 +605,7 @@ try {
     await run(true,['r2','video/mp4'],[['r2'],['video/mp4'],['audio/mp3'],[],[]]);
     await run(true,['r2','video/mp4','audio/mp3'],[['r2'],['video/mp4'],['audio/mp3'],[],[]]);
     const expired = new AbortController();
-    AbortSignal.timeout = ms => ms === 75_000 ? expired.signal : originalTimeout(ms);
+    AbortSignal.timeout = ms => ms === 120_000 ? expired.signal : originalTimeout(ms);
     await run(true,[],[['r2'],[],[]],expired);
   } finally {
     AbortSignal.timeout = originalTimeout;

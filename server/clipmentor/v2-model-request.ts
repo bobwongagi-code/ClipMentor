@@ -2,7 +2,7 @@ import {randomUUID} from 'node:crypto';
 import {logViewing, responseTraceIds} from './v2-viewing-trace';
 import type {ViewingMedia} from './v2-viewing-media';
 import {getKey} from '../keystore';
-import {readNotesResponse, readStreamResponse, streamLiveness, V2PayloadError} from './v2-model-response';
+import {readStreamResponse, streamLiveness, V2PayloadError} from './v2-model-response';
 
 export {V2PayloadError};
 export class V2TransportError extends Error {
@@ -17,7 +17,7 @@ export type V2ModelRequest = (instruction: string, input: unknown, schema: unkno
   visualFrames: Buffer[] | undefined, phase: RequestPhase,
   stageDeadline?: AbortSignal) => Promise<unknown>;
 
-const requestTimeoutMs = {notes:75_000, draft: 240_000, review: 210_000} satisfies Record<RequestPhase, number>;
+const requestTimeoutMs = {notes: 120_000, draft: 240_000, review: 210_000} satisfies Record<RequestPhase, number>;
 
 // A transport retry spends only the time remaining in the original draft budget.
 export async function requestV2Draft(request: V2ModelRequest, instruction: string, input: unknown, schema: unknown,
@@ -50,7 +50,7 @@ export async function requestV2Review(request: V2ModelRequest, instruction: stri
 export function requestV2Structured(sheets: Buffer[], signal: AbortSignal, media?:ViewingMedia, productReference?:Buffer): V2ModelRequest {
   const key = getKey('ROOTIFY_GATEWAY_API_KEY');
   if (!key) throw Error('blueprint_model_credential_required');
-  const modelUrl = 'https://rootifyaiapi.rootifyglobal.com/v1beta/models/gemini-3.8-flash';
+  const endpoint = 'https://rootifyaiapi.rootifyglobal.com/v1beta/models/gemini-3.8-flash:streamGenerateContent?alt=sse';
   const images = sheets.map(sheet => ({inlineData: {mimeType: 'image/jpeg', data: sheet.toString('base64')}}));
   type MediaPart = {fileData:{mimeType:string;fileUri:string}} | {inlineData:{mimeType:string;data:string}};
   const attempts = {notes:0,draft:0,review:0};
@@ -88,14 +88,14 @@ export function requestV2Structured(sheets: Buffer[], signal: AbortSignal, media
     let headersMs:number | undefined;
     let firstTextMs: number | undefined;
     let outcome = 'request_failed';
-    const live = phase === 'notes' ? undefined : streamLiveness();
-    const requestSignal = AbortSignal.any(live ? [signal, deadline, live.signal] : [signal, deadline]);
+    const live = streamLiveness();
+    const requestSignal = AbortSignal.any([signal, deadline, live.signal]);
     try {
-      const method = live ? ':streamGenerateContent?alt=sse' : ':generateContent';
-      response = await fetch(modelUrl + method, {method:'POST', redirect:'error', signal:requestSignal,
+      response = await fetch(endpoint, {method:'POST', redirect:'error', signal:requestSignal,
         headers:{'Content-Type':'application/json','x-goog-api-key':key,'x-request-id':trace.requestId,
-          ...(live ? {Accept:'text/event-stream'} : {})},body});
+          Accept:'text/event-stream'},body});
       headersMs = Math.round(performance.now()-start);
+      live.onActivity();
       const failure = `Blueprint ${phase} HTTP ${response.status}`;
       if (response.status === 408) throw new V2TransportError('timeout', failure);
       if (response.status >= 500 && response.status < 600) throw new V2TransportError('http_5xx', failure);
@@ -105,10 +105,9 @@ export function requestV2Structured(sheets: Buffer[], signal: AbortSignal, media
         throw new UnsupportedMedia(failure);
       }
       if (!response.ok) throw Error(failure);
-      live?.onActivity();
-      const result = live
-        ? await readStreamResponse(response, requestSignal, live.onActivity, () => { firstTextMs = Math.round(performance.now()-start); })
-        : await readNotesResponse(response);
+      const result = await readStreamResponse(response, requestSignal, live.onActivity, () => {
+        firstTextMs = Math.round(performance.now() - start);
+      });
       outcome = 'response_parsed';
       return result;
     } catch (error) {
@@ -118,13 +117,13 @@ export function requestV2Structured(sheets: Buffer[], signal: AbortSignal, media
       else if (response && !response.ok) outcome = 'http_error';
       signal.throwIfAborted();
       const cause = error instanceof Error ? error.cause as {code?: string} | undefined : undefined;
-      if (deadline.aborted || live?.signal.aborted || ['UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT', 'ETIMEDOUT'].includes(cause?.code ?? '')) {
+      if (deadline.aborted || live.signal.aborted || ['UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT', 'ETIMEDOUT'].includes(cause?.code ?? '')) {
         outcome = 'timeout';
         throw new V2TransportError('timeout', `Blueprint ${phase} request timed out`);
       }
       throw error;
     } finally {
-      live?.close();
+      live.close();
       // A proxy may stream an error body after its status has already decided the route.
       // Cancellation is cleanup; preserve the original HTTP error if the stream already failed.
       if (response && !response.ok && !response.bodyUsed) {
