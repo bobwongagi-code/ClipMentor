@@ -1,3 +1,4 @@
+import {modelReply, streamReply, verifyModelStream} from './v2-model-stream.verify-suite';
 import {verifyDraftBudget} from './v2-draft-budget.verify-suite';
 import {withViewingTrace} from './v2-viewing-trace';
 import type {ProjectDoc} from '../../src/editor/types';
@@ -204,8 +205,9 @@ const modelResponses = [
 try {
   seedKeystore({ROOTIFY_GATEWAY_API_KEY:'storyboard-routing-test'});
   globalThis.fetch = async (url, request) => {
-    const model = /\/models\/([^:]+):generateContent$/u.exec(String(url))?.[1];
+    const model = /\/models\/([^:]+):streamGenerateContent\?alt=sse$/u.exec(String(url))?.[1];
     assert.ok(model);
+    assert.equal(new Headers(request?.headers).get('accept'),'text/event-stream');
     requestedModels.push(model);
     const body = JSON.parse(String(request?.body));
     assert.equal(body.generationConfig.thinkingConfig.thinkingLevel, 'LOW');
@@ -213,7 +215,7 @@ try {
     modelInputs.push(JSON.parse(body.contents[0].parts[0].text));
     const output = modelResponses.shift();
     assert.ok(output);
-    return Response.json({candidates:[{finishReason:'STOP', content:{parts:[{text:JSON.stringify(output)}]}}]});
+    return streamReply(output);
   };
   const input = {dossier, product:{name:'Test', category:'fixture'}, brief:'测试', signal:originalTimeout(5000)};
   AbortSignal.timeout = milliseconds => {
@@ -223,14 +225,14 @@ try {
   assert.deepEqual((await generateV2Blueprint({...input, storyboardPlan})).storyboard?.shots, storyboardShots);
   await generateV2Blueprint(input);
   assert.deepEqual(requestedModels, Array(4).fill('gemini-3.8-flash'));
-  assert.deepEqual(requestTimeouts,[180_000,120_000,180_000,120_000]);
+  assert.deepEqual(requestTimeouts,[240_000,210_000,240_000,210_000]);
   const scriptedFailure = async (statuses: number[]) => {
     const initial = statuses.length;
     globalThis.fetch = async () => {
       const status = statuses.shift();
       assert.ok(status, 'transport retried beyond its budget');
       return status === 200
-        ? Response.json({candidates:[{finishReason:'STOP', content:{parts:[{text:JSON.stringify(modelResponsesForTest)}]}}]})
+        ? streamReply(modelResponsesForTest)
         : new Response(null,{status});
     };
     await assert.rejects(generateV2Blueprint({...input, storyboardPlan}), new RegExp('Blueprint (?:draft|review) HTTP'));
@@ -509,7 +511,8 @@ try {
       }
       const output=fields.format_hook?notes:fields.storyboard_shots?{blueprint:draft,storyboard_shots:storyboardShots}:
         {...retained,storyboard_checks:[{id:'R1',frame_ids:['F001'],verdict:'visible',replacement_ms:[]}]};
-      return Response.json({candidates:[{finishReason:'STOP',content:{parts:[{text:JSON.stringify(output)}]}}]});
+      assert.ok(String(_url).endsWith(fields.format_hook ? ':generateContent' : ':streamGenerateContent?alt=sse'));
+      return modelReply(_url,output);
     };
     const result=await generateV2Blueprint({dossier:{...dossier,viewingMedia:{...media,videoUrl:url?'https://media.invalid/example':undefined}},product:{name:'Test',category:'fixture'},
       brief:'测试',signal,storyboardPlan});
@@ -526,7 +529,7 @@ try {
       const body = JSON.parse(String(init?.body));
       sentParts.push(body.contents[0].parts);
       systemInstruction = body.systemInstruction.parts[0].text;
-      return Response.json({candidates:[{finishReason:'STOP',content:{parts:[{text:'{}'}]}}]});
+      return modelReply(_url,{});
     };
     const scopedRequest=requestV2Structured([Buffer.from('frame')],signal,{...media,videoUrl:'https://media.invalid/example'});
     await scopedRequest('',{}, {},undefined,'notes');
@@ -558,12 +561,13 @@ try {
       assert.equal(sentParts.at(-1)?.length,1, 'no second upload of inline audio or video');
     }
     await verifyDraftBudget();
+    await verifyModelStream();
     const attempts:string[]=[];
     globalThis.fetch=async (_url,init)=>{
       const parts=JSON.parse(String(init?.body)).contents[0].parts;
       attempts.push(parts.some((p:{fileData?:object})=>p.fileData) ? 'url' : 'frames');
       return attempts.length===2 ? new Response('upstream unavailable',{status:503})
-        : Response.json({candidates:[{finishReason:'STOP',content:{parts:[{text:'{}'}]}}]});
+        : modelReply(_url,{});
     };
     const originalInfo=console.info;
     const traceLines:string[]=[];

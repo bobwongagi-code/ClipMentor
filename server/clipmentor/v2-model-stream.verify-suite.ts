@@ -1,0 +1,157 @@
+import assert from 'node:assert/strict';
+import {mock} from 'node:test';
+import {setImmediate as settle} from 'node:timers/promises';
+import {requestV2Draft, requestV2Review, requestV2Structured, V2PayloadError} from './v2-model-request';
+
+function event(parts: unknown[], finishReason?: string) {
+  return 'data: ' + JSON.stringify({candidates:[{content:{parts}, finishReason}]}) + '\r\n\r\n';
+}
+
+export function streamReply(value: unknown) {
+  return new Response(event([{text:JSON.stringify(value)}], 'STOP'));
+}
+
+export function modelReply(url: Parameters<typeof fetch>[0], output: unknown) {
+  if (String(url).endsWith(':generateContent')) {
+    return Response.json({candidates:[{finishReason:'STOP',content:{parts:[{text:JSON.stringify(output)}]}}]});
+  }
+  assert.ok(String(url).endsWith(':streamGenerateContent?alt=sse'));
+  return streamReply(output);
+}
+
+export async function verifyModelStream() {
+  const originalFetch = globalThis.fetch;
+  const originalInfo = console.info;
+  const originalTimeout = AbortSignal.timeout;
+  const signal = new AbortController().signal;
+  const logs: {stage:string; outcome:string; attempt:number; headersMs?:number; firstTextMs?:number;
+    status?:number; responseIds?:{'x-oneapi-request-id'?:string}}[] = [];
+  console.info = (_tag, message) => logs.push(JSON.parse(message));
+  const headers = {'x-oneapi-request-id':'test-stream-42'};
+  const draft = () => requestV2Draft(requestV2Structured([],signal),'',{}, {},signal);
+  const review = () => requestV2Review(requestV2Structured([],signal),'',{}, {},undefined,signal);
+  try {
+    const wire = ': heartbeat\r\n\r\n' + event([{thought:true,text:'ignore'}])
+      + event([{text:'{"title":"汉'}]) + event([{text:'🙂"}'}], 'STOP') + 'data: [DONE]\n\n';
+    globalThis.fetch = async () => new Response(new ReadableStream({
+      start(controller) {
+        for (const byte of Buffer.from(wire)) controller.enqueue(Uint8Array.of(byte));
+        controller.close();
+      },
+    }), {headers});
+    assert.deepEqual(await draft(), {raw:{title:'汉🙂'}, generationRetries:0});
+    assert.equal(typeof logs.at(-1)?.firstTextMs, 'number');
+
+    for (const [wire, code] of [
+      [event([{text:'{}'}],'MAX_TOKENS'), 'incomplete'],
+      [event([{text:'{}'}]), 'incomplete'],
+      [event([{text:'{' }],'STOP'), 'invalid_json'],
+      ['data: {\n\n', 'invalid_json'],
+    ]) {
+      globalThis.fetch = async () => new Response(wire, {headers});
+      await assert.rejects(draft(), (e:unknown) =>
+        e instanceof V2PayloadError && e.message === 'blueprint_response_' + code);
+      assert.equal(logs.at(-1)?.attempt,1);
+      assert.equal(logs.at(-1)?.responseIds?.['x-oneapi-request-id'],'test-stream-42');
+    }
+
+    for (const tool of ['functionCall','functionResponse','executableCode','codeExecutionResult']) {
+      let cancelled = false;
+      globalThis.fetch = async () => new Response(new ReadableStream({
+        start(controller) {
+          const packet = {candidates:[{index:1,content:{parts:[{thought:true,[tool]:{}}]}}]};
+          controller.enqueue(Buffer.from('data: ' + JSON.stringify(packet) + '\n\n'));
+        },
+        cancel() { cancelled = true; },
+      }));
+      await assert.rejects(draft(), /blueprint_unexpected_model_tool/);
+      assert.ok(cancelled);
+    }
+
+    mock.timers.enable({apis:['setTimeout']});
+    let calls = 0;
+    globalThis.fetch = async (_url, init) => {
+      if (++calls === 2) return streamReply('recovered');
+      return new Promise<Response>((_resolve,reject) => {
+        const active = init!.signal!;
+        active.addEventListener('abort', () => reject(active.reason), {once:true});
+      });
+    };
+    const noHeaders = draft();
+    mock.timers.tick(89_999);
+    await settle();
+    assert.equal(calls,1);
+    mock.timers.tick(1);
+    assert.deepEqual(await noHeaders,{raw:'recovered', generationRetries:1});
+    assert.equal(logs.at(-2)?.outcome,'timeout');
+    assert.equal(logs.at(-2)?.headersMs,undefined);
+
+    calls = 0;
+    let stalled!: ReadableStreamDefaultController<Uint8Array>;
+    let cancelled = false;
+    globalThis.fetch = async () => {
+      if (++calls === 2) return streamReply('reviewed');
+      return new Response(new ReadableStream({
+        start(controller) { stalled = controller; },
+        cancel() { cancelled = true; },
+      }), {headers});
+    };
+    const silent = review();
+    await settle();
+    mock.timers.tick(59_999);
+    stalled.enqueue(Buffer.from(': heartbeat\n\n' + event([{thought:true,text:'ignore'}])));
+    await settle();
+    mock.timers.tick(59_999);
+    assert.equal(calls,1);
+    stalled.enqueue(Buffer.from(event([{text:'unfinished'}])));
+    await settle();
+    mock.timers.tick(60_000);
+    assert.equal(await silent,'reviewed');
+    assert.ok(cancelled);
+    const first = logs.at(-2)!;
+    assert.equal(first.outcome,'timeout');
+    assert.equal(first.status,200);
+    assert.equal(typeof first.headersMs,'number');
+    assert.equal(typeof first.firstTextMs,'number');
+    assert.equal(first.responseIds?.['x-oneapi-request-id'],'test-stream-42');
+
+    // Even an active second attempt shares the stage's original deadline.
+    let deadlines = 0;
+    AbortSignal.timeout = ms => {
+      assert.equal(ms,210_000);
+      deadlines++;
+      const deadline = new AbortController();
+      setTimeout(() => deadline.abort(), ms);
+      return deadline.signal;
+    };
+    calls = 0;
+    globalThis.fetch = async (_url, init) => {
+      if (++calls === 1) {
+        const active = init!.signal!;
+        return new Promise<Response>((_resolve,reject) =>
+          active.addEventListener('abort', () => reject(active.reason), {once:true}));
+      }
+      return new Response(new ReadableStream({start(controller) { stalled = controller; }}), {headers});
+    };
+    const expired = assert.rejects(review(), {message:'Blueprint review request timed out'});
+    mock.timers.tick(90_000);
+    await settle();
+    assert.equal(calls,2);
+    for (let i = 0; i < 3; i++) {
+      mock.timers.tick(39_999);
+      stalled.enqueue(Buffer.from(': keep-alive\n\n'));
+      await settle();
+    }
+    mock.timers.tick(3);
+    await expired;
+    assert.equal(deadlines,1);
+    assert.equal(calls,2);
+    assert.equal(logs.at(-1)?.firstTextMs,undefined);
+    assert.equal(logs.at(-1)?.responseIds?.['x-oneapi-request-id'],'test-stream-42');
+  } finally {
+    AbortSignal.timeout = originalTimeout;
+    mock.timers.reset();
+    globalThis.fetch = originalFetch;
+    console.info = originalInfo;
+  }
+}

@@ -21,7 +21,7 @@ type TraceEvent =
   | {stage:'notes_result'; outcome:'accepted'|'no_media'|'validation_rejected'|'request_failed'; reason?:string}
   | {stage:'notes'|'draft'|'review'; requestId:string; attempt:number; route:'r2'|'inline_video'|'inline_audio'|'frames';
       jpegBytes:number; requestBytes:number; startedAt:string;
-      headersMs?:number; elapsedMs:number; status?:number; responseIds?:ReturnType<typeof responseTraceIds>; outcome:string};
+      headersMs?:number; firstTextMs?:number; elapsedMs:number; status?:number; responseIds?:ReturnType<typeof responseTraceIds>; outcome:string};
 
 export function logViewing(event:TraceEvent) {
   console.info('[clipmentor-viewing]',JSON.stringify({...scope.getStore(),...event}));
