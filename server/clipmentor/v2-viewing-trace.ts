@@ -1,3 +1,4 @@
+import type {CandidateAnchors, valueCoverage} from './v2-viewing-evidence';
 import {AsyncLocalStorage} from 'node:async_hooks';
 import {randomUUID} from 'node:crypto';
 
@@ -18,7 +19,9 @@ type TraceEvent =
       outcome:'word_hit'|'word_miss'|'no_word_anchor'; deltaMs?:number}
   | {stage:'prepare'; route:'none'|'r2'|'inline_video'|'inline_audio'; durationMs:number; videoBytes?:number;
       audioBytes?:number; r2Ms?:number; reused?:boolean; readbackBytes?:number; reason?:string}
-  | {stage:'notes_result'; outcome:'accepted'|'no_media'|'validation_rejected'|'request_failed'; reason?:string}
+  | {stage:'value_coverage'; phase:'draft'|'final'; candidates:ReturnType<typeof valueCoverage>}
+  | {stage:'notes_result'; outcome:'accepted'; candidates:CandidateAnchors[]}
+  | {stage:'notes_result'; outcome:'no_media'|'validation_rejected'|'request_failed'; reason?:string}
   | {stage:'notes'|'draft'|'review'; requestId:string; attempt:number; route:'r2'|'inline_video'|'inline_audio'|'frames';
       jpegBytes:number; requestBytes:number; startedAt:string;
       headersMs?:number; firstTextMs?:number; elapsedMs:number; status?:number; responseIds?:ReturnType<typeof responseTraceIds>; outcome:string};

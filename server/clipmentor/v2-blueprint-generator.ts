@@ -1,5 +1,5 @@
 import {teachingMotionPlan} from './v2-teaching-motion';
-import {modelReplayCut, locateExchangePayoff, reviewReplayContext, unreadExchange, viewingWords} from './v2-viewing-evidence';
+import {modelReplayCut, locateExchangePayoff, reviewReplayContext, valueCoverage, valueGaps, unreadExchange, viewingWords} from './v2-viewing-evidence';
 import {logViewing, observeCopyReview} from './v2-viewing-trace';
 import {optionalViewingNotes, viewingBoundary, hasEmptyResultClaim} from './v2-viewing-notes';
 import {sentenceThrough, type ReviewedReplayEnd} from './v2-replay-end';
@@ -89,9 +89,9 @@ function sceneDirection(formatHook: string | undefined) {
     + '未匹配、uses_scene=false 或纯验货、对比、参数、背书只讲产品证据；合组时也不向相邻动作借灯。';
 }
 
-const coreHighlights = '通常只挑 2–4 个最值得同行复用的拍法或表达巧思，只有额外亮点确有独立价值时才用 5 组。'
-  + '以观众判断改变处选点，保留必要前因或动作、转折、结果或反应的最小完整片段。从两端试删重复信息，保留能听清问答或判断转变的收句。后续每组须推进新的购买理由；删去不改变判断的重复铺垫。沿时间排序，组间可以留白，'
-  + '无需从 0 秒无缝覆盖到结尾，避免机械均分。';
+const coreHighlights = '按买家新增认知选 2–4 个可复用的拍法，确有独立价值才用 5 组。形式相同也可有新价值，换镜不等于有增量。'
+  + '同一卖点从前因讲到最后一条有据的 deepen，优先合组。substantiate 保留核验动作，repeat 优先舍弃。保留能听清问答或判断转变的收句。'
+  + '按时间排序，组间可留白，无需均分或覆盖全片。';
 const visualTechnique = '可见结果先找观众能核对的参照物，同条件只变一项。不可见体验保留谁先问、谁何时改口或亲自试用，只归因给说话者。'
   + '看帧时特别找画中画、贴图、截图、局部特写和道具演示，避免只选举产品说话的画面。'
   + '区分两种用途：用痛点示意、现象或痕迹、前后对比、实验图或道具把痛点和卖点说具体；'
@@ -117,12 +117,12 @@ const storyboardVoice = '为 storyboard_frames 每行返回一条 storyboard_sho
 type ExchangeRead = {closing_quote:string; reading:'reframes'|'same_meaning'|'unclear'; observation:string};
 const exchangeListening = '核对 unread_exchange，先填 exchange_read，再写蓝图。起草使用已采纳的看片笔记。仅有拼图和转写时只摘可定位的措辞，不据此认定语气、笑声或重拍。'
   + 'closing_quote 摘换题前能在词表中唯一定位的最后一句相关原话。立场没变也摘，歌曲或无关话题填 none。'
-  + '若回话为商品体验、顾虑或价值添了新意思，reading 填 reframes；只改变聊天气氛填 same_meaning，话意不明填 unclear。observation 写出前后原话的差别。'
+  + '若回话补出新用途、印象或购买依据，reading 填 reframes；只改变聊天气氛填 same_meaning，话意不明填 unclear。observation 写出前后原话的差别。'
   + '选用这条购买理由时，同组保留发问、关键回应和可见反应，收在相关词尾；两人观点不同也能成立。说话人有疑义时只讲问答顺序。';
-const drafting = viewingBoundary + '看片笔记提供候选。引用填 S 句号，可以在本句要保留的完整 W 词尾收住回放和译文。' + '人审指定回放终点时，严格使用 reviewedQuotes 中截止该时刻的原话与时间，义译、讲解均不得带入后文。'
+const drafting = viewingBoundary + '看片笔记是候选，一组可承接多条。引用填 S 句号，可以在本句要保留的完整 W 词尾收住回放和译文。' + '人审指定回放终点时，严格使用 reviewedQuotes 中截止该时刻的原话与时间，义译、讲解均不得带入后文。'
   + '写给马来西亚带货创作者。素材是证据。按源片顺序选 2–5 组，首组 hook 或 pain_or_hook。'
   + coreHighlights + visualTechnique + teachingPicture
-  + '先认清商品和买家顾虑，再讲该组原片动作或原话怎样呈现卖点。验货或用法要看完整，可以自然合组。'
+  + '先认清商品和顾虑，讲清原片动作或原话怎样呈现卖点。'
   + '最多一组 advanced_cta 且必须收尾，购买邀约之外还需核心卖点或痛点回扣、从众理由或组合价值。'
   + peerVoice
   + '安心感用 rasa selesa 或 rasa yakin，避开 jaminan 和 dijamin。'
@@ -131,12 +131,10 @@ const drafting = viewingBoundary + '看片笔记提供候选。引用填 S 句�
   + openingVoice + endingVoice
   + '有人工意见时优先落实。保持锁定组的顺序与内容。preserveDelivery 时可改选中组的口播、画面和回放证据，保持组数、片头和片尾。' + boundary;
 const critique = viewingBoundary
-  + '按 turn_coverage 的 turn_anchor 和 uses_scene 核对本组所讲转折，只播到相邻转折不借灯。lead_in_groups 播到铺垫，reply_groups 已播全并引用回话或展示结果帧；missing_quote_groups 已播全但漏引对应原句，只补证据和译文即可。若相邻两组拆了同一问答且重复回放铺垫，合成一个最小完整源窗，用一段双语旁白讲清前后反差。确有两个独立要点时，从能独立开讲的新源句起第二组。'
-  + 'exchange_read 记录了初稿对漏听段的逐句判断。先独立读 closing_quote 再判断 reading 是否合理。引文只能核对措辞；同组声画或看片笔记未坐实的语气或说话人，须收紧为可辨的问答顺序。只在回应改变商品评价时保留转折；对照原话词尾核实，不强认说话人。'
-  + '短片按较长单版估时，预计超过180秒须优先合并重复组或缩短旁白，保留必要转折。'
-  + 'previous_overlap_seconds 是引用句对齐后的实际重复回放，沿用同一句只推迟起点无效。'
-  + '冗长伴唱带来的重复可合组，仍有独立亮点再留下一组。'
-  + '若已选该互动却没有组播全关键回话，须 revise 补全引用、回放和双语讲解。已有组播全时保留原话，去掉重复铺垫。尊重锁定组。'
+  + '核对 value_gaps 原话和帧，note 说明取舍。漏掉新增含义或独立验证须 revise 补全引用、回放和双语讲解。reply_groups 已含结果，勿为补次要铺垫重播前组。'
+  + 'turn_coverage 仅计回放与引用，核对旁白是否讲出新增含义，人物联想不写成属性，不跨组借灯。missing_quote_groups 补引用与译文。'
+  + '独立复核 exchange_read 的 closing_quote。引文只能核对措辞，语气或说话人无据时只讲问答顺序。已选互动须播全关键回话。'
+  + '共享句 shared_sentence_ids 会从句首重播，只改起点无效。previous_overlap_seconds 过长须合组或改引新句。单版超180秒先去重复或缩旁白。'
   + '分镜核验只看该行绑定帧。同组有据的语气解读可留；把商品换成无关日用品，旁白仍然成立，或灭灯组硬扯形式、亮灯组漏讲或泛谈形式与卖点的关系、漏选改变购买判断的实物验货或卖点展示，须 revise，改用原片里的具体证据。'
   + '只做一轮轻审校，直接输出结构化结果。只修有明确依据的问题，首稿代码校验问题非空时逐项修好并返回 revise。'
   + '核对五项。① 去掉教研分析腔、结构套话和开场重复过渡，发现即返回 revise。按每种语言分别检查，每组直接动作提示超过一句须改写并返回 revise。' + peerVoice + openingVoice
@@ -408,9 +406,12 @@ export async function generateV2Blueprint(input: {
   const initial=frozenBlueprint?{blueprint:frozenBlueprint.blueprint,errors:[],needsLabelReview:false}:validate('draft',raw,dossier,product,revision,words);
   const payoff = hearing && omitted && locateExchangePayoff(omitted.words,hearing.closing_quote);
   const reviewedTurns = viewingNotes?.teaching_turns.map(turn =>
-    hearing?.reading === 'reframes' && payoff && omitted && turn.window[0] === omitted.previous[0] && turn.window[1] === omitted.previous[1]
+    hearing?.reading === 'reframes' && payoff && omitted && turn.window === omitted.previous
       ? {...turn,window:[turn.window[0],payoff.window[1]] as const,payoff_anchor:payoff.id,quote_window:payoff.window}
       : turn) ?? [];
+  const replay = frozenBlueprint ? undefined : reviewReplayContext(initial.blueprint.groups,words,dossier.sentences,
+    v2OpeningQuestion(product,dossier.metrics).ms,Object.values(initial.blueprint.endings).map(e=>e.ms),reviewedTurns);
+  if (replay?.turn_coverage.length) logViewing({stage:'value_coverage',phase:'draft',candidates:replay.turn_coverage});
   const visual = await input.visualReview?.({blueprint:initial.blueprint,storyboard});
   const checkSchema = object({
     id: text, picture_stage: text, answer: {type: 'STRING', enum: ['yes', 'no', 'unknown']}, observation: text,
@@ -438,8 +439,9 @@ export async function generateV2Blueprint(input: {
       const reviewed = initial.blueprint;
       const reviewCopy = frozenBlueprint ? {} : {source,revision,reviewedQuotes,viewingNotes,blueprint:reviewed,
         ...(hearing && omitted ? {exchange_read:{...hearing, payoff, previous:omitted.previous}} : {}),
-        replay_context:reviewReplayContext(reviewed.groups,words,dossier.sentences,v2OpeningQuestion(product,dossier.metrics).ms,
-          Object.values(reviewed.endings).map(ending=>ending.ms),reviewedTurns),
+        replay_context:replay,
+        value_gaps:replay && valueGaps(reviewedTurns,replay.turn_coverage,words,dossier.sentences,
+          reviewed.groups,revision?.locked ?? []),
       };
       const result = await requestV2Review(request, instruction, {...reviewCopy,
         首稿代码校验问题:initial.errors,visual_stages:visual?.stages,
@@ -497,6 +499,10 @@ export async function generateV2Blueprint(input: {
     if (final.errors.length) throw new V2PayloadError('blueprint_v2_validation:' + final.errors.join('，'));
     if (final.needsLabelReview && review.status === 'unavailable') {
       throw new V2PayloadError('blueprint_numeric_callout_visual_review_required');
+    }
+    if (reviewedTurns.length) {
+      const candidates = valueCoverage(final.blueprint.groups,words,dossier.sentences,reviewedTurns);
+      logViewing({stage:'value_coverage',phase:'final',candidates});
     }
     return {blueprint:final.blueprint,review,generationRetries,...(storyboard?{storyboard}:{}),...(visualReview?{visualReview}:{})};
   });

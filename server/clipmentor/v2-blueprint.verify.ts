@@ -29,7 +29,7 @@ import {StoryboardReviewError} from './v2-storyboard-review';
 import {createProductionStageEffects} from './production-stage-effects';
 import {matchReviewedStoryboard} from './v2-storyboard-effect';
 import {reviewedReplayEnd, sentenceThrough} from './v2-replay-end';
-import {locateExchangePayoff, reviewReplayContext, unreadExchange, viewingWords} from './v2-viewing-evidence';
+import {locateExchangePayoff, reviewReplayContext, valueCoverage, valueGaps, unreadExchange, viewingWords} from './v2-viewing-evidence';
 import {optionalViewingNotes, readViewingNotes} from './v2-viewing-notes';
 import {prepareViewingMedia} from './v2-viewing-media';
 import {v2SourceSentences} from './v2-source-sentences';
@@ -357,30 +357,75 @@ try {
       request:async (_p,_i,_s,_f,phase)=>phase==='draft'?bounded:{verdict:'retain',note:'checked',blueprint:bounded}});
     assert.deepEqual(events('replay_end'),[]);
   } finally {console.info = info;}
+  const value = {setup_anchor:'F001',value_relation:'deepen'} as const;
   const longReply = Array.from({length:23},(_,i)=>({id:'W'+i,text:'ok',window:[i,i+1] as [number,number]}));
   const context = reviewReplayContext([{replay_window:[0,2],narration_ms:'satu dua',sentence_ids:['S01']},
     {replay_window:[1,4],narration_ms:'satu dua',sentence_ids:['S01']}],longReply,[
       {id:'S01',window:[0,2],text:'Soalan.'},{id:'S02',window:[2,23],text:'Jawapan.'},
-    ],'satu dua',['satu','satu dua tiga empat'],[{window:[0,22],turn_anchor:'W2',uses_scene:true,payoff_anchor:'W21'}]);
-  assert.deepEqual(context.turn_coverage,[{turn_anchor:'W2',uses_scene:true,payoff_anchor:'W21',lead_in_groups:[1,2],reply_groups:[],missing_quote_groups:[]}]);
+    ],'satu dua',['satu','satu dua tiga empat'],[{...value,window:[0,22],turn_anchor:'W2',uses_scene:true,payoff_anchor:'W21'}]);
+  assert.equal(context.turn_coverage[0].coverage,'partial');
+  assert.deepEqual(context.turn_coverage[0].partial_groups,[1,2]);
+  assert.deepEqual(context.turn_coverage[0].reply_groups,[]);
   const split=reviewReplayContext([{replay_window:[0,4],narration_ms:'a',sentence_ids:['S01']},
     {replay_window:[2,9],narration_ms:'b',sentence_ids:['S02']}],[],[],'',[''],[
-      {window:[0,8],turn_anchor:'W2',uses_scene:false,payoff_anchor:'W8',quote_window:[6,8]}]);
-  assert.deepEqual(split.turn_coverage,[{turn_anchor:'W2',uses_scene:false,payoff_anchor:'W8',lead_in_groups:[1],reply_groups:[2],missing_quote_groups:[]}]);
+      {...value,window:[0,8],turn_anchor:'W2',uses_scene:false,payoff_anchor:'W8',quote_window:[6,8]}]);
+  assert.equal(split.turn_coverage[0].coverage,'partial');
+  assert.deepEqual(split.turn_coverage[0].partial_groups,[1,2]);
+  assert.deepEqual(split.turn_coverage[0].reply_groups,[2]);
   assert.equal(split.cuts[1].previous_overlap_seconds,2);
   const late=reviewReplayContext([{replay_window:[7,9],narration_ms:'a',sentence_ids:['S01']}],[],[],'',[''],[
-    {window:[0,8],turn_anchor:'W2',uses_scene:false,payoff_anchor:'W8',quote_window:[6,8]}]);
+    {...value,window:[0,8],turn_anchor:'W2',uses_scene:false,payoff_anchor:'W8',quote_window:[6,8]}]);
   assert.deepEqual(late.turn_coverage[0].reply_groups,[]);
   const frameBoundary=reviewReplayContext([{replay_window:[0,2],narration_ms:'a',sentence_ids:['S01']},
-    {replay_window:[2,3],narration_ms:'b',sentence_ids:['S02']}],[],[],'',[''],[{window:[0,2],turn_anchor:'F001',uses_scene:true,payoff_anchor:'F002'}]);
+    {replay_window:[2,3],narration_ms:'b',sentence_ids:['S02']}],[],[],'',[''],[{...value,window:[0,2],turn_anchor:'F001',uses_scene:true,payoff_anchor:'F002'}]);
   assert.deepEqual(frameBoundary.turn_coverage[0].reply_groups,[2]);
   assert.equal(context.cuts[0].following_words.at(-1)?.id,'W22');
   assert.equal(context.cuts[1].previous_overlap_seconds,1);
+  assert.deepEqual(context.cuts[1].shared_sentence_ids,['S01']);
+  assert.deepEqual(split.cuts[1].shared_sentence_ids,[]);
+  assert.deepEqual(context.cuts[0].shared_sentence_ids,[]);
   assert.equal(context.longest_estimated_seconds,9);
   const uncited = reviewReplayContext([{replay_window:[0,4],narration_ms:'a',sentence_ids:['S01']}],
     [],[{id:'S01',window:[0,2],text:'Soalan.'},{id:'S02',window:[2,4],text:'Jawapan.'}],
-    '',[''],[{window:[0,4],turn_anchor:'W2',uses_scene:false,payoff_anchor:'W8',quote_window:[1.8,4]}]);
-  assert.deepEqual(uncited.turn_coverage[0],{turn_anchor:'W2',uses_scene:false,payoff_anchor:'W8',lead_in_groups:[],reply_groups:[],missing_quote_groups:[1]});
+    '',[''],[{...value,window:[0,4],turn_anchor:'W2',uses_scene:false,payoff_anchor:'W8',quote_window:[1.8,4]}]);
+  assert.equal(uncited.turn_coverage[0].coverage,'partial');
+  assert.deepEqual(uncited.turn_coverage[0].missing_quote_groups,[1]);
+  assert.deepEqual(uncited.turn_coverage[0].reply_groups,[]);
+  const samples = [
+    {...value,turn_anchor:'F001',payoff_anchor:'F002',window:[0,1],uses_scene:true},
+    {...value,setup_anchor:'F002',turn_anchor:'F002',payoff_anchor:'F003',window:[1,2],uses_scene:true},
+    {...value,setup_anchor:'F004',turn_anchor:'F004',payoff_anchor:'F004',window:[4,4],uses_scene:false},
+  ] as const;
+  const joined = {replay_window:[0,3] as [number,number],narration_ms:'a',sentence_ids:['S01']};
+  assert.deepEqual(valueCoverage([joined],[],[],samples).map(c=>c.coverage),['complete','complete','missing']);
+  const cutAtFrame = {...joined,replay_window:[0,2] as [number,number]};
+  assert.equal(valueCoverage([cutAtFrame],[],[],samples)[1].coverage,'partial');
+  const duplicate = valueCoverage([joined,joined],[],[],samples)[0];
+  assert.equal(duplicate.coverage,'duplicate');
+  assert.deepEqual(duplicate.complete_groups,[1,2]);
+  const missing = [
+    {...value,turn_anchor:'W1',payoff_anchor:'W2',window:[0,3],uses_scene:false,buyer_takeaway:'新含义'},
+    {...value,turn_anchor:'W1',payoff_anchor:'W2',window:[0,3],uses_scene:false,buyer_takeaway:'重说',value_relation:'repeat'},
+  ] as const;
+  const short = [{id:'S01',window:[0,5] as [number,number],text:'satu dua'}];
+  const gaps = valueGaps(missing,valueCoverage([],longReply,short,missing),longReply,short,[],[]);
+  assert.deepEqual(gaps,[{value_relation:'deepen',buyer_takeaway:'新含义',window:[0,3],
+    payoff_anchor:'W2',sentence_ids:['S01'],quote:'ok ok ok',reply_groups:[]}]);
+  const replyOnly = [{...joined,replay_window:[1,3] as [number,number]}];
+  const withReply = valueCoverage(replyOnly,longReply,short,missing);
+  assert.equal(withReply[0].coverage,'partial');
+  assert.deepEqual(valueGaps(missing,withReply,longReply,short,replyOnly,[])[0].reply_groups,[1]);
+  const followUp = [
+    {...samples[0],value_relation:'new',buyer_takeaway:'容易打开'},
+    {...missing[0],setup_anchor:'W3',turn_anchor:'W4',payoff_anchor:'W5',window:[3,6]},
+  ] as const;
+  const adjacent = [...short,{id:'S02',window:[5,7] as [number,number],text:'tiga'}];
+  const extension = (groups:typeof joined[], locked:number[]) => valueGaps(followUp,
+    valueCoverage(groups,longReply,adjacent,followUp),longReply,adjacent,groups,locked)[0];
+  assert.deepEqual(extension([joined],[]).merge_into_existing_group,
+    {group:1,include_through:'W5',sentence_ids:['S01','S02']});
+  assert.equal(extension([joined],[0]).merge_into_existing_group,undefined);
+  assert.equal(extension([joined,{...joined,replay_window:[5,8]}],[]).merge_into_existing_group,undefined);
   const omitted = unreadExchange([{window:[0,1]},{window:[4,6]}],listeningDossier.sentences,viewingWords(speech));
   assert.deepEqual(omitted,{range:[1,3.5],words:viewingWords(speech),previous:[0,1]});
   const partial = unreadExchange([{window:[0,2]},{window:[4,6]}],listeningDossier.sentences,viewingWords(speech));
@@ -399,12 +444,12 @@ try {
   assert.equal(authored.blueprint.groups[0].replay_window[1],3.5);
   const media = {video:Buffer.from('video'),audio:Buffer.from('audio')};
   const notes = {format_hook:'',teaching_turns:[
-    {setup_anchor:'S01',turn_anchor:'F002',payoff_anchor:'F002',observation:'先提问，另一人接话时改口。',uses_scene:false},
-    {setup_anchor:'F002',turn_anchor:'F003',payoff_anchor:'F003',observation:'先摆在一起，再分开比较。',uses_scene:false},
+    {setup_anchor:'S01',turn_anchor:'F002',payoff_anchor:'F002',buyer_takeaway:'能单手打开',value_relation:'new',observation:'先提问，另一人接话时改口。',uses_scene:false},
+    {setup_anchor:'F002',turn_anchor:'F003',payoff_anchor:'F003',buyer_takeaway:'并排看清大小差异',value_relation:'new',observation:'先摆在一起，再分开比较。',uses_scene:false},
   ]};
   const gapNotes = {format_hook:'当面借用让单手开合的需要具体可见。',teaching_turns:[
-    {setup_anchor:'F001',turn_anchor:'W2',payoff_anchor:'W2',observation:'同伴问她。',uses_scene:true},
-    {setup_anchor:'F004',turn_anchor:'F004',payoff_anchor:'F004',observation:'同伴接过实物查看开合处。',uses_scene:false},
+    {setup_anchor:'F001',turn_anchor:'W2',payoff_anchor:'W2',buyer_takeaway:'不用腾出双手',value_relation:'new',observation:'同伴问她。',uses_scene:true},
+    {setup_anchor:'F004',turn_anchor:'F004',payoff_anchor:'F004',buyer_takeaway:'接手验证开合',value_relation:'substantiate',observation:'同伴接过实物查看开合处。',uses_scene:false},
     notes.teaching_turns[1],
   ]};
   type NotesSchema = {properties:{teaching_turns:{items:{properties:{uses_scene:unknown};required:string[]}}}};
@@ -415,7 +460,7 @@ try {
       if (phase==='notes') {
         const {items} = (schema as NotesSchema).properties.teaching_turns;
         assert.deepEqual(items.properties.uses_scene,{type:'BOOLEAN'});
-        assert.ok(items.required.includes('uses_scene'));
+        for (const field of ['uses_scene','value_relation','buyer_takeaway']) assert.ok(items.required.includes(field));
         assert.match(instruction,/format_hook 留空，全片 uses_scene=false.*单个夸张动作/u);
         assert.match(instruction,/优先记推进购买理由的证据.*实物递交.*感官反馈/u);
         assert.match(instruction,/不预设是同一个人改口/u);
@@ -430,26 +475,40 @@ try {
       if (phase==='review') assert.match(instruction,/引文只能核对措辞.*语气或说话人/u);
       if (phase==='draft') return {exchange_read:{closing_quote:'ya',reading:'reframes',observation:'她回答 Ya。'},
         blueprint:scopedDraft,storyboard_shots:storyboardShots};
-      const checked=input as {exchange_read:{payoff:{id:string;window:number[]}};
+      const checked=input as {value_gaps:ReturnType<typeof valueGaps>;exchange_read:{payoff:{id:string;window:number[]}};
         source:{frames:{id:string;seconds:number}[]}; viewingNotes:typeof gapNotes;
         replay_context:Pick<ReturnType<typeof reviewReplayContext>,'turn_coverage'>};
-      assert.deepEqual(checked.replay_context.turn_coverage[0],{turn_anchor:'W2',uses_scene:true,payoff_anchor:'W3',lead_in_groups:[1],reply_groups:[],missing_quote_groups:[]});
+      assert.equal(checked.value_gaps[0].payoff_anchor,'W3');
+      assert.ok(checked.value_gaps[0].quote.endsWith('Ya.'));
+      assert.equal(checked.value_gaps[1].buyer_takeaway,'接手验证开合');
+      const [first,handoff] = checked.replay_context.turn_coverage;
+      assert.deepEqual(first,{setup_anchor:'F001',turn_anchor:'W2',uses_scene:true,payoff_anchor:'W3',
+        value_relation:'new',coverage:'partial',complete_groups:[],partial_groups:[1],reply_groups:[],missing_quote_groups:[]});
       assert.deepEqual(checked.exchange_read.payoff.window,[3,3.5]);
-      // The draft skips the handoff. Review still sees its source timestamp, observation and uncovered frame.
+      // The handoff is independent evidence, even in the same setting.
       assert.equal(checked.source.frames.find(frame=>frame.id==='F004')?.seconds,3.8);
+      assert.deepEqual(checked.viewingNotes.teaching_turns[1].buyer_takeaway,'接手验证开合');
       assert.equal(checked.viewingNotes.teaching_turns[1].observation,gapNotes.teaching_turns[1].observation);
-      assert.deepEqual(checked.replay_context.turn_coverage[1],
-        {turn_anchor:'F004',uses_scene:false,payoff_anchor:'F004',lead_in_groups:[],reply_groups:[],missing_quote_groups:[]});
+      assert.deepEqual(handoff,{setup_anchor:'F004',turn_anchor:'F004',uses_scene:false,payoff_anchor:'F004',
+        value_relation:'substantiate',coverage:'missing',complete_groups:[],partial_groups:[],reply_groups:[],missing_quote_groups:[]});
       const changed=structuredClone(scopedDraft);
       changed.groups[0].replay_window=[0,3.5];
       return {verdict:'revise',note:'补回原声回答',blueprint:changed,
         storyboard_checks:[{id:'R1',frame_ids:['F001'],verdict:'visible',replacement_ms:[]}]};
     },
   });
-  const repairedGap=await reviewGap();
+  logs.length = 0;
+  console.info = (tag,line) => { if (tag === '[clipmentor-viewing]') logs.push(line); };
+  const repairedGap = await reviewGap().finally(() => { console.info = info; });
+  assert.deepEqual(events('value_coverage').map(e=>[e.phase,e.candidates[0].coverage]),
+    [['draft','partial'],['final','complete']]);
+  assert.equal(events('notes_result')[0].candidates[1].value_relation,'substantiate');
+  assert.ok(!('buyer_takeaway' in events('notes_result')[0].candidates[0]));
   assert.deepEqual(repairedGap.blueprint.groups[0].replay_window,[0,3.5]);
   assert.deepEqual(repairedGap.storyboard?.shots,storyboardShots);
   assert.ok(!('exchange_read' in repairedGap.blueprint));
+  assert.ok(!('buyer_takeaway' in repairedGap.blueprint.groups[0]));
+  assert.ok(!('value_relation' in repairedGap.blueprint.groups[0]));
   assert.deepEqual(locateExchangePayoff(viewingWords(speech),'ke? Ya.'),{id:'W3',text:'ke? Ya.',window:[1.7,3.5]});
   assert.equal(locateExchangePayoff(viewingWords(speech),'Tak tahu'),undefined);
   assert.equal(locateExchangePayoff([...viewingWords(speech),...viewingWords(speech)],'ya'),undefined);
@@ -457,6 +516,16 @@ try {
   assert.equal(await prepareViewingMedia('',181,'',async()=>{throw Error('unexpected encode');},signal),undefined);
   await assert.rejects(readViewingNotes(dossier,async()=>({...notes,teaching_turns:[
     {...notes.teaching_turns[0],turn_anchor:'absent'},notes.teaching_turns[1]]})),/viewing_anchor_invalid/);
+  const candidates = ['new','deepen','substantiate','repeat','new','deepen','new','repeat']
+    .map(value_relation=>({...notes.teaching_turns[0],value_relation}));
+  const read = (teaching_turns:typeof candidates) => readViewingNotes(dossier,async()=>({format_hook:'',teaching_turns}));
+  assert.equal((await read(candidates.slice(0,1))).teaching_turns.length,1);
+  assert.deepEqual((await read(candidates)).teaching_turns.map(t=>t.value_relation),candidates.map(t=>t.value_relation));
+  await assert.rejects(read([...candidates,candidates[0]]),/viewing_notes_invalid/);
+  for (const invalid of [{value_relation:'other'},{value_relation:'repeat'},{buyer_takeaway:' '},
+    {buyer_takeaway:'制造强烈共鸣'}]) {
+    await assert.rejects(read([{...candidates[0],...invalid}]),/viewing_value_invalid/);
+  }
   const sceneNotes = (format_hook:string, lights:unknown[]) => readViewingNotes(dossier, async () => ({
     format_hook, teaching_turns:lights.map((uses_scene,i) => ({...notes.teaching_turns[Math.min(i,1)],uses_scene})),
   }));

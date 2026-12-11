@@ -55,10 +55,86 @@ export function modelReplayCut(words:readonly V2Sentence[], sentence:readonly [n
 }
 
 type ReplayGroup = {replay_window:[number,number]; narration_ms:string; sentence_ids:readonly string[]};
-type ReviewTurn = {
-  turn_anchor:string; uses_scene:boolean; window:readonly [number,number];
-  payoff_anchor:string; quote_window?:readonly [number,number];
+export const valueRelations = ['new','deepen','substantiate','repeat'] as const;
+export type ValueRelation = typeof valueRelations[number];
+export type CandidateAnchors = {
+  setup_anchor:string; turn_anchor:string; payoff_anchor:string; uses_scene:boolean; value_relation:ValueRelation;
 };
+type ReviewTurn = CandidateAnchors & {window:readonly [number,number]; quote_window?:[number,number]};
+type Coverage = 'missing' | 'partial' | 'complete' | 'duplicate';
+
+// Coverage measures what can be seen or heard. Whether the narration teaches that value is a review decision.
+export function valueCoverage(groups:readonly ReplayGroup[], words:V2Sentence[], sentences:V2Sentence[],
+  turns:readonly ReviewTurn[]) {
+  const speech = new Map([...words,...sentences].map(item => [item.id,item.window]));
+  return turns.map(turn => {
+    const {setup_anchor,turn_anchor,payoff_anchor,value_relation,uses_scene} = turn;
+    const [start,end] = turn.window;
+    const payoff = turn.quote_window ?? speech.get(payoff_anchor);
+    const [first,last] = payoff ?? [end,end];
+    const required = [speech.get(setup_anchor),speech.get(turn_anchor),payoff];
+    const cited = sentences.filter(s => required.some(range => range && speechOverlaps(s.window,range)));
+    const reply = cited.filter(s => payoff && speechOverlaps(s.window,payoff));
+    const complete_groups:number[] = [];
+    const partial_groups:number[] = [];
+    const missing_quote_groups:number[] = [];
+    const reply_groups:number[] = [];
+    for (const [i,group] of groups.entries()) {
+      const [from,to] = group.replay_window;
+      // A cut at a word end includes it. A frame exactly at the cut belongs to the next group.
+      if (to <= start || (payoff ? from >= end : from > end)) continue;
+      const hasReply = from <= first && to > first && to >= last;
+      const citedByGroup = (sentence:V2Sentence) => group.sentence_ids.includes(sentence.id);
+      if (hasReply && reply.every(citedByGroup)) reply_groups.push(i+1);
+      if (from > start || !hasReply) partial_groups.push(i+1);
+      else if (!cited.every(citedByGroup)) missing_quote_groups.push(i+1);
+      else complete_groups.push(i+1);
+    }
+    let coverage:Coverage = 'missing';
+    if (complete_groups.length > 1) coverage = 'duplicate';
+    else if (complete_groups.length) coverage = 'complete';
+    else if (partial_groups.length || missing_quote_groups.length) coverage = 'partial';
+    return {setup_anchor,turn_anchor,payoff_anchor,value_relation,uses_scene,coverage,
+      complete_groups,partial_groups,reply_groups,missing_quote_groups};
+  });
+}
+
+// A continuation may complete the previous group's point without costing another teaching slot.
+// Offer it only when the existing single window can grow without borrowing another group's evidence.
+function mergeOption(index:number, turn:ReviewTurn, coverage:ReturnType<typeof valueCoverage>,
+  groups:readonly ReplayGroup[], sentences:V2Sentence[], locked:readonly number[]) {
+  if (turn.value_relation !== 'deepen' || !index || coverage[index].reply_groups.length) return;
+  const prior = coverage[index-1];
+  if (prior.coverage !== 'complete' || prior.value_relation === 'repeat') return;
+  const groupNumber = prior.complete_groups[0];
+  const group = groups[groupNumber-1];
+  const next = groups[groupNumber];
+  const [start,end] = turn.window;
+  if (locked.includes(groupNumber-1) || start < group.replay_window[0] || end <= group.replay_window[1]) return;
+  if (next && end >= next.replay_window[0]) return;
+  const first = sentences.findIndex(s => s.id === group.sentence_ids[0]);
+  if (first < 0 || group.sentence_ids.some((id,i) => sentences[first+i]?.id !== id)) return;
+  const extra = sentences.slice(first+group.sentence_ids.length).filter(s => s.window[0] < end);
+  if (extra.some(s => s.window[1] <= start) || group.sentence_ids.length + extra.length > 5) return;
+  return {group:groupNumber,include_through:turn.payoff_anchor,sentence_ids:[...group.sentence_ids,...extra.map(s=>s.id)]};
+}
+
+// Present the actual passage next to each uncovered claim, not just a pointer into the full word list.
+export function valueGaps(turns:readonly (ReviewTurn & {buyer_takeaway:string})[],
+  coverage:ReturnType<typeof valueCoverage>, words:V2Sentence[], sentences:V2Sentence[],
+  groups:readonly ReplayGroup[], locked:readonly number[]) {
+  return turns.flatMap((turn,index) => {
+    const {coverage:state,value_relation,reply_groups} = coverage[index];
+    if (value_relation === 'repeat' || state === 'complete' || state === 'duplicate') return [];
+    const [start,end] = turn.window;
+    const passage = words.filter(w => w.window[0] >= start && w.window[1] <= end);
+    const sentence_ids = sentences.filter(s => s.window[0] < end && s.window[1] > start).map(s => s.id);
+    const merge = mergeOption(index,turn,coverage,groups,sentences,locked);
+    return [{value_relation,buyer_takeaway:turn.buyer_takeaway,window:turn.window,reply_groups,
+      ...(merge ? {merge_into_existing_group:merge} : {}),
+      payoff_anchor:turn.payoff_anchor,sentence_ids,quote:passage.map(w=>w.text).join(' ')}];
+  });
+}
 
 export function reviewReplayContext(groups:readonly ReplayGroup[], words:V2Sentence[], sentences:V2Sentence[],
   opening:string, endings:string[], turns:readonly ReviewTurn[]) {
@@ -68,30 +144,13 @@ export function reviewReplayContext(groups:readonly ReplayGroup[], words:V2Sente
   return {
     // The longer cut includes one audience-specific ending. Measured audio remains authoritative downstream.
     longest_estimated_seconds: Math.ceil(replay + (narration + Math.max(...endings.map(count))) / 2.5),
-    turn_coverage:turns.map(turn => {
-      const anchor = turn.quote_window ?? words.find(w => w.id === turn.payoff_anchor)?.window
-        ?? sentences.find(s => s.id === turn.payoff_anchor)?.window;
-      const [first,last] = anchor ?? [turn.window[1],turn.window[1]];
-      const cited = anchor && sentences.filter(s => speechOverlaps(s.window,[first,last]));
-      const lead_in_groups:number[] = [];
-      const reply_groups:number[] = [];
-      const missing_quote_groups:number[] = [];
-      for (const [i,group] of groups.entries()) {
-        const [start,end] = group.replay_window;
-        // Frames are instantaneous; a word or quote ending at the cut is fully audible.
-        if (start <= first && end > first && end >= last) {
-          if (cited?.some(s => !group.sentence_ids.includes(s.id))) missing_quote_groups.push(i+1);
-          else reply_groups.push(i+1);
-        } else if (start < first && end > turn.window[0] && end <= last) lead_in_groups.push(i+1);
-      }
-      return {turn_anchor:turn.turn_anchor,uses_scene:turn.uses_scene,payoff_anchor:turn.payoff_anchor,
-        lead_in_groups,reply_groups,missing_quote_groups};
-    }),
-    cuts:groups.map(({replay_window:[start,end]},i) => {
+    turn_coverage:valueCoverage(groups,words,sentences,turns),
+    cuts:groups.map(({replay_window:[start,end],sentence_ids},i) => {
       const nextSentence = sentences.find(s => s.window[0] >= end - 0.05);
       const through = nextSentence?.window[1] ?? sentences.at(-1)?.window[1] ?? end;
       const previousEnd = i ? groups[i-1].replay_window[1] : start;
       return {
+        shared_sentence_ids:i ? sentence_ids.filter(id => groups[i-1].sentence_ids.includes(id)) : [],
         previous_overlap_seconds:Math.max(0,Math.min(previousEnd,end)-start),
         last_words:words.filter(w => w.window[0] >= start && w.window[1] <= end).slice(-8),
         following_words:words.filter(w => w.window[1] > end && w.window[0] < through),
