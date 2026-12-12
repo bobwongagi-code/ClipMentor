@@ -1,4 +1,12 @@
 import {openingPerformanceShape} from '../../shared/clipmentor-opening-metrics';
+import {
+  bridgeCopyMaxSentences,creatorReviewIssues,creatorSpokenParts,creatorSpokenSentences,
+  firstCopySpokenSentences,spokenEditFinding,spokenEditKey,spokenEditRange,type SpokenEdit,
+} from './production-spoken-text';
+export {
+  bridgeCopyMaxSentences,creatorReviewIssues,creatorSpokenParts,creatorSpokenSentences,
+  firstCopySpokenSentences,spokenEditFinding,spokenEditKey,spokenEditRange,
+};
 import {bindBlueprintClaims,sentenceWithoutClaim,type BlueprintClaim,type BlueprintClaimLine} from './production-blueprint-claim-review';
 import {earlierPlayback} from './production-review-evidence';
 import {creatorTeachingLines,teachingLineMirrorMatches} from '../../src/clipmentor/teaching-line-binding';
@@ -249,28 +257,6 @@ export function isCreatorConfirmedReference(value: unknown): value is CreatorCon
     && new Set(value.groups.map(item => item.id)).size === value.groups.length;
 }
 
-const malaySentences=new Intl.Segmenter('ms',{granularity:'sentence'});
-function splitSpoken(narration:string,continues:(previous:string,next:string)=>boolean){
-  const sentences:string[]=[];
-  for(const {segment} of malaySentences.segment(narration)){
-    if(sentences.length&&continues(sentences[sentences.length-1],segment))sentences[sentences.length-1]+=segment;
-    else sentences.push(segment);
-  }
-  return sentences.map(sentence=>sentence.trim()).filter(sentence=>/[\p{L}\p{N}]/u.test(sentence));
-}
-// Saved editor marks address a sentence by index and character range. Keep their original boundaries.
-export function creatorSpokenSentences(narration:string){
-  return splitSpoken(narration,previous=>/\bDr\.\s*$/iu.test(previous));
-}
-
-// The first-draft budget counts grammatical sentences, independent of stored review coordinates.
-export const bridgeCopyMaxSentences=1;
-export function firstCopySpokenSentences(narration:string){
-  return splitSpoken(narration,(previous,next)=>
-    /\b(?:Dr|En|Pn|Prof)\.\s*$/iu.test(previous) && /^\p{Lu}/u.test(next.trimStart())
-    || /\bSdn\.\s*$/iu.test(previous) && /^Bhd\./iu.test(next.trimStart())
-    || /[!?][”’"]\s*$/u.test(previous) && /^\p{Ll}/u.test(next.trimStart()));
-}
 // Only a tour made entirely of registered labels and pointing/sequence words is mechanical.
 const pointingWords=new Set('mula mulakan di ke dari pada sebelum beralih selepas itu seterusnya kemudian akhir sekali tengok lihat pula dan bahagian'.split(' '));
 export function isSpokenViewTour(narration:string,viewLabels:readonly string[]){
@@ -285,11 +271,6 @@ export function isSpokenViewTour(narration:string,viewLabels:readonly string[]){
   }
   return rest.trim().split(/\s+/u).filter(Boolean).every(word=>pointingWords.has(word));
 }
-// Keep the display text verbatim, including punctuation inside numbers and product names.
-export function creatorSpokenParts(sentence:string):string[] {
-  return sentence.split(/(?<=[,;:，；：])\s+/u);
-}
-
 export function creatorCopyMeasures(lines: readonly { narration: string }[]) {
   const lengths = lines.flatMap(line => line.narration.split(/[!?。！？]+|\.(?!\d)/u))
     .map(part => part.match(/[\p{L}\p{N}]+/gu)?.length ?? 0).filter(Boolean);
@@ -451,29 +432,7 @@ export function creatorReviewWorksheet(doc: ProjectDoc, copy: boolean, evidence:
 export type BoundarySourceLocation={kind:'picture'|'original_claim';range:readonly [number,number]};
 export type BoundarySourceOption=BoundarySourceLocation&({evidence_id:string}|{frame_index:number});
 type Criterion<Q> = { question: Q; status: 'ok' | 'fix' | 'unresolved'; answer: string; comparison_quote?:string; claim_checks?:BlueprintClaim[]; pending_claims?:Array<{line_id:string;sentence:number;quote:string}>; earlier_citations?:Array<{line_id:string;sentence:number;quote:string;choice:number;frame:number;source_unit?:string;only_earlier?:true}>; source_choices?:Array<number|null>; source_locations?:Array<BoundarySourceLocation&{line_id:string;sentence:string}>; frame_index?:number; line_id?:string; corrects_readback?:true; pending_for?:'category_comparison'|'picture'; picture_repair?:'group_playback' };
-type SpokenEdit = {
-  line:number; sentence:number; part?:number; words?:[number,number]; kind:'notice'|'repeat'|'listen'; reason:string; line_id:string; quote:string;
-};
-
 type EditLine = BlueprintClaimLine & {choices:BoundarySourceOption[]};
-
-// The editor selects words by position. The saved transcript owns their spelling and punctuation.
-export function spokenEditRange(sentence:string,selection:{part?:number;words?:readonly [number,number]}):[number,number] {
-  const invalid=()=>Error('creator_review_criteria_invalid');
-  if(selection.words!==undefined){
-    if(selection.part!==undefined||!Array.isArray(selection.words)||selection.words.length!==2)throw invalid();
-    const [first,last]=selection.words;
-    const words=[...sentence.matchAll(/\S+/gu)];
-    if(!Number.isSafeInteger(first)||!Number.isSafeInteger(last)||first<1||last<first||last>words.length)throw invalid();
-    return [words[first-1].index,words[last-1].index+words[last-1][0].length];
-  }
-  if(selection.part===undefined)return [0,sentence.length];
-  const parts=creatorSpokenParts(sentence);
-  if(!Number.isSafeInteger(selection.part)||selection.part<1||selection.part>parts.length)throw invalid();
-  let end=0;
-  for(let i=0;i<selection.part;i++)end=sentence.indexOf(parts[i],end)+parts[i].length;
-  return [end-parts[selection.part-1].length,end];
-}
 
 function readSpokenEdits(value:unknown, lines:EditLine[]):SpokenEdit[] {
   const invalid=()=>Error('creator_review_criteria_invalid');
@@ -547,14 +506,6 @@ export function assertEditorMarkKinds(review:unknown) {
   const checks=row(review)&&review.creator_checks;
   if(row(checks)&&Array.isArray(checks.groups)&&checks.groups.some(group=>row(group)&&Array.isArray(group.spoken_edits)
     &&group.spoken_edits.some(note=>row(note)&&note.kind==='listen')))throw Error('creator_review_criteria_invalid');
-}
-
-export function spokenEditKey(unitId:string,note:SpokenEdit) {
-  return [unitId,'spoken_edit',note.line_id,note.sentence,note.words?.join('-')??note.part??0].join(':');
-}
-
-export function spokenEditFinding(note:SpokenEdit) {
-  return '「'+note.quote+'」'+note.reason;
 }
 
 export type CreatorChecks = {
@@ -849,18 +800,4 @@ export function hasBoundCreatorRejection(value: unknown, input: ReturnType<typeo
     row(item) && input.groups.some(group => group.unit_id === item.unit_id)
     && (namedRejection(item.checks,questions.group) || (rejected(item.analogy)
       && !input.groups.some(group=>group.unit_id===item.unit_id && (group.analogy?.strength==='weak'||group.analogy?.strength==='writing_control'))))));
-}
-
-export function creatorReviewIssues(receipt: CreatorChecks | undefined,copyFormAdvisory=false) {
-  if (!receipt) return [];
-  const groups = receipt.groups.map(group => ({
-    unit_id: group.unit_id, checks: [...group.checks,...(group.analogy.reference_only?[]:[{question:'analogy',...group.analogy}])],
-  }));
-  return [{ unit_id: 'film', checks: receipt.film }, ...groups].flatMap(group =>
-    group.checks.filter(check => check.status !== 'ok'&&(!copyFormAdvisory||check.question!=='copy_form')).map(check =>
-      ({ key: group.unit_id + ':' + check.question, reason: check.answer }))).concat(
-      receipt.groups.flatMap(group=>(group.spoken_edits??[]).filter(note=>note.kind==='repeat').map(note=>({
-        key:spokenEditKey(group.unit_id,note),reason:spokenEditFinding(note),
-      }))),
-    );
 }

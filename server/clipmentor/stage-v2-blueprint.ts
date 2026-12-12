@@ -7,7 +7,7 @@ import {deliverySectionsFromDoc, isFixedRecruitmentPoster} from '../../src/clipm
 import {digestValue} from '../agent-runs/store-values';
 import {loadOfflineProjectVersion, loadOfflineStoredProject} from '../external-agent/offline-project-store';
 import {openHeadlessEditor} from './headless-editor';
-import {assertEditorLocks} from './production-editor-groups';
+import {assertEditorLocks} from './production-editor-locks';
 import {assertProductionCanvas} from './production-format';
 import {productionOpeningComparison} from './production-opening-policy';
 import {assertPanelStoryboardReady} from './production-panel-delivery';

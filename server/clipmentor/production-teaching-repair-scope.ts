@@ -7,7 +7,7 @@ import {revisionOf} from '../../src/agent/external-edit-session';
 import {digestValue} from '../agent-runs/store-values';
 import type {BaselineReview} from './teaching-baseline-validator';
 import type {BlueprintRepairPublication,ProductionTask} from './production-types';
-import {bridgeCopyMaxSentences,creatorReviewIssues,firstCopySpokenSentences} from './production-creator-quality';
+import {bridgeCopyMaxSentences,creatorReviewIssues,firstCopySpokenSentences} from './production-spoken-text';
 import {reviewMessages,supplementalWholeFilmFinding} from '../../shared/clipmentor-review-feedback';
 
 export const unlocatedTeachingRepair=reviewMessages.repairScopeUnlocated;

@@ -1,4 +1,4 @@
-import {creatorSpokenSentences,spokenEditFinding,spokenEditKey,spokenEditRange} from './production-creator-quality';
+import {creatorSpokenSentences,spokenEditFinding,spokenEditKey,spokenEditRange} from './production-spoken-text';
 import {randomUUID} from 'node:crypto';
 import type {ProjectDoc} from '../../src/editor/types';
 import type {AgentToolSchema} from '../../src/agent/tool-schema';

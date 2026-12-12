@@ -1,13 +1,13 @@
 import type {ProjectDoc} from '../../src/editor/types';
 import {revisionOf} from '../../src/agent/external-edit-session';
-import {picturePhaseLineIds} from '../../src/clipmentor/blueprint-picture-notices';
-import {digestValue} from '../agent-runs/store-values';
 import {openHeadlessEditor} from './headless-editor';
-import {currentTeachingGroup,prepareTeachingEdit} from './production-teaching-edits';
-import {currentGroupMaterial,type TeachingRepairScope} from './production-teaching-repair-scope';
+import {prepareTeachingEdit} from './production-teaching-edits';
+import type {TeachingRepairScope} from './production-teaching-repair-scope';
 import {candidateTeachingReview,currentGroupReviewDisposition,type GroupReviewDisposition} from './blueprint-review-board-disposition';
 import {saveProductionControl,type ProductionTask,type EntryPreconditions} from './production-task';
 import {productionTaskStore} from './production-task-store';
+import {assertEditorLocks,assertLockedGroupsUnchanged,blueprintEditorLines,editorGroupFingerprint} from './production-editor-locks';
+export {assertEditorLocks,blueprintEditorLines,editorGroupFingerprint};
 
 type EditorChange={
  baseRevision:string;beforeRevision:string;revision:string;unitId:string;lineId:string;text:string;
@@ -16,31 +16,6 @@ type EditorChange={
 };
 export type EditorDecisions={locks:Record<string,string>;change?:EditorChange;staged?:EditorChange};
 
-export function blueprintEditorLines(doc:ProjectDoc,unitId:string){
- const group=currentTeachingGroup(doc,unitId);
- if(!group)return [];
- const ids=new Set(group.phases.filter(phase=>phase.mode==='explanation'||phase.mode===undefined&&typeof phase.line_id==='string').flatMap(picturePhaseLineIds));
- return [...ids].flatMap(id=>{
-  const line=group.lines.find(row=>row.id===id);
-  return line&&typeof line.narration_ms==='string'?[{id,text:line.narration_ms}]:[];
- });
-}
-export function editorGroupFingerprint(doc:ProjectDoc,unitId:string){
- if(!doc.clipMentorAnalysis?.source_breakdown)return;
- const [material]=currentGroupMaterial(doc,undefined,unitId);
- if(!material?.content)return;
- return digestValue([material.selection,material.content,material.evidenceContent]);
-}
-export function assertEditorLocks(doc:ProjectDoc,task:ProductionTask){
- const submitted=task.editorDecisions?.staged;
- if(submitted?.reviewSubmitted&&blueprintEditorLines(doc,submitted.unitId).find(line=>line.id===submitted.lineId)?.text!==submitted.text)
-  throw Error('送审时不可改动编辑采用的原句。');
- assertLockedGroupsUnchanged(doc,task);
-}
-function assertLockedGroupsUnchanged(doc:ProjectDoc,task:ProductionTask){
- for(const [unitId,hash] of Object.entries(task.editorDecisions?.locks??{}))
-  if(editorGroupFingerprint(doc,unitId)!==hash)throw Error('已锁定组的稿件或画面发生变化，请先解锁该组。');
-}
 export function editedGroupAwaitingReview(task:ProductionTask,doc:ProjectDoc,revision:string){
  const change=[task.editorDecisions?.staged,task.editorDecisions?.change].find(edit=>edit?.revision===revision);
  if(!change?.reviewSubmitted||task.status!=='blocked')return change;

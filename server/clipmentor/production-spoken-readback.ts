@@ -1,7 +1,8 @@
 import {type ProductionGeneration,usesReplayEditing,usesBoundTeachingWindows} from './production-generation';
 import type {AgentRunRecord} from '../../src/persist/agentRuntimeTypes';
 import {hasReaderDecision} from '../../src/clipmentor/teaching-layers';
-import {creatorSpokenParts,creatorSpokenSentences,spokenEditRange,type CreatorConfirmedReference} from './production-creator-quality';
+import type {CreatorConfirmedReference} from './production-creator-quality';
+import {creatorSpokenParts,creatorSpokenSentences,spokenEditRange} from './production-spoken-text';
 import {currentAgentSessionGeneration} from '../../src/persist/agentSessionGeneration';
 import {loadAgentRuntimeSidecar} from '../../src/persist/agentRuntimeStore';
 import {executeRun} from '../agent-runs/executor';

@@ -8,7 +8,7 @@ import {candidateTeachingReview,currentGroupReviewDisposition,groupProductionHol
 import {publicEndingSpeechFor} from './blueprint-review-board-ending';
 import {blueprintTimingFindings,withPictureTiming,type TimingFinding} from './blueprint-picture-timing';
 import {createLineAudition,exclusiveLineWindow} from './blueprint-line-audio';
-import {creatorOpeningMetricsValid} from './production-creator-quality';
+import {openingPerformanceShape} from '../../shared/clipmentor-opening-metrics';
 import {panelDraftRetry} from './production-panel-draft-retry';
 import {retryDraftName} from './blueprint-draft-retry';
 import {productionWorkDeadline} from './production-shared-clock';
@@ -1037,7 +1037,7 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
         }
         const performance=sourcePerformanceCriterion(doneCriteria??[]);
         const openingComparison=declaredPanelOpening(saved.doc,performance,source.id,sales?.id);
-        if(performance&&!creatorOpeningMetricsValid(openingComparison.results))
+        if(performance&&!openingPerformanceShape(openingComparison.results))
           throw new PanelReviewIssue('content',reviewMessages.openingPerformanceMissing);
         if(doneCriteria)frozenTeachingTopics(saved.doc,{input:{sourceAssetId:source.id,doneCriteria}});
         if(openingComparison.results&&openingPerformanceHeadlines(openingComparison.results)

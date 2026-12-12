@@ -7,7 +7,7 @@ import {loadAgentRuntimeSidecar,type AgentArtifactIndexEntry} from '../../src/pe
 import {digestValue} from '../agent-runs/store-values';
 import {loadOfflineProjectVersion,loadOfflineStoredProject} from '../external-agent/offline-project-store';
 import {getStoredEntry} from '../plugins/project-store';
-import {blueprintEditorLines,assertEditorLocks} from './production-editor-groups';
+import {blueprintEditorLines,assertEditorLocks} from './production-editor-locks';
 import {assertTeachingRepairScope,currentGroupMaterial} from './production-teaching-repair-scope';
 import {candidateTeachingReview,currentGroupReviewDisposition,groupProductionHold} from './blueprint-review-board-disposition';
 import {blueprintReviewEndings,panelSelectionReviewScope,panelSelectionReviewSummary} from './production-panel-review';
