@@ -1,4 +1,8 @@
 type BoardTask={status:string;stage:string;revision?:string;blueprintRevision?:string;blueprintConfirmed?:boolean;previewPending?:boolean}
+type BlueprintConfirmationTask={stopReason?:string;canConfirmBlueprint?:boolean;dualBlueprint?:boolean;canApproveBlueprint?:boolean}
+export function canConfirmBlueprint(task?:BlueprintConfirmationTask|null){
+ return !!task&&task.stopReason!=='maintenance'&&(!!task.canConfirmBlueprint||!task.dualBlueprint&&task.canApproveBlueprint===true)
+}
 export function reviewableBlueprintRevision(task?:BoardTask|null){
  if(!task || !['blueprint','copy_review'].includes(task.stage))return undefined
  if(task.status!=='awaiting_blueprint' && (task.blueprintConfirmed || task.status!=='blocked'))return undefined

@@ -1,6 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { productionProgress, reviewableBlueprintRevision } from '../src/pages/productionPanelState.js'
+import { canConfirmBlueprint, productionProgress, reviewableBlueprintRevision } from '../src/pages/productionPanelState.js'
+test('maintenance blocks saved blueprint confirmation even if the single-review fallback is stale',()=>{
+ const maintenance={stopReason:'maintenance',canConfirmBlueprint:false,canApproveBlueprint:true}
+ assert.equal(canConfirmBlueprint(maintenance),false)
+ assert.equal(canConfirmBlueprint({...maintenance,stopReason:undefined}),true)
+ assert.equal(canConfirmBlueprint({...maintenance,dualBlueprint:true,canConfirmBlueprint:true}),false)
+})
 test('confirmed production hides old board but revised content remains reviewable',()=>{
 const saved={status:'blocked',stage:'copy_review',revision:'v3',blueprintRevision:'v3',blueprintConfirmed:true}
 assert.equal(reviewableBlueprintRevision(saved),undefined,'confirmed production must not reopen review')

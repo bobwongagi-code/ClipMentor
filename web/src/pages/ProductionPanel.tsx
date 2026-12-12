@@ -5,7 +5,7 @@ import { BLUEPRINT_OPINION_MAX_LENGTH, BLUEPRINT_OPINION_TOTAL_MAX_LENGTH, type 
 import { sourceAsrSetupNotice, blueprintNotices, confirmedPicturesIncomplete, readReviewIssue, reviewMessages, type ConfirmedBlueprintUse, type IntakeBlueprintConfirmation, type ReviewIssue, type SelectionReviewSummary } from '../../../shared/clipmentor-review-feedback'
 
 import { ProgressNode } from '../components/processing/ProgressNode'
-import { hasPlayablePreview, previewActions, previewStatus, previewSummary, productionProgress, productionActivity, productionPageTitle, reviewableBlueprintRevision, showSharedBlueprint } from './productionPanelState'
+import { canConfirmBlueprint as mayConfirmBlueprint, hasPlayablePreview, previewActions, previewStatus, previewSummary, productionProgress, productionActivity, productionPageTitle, reviewableBlueprintRevision, showSharedBlueprint } from './productionPanelState'
 
 import { projectResource, type TaskNavigation, type TaskView } from './taskNavigation'
 import { useReviewDraft } from './useReviewDraft'
@@ -647,6 +647,7 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
     if(name==='edit_blueprint_group'&&(!currentBoard||!groupEdit||!task?.taskId||!editorGroup||editorGroup.id!==groupEdit.unitId))return
     const latestFeedback=readFeedbackDraft()
     const approveBlueprint=name==='produce_versions'||name==='approve_blueprint'
+    if(approveBlueprint&&!confirmationAllowed.current)return
     if((approveBlueprint||name==='revise_blueprint')&&!currentBoard)return
     function draftIsCurrent() {
       const latestOpinions=readOpinionDraft()
@@ -700,6 +701,7 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
           if(!stillCurrent())return
           setBoard({ key:subjectKey, revision, presentation:boardPresentation, ...page })
           if(!draftIsCurrent())return
+          if(approveBlueprint&&!confirmationAllowed.current)return
           response = await submit()
           result = await readApiJson<ActionReceipt>(response)
         }
@@ -847,7 +849,9 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
     :task?.stopReason === 'materials' ? '读不到已上传的原片，请核对素材。'
     : task?.stopReason === 'limit' || task?.stopReason === 'maintenance' ? displayReviewCopy(reviewMessages.paused)
     : task?.stopReason === 'service' ? serviceUnavailable : undefined
-  const canConfirm = !!task && (!!task.canConfirmBlueprint || !task.dualBlueprint && task.canApproveBlueprint===true)
+  const canConfirm = mayConfirmBlueprint(task)
+  const confirmationAllowed=useRef(canConfirm)
+  confirmationAllowed.current=canConfirm
   const showBoard=workspaceView!=='film'&&showPreview
   const showFilm=workspaceView!=='blueprint'&&showPreview
   const Title=projectId?'h2':'h1'
