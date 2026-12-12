@@ -486,6 +486,7 @@ try {
         assert.deepEqual(items.properties.uses_scene,{type:'BOOLEAN'});
         for (const field of ['uses_scene','value_relation','buyer_delta']) assert.ok(items.required.includes(field));
         assert.match(instruction,/format_hook 留空，全片 uses_scene=false.*单个夸张动作/u);
+        assert.match(instruction,/解决哪1–2个直拍讲不清的难点.*不打包全片卖点.*最多再标一条/u);
         assert.match(instruction,/优先记推进购买理由的证据.*实物递交.*感官反馈/u);
         assert.match(instruction,/essentials 写清关键操作、参照、换谁怎样验证或选择依据/u);
         assert.match(instruction,/口型或画面能唯一确认.*observation 和 essentials.*中性.*不预设是同一个人改口/u);
@@ -499,6 +500,7 @@ try {
         return gapNotes;
       }
       assert.match(instruction,/首组用半句点清 format_hook.*仅 uses_scene=true.*uses_scene=false/u);
+      assert.match(instruction,/脱掉场景与人设外壳/u);
       assert.deepEqual((input as {viewingNotes:typeof gapNotes}).viewingNotes.teaching_turns.map(t=>t.uses_scene),[true,false,false]);
       const plan = (input as {required_values:{ids:string[]}[]}).required_values;
       if (phase==='draft') {
@@ -508,6 +510,7 @@ try {
         assert.match(instruction,/只改变聊天气氛.*same_meaning/u);
       }
       if (phase==='review') {
+        assert.match(instruction,/按 turn_coverage 的 turn_anchor 和 uses_scene 核对本组分工/u);
         assert.match(instruction,/引文只能核对措辞.*语气或说话人/u);
         assert.match(instruction,/连续原词短引文.*禁止拼接不连续原词.*不能复用整句/u);
       }
@@ -635,12 +638,12 @@ try {
   const unlit = await sceneNotes('  ',[false,false]);
   assert.equal(unlit.format_hook,'');
   assert.deepEqual(unlit.teaching_turns.map(turn => turn.uses_scene),[false,false]);
-  for (const lights of [[true,false],[true,false,true],[true,true,false,true]]) {
+  for (const lights of [[true,false],[true,false,true]]) {
     const lit = await sceneNotes(gapNotes.format_hook,lights);
     assert.deepEqual(lit.teaching_turns.map(turn => turn.uses_scene),lights);
   }
   for (const [hook,lights] of [
-    ['', [false,true]], [gapNotes.format_hook,[false,true]], [gapNotes.format_hook,[true,true,true,true]],
+    ['', [false,true]], [gapNotes.format_hook,[false,true]], [gapNotes.format_hook,[true,true,false,true]],
     ['', [undefined,false]], ['', ['false',false]],
   ] as const) {
     await assert.rejects(sceneNotes(hook,[...lights]),/viewing_scene_invalid/);

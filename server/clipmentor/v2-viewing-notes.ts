@@ -9,7 +9,7 @@ export const viewingBoundary = '按原片找买家判断的变化：感官反差
   + '保留必要前因和结果，改口带到当事人回应。形式、氛围、BGM 不单开组；重拍与切镜同刻有据才讲卡拍。'
   + '用可复拍的动作、语气和信息顺序，禁用共鸣、互动率、引流等空泛结果评语，不替观众断言购买决定。';
 const instruction = '先辨认商品。去掉实测后没有贯穿全片的关系、场景或表演形式，format_hook 留空，全片 uses_scene=false，单个夸张动作也属此类。'
-  + '否则用一句写明基底怎样呈现卖点，首条标 true；后续只在场景、关系或节拍放大卖点或出单动作时标 true，最多两条。纯验货、对比、参数、背书标 false。'
+  + '否则用一句写清这个场景或形式专门解决哪1–2个直拍讲不清的难点，不打包全片卖点；首条标 true，后续只在场景、关系或节拍不可替代地放大卖点或出单动作时标 true，最多再标一条。纯验货、报价、对比、参数、背书标 false。'
   + '按时序记1–8条，优先记推进购买理由的证据：实物递交、感官反馈、使用或价格反差。observation 记原话与动作。'
   + '双人同框时，除非口型或画面能唯一确认发话人，observation 和 essentials 均按话序中性记录，不写死角色，不预设是同一个人改口。'
   + 'buyer_delta 从 before 到 essentials 写1–3条必要事实，limit 写边界。区分属性 attribute、结果 outcome、体感 experience、他人印象或联想 social，联想不当属性。'
@@ -125,7 +125,7 @@ export async function readViewingNotes(dossier:V2SourceDossier, request:V2ModelR
   const first = teaching_turns[0];
   const openingLit = first.uses_scene && teaching_turns.every(turn => first.window[0] <= turn.window[0]);
   const litCount = teaching_turns.filter(turn => turn.uses_scene).length;
-  if (format_hook ? !openingLit || litCount > 3 : litCount !== 0) {
+  if (format_hook ? !openingLit || litCount > 2 : litCount !== 0) {
     throw new ViewingNotesInvalid('blueprint_viewing_scene_invalid');
   }
   return {format_hook,teaching_turns};

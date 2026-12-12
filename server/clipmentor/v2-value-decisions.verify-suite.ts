@@ -108,8 +108,10 @@ export function verifyValueDecisions({groups}:V2Blueprint) {
   }
   const paired = choose(first,detail);
   assert.deepEqual(paired[0].ids,['T01','T02']);
+  assert.equal(paired[0].uses_scene,true);
   assert.ok(paired[0].end>3);
   assert.deepEqual(choose({...first,uses_scene:false},{...detail,uses_scene:true}),paired);
+  assert.equal(choose({...first,uses_scene:false},{...detail,uses_scene:false})[0].uses_scene,false);
   const third = {...first,candidate_id:'T03',window:[4,5] as const};
   assert.deepEqual(choose(first,second,third).map(s=>s.ids),[['T01','T02'],['T03']]);
   assert.deepEqual(choose(detail),[]);

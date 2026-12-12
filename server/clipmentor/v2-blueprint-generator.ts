@@ -77,9 +77,9 @@ export interface V2Generation {
 
 const boundary = '同组声画能定位的试探、调侃和预期反差可保留。没有原声或同组看片记录时，只从可定位的措辞和可见动作解读，不猜笑声、语调或节拍。双人同框且说话人不明时，只讲先哪句试探、再哪句回应及可见反应；不把回话或夸奖归给画面焦点人物，不写成同一人改口。'
   + '物理动作只写画面中确实发生的；价格或促销只引同组画面或原话明确给出的信息。成分、功效与因果不得超出核实事实。分镜 shot_ms 只描述绑定帧内肉眼可见的物件、动作和状态。单个动作或个例不能写成“直接证明”、terus buktikan 或“受众很广”。禁止把未呈现或未证实的功效、清洁因果写成事实。';
-const peerVoice = '像和同行指着画面聊天，原声保留当事人的即时反应、语气反转和真实经历。旁白点明哪个动作引出商品、让人看清哪项卖点；删去只解释观众为何继续听的功能句。'
+const peerVoice = '像和同行指着画面聊天，原声刚播完，别把台词和动作从头复述成笔录。前半句点住关键动作或反差，后半句留给同行能听懂的门道或可照拍抓手；删去只解释观众为何继续听的功能句。'
   + '每组马来语正文 7–45 词，建议 14–34 词，中文忠实对应。合组时用自己的短句讲一次转折，不拼接两段旧旁白。'
-  + '每组最多一句直接动作提示，须有同组证据、具体物件或角色、先后顺序和目的。禁空泛命令、训话、镜头报幕和教研或结构套话，如拆解、表达节奏、接住前面的痛点、建立舒适感或信心、收尾时、回扣、这一组、这段、承上启下、结构上，'
+  + '句式随内容自然错开，不要每组都套“先A再B，让C更D”模板，也别全写成纯点评。每组最多一句直接动作提示，须有同组证据、具体物件或角色、先后顺序和目的。禁空泛命令、训话、镜头报幕、书面分析词（如存在感、风格定位、组合价差、试闻验货）和教研或结构套话，如拆解、表达节奏、接住前面的痛点、建立舒适感或信心、收尾时、回扣、这一组、这段、承上启下、结构上，'
   + '以及 bedah rentak、susunan struktur、bahagian penutup。'
   + '中文按马来西亚口语在上下文里的真实含义自然表达。去掉“顺着讲”“接着她”“然后她”等机械顺承填充词，直接说动作与观众反应。';
 const openingVoice = '开场 hook 双语各用一句短句，用简短同品类对比留住同行。类目不清时用 produk sejenis，省略长商品名或品牌。'
@@ -87,9 +87,9 @@ const openingVoice = '开场 hook 双语各用一句短句，用简短同品类�
   + '无成绩时问为什么这条视频更能让人停下来看并愿意下单。禁止剧透第 1 组的镜头动作、画面内容或拍摄细节，去掉“一起拆解”式过渡。';
 function sceneDirection(formatHook: string | undefined) {
   if (!formatHook) return '全片灭灯。各组中马旁白只讲商品卖点、动作与原片证据，不讲互动形式、氛围或音乐。';
-  return '首组用半句点清 format_hook 如何呈现商品卖点。后续按回放窗内实际教授的动作或原话匹配转折：'
-    + '仅 uses_scene=true 可讲该场景、关系或节拍怎样放大本组的新卖点或出单动作，同一转折只用一次。'
-    + '未匹配、uses_scene=false 或纯验货、对比、参数、背书只讲产品证据；合组时也不向相邻动作借灯。';
+  return '首组用半句点清 format_hook 如何解决难点。后续按各转折的 uses_scene 分工：'
+    + '仅 uses_scene=true 可讲该场景、关系或节拍怎样放大本组的新卖点或出单动作，同一转折只用一次，前半句点画面，后半句讲清场景帮了什么忙；'
+    + '未匹配、uses_scene=false 或纯验货、报价、对比、参数、背书脱掉场景与人设外壳，只讲产品证据与可照拍招数；合组时也不向相邻动作借灯。';
 }
 
 const coreHighlights = '按买家对卖点的新增理解选2–4组，必要时5组。动作、互动或音乐本身不算增量。'
@@ -136,6 +136,7 @@ const drafting = viewingBoundary + '引用填 S 句号，可以在本句要保�
 const valueReview = '仅听首稿马来语，逐条核对中文、essentials、原片和 limit。误读须 corrected，尤其 essentials 写死不明说话人时须改为中性话序。'
   + '只讲卖点结果不算覆盖参照方法、换人亲试或选购依据。漏讲或剪窗丢证据须 restored，补全双语和回放。两者均须 revise，完整准确才 faithful。' + valueDirection;
 const critique = (hasCandidates:boolean) => viewingBoundary + (hasCandidates ? valueReview : '')
+  + '按 turn_coverage 的 turn_anchor 和 uses_scene 核对本组分工：灭灯组还在讲场景或人设互动须 revise 剥掉、改讲产品证据或可照拍招数；亮灯组只贴场景标签却没讲清场景怎么帮本组成立须 revise 补透。'
   + '独立复核 exchange_read 的 closing_quote。引文只能核对措辞，语气或说话人无据时只讲问答顺序。已选互动须播全关键回话。'
   + '共享句会从句首重播，重叠过长须合组或改引新句。'
   + '分镜核验只看该行绑定帧。同组有据的语气解读可留；把商品换成无关日用品，旁白仍然成立，或灭灯组硬扯形式、亮灯组漏讲或泛谈形式与卖点的关系、漏选改变购买判断的实物验货或卖点展示，须 revise，改用原片里的具体证据。'
@@ -152,16 +153,16 @@ const critique = (hasCandidates:boolean) => viewingBoundary + (hasCandidates ? v
   + '尊重本轮人工意见和锁定组。preserveDelivery 时保留已审片头和片尾。没有改善时返回 retain。' + boundary;
 
 const examples = [
-  {avoid: '先让观众跟着听对话，最后顺着玩笑提醒下单。', zh: '同伴一只手提着袋子，她递过折好的东西，对方一按就能单手打开。一只手被占着，才看得出这个开合设计的用处。',
-    ms: 'Kawannya tengah jinjing beg. Dia hulurkan barang yang masih berlipat tu. Sekali tekan dengan sebelah tangan, terus terbuka walaupun tangan satu lagi penuh.'},
-  {avoid: '杯口证明一定不留痕。', zh: '她喝完把透明杯转过来，停在刚碰过的杯沿，让观众自己找痕迹。',
-    ms: 'Lepas minum dia pusing gelas jernih tu. Orang boleh periksa sendiri bahagian yang kena bibir tadi.'},
-  {avoid: '这个结果证明每次都一样。', zh: '她把两边放在同一光线下，手停在交界处，观众可以自己比。',
-    ms: 'Dia letak kedua-duanya bawah cahaya yang sama. Jarinya berhenti di tengah supaya senang orang bandingkan.'},
-  {avoid: '两个人都喜欢，说明效果好。', zh: '同伴先说握久了硌手，接过来捏了捏握柄，又说这下握着舒服些。把这两句留给她自己说，软硬的差别才有了具体着落。',
-    ms: 'Mula-mula kawannya kata sakit tangan kalau pegang lama. Bila dapat cuba, dia picit pemegang tu dan kata yang ini lebih selesa digenggam. Dengar beza yang dia sendiri rasa.'},
-  {avoid: '最后说便宜就拆成促单组。', zh: '她把整套拿到一起点清数量，才说怎么买。观众先弄明白会收到什么。',
-    ms: 'Dia kumpulkan satu set dan kira isinya sebelum ajak beli. Orang dah tahu apa yang akan sampai.'},
+  {avoid: '先让观众跟着听对话，最后顺着玩笑提醒下单。', zh: '同伴一只手还提着袋子，她顺手递过折好的东西，对方一按就单手打开。把手占满再拍开合，比干说便携省事直观得多。',
+    ms: 'Kawannya tengah jinjing beg sebelah tangan. Dia hulurkan barang berlipat tu, sekali tekan terus terbuka. Bila sebelah tangan penuh baru nampak guna rekaan macam ni.'},
+  {avoid: '杯口证明一定不留痕。', zh: '喝完直接把透明杯转过来，停在刚碰过嘴唇的杯沿。不用多解释，观众自己就能看清有没有留印。',
+    ms: 'Lepas minum terus pusing gelas jernih tu dan tahan pada tepi bibir tadi. Tak perlu cakap banyak, penonton boleh tengok sendiri ada kesan atau tak.'},
+  {avoid: '这个结果证明每次都一样。', zh: '先让旁边的人猜这件肯定很贵，再报出单价和组合价。预期先抬高了，真实售价一出来自然觉得划算。',
+    ms: 'Biar orang sebelah teka mahal dulu sebelum sebut harga sebotol dan set. Bila jangkaan dah naik, harga sebenar terus rasa berbaloi.'},
+  {avoid: '两个人都喜欢，说明效果好。', zh: '对方还在犯嘀咕时，她没多争辩，直接把东西递过去让对方自己上手试。与其费劲解释，不如当着镜头给人亲自验。',
+    ms: 'Masa orang sebelah masih ragu, dia tak sibuk terangkan panjang lebar, terus hulur suruh cuba sendiri depan kamera. Cara ni buat penonton lagi senang percaya.'},
+  {avoid: '最后说便宜就拆成促单组。', zh: '她把整套摊开点清件数，再顺口带出购买入口。先让观众看明白能到手什么，再提下单才不突兀。',
+    ms: 'Dia susun satu set dan kira isinya dulu baru sebut cara beli. Bila orang dah jelas apa yang bakal dapat, ajakan beli tak rasa mengejut.'},
 ];
 
 type Schema = {

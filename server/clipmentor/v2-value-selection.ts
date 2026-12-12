@@ -1,7 +1,7 @@
 import type {ValueCandidate} from './v2-viewing-notes';
 import type {V2Sentence} from './v2-source-sentences';
 
-type Span = {ids:string[]; sentence_ids:string[]; start:number; end:number};
+type Span = {ids:string[]; sentence_ids:string[]; start:number; end:number; uses_scene:boolean};
 type Plan = {spans:Span[]; primary:number; details:number; seconds:number; overlap:number};
 
 // Prefer coverage first. Where the same sentence would replay twice, use a single source window.
@@ -42,7 +42,7 @@ export function selectValues(turns:ValueCandidate[], sentences:V2Sentence[], fps
       // A supplement must fit an existing explanation. Never join across an unrelated sentence.
       if (batch.length>core.length && extra>extensionSeconds) continue;
       if (batch.length>1 && cited.some(s=>!batch.some(t=>s.window[0]<through(t) && s.window[1]>t.window[0]))) continue;
-      const span = {ids:batch.map(t=>t.candidate_id),sentence_ids:cited.map(s=>s.id),start,end};
+      const span = {ids:batch.map(t=>t.candidate_id),sentence_ids:cited.map(s=>s.id),start,end,uses_scene:batch.some(t=>t.uses_scene)};
       const seconds = plan.seconds+length+words/wordsPerSecond;
       if (seconds+overhead+(plan.spans.length ? 0 : baseWords/wordsPerSecond)>180) continue;
       const priorEnd = Math.max(0,...plan.spans.map(s=>s.end));
