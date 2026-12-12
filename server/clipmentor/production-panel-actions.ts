@@ -28,7 +28,7 @@ import { productionFeedbackAnchor, sharedContentFeedbackLocked } from './product
 import { publishedProductionParent } from './production-output-authority';
 import { assertPanelDeliveryReady, declaredPanelOpening, panelDeliveryIssues, panelOpeningComparison, panelPartnerCardIssue, panelSalesEvidence } from './production-panel-delivery';
 import { panelDraftRetry } from './production-panel-draft-retry';
-import { bindBlueprintReview, blueprintReviewEndings, blueprintReviewGroups, panelFeedbackTarget, panelReviewIssue, PanelReviewIssue } from './production-panel-review';
+import { bindBlueprintReview, blueprintReviewEndings, blueprintReviewGroups, panelFeedbackTarget, PanelReviewIssue } from './production-panel-review';
 import { readPanelSourceCriteria, readPanelSourceIntake } from './production-panel-source-requirements';
 import { panelBlueprintRequirementsDigest, productionTeachingBrief } from './production-review-requirements';
 import { productionWorkDeadline } from './production-shared-clock';
