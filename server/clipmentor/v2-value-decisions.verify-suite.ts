@@ -1,0 +1,199 @@
+import assert from 'node:assert/strict';
+import {generateV2Blueprint,type V2Blueprint} from './v2-blueprint-generator';
+import type {V2SourceDossier} from './v2-source-dossier';
+import {selectValues} from './v2-value-selection';
+import {adjudicateValues, missingValues, protectsDraft, decisionSchema, splitValueDecisions, valueQuestions} from './v2-value-decisions';
+import type {ValueCandidate} from './v2-viewing-notes';
+
+export function verifyValueDecisions({groups}:V2Blueprint) {
+  const first:ValueCandidate = {
+    candidate_id:'T01', value_relation:'new', observation:'举起杯子', priority:'A',
+    buyer_delta:{before:'不知道看哪里',essentials:['举杯可看清杯口'],limit:'不代表使用效果',contribution:'experience',equivalent_to:0,loss:'completion'},
+    setup_anchor:'F001',turn_anchor:'F001',payoff_anchor:'F001',pivot_seconds:1,window:[0,1],uses_scene:true,
+  };
+  const second:ValueCandidate = {
+    ...first,candidate_id:'T02',value_relation:'deepen',uses_scene:false,
+    buyer_delta:{before:'只知道看杯口',essentials:['有人说触感像丝绸'],limit:'不能断言材质',contribution:'experience',equivalent_to:0,loss:'distinction'},
+    setup_anchor:'F002',turn_anchor:'F003',payoff_anchor:'F004',pivot_seconds:2.2,window:[1.8,3],
+  };
+  const one = {candidate_id:'T01',decision:'faithful',target_group:1,reason:'merge',
+    evidence:['举起杯子'],evidence_ms:['angkat gelas'],explanation:'标出检查处'};
+  const two = {...one,candidate_id:'T02',evidence:['像丝绸'],evidence_ms:['macam sutera'],explanation:'保留主观比喻'};
+  const drop = {...two,decision:'dropped',target_group:0,reason:'secondary',evidence:['F004'],evidence_ms:[],explanation:'保持紧凑'};
+  const joined = structuredClone(groups);
+  joined[0].narration_zh += '有人说像丝绸。';
+  joined[0].narration_ms += ' Rasanya macam sutera.';
+  joined[0].replay_window[1] = 3.1;
+  const run = (row:unknown,copy=groups,turn=second,required=true,initial?:V2Blueprint['groups']) => {
+    const {decisions}=splitValueDecisions({value_decisions:[one,row]},2);
+    return adjudicateValues([first,turn],decisions,copy,[],[],required?['T01','T02']:['T01'],initial);
+  };
+  assert.ok(decisionSchema(2).value_decisions);
+  assert.deepEqual(decisionSchema(0),{});
+  assert.equal(run(two,joined)[1].result,'accepted');
+  const pair = {...second,buyer_delta:{...second.buyer_delta,essentials:['举杯','触感像丝绸']}};
+  const both = {...two,evidence:['举起杯子','像丝绸'],evidence_ms:['angkat gelas','macam sutera']};
+  assert.equal(run(both,joined,pair)[1].result,'accepted');
+  for (const row of [two,{...both,evidence_ms:two.evidence_ms},{...both,evidence:['像丝绸','像丝绸 ']},
+    {...both,evidence_ms:['angkat gelas','minum']}]) {
+    assert.equal(run(row,joined,pair)[1].result,'evidence_missing');
+  }
+  const corrected = {...two,decision:'corrected',explanation:'保留比喻，只讲主观触感'};
+  assert.equal(run(corrected,joined)[1].result,'accepted');
+  assert.equal(run(corrected)[1].result,'evidence_missing');
+  const restored = {...two,decision:'restored'};
+  assert.equal(run(restored,joined,second,true,groups)[1].result,'accepted');
+  assert.equal(run(restored,joined,second,true,joined)[1].result,'evidence_missing');
+  const zhOnly = structuredClone(joined);
+  zhOnly[0].narration_ms = groups[0].narration_ms;
+  assert.equal(run(restored,joined,second,true,zhOnly)[1].result,'accepted');
+  assert.equal(run(restored,zhOnly,second,true,groups)[1].result,'evidence_missing');
+  assert.equal(run({...two,decision:'retained'},joined)[1].result,'decision_missing');
+  assert.equal(run({...two,reason:'unsupported'},joined)[1].result,'decision_missing');
+  assert.equal(run({...restored,evidence_ms:['missing']},joined,second,true,groups)[1].result,'evidence_missing');
+  assert.equal(run({...corrected,decision:'dropped'},joined,second,false)[1].result,'decision_missing');
+  assert.equal(run(two)[1].result,'evidence_missing');
+  assert.equal(run({...two,evidence:['举起杯子']})[1].result,'evidence_missing');
+  assert.equal(run({...two,evidence:['别的讲解']},joined)[1].result,'evidence_missing');
+  assert.equal(run(drop)[1].result,'disputed_loss');
+  assert.equal(run({...drop,reason:'unsupported'})[1].result,'disputed_loss');
+  assert.equal(run({...drop,reason:'irrelevant',evidence:['F999']})[1].result,'disputed_loss');
+  assert.match(valueQuestions(run(drop))[0],/1.80–3.00 秒.*像丝绸/u);
+  const detail:ValueCandidate = {...second,priority:'B',buyer_delta:{...second.buyer_delta,loss:'detail'}};
+  const supplement = {...drop,evidence:['F002–F004'],explanation:'同一触感已有当事人描述，略去第二个比喻'};
+  assert.equal(run(supplement,groups,detail,false)[1].result,'accepted');
+  assert.equal(run(supplement,groups,detail)[1].result,'disputed_loss');
+  assert.equal(run({...supplement,evidence:['F002–F999']},groups,detail,false)[1].result,'unverified_drop');
+  const elsewhere = {...drop,reason:'duplicate',target_group:1,evidence:one.evidence,evidence_ms:one.evidence_ms};
+  assert.equal(run(elsewhere)[1].result,'evidence_missing');
+  const repeated:ValueCandidate={...second,priority:'C',value_relation:'repeat',
+    buyer_delta:{...first.buyer_delta,equivalent_to:1}};
+  assert.equal(run(elsewhere,groups,repeated,false)[1].result,'accepted');
+  assert.equal(run(two,joined,repeated,false)[1].result,'no_contribution');
+  assert.equal(run({...elsewhere,target_group:2},groups,repeated)[1].result,'evidence_missing');
+  assert.equal(run(one)[1].result,'decision_missing');
+  assert.equal(run({...drop,reason:'keep_short'})[1].result,'decision_missing');
+  const compact = {...two,reason:'compact'};
+  const trimmed = {...second,window:[0,3] as const,pivot_seconds:2.2};
+  const cut = structuredClone(joined);
+  cut[0].replay_window[0]=2.2;
+  assert.equal(run(compact,cut,trimmed)[1].result,'accepted');
+  cut[0].replay_window[0]=2.3;
+  assert.equal(run(compact,cut,trimmed)[1].result,'evidence_missing');
+  const complete = run(two,joined);
+  assert.deepEqual(missingValues(complete),[]);
+  assert.deepEqual(missingValues(run({...two,evidence_ms:['salah']},joined)),['T02']);
+  assert.equal(protectsDraft(complete,run(drop)),true);
+  // An actual correction survives another omission. Merely claiming it without a quote does not.
+  const lost = run(drop);
+  const correction = run(corrected,joined)[1];
+  assert.equal(protectsDraft(complete,[...lost,correction]),false);
+  assert.equal(protectsDraft(complete,run(corrected)),true);
+  const recovery = run(restored,joined,second,true,groups)[1];
+  assert.equal(protectsDraft(complete,[...lost,recovery]),false);
+  assert.equal(protectsDraft(complete,run({...drop,reason:'unsupported'})),false);
+  assert.equal(protectsDraft(run(drop),complete),false);
+  assert.equal(run({...elsewhere,reason:'budget_tradeoff'},groups,detail,false)[1].result,'budget_unproven');
+
+  const sentences = Array.from({length:8},(_,i)=>({
+    id:'S'+i,text:'test',window:[i*4,i*4+4] as [number,number],
+  }));
+  const choose = (...turns:ValueCandidate[]) => selectValues(turns,sentences,30,'Sama sama');
+  for (const fact of ['同光并排比较杯口','质疑者接过杯子亲自查看']) {
+    const proof:ValueCandidate = {...second,value_relation:'substantiate',observation:fact,
+      buyer_delta:{...second.buyer_delta,before:'杯口看着干净',essentials:[fact],contribution:'proof',loss:'verification'}};
+    assert.deepEqual(choose(first,proof).flatMap(span=>span.ids),['T01','T02']);
+    assert.equal(run(elsewhere,joined,proof)[1].result,'evidence_missing');
+    assert.equal(run(drop,joined,proof)[1].result,'disputed_loss');
+  }
+  const paired = choose(first,detail);
+  assert.deepEqual(paired[0].ids,['T01','T02']);
+  assert.ok(paired[0].end>3);
+  assert.deepEqual(choose({...first,uses_scene:false},{...detail,uses_scene:true}),paired);
+  const third = {...first,candidate_id:'T03',window:[4,5] as const};
+  assert.deepEqual(choose(first,second,third).map(s=>s.ids),[['T01','T02'],['T03']]);
+  assert.deepEqual(choose(detail),[]);
+  assert.deepEqual(choose(first,repeated)[0].ids,['T01']);
+  assert.deepEqual(choose(first,{...detail,window:[20,22]})[0].ids,['T01']);
+  const expensive = {...detail,window:[1,17] as const};
+  assert.deepEqual(choose(first,expensive)[0].ids,['T01']);
+  assert.ok(choose(...sentences.map(({window},i)=>({...first,window,candidate_id:String(i)}))).length<=5);
+}
+
+// Identical evidence and buyer need. Only the approved bilingual copy and the reason for dropping it vary.
+export async function verifyActiveSelection(source:V2SourceDossier, plain:V2Blueprint) {
+  const combined = structuredClone(plain);
+  combined.groups[0].narration_zh += ' 她形容触感像丝绸。';
+  combined.groups[0].narration_ms += ' Katanya rasa macam sutera.';
+  const dossier = {...source,viewingMedia:{video:Buffer.from('fixture')},
+    frames:[...source.frames,{id:'F004',seconds:1.2,frame:36}]};
+  const notes = {format_hook:'',teaching_turns:['F001','F004'].map((anchor,i)=>({
+    setup_anchor:anchor,turn_anchor:anchor,payoff_anchor:anchor,uses_scene:false,
+    observation:i?'她描述触感':'她举起杯子',value_relation:i?'deepen':'new',
+    buyer_delta:{before:'不清楚触感',essentials:[i?'有丝绸般的联想':'看到杯身纹理'],
+      limit:'手感不能证明材质',equivalent_to:0,contribution:i?'experience':'attribute',loss:i?'detail':'distinction'},
+  }))};
+  const retain = {candidate_id:'T01',decision:'faithful',reason:'merge',target_group:1,
+    evidence:['举起杯子'],evidence_ms:['angkat gelas'],explanation:'看清杯身'};
+  const run = async (initial:V2Blueprint, revised:V2Blueprint, reason='secondary')=>{
+    const phases:string[]=[];
+    const result=await generateV2Blueprint({dossier,brief:'',product:{name:'',category:''},
+      signal:new AbortController().signal, request:async (_prompt,input,_schema,_frames,phase)=>{
+        phases.push(phase);
+        if (phase==='notes') return notes;
+        const plan = input as {required_values:{ids:string[]}[]};
+        if (phase==='draft') assert.deepEqual(plan.required_values[0].ids,['T01','T02']);
+        const blueprint=phase==='draft'?initial:revised;
+        const item=blueprint===combined
+          ? {...retain,decision:phase==='review' && initial!==combined?'restored':'faithful',evidence:['像丝绸'],evidence_ms:['macam sutera']}
+          : {decision:'dropped',reason,target_group:0,evidence:['F004'],evidence_ms:[],explanation:'节奏紧凑'};
+        const rows = [retain,{...item,candidate_id:'T02'}];
+        if (phase==='draft') return {...blueprint,value_decisions:rows};
+        const facts = (input as {viewingNotes:{teaching_turns:{essentials:string[];limit:string}[]}}).viewingNotes;
+        assert.ok(!('unmarked' in facts) && !('required_values' in plan) && !('missing_required' in plan));
+        assert.deepEqual(facts.teaching_turns.map(t=>[t.essentials,t.limit]),
+          notes.teaching_turns.map(t=>[t.buyer_delta.essentials,t.buyer_delta.limit]));
+        assert.ok(facts.teaching_turns.every(t=>!('priority' in t) && !('loss' in t)));
+        assert.match(_prompt,/只讲卖点结果.*参照方法.*换人亲试.*选购依据.*剪窗.*restored/u);
+        return {verdict:'revise',note:'核对',blueprint,value_decisions:rows};
+      }});
+    assert.deepEqual(phases,['notes','draft','review']);
+    assert.ok(!('value_decisions' in result.blueprint));
+    return result;
+  };
+  const kept = await run(combined,plain);
+  assert.equal(kept.review.status,'retained');
+  assert.equal(kept.blueprint.groups[0].narration_ms,combined.groups[0].narration_ms);
+  const fixed = await run(plain,combined);
+  assert.equal(fixed.review.status,'revised');
+  assert.equal(fixed.review.values?.[1].choice?.decision,'restored');
+  assert.deepEqual(fixed.review.valueQuestions,[]);
+  assert.equal((await run(plain,plain)).review.valueQuestions?.length,1);
+  assert.equal((await run(combined,plain,'unsupported')).review.status,'revised');
+
+  // A mistaken attribution in the notes must not bind the revised narration to that speaker.
+  const neutral = structuredClone(combined);
+  neutral.groups[0].narration_zh = '她举起杯子，随后有人形容触感像丝绸。';
+  neutral.groups[0].narration_ms = 'Dia angkat gelas, kemudian kedengaran komen bahawa rasanya macam sutera.';
+  const correction = await generateV2Blueprint({dossier,brief:'',product:{name:'',category:''},
+    signal:new AbortController().signal,request:async (prompt,input,_schema,_frames,phase)=>{
+      const quote = {...retain,candidate_id:'T02',evidence:['她形容触感像丝绸'],evidence_ms:['Katanya rasa macam sutera']};
+      if (phase==='notes') {
+        const mistaken = structuredClone(notes);
+        mistaken.teaching_turns[1].buyer_delta.essentials = quote.evidence;
+        return mistaken;
+      }
+      if (phase==='draft') return {...combined,value_decisions:[retain,quote]};
+      assert.match(prompt,/corrected.*essentials.*不明说话人.*中性话序.*revise/u);
+      assert.deepEqual((input as {viewingNotes:{teaching_turns:{essentials:string[]}[]}})
+        .viewingNotes.teaching_turns[1].essentials,quote.evidence);
+      return {verdict:'revise',note:'说话人未确认',blueprint:neutral,value_decisions:[retain,
+        {...quote,decision:'corrected',explanation:'不推断说话者',
+          evidence:['随后有人形容触感像丝绸'],evidence_ms:['kedengaran komen bahawa rasanya macam sutera']}]};
+    }});
+  assert.equal(correction.review.status,'revised');
+  assert.equal(correction.review.values?.[1].choice?.decision,'corrected');
+  assert.equal(correction.review.values?.[1].result,'accepted');
+  assert.equal(correction.blueprint.groups[0].narration_zh,neutral.groups[0].narration_zh);
+  assert.equal(correction.blueprint.groups[0].narration_ms,neutral.groups[0].narration_ms);
+}

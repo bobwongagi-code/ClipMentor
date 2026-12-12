@@ -155,6 +155,7 @@ export interface BoardInput {
  claimReview?:'source-claims-v1';
  teachingExcerptUnit?:string;
  groupReview?:(unitId:string,lineIds:readonly string[],picturesVisible:boolean)=>import('./blueprint-review-board-disposition').GroupReviewDisposition;
+ valueQuestions?:readonly string[];
  teachingGoals?:ReadonlyMap<string,import('./source-viewer-lesson').ReviewTeachingGoal>;
  narrationDecisions?:readonly PublishedNarrationDecision[];
  qualityRules?:'v1';
@@ -562,7 +563,7 @@ export async function renderReviewBoards(input:BoardInput,outDir:string,variant?
    let html:string;
    if(view==='human'){
     html=humanReviewBoardPage(plan,data,lint,undefined,undefined,input.embedded,input.teachingExcerptUnit,undefined,{
-     teachingGoals:input.teachingGoals,publicEndingSpeech:input.publicEndingSpeech,groupReview:input.groupReview,readOnly:input.readOnly});
+     valueQuestions:input.valueQuestions,teachingGoals:input.teachingGoals,publicEndingSpeech:input.publicEndingSpeech,groupReview:input.groupReview,readOnly:input.readOnly});
    }else if(view==='maintenance'){
     html=maintenanceReviewBoardPage(plan,data,lint,input.bindings??[prepared.doc],input.visualReferences,
      input.embedded,input.teachingExcerptUnit,input.narrationDecisions,input);

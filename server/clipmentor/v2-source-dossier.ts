@@ -55,17 +55,59 @@ async function captureFrames(path: string, scratch: string, fps: number, signal:
   if (!metadata.length || metadata.some(({seconds}) => !Number.isFinite(seconds) || seconds < 0)) {
     throw Error('blueprint_source_frames_missing');
   }
-  return Promise.all(metadata.map(async ({pts, seconds}, index) => {
-    const bytes = await readFile(storyboardSampleFile(scratch, index));
-    const frame: V2SourceFrame = {
-      id: 'F' + String(index + 1).padStart(3, '0'), seconds, frame: Math.round(seconds * fps),
-      sample: {pts, seconds, sha256: storyboardSampleHash(bytes)},
-    };
-    return {frame, bytes};
-  }));
+  return Promise.all(metadata.map((sample,index) =>
+    readCapture(storyboardSampleFile(scratch,index),sample,fps,index)));
 }
 
-async function frameSheets(captures: Awaited<ReturnType<typeof captureFrames>>, plan?: V2StoryboardPlan) {
+type Capture = {frame:V2SourceFrame; bytes:Buffer};
+async function readCapture(file:string, {pts,seconds}:Pick<StoryboardFrameSample,'pts'|'seconds'>,
+  fps:number, index:number):Promise<Capture> {
+  const bytes = await readFile(file);
+  const id = 'F' + String(index + 1).padStart(3, '0');
+  const sample = {pts,seconds,sha256:storyboardSampleHash(bytes)};
+  return {bytes,frame:{id,seconds,frame:Math.round(seconds*fps),sample}};
+}
+
+type Thumbnail = {seconds:number; grey:Buffer};
+
+// A transient state must differ from both neighbours. Keep one peak per gap and at most two extra sheets.
+export function motionPeaks<T extends Thumbnail>(base:Thumbnail[], candidates:T[]) {
+  function distance(a:Thumbnail,b:Thumbnail) {
+    let sum = 0;
+    for (let i=0; i<a.grey.length; i++) sum += Math.abs(a.grey[i]-b.grey[i]);
+    return sum/a.grey.length;
+  }
+  const peaks = base.slice(1).flatMap((right,i) => {
+    const left = base[i];
+    let peak: T | undefined;
+    let score = 6; // Ignore small luminance changes from compression.
+    for (const sample of candidates) {
+      if (sample.seconds-left.seconds < 0.25 || right.seconds-sample.seconds < 0.25) continue;
+      const change = Math.min(distance(sample,left),distance(sample,right));
+      if (change > score) {
+        peak = sample;
+        score = change;
+      }
+    }
+    return peak ? [{peak,score}] : [];
+  });
+  return peaks.sort((a,b)=>b.score-a.score).slice(0,24).map(p=>p.peak).sort((a,b)=>a.seconds-b.seconds);
+}
+
+async function actionFrames(path:string, scratch:string, fps:number, signal:AbortSignal, base:Capture[]) {
+  const dir = await mkdtemp(join(scratch,'motion-'));
+  const samples = await extractStoryboardSamples(path,dir,'isnan(prev_selected_t)+gte(t-prev_selected_t,0.199)',signal);
+  const grey = (image:Buffer|string) => sharp(image).resize(32,32,{fit:'fill'}).greyscale().raw().toBuffer();
+  const reference = await Promise.all(base.map(async c=>({seconds:c.frame.seconds,grey:await grey(c.bytes)})));
+  const candidates = await Promise.all(samples.map(async (sample,i)=>{
+    const file = storyboardSampleFile(dir,i);
+    return {...sample,file,grey:await grey(file)};
+  }));
+  return Promise.all(motionPeaks(reference,candidates).map((sample,i) =>
+    readCapture(sample.file,sample,fps,base.length+i)));
+}
+
+async function frameSheets(captures: Capture[], plan?: V2StoryboardPlan) {
   const columns = 4;
   const cellWidth = 168, imageHeight = 189, labelHeight = 18;
   const cellHeight = imageHeight + labelHeight;
@@ -136,10 +178,14 @@ export async function prepareV2SourceDossier(input: {
     if (media.status === 'rejected') throw media.reason;
     const transcription = audio.value;
     if (transcription.status !== 'completed') throw Error('blueprint_source_asr_incomplete:' + transcription.issues.join(','));
+    const base = picture.value;
+    const storyboardPlan = input.needsStoryboard
+      ? planV2Storyboard({transcription,frames:base.map(c=>c.frame)}) : undefined;
+    const extra = probe.duration <= 180 ? await actionFrames(path,scratch,probe.fps,signal,base) : [];
     if (await deps.hash(path) !== hash) throw Error('blueprint_source_hash_changed');
-    const frames = picture.value.map(({frame}) => frame);
-    const storyboardPlan = input.needsStoryboard ? planV2Storyboard({transcription, frames}) : undefined;
-    const sheets = await frameSheets(picture.value, storyboardPlan);
+    const captures = [...base,...extra].sort((a,b)=>a.frame.seconds-b.frame.seconds);
+    const frames = captures.map(c=>c.frame);
+    const sheets = await frameSheets(captures,storyboardPlan);
     return {transcription, sentences: v2SourceSentences(transcription.words, transcription.duration_seconds),
       frames, sheets, viewingMedia:media.value, metrics, storyboardPlan};
   } finally {

@@ -1,3 +1,4 @@
+import type {ValueDecision, ValueRecord} from './v2-value-decisions';
 import type {CandidateAnchors, valueCoverage} from './v2-viewing-evidence';
 import {AsyncLocalStorage} from 'node:async_hooks';
 import {randomUUID} from 'node:crypto';
@@ -19,7 +20,9 @@ type TraceEvent =
       outcome:'word_hit'|'word_miss'|'no_word_anchor'; deltaMs?:number}
   | {stage:'prepare'; route:'none'|'r2'|'inline_video'|'inline_audio'; durationMs:number; videoBytes?:number;
       audioBytes?:number; r2Ms?:number; reused?:boolean; readbackBytes?:number; reason?:string}
-  | {stage:'value_coverage'; phase:'draft'|'final'; candidates:ReturnType<typeof valueCoverage>}
+  | {stage:'value_coverage'; phase:'draft'|'final'; candidates:ReturnType<typeof valueCoverage>;
+      decisions?:Array<Pick<ValueRecord,'candidate_id'|'priority'|'planned'|'result'> &
+        Partial<Pick<ValueDecision,'decision'|'target_group'|'reason'>>>}
   | {stage:'notes_result'; outcome:'accepted'; candidates:CandidateAnchors[]}
   | {stage:'notes_result'; outcome:'no_media'|'validation_rejected'|'request_failed'; reason?:string}
   | {stage:'notes'|'draft'|'review'; requestId:string; attempt:number; route:'r2'|'inline_video'|'inline_audio'|'frames';
@@ -28,6 +31,13 @@ type TraceEvent =
 
 export function logViewing(event:TraceEvent) {
   console.info('[clipmentor-viewing]',JSON.stringify({...scope.getStore(),...event}));
+}
+
+export function logValueDecisions(values:ValueRecord[]) {
+  const decisions = values.map(({candidate_id,priority,planned,choice,result}) => ({
+    candidate_id,priority,planned,result,decision:choice?.decision,target_group:choice?.target_group,reason:choice?.reason,
+  }));
+  logViewing({stage:'value_coverage',phase:'final',candidates:values.map(item=>item.coverage),decisions});
 }
 
 export function responseTraceIds(headers:Headers, key:string) {

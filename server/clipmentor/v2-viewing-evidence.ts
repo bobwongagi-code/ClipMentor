@@ -60,7 +60,7 @@ export type ValueRelation = typeof valueRelations[number];
 export type CandidateAnchors = {
   setup_anchor:string; turn_anchor:string; payoff_anchor:string; uses_scene:boolean; value_relation:ValueRelation;
 };
-type ReviewTurn = CandidateAnchors & {window:readonly [number,number]; quote_window?:[number,number]};
+type ReviewTurn = CandidateAnchors & {through_word?:string; window:readonly [number,number]; quote_window?:[number,number]};
 type Coverage = 'missing' | 'partial' | 'complete' | 'duplicate';
 
 // Coverage measures what can be seen or heard. Whether the narration teaches that value is a review decision.
@@ -103,7 +103,7 @@ export function valueCoverage(groups:readonly ReplayGroup[], words:V2Sentence[],
 // Offer it only when the existing single window can grow without borrowing another group's evidence.
 function mergeOption(index:number, turn:ReviewTurn, coverage:ReturnType<typeof valueCoverage>,
   groups:readonly ReplayGroup[], sentences:V2Sentence[], locked:readonly number[]) {
-  if (turn.value_relation !== 'deepen' || !index || coverage[index].reply_groups.length) return;
+  if (!index || coverage[index].reply_groups.length) return;
   const prior = coverage[index-1];
   if (prior.coverage !== 'complete' || prior.value_relation === 'repeat') return;
   const groupNumber = prior.complete_groups[0];
@@ -111,16 +111,18 @@ function mergeOption(index:number, turn:ReviewTurn, coverage:ReturnType<typeof v
   const next = groups[groupNumber];
   const [start,end] = turn.window;
   if (locked.includes(groupNumber-1) || start < group.replay_window[0] || end <= group.replay_window[1]) return;
-  if (next && end >= next.replay_window[0]) return;
+  const endsOnFrame = !turn.quote_window && turn.payoff_anchor.startsWith('F');
+  if (next && (end > next.replay_window[0] || endsOnFrame && end === next.replay_window[0])) return;
   const first = sentences.findIndex(s => s.id === group.sentence_ids[0]);
   if (first < 0 || group.sentence_ids.some((id,i) => sentences[first+i]?.id !== id)) return;
   const extra = sentences.slice(first+group.sentence_ids.length).filter(s => s.window[0] < end);
   if (extra.some(s => s.window[1] <= start) || group.sentence_ids.length + extra.length > 5) return;
-  return {group:groupNumber,include_through:turn.payoff_anchor,sentence_ids:[...group.sentence_ids,...extra.map(s=>s.id)]};
+  return {group:groupNumber,include_through:turn.through_word ?? turn.payoff_anchor,
+    sentence_ids:[...group.sentence_ids,...extra.map(s=>s.id)]};
 }
 
 // Present the actual passage next to each uncovered claim, not just a pointer into the full word list.
-export function valueGaps(turns:readonly (ReviewTurn & {buyer_takeaway:string})[],
+export function valueGaps(turns:readonly (ReviewTurn & {candidate_id:string})[],
   coverage:ReturnType<typeof valueCoverage>, words:V2Sentence[], sentences:V2Sentence[],
   groups:readonly ReplayGroup[], locked:readonly number[]) {
   return turns.flatMap((turn,index) => {
@@ -130,20 +132,23 @@ export function valueGaps(turns:readonly (ReviewTurn & {buyer_takeaway:string})[
     const passage = words.filter(w => w.window[0] >= start && w.window[1] <= end);
     const sentence_ids = sentences.filter(s => s.window[0] < end && s.window[1] > start).map(s => s.id);
     const merge = mergeOption(index,turn,coverage,groups,sentences,locked);
-    return [{value_relation,buyer_takeaway:turn.buyer_takeaway,window:turn.window,reply_groups,
+    return [{candidate_id:turn.candidate_id,value_relation,window:turn.window,reply_groups,
       ...(merge ? {merge_into_existing_group:merge} : {}),
       payoff_anchor:turn.payoff_anchor,sentence_ids,quote:passage.map(w=>w.text).join(' ')}];
   });
 }
 
-export function reviewReplayContext(groups:readonly ReplayGroup[], words:V2Sentence[], sentences:V2Sentence[],
-  opening:string, endings:string[], turns:readonly ReviewTurn[]) {
+export function estimateLongestCut(groups:readonly ReplayGroup[], opening:string, endings:string[]) {
   const count = (text:string) => text.trim().split(/\s+/u).filter(Boolean).length;
   const replay = groups.reduce((n,g) => n + g.replay_window[1] - g.replay_window[0],0);
   const narration = count(opening) + groups.reduce((n,g) => n + count(g.narration_ms),0);
+  return replay + (narration + Math.max(...endings.map(count))) / 2.5;
+}
+
+export function reviewReplayContext(groups:readonly ReplayGroup[], words:V2Sentence[], sentences:V2Sentence[],
+  opening:string, endings:string[], turns:readonly ReviewTurn[]) {
   return {
-    // The longer cut includes one audience-specific ending. Measured audio remains authoritative downstream.
-    longest_estimated_seconds: Math.ceil(replay + (narration + Math.max(...endings.map(count))) / 2.5),
+    longest_estimated_seconds: Math.ceil(estimateLongestCut(groups,opening,endings)),
     turn_coverage:valueCoverage(groups,words,sentences,turns),
     cuts:groups.map(({replay_window:[start,end],sentence_ids},i) => {
       const nextSentence = sentences.find(s => s.window[0] >= end - 0.05);

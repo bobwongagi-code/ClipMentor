@@ -398,6 +398,10 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
         ?parent?.productionChildren?.find(entry=>entry.audience==='new_contact'):undefined;
       const sibling=siblingEntry?await loadOfflineStoredProject(siblingEntry.projectId):undefined;
       const artifact=currentTask?.completed.blueprint?.artifact;
+      const review=artifact?.revision===revision&&!artifact.teaching_edit ? artifact.lightReview : undefined;
+      const valueQuestions=review&&typeof review==='object'&&'valueQuestions' in review
+        &&Array.isArray(review.valueQuestions)&&review.valueQuestions.every(item=>typeof item==='string')
+        ? review.valueQuestions as string[] : undefined;
       const narrationDecisions=artifact?.revision===revision&&Array.isArray(artifact.independentNarrationAnswers)
         ?artifact.independentNarrationAnswers as PublishedNarrationDecision[]:undefined;
       const independentReview=currentTask&&(currentTask.status==='blocked'
@@ -411,6 +415,7 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
         criteriaDigest:boundVisualCriteria(currentPolicy)?.digest,
         requirementsDigest:currentPolicy?panelBlueprintRequirementsDigest(currentPolicy):undefined,
         sourceCriteriaDigest:currentTask?.input.doneCriteria?.length?digestValue(currentTask.input.doneCriteria):undefined,
+        ...(valueQuestions?.length?{valueQuestions}:{}),
         ...(narrationDecisions?.length?{narrationReview:digestValue(narrationDecisions)}:{}),
         ...(artifact?.revision===revision&&artifact.executionGeneration?{executionGeneration:artifact.executionGeneration}:{}),
         ...(artifact?.revision===revision&&artifact.creatorTeachingReviewDigest?{creatorReview:artifact.creatorTeachingReviewDigest}:{}),
@@ -424,7 +429,7 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
       const identity=digestValue({artifactIdentity,feedback:currentTask?.blueprintFeedback,feedbackRepair:currentTask?.blueprintFeedbackRepair,
         feedbackUnits:currentTask?.blueprintFeedbackUnitIds,pending:currentTask?.repairContext?.activeRepair?.pending_blueprint_feedback,
         feedbackEpoch:currentTask?.blueprintFeedbackEpoch});
-      return {identity,artifactIdentity,siblingEntry,sibling,siblingRevision:sibling?.revision,narrationDecisions,independentReview,notice};
+      return {identity,artifactIdentity,valueQuestions,siblingEntry,sibling,siblingRevision:sibling?.revision,narrationDecisions,independentReview,notice};
     };
     if (req.method === 'GET') {
       const preview=task&&previewFile(task);
@@ -626,6 +631,7 @@ export function createProductionPanel(launch:(task:ProductionTask)=>void, active
             // Human product review shows this project's storyboard and actual preview.
             if ((await snapshot()).revision !== revision) throw new Error('蓝图版本已变化，请刷新');
             input.embedded=true;
+            input.valueQuestions=subject.valueQuestions;
             input.teachingGoals=spokenTeachingView(saved.doc,task).reviewGoals;
             if(usesGroupReviewDisposition(task)){
               for(const [id,issue] of await blueprintTimingFindings(saved.doc,auditionLine,task.input.voice))timing.set(id,issue);

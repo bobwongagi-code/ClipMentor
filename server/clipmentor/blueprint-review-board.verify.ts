@@ -34,7 +34,11 @@ try{
   const rows=[{...row,line_ids:ids,lines:[line]}];
   const render=(d:ReturnType<typeof humanGroupReviewDisposition>)=>humanReviewBoardPage({...plan,rows},data,lint,[],[],true,undefined,[],{
    teachingGoals:new Map([[id,{decision:'登记里预期的做法',takeaway:''}]]),groupReview:()=>d});
+  const asked=humanReviewBoardPage({...plan,rows},data,lint,[],[],true,undefined,[],{
+   valueQuestions:['原片 2–5 秒，是否保留这处体验？<test>']});
+  assert.match(asked,/请核对商品信息取舍.*原片 2–5 秒.*&lt;test&gt;/u);
   const ready=humanGroupReviewDisposition(current);
+  assert.doesNotMatch(render(ready),/请核对商品信息取舍/u);
   assert.equal(ready.level,'green');
   assert.match(render(ready),/data-review-level="green"/);
   assert.match(render(ready),/教什么<\/span>让粉丝自己看杯缘是否留下印子。<\/h2>/);

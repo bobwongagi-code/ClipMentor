@@ -10,10 +10,13 @@ export const viewingBoundary = '按原片找买家判断的变化：感官反差
   + '用可复拍的动作、语气和信息顺序，禁用共鸣、互动率、引流等空泛结果评语，不替观众断言购买决定。';
 const instruction = '先辨认商品。去掉实测后没有贯穿全片的关系、场景或表演形式，format_hook 留空，全片 uses_scene=false，单个夸张动作也属此类。'
   + '否则用一句写明基底怎样呈现卖点，首条标 true；后续只在场景、关系或节拍放大卖点或出单动作时标 true，最多两条。纯验货、对比、参数、背书标 false。'
-  + '按时序记录 1–8 条候选证据，不预分组。优先记推进购买理由的证据：实物递交或试用、使用场景、感官反馈、价格反差。'
-  + '每次结果后继续看：buyer_takeaway 简写有据的新增认知，主观联想保留归因，不推断产品属性、动机。value_relation 按信息判，首条 new；新理由 new，已有特点引出新含义或形象联想 deepen，新增核验依据 substantiate，只有说法或画面变化 repeat。'
-  + '同一互动里后续有增量就另记。setup_anchor、turn_anchor、payoff_anchor 依次标必要铺垫、变化、完整回应或动作结果的 W 词或 F 帧，无后续则沿用变化锚点。'
-  + 'observation 摘原话或动作。说话人不明只记问答顺序，不预设是同一个人改口；语气只据原声，体验只归因原作者，不推导功效。'
+  + '按时序记1–8条，优先记推进购买理由的证据：实物递交、感官反馈、使用或价格反差。observation 记原话与动作。'
+  + '双人同框时，除非口型或画面能唯一确认发话人，observation 和 essentials 均按话序中性记录，不写死角色，不预设是同一个人改口。'
+  + 'buyer_delta 从 before 到 essentials 写1–3条必要事实，limit 写边界。区分属性 attribute、结果 outcome、体感 experience、他人印象或联想 social，联想不当属性。'
+  + '首条 new，深化理解用 deepen。卖点不变，降低信任或选择门槛也要独立记：同条件留对照、用惯用款作参照为 proof；质疑者接手亲试即使没夸也属 proof 或 experience，亲试不等于认可。两类均 substantiate。'
+  + '谁选哪款、组合为何划算为 decision + deepen。只换角度或滤镜、同立场重复自试、空谈形式或催单无增量填 none。'
+  + '仅完整等价才 repeat，复用 essentials，equivalent_to 指前一等价条序号（从1起），其余填0。'
+  + 'essentials 写清参照、换谁怎样验证或选择依据。setup_anchor、turn_anchor、payoff_anchor 各填单个 W 词或 F 帧 ID，禁区间和组合，依次标铺垫（含参照原话）、操作、结果。'
   + viewingBoundary;
 
 function isRelation(value:unknown):value is ValueRelation {
@@ -23,15 +26,48 @@ const maxCandidates = 8;
 class ViewingNotesInvalid extends Error {}
 const sentencesInHook = new Intl.Segmenter('zh',{granularity:'sentence'});
 const text = {type:'STRING'};
+const contributions = ['attribute','outcome','experience','proof','social','decision','none'] as const;
+const losses = ['completion','distinction','verification','limit','detail','none'] as const;
+const deltaFields = {
+  before:text, essentials:{type:'ARRAY',items:text,minItems:1,maxItems:3}, limit:text, contribution:{type:'STRING',enum:contributions},
+  loss:{type:'STRING',enum:losses}, equivalent_to:{type:'INTEGER'},
+};
+function readDelta(raw:unknown) {
+  if (!raw || typeof raw !== 'object' || !('before' in raw)
+    || !('limit' in raw) || !('essentials' in raw) || !('equivalent_to' in raw) || !('contribution' in raw) || !('loss' in raw)) throw new ViewingNotesInvalid('blueprint_viewing_value_invalid');
+  const {essentials,before,limit,equivalent_to} = raw;
+  if (!Array.isArray(essentials) || !essentials.length || essentials.length > 3
+    || !essentials.every((v):v is string=>typeof v==='string' && !!v.trim() && !hasEmptyResultClaim(v))) {
+    throw new ViewingNotesInvalid('blueprint_viewing_value_invalid');
+  }
+  const facts = essentials.map(v=>v.trim());
+  const contribution = contributions.find(item => item === raw.contribution);
+  const loss = losses.find(item => item === raw.loss);
+  if (!contribution || !loss || typeof equivalent_to !== 'number' || !Number.isSafeInteger(equivalent_to)
+    || new Set(facts).size !== facts.length || typeof before !== 'string'
+    || typeof limit !== 'string' || !limit.trim()
+    || !before.trim() || hasEmptyResultClaim(before)) {
+    throw new ViewingNotesInvalid('blueprint_viewing_value_invalid');
+  }
+  return {essentials:facts,before:before.trim(),limit:limit.trim(),contribution,loss,equivalent_to};
+}
+
+function priorityFor(delta:ReturnType<typeof readDelta>, relation:ValueRelation):'A'|'B'|'C' {
+  if (delta.contribution === 'none' || relation === 'repeat' || delta.loss === 'none' || delta.essentials.length===1 && delta.before===delta.essentials[0]) return 'C';
+  return delta.loss === 'detail' ? 'B' : 'A';
+}
+
+export type ValueCandidate = Awaited<ReturnType<typeof readViewingNotes>>['teaching_turns'][number];
 
 export async function readViewingNotes(dossier:V2SourceDossier, request:V2ModelRequest, words=viewingWords(dossier.transcription)) {
   const {sentences,frames}=dossier;
   const anchors=new Map([...sentences.map(s=>[s.id,s.window] as const),
     ...words.map(w=>[w.id,w.window] as const), ...frames.map(f=>[f.id,[f.seconds,f.seconds] as const] as const)]);
-  const anchor={type:'STRING'}; // IDs are checked against this source below.
+  const anchor={type:'STRING',pattern:'^[WF][0-9]+$'}; // Membership and timing are checked below.
   const properties = {
     setup_anchor:anchor, turn_anchor:anchor, payoff_anchor:anchor, observation:text,
-    buyer_takeaway:text, value_relation:{type:'STRING',enum:valueRelations}, uses_scene:{type:'BOOLEAN'},
+    buyer_delta:{type:'OBJECT',properties:deltaFields,required:Object.keys(deltaFields)},
+    value_relation:{type:'STRING',enum:valueRelations}, uses_scene:{type:'BOOLEAN'},
   };
   const items = {type:'OBJECT',properties,required:Object.keys(properties)};
   const candidates = {type:'ARRAY',minItems:1,maxItems:maxCandidates,items};
@@ -49,8 +85,7 @@ export async function readViewingNotes(dossier:V2SourceDossier, request:V2ModelR
         !('observation' in turn) || typeof turn.setup_anchor!=='string' || typeof turn.turn_anchor!=='string' ||
         typeof turn.observation!=='string' || !turn.observation.trim() || hasEmptyResultClaim(turn.observation))
       throw new ViewingNotesInvalid('blueprint_viewing_turn_invalid');
-    if (!('buyer_takeaway' in turn) || typeof turn.buyer_takeaway !== 'string' || !turn.buyer_takeaway.trim()
-        || hasEmptyResultClaim(turn.buyer_takeaway) || !('value_relation' in turn) || !isRelation(turn.value_relation)
+    if (!('buyer_delta' in turn) || !('value_relation' in turn) || !isRelation(turn.value_relation)
         || (index === 0 && turn.value_relation !== 'new')) {
       throw new ViewingNotesInvalid('blueprint_viewing_value_invalid');
     }
@@ -61,10 +96,31 @@ export async function readViewingNotes(dossier:V2SourceDossier, request:V2ModelR
     if (!start || !pivot || !end || pivot[1]<start[0] || end[1]<Math.max(start[0],pivot[0])) {
       throw new ViewingNotesInvalid('blueprint_viewing_anchor_invalid');
     }
-    return {setup_anchor:turn.setup_anchor,turn_anchor:turn.turn_anchor,payoff_anchor:turn.payoff_anchor,window:[start[0],end[1]] as const,
-      observation:turn.observation,uses_scene:turn.uses_scene,
-      buyer_takeaway:turn.buyer_takeaway.trim(),value_relation:turn.value_relation};
+    const buyer_delta = readDelta(turn.buyer_delta);
+    // Keep the visual anchor, but do not suggest a replay cut inside a spoken word.
+    const through = turn.payoff_anchor.startsWith('F')
+      ? words.find(word => word.window[0] <= end[1] && end[1] < word.window[1]) : undefined;
+    return {
+      candidate_id:'T'+String(index+1).padStart(2,'0'), buyer_delta,
+      priority:priorityFor(buyer_delta,turn.value_relation), value_relation:turn.value_relation,
+      setup_anchor:turn.setup_anchor, turn_anchor:turn.turn_anchor, payoff_anchor:turn.payoff_anchor,
+      window:[start[0],through?.window[1] ?? end[1]] as const, pivot_seconds:pivot[0],
+      ...(through ? {through_word:through.id, quote_window:through.window} : {}),
+      observation:turn.observation, uses_scene:turn.uses_scene,
+    };
   });
+  for (const [index,turn] of teaching_turns.entries()) {
+    const {essentials,contribution,equivalent_to} = turn.buyer_delta;
+    if (turn.value_relation !== 'repeat' && equivalent_to === 0) continue;
+    const prior = teaching_turns[equivalent_to-1];
+    // 'none' describes the absence of an incremental contribution, not the original point.
+    const repeats = contribution === 'none' && turn.buyer_delta.loss === 'none';
+    if (turn.value_relation !== 'repeat' || !prior || equivalent_to > index || prior.priority === 'C'
+      || essentials.length !== prior.buyer_delta.essentials.length
+      || essentials.some((fact,i)=>fact!==prior.buyer_delta.essentials[i]) || (!repeats && contribution !== prior.buyer_delta.contribution)) {
+      throw new ViewingNotesInvalid('blueprint_viewing_equivalence_invalid');
+    }
+  }
   const format_hook = raw.format_hook.trim();
   const first = teaching_turns[0];
   const openingLit = first.uses_scene && teaching_turns.every(turn => first.window[0] <= turn.window[0]);
@@ -73,6 +129,14 @@ export async function readViewingNotes(dossier:V2SourceDossier, request:V2ModelR
     throw new ViewingNotesInvalid('blueprint_viewing_scene_invalid');
   }
   return {format_hook,teaching_turns};
+}
+
+// Preserve the hypothesis and its limits, not the planner's priorities or grouping decisions.
+export function reviewObservations(format_hook:string, turns:ValueCandidate[]) {
+  return {format_hook,teaching_turns:turns.map(({candidate_id,observation,uses_scene,window,
+    setup_anchor,turn_anchor,payoff_anchor,buyer_delta:{essentials,limit}}) => ({
+    candidate_id,observation,essentials,limit,uses_scene,window,setup_anchor,turn_anchor,payoff_anchor,
+  }))};
 }
 
 // Notes enrich the draft. An unavailable or unusable observation must not replace verified source evidence.
