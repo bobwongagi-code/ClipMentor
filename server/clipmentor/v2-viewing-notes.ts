@@ -16,7 +16,7 @@ const instruction = '先辨认商品。去掉实测后没有贯穿全片的关�
   + '首条 new，深化理解用 deepen。卖点不变，降低信任或选择门槛也要独立记：同条件留对照、用惯用款作参照为 proof；质疑者接手亲试即使没夸也属 proof 或 experience，亲试不等于认可。两类均 substantiate。'
   + '谁选哪款、组合为何划算为 decision + deepen。只换角度或滤镜、同立场重复自试、空谈形式或催单无增量填 none。'
   + '仅完整等价才 repeat，复用 essentials，equivalent_to 指前一等价条序号（从1起），其余填0。'
-  + 'essentials 写清参照、换谁怎样验证或选择依据。setup_anchor、turn_anchor、payoff_anchor 各填单个 W 词或 F 帧 ID，禁区间和组合，依次标铺垫（含参照原话）、操作、结果。'
+  + 'essentials 写清关键操作、参照、换谁怎样验证或选择依据。setup_anchor、turn_anchor、payoff_anchor 各填单个 W 词或 F 帧 ID，禁区间和组合，依次标铺垫（含参照原话）、操作、结果。'
   + viewingBoundary;
 
 function isRelation(value:unknown):value is ValueRelation {

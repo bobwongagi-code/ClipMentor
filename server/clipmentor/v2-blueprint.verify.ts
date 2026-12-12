@@ -487,6 +487,7 @@ try {
         for (const field of ['uses_scene','value_relation','buyer_delta']) assert.ok(items.required.includes(field));
         assert.match(instruction,/format_hook 留空，全片 uses_scene=false.*单个夸张动作/u);
         assert.match(instruction,/优先记推进购买理由的证据.*实物递交.*感官反馈/u);
+        assert.match(instruction,/essentials 写清关键操作、参照、换谁怎样验证或选择依据/u);
         assert.match(instruction,/口型或画面能唯一确认.*observation 和 essentials.*中性.*不预设是同一个人改口/u);
         for (const key of ['setup_anchor','turn_anchor','payoff_anchor'] as const) {
           const pattern = new RegExp(items.properties[key].pattern);
@@ -506,7 +507,10 @@ try {
         assert.match(instruction,/仅有拼图和转写时.*不据此认定语气、笑声或重拍/u);
         assert.match(instruction,/只改变聊天气氛.*same_meaning/u);
       }
-      if (phase==='review') assert.match(instruction,/引文只能核对措辞.*语气或说话人/u);
+      if (phase==='review') {
+        assert.match(instruction,/引文只能核对措辞.*语气或说话人/u);
+        assert.match(instruction,/连续原词短引文.*禁止拼接不连续原词.*不能复用整句/u);
+      }
       if (phase==='draft') return {exchange_read:{closing_quote:'ya',reading:'reframes',observation:'她回答 Ya。'},
         blueprint:scopedDraft,storyboard_shots:storyboardShots};
       assert.equal(plan,undefined);

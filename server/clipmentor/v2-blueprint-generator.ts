@@ -94,7 +94,7 @@ function sceneDirection(formatHook: string | undefined) {
 
 const coreHighlights = '按买家对卖点的新增理解选2–4组，必要时5组。动作、互动或音乐本身不算增量。'
   + '主观体验与形象联想只归当事人，不能写成商品属性或实测效果。保留判断变化的收句，按时序留白。';
-const valueDirection = '逐项填 value_decisions。合组、压缩或独立均按 essentials 顺序逐条摘本组中马旁白短引文到 evidence/evidence_ms，不能复用整句。'
+const valueDirection = '逐项填 value_decisions。合组、压缩或独立均按 essentials 顺序逐条摘本组中马旁白连续原词短引文到 evidence/evidence_ms，禁止拼接不连续原词，不能复用整句。'
   + '组号从1计。dropped 填原因，重复引等价组，否则组号0、前数组仅放源锚点、后数组空。';
 const visualTechnique = '可见结果先找观众能核对的参照物，同条件只变一项。不可见体验保留谁先问、谁何时改口或亲自试用，只归因给说话者。'
   + '看帧时特别找画中画、贴图、截图、局部特写和道具演示，避免只选举产品说话的画面。'
