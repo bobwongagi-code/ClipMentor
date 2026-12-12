@@ -40,6 +40,7 @@ const V2_FORBIDDEN_RUNTIME_DEPS = new Set([
   'production-creator-quality.ts',
   'production-feedback.ts',
   'production-panel-actions.ts',
+  'production-panel-get-views.ts',
   'production-panel-get.ts',
   'production-panel.ts',
   'production-task.ts',
@@ -47,10 +48,11 @@ const V2_FORBIDDEN_RUNTIME_DEPS = new Set([
 ]);
 
 const PANEL_FORBIDDEN_RUNTIME_EDGES = new Map([
-  ['production-panel-media.ts', new Set(['production-panel.ts', 'production-panel-get.ts', 'production-panel-actions.ts'])],
-  ['production-panel-shared.ts', new Set(['production-panel.ts', 'production-panel-get.ts', 'production-panel-actions.ts'])],
+  ['production-panel-media.ts', new Set(['production-panel.ts', 'production-panel-get.ts', 'production-panel-get-views.ts', 'production-panel-actions.ts'])],
+  ['production-panel-shared.ts', new Set(['production-panel.ts', 'production-panel-get.ts', 'production-panel-get-views.ts', 'production-panel-actions.ts'])],
+  ['production-panel-get-views.ts', new Set(['production-panel.ts', 'production-panel-get.ts', 'production-panel-actions.ts'])],
   ['production-panel-get.ts', new Set(['production-panel.ts', 'production-panel-actions.ts'])],
-  ['production-panel-actions.ts', new Set(['production-panel.ts', 'production-panel-get.ts'])],
+  ['production-panel-actions.ts', new Set(['production-panel.ts', 'production-panel-get.ts', 'production-panel-get-views.ts'])],
 ]);
 
 function isProdTsFile(name) {
@@ -63,9 +65,10 @@ function countLines(text) {
 
 function resolveClipmentorTs(fromFile, specifier) {
   if (!specifier.startsWith('.')) return null;
-  const base = resolve(dirname(fromFile), specifier);
-  for (const candidate of [base + '.ts', base + '/index.ts', base]) {
-    if (candidate.endsWith('.ts') && existsSync(candidate) && candidate.startsWith(CLIPMENTOR_ROOT + '/')) {
+  const stripped = specifier.replace(/\.(?:[cm]?js|tsx?)$/u, '');
+  const base = resolve(dirname(fromFile), stripped);
+  for (const candidate of [base + '.ts', base + '/index.ts']) {
+    if (existsSync(candidate) && candidate.startsWith(CLIPMENTOR_ROOT + '/')) {
       const rel = relative(CLIPMENTOR_ROOT, candidate).replaceAll('\\', '/');
       if (!rel.includes('/')) return rel;
     }
@@ -182,7 +185,22 @@ function walkProductionCode(dir, out = []) {
   return out;
 }
 
-// Inline self-test: prove the analyzer detects runtime cycles and ignores type-only imports.
+function findUnreachableModules(nodes, edges, roots) {
+  const visited = new Set();
+  const queue = [...roots];
+  while (queue.length > 0) {
+    const current = queue.shift();
+    if (visited.has(current)) continue;
+    visited.add(current);
+    for (const next of edges.get(current) ?? []) {
+      if (!visited.has(next)) queue.push(next);
+    }
+  }
+  return nodes.filter((node) => !visited.has(node));
+}
+
+// Inline self-test: prove the analyzer detects runtime cycles, ignores type-only imports,
+// resolves .js -> .ts specifiers, and catches mutually-importing dead islands.
 {
   const sample = extractModuleImports(
     'sample.ts',
@@ -194,6 +212,10 @@ function walkProductionCode(dir, out = []) {
   );
   assert.deepEqual(sample.staticRuntime.sort(), ['./c', './d']);
   assert.deepEqual(sample.allRefs.sort(), ['./a', './b', './c', './d', './e']);
+  assert.equal(
+    resolveClipmentorTs(resolve(CLIPMENTOR_ROOT, 'production-panel.ts'), './production-panel-shared.js'),
+    'production-panel-shared.ts',
+  );
   const cyclic = findStronglyConnectedComponents(
     new Map([
       ['a.ts', ['b.ts']],
@@ -202,6 +224,17 @@ function walkProductionCode(dir, out = []) {
     ]),
   );
   assert.deepEqual(cyclic, [['a.ts', 'b.ts']]);
+  const unreachable = findUnreachableModules(
+    ['entry.ts', 'used.ts', 'dead-a.ts', 'dead-b.ts'],
+    new Map([
+      ['entry.ts', ['used.ts']],
+      ['used.ts', []],
+      ['dead-a.ts', ['dead-b.ts']],
+      ['dead-b.ts', ['dead-a.ts']],
+    ]),
+    ['entry.ts'],
+  );
+  assert.deepEqual(unreachable, ['dead-a.ts', 'dead-b.ts']);
 }
 
 const prodFiles = readdirSync(CLIPMENTOR_ROOT).filter(isProdTsFile).sort();
@@ -268,25 +301,30 @@ for (const [file, forbiddenDeps] of PANEL_FORBIDDEN_RUNTIME_EDGES) {
   }
 }
 
-// 4. Zero orphan production modules.
-const incoming = new Map(prodFiles.map((file) => [file, 0]));
+// 4. Zero orphan or unreachable dead-island production modules.
+const refAdj = new Map(prodFiles.map((file) => [file, new Set()]));
+const externalRoots = new Set();
 const scanDirs = ['server', 'src', 'shared', 'desktop', 'scripts', 'web'];
 for (const dir of scanDirs) {
   for (const file of walkProductionCode(resolve(REPO_ROOT, dir))) {
     const text = readFileSync(file, 'utf8');
     if (!text.includes('import') && !text.includes('export')) continue;
+    const relFromCm = file.startsWith(CLIPMENTOR_ROOT + '/')
+      ? relative(CLIPMENTOR_ROOT, file).replaceAll('\\', '/')
+      : null;
+    const isInternalProd = Boolean(relFromCm && !relFromCm.includes('/') && prodSet.has(relFromCm));
     const { allRefs } = extractModuleImports(file, text);
     for (const spec of allRefs) {
       const target = resolveClipmentorTs(file, spec);
-      if (target && incoming.has(target)) {
-        incoming.set(target, incoming.get(target) + 1);
-      }
+      if (!target || !prodSet.has(target)) continue;
+      if (isInternalProd) refAdj.get(relFromCm).add(target);
+      else externalRoots.add(target);
     }
   }
 }
-const orphans = [...incoming.entries()].filter(([, count]) => count === 0).map(([file]) => file);
+const orphans = findUnreachableModules(prodFiles, refAdj, externalRoots);
 if (orphans.length > 0) {
-  findings.push(`[orphan] Production modules with zero non-verify callers: ${orphans.join(', ')}`);
+  findings.push(`[orphan] Production modules unreachable from non-verify entrypoints: ${orphans.join(', ')}`);
 }
 
 if (findings.length > 0) {
