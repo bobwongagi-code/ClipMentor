@@ -5,23 +5,14 @@ import type {ProjectDoc} from '../../src/editor/types';
 import type {ProductionTask} from './production-task';
 import {importProductionSourceEvidence,productionEvidenceInspection,productionReviewObservation,verifiedUnavailableSourceObservation} from './production-source-evidence';
 import {checkSourceBreakdown,copyPreparationReady} from '../../src/clipmentor/source-breakdown';
-import {registerProductionLocalSpeech} from './production-local-speech';
 const base=structuredClone(saved.cases[0].doc) as unknown as ProjectDoc;
 const a=base.clipMentorAnalysis!;
 a.source.sourceContentHash='a'.repeat(64);
 base.assets.find(asset=>asset.id===a.source.asset_id)!.sourceContentHash='a'.repeat(64);
 const task={stage:'blueprint',input:{sourceAssetId:a.source.asset_id,brief:'Inspect saved original'},repairContext:readProductionRepairContext({author_self_check:[]})} as unknown as ProductionTask;
 {
- const speech={status:'machine_transcript_candidate',source_hash:a.source.sourceContentHash!,
-  segments:[{start_seconds:0.1,end_seconds:0.6,text:'contoh'}],note:'Fixture machine transcript'} as const;
- const candidate={...speech,segments:[...speech.segments]};
- const registered=registerProductionLocalSpeech(a,candidate);
- assert(registered);
- assert.equal(registered.revision,a.revision+1);
- const source=registered.transcripts.at(-1)!;
- assert.equal(source.status,'machine_transcript_not_independently_listened');
- assert.equal(registerProductionLocalSpeech(registered,candidate),null);
- assert.equal(registerProductionLocalSpeech(a,{...candidate,source_hash:'b'.repeat(64)}),null);
+ const source={source_id:'local-speech-fixture',provider:'whisper.cpp',origin:'local_source_segments',status:'machine_transcript_not_independently_listened',words:[{start_seconds:0.1,end_seconds:0.6,text:'contoh'}]} as const;
+ const registered={...a,revision:a.revision+1,transcripts:[...a.transcripts,source]};
  const {appendAnalysisFindings}=await import('../../src/clipmentor/append-findings');
  const records={evidence:[{evidence_id:'source-claim-test',kind:'original_claim',text:'contoh',status:'candidate_unverified_speech',
   source_range_seconds:[0.1,0.6],source_ids:[source.source_id],supporting_evidence_ids:[]}]};

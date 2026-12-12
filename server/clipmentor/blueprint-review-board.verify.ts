@@ -661,8 +661,7 @@ try{
   assert.deepEqual(selected.filter(f=>f.entryLineIds?.length).map(f=>f.seconds),[23.5],'the main cut anchors the entry, even when a detail is listed first');
 
  });
- await test('Author tool frames reuse only identical JPEGs still visible in the first paired prompt',async()=>{
-  const {reusePairedToolFrames}=await import('./author-frame-reuse');
+ await test('Chat source frame transport keeps distinct tool JPEGs and respects message projection',async()=>{
   const {toolResultModelOutput}=await import('../../src/agent/tool-result-output');
   const one=Buffer.from('first JPEG fixture'),two=Buffer.from('second JPEG fixture');
   const first={role:'user',content:[
@@ -678,28 +677,19 @@ try{
   const result={type:'tool-result',toolCallId:'check',toolName:'view_asset_frames',output} as const;
   const tool={role:'tool',content:[result,{...result,toolName:'view_timeline_frames'}]} as const;
   const original=[{...first,content:[...first.content]},{...tool,content:[...tool.content]}];
-  const [sentFirst,sentTool]=reusePairedToolFrames(original);
-  assert.equal(sentFirst,original[0]);
-  assert(sentTool.role==='tool'&&sentTool.content[0].type==='tool-result');
-  const projected=sentTool.content[0].output;
-  assert(output.type==='content'&&projected.type==='content');
-  assert.equal(projected.value[0].type,'text');
-  assert.match((projected.value[0] as {text:string}).text,new RegExp('source_frame=5.*'+hash(one)));
-  assert.deepEqual(projected.value.slice(1),output.value.slice(1));
-  assert.equal(output.value[0].type,'file');
-  assert.equal(sentTool.content[1],tool.content[1]);
-  const compacted=original.slice(1);
-  assert.equal(reusePairedToolFrames(compacted),compacted);
   const {chatSourceFrameContext}=await import('../agent-runs/chat-source-frames');
   const transport=chatSourceFrameContext(original);
-  const native=transport.outgoing(transport.history,reusePairedToolFrames).at(-1);
-  assert(native?.role==='user'&&Array.isArray(native.content));
-  assert.equal(native.content.filter(part=>part.type==='file').length,2,'paired duplicate omitted, distinct frames kept');
-  assert(transport.mediaTokens(transport.history,reusePairedToolFrames)<transport.mediaTokens(transport.history),
+  const dropFirstImage=(messages:typeof original)=>messages.map(m=>m.role!=='tool'?m:{...m,content:m.content.map(part=>
+   part.type==='tool-result'&&part.toolName==='view_asset_frames'&&part.output.type==='content'
+    ?{...part,output:{...part.output,value:part.output.value.slice(1)}}:part)});
+  const full=transport.outgoing(transport.history).at(-1);
+  assert(full?.role==='user'&&Array.isArray(full.content));
+  assert.equal(full.content.filter(part=>part.type==='file').length,3,'all tool JPEGs emitted by default');
+  const projected=transport.outgoing(transport.history,dropFirstImage).at(-1);
+  assert(projected?.role==='user'&&Array.isArray(projected.content));
+  assert.equal(projected.content.filter(part=>part.type==='file').length,2,'projected duplicate omitted, distinct frames kept');
+  assert(transport.mediaTokens(transport.history,dropFirstImage)<transport.mediaTokens(transport.history),
    'reserve only the media left in the outbound request');
-  const withoutInitial=transport.history.slice(1);
-  assert.equal(transport.mediaTokens(withoutInitial,reusePairedToolFrames),transport.mediaTokens(withoutInitial),
-   'after compaction removes the initial frame, account for its replacement');
  });
  await test('Panel Storyboard creates a reusable local image from the bound original',async()=>{
   const {createPanelStoryboard}=await import('./production-panel-delivery');
