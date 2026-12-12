@@ -10,7 +10,7 @@ import {resolveUploadFile,isSafeUploadName} from '../media-dir';
 import {resolveProductAsset} from '../product-assets';
 import {extractOneFrame} from '../plugins/extract-frames';
 import {runtimeProfile} from '../runtime-profile';
-import {readSourceVideoReceipt} from './source-video';
+import type {readSourceVideoReceipt as ReadSourceVideoReceipt} from './source-video';
 import {loadCreatorStoryboardDocument,localStoryboardFrames,verifyV2StoryboardRows} from './creator-storyboard-document';
 import {creatorDocumentHtml,renderCreatorDocument} from './creator-storyboard-pdf';
 import {readBoundStoryboardSamples} from './storyboard-frame-samples';
@@ -43,7 +43,8 @@ export async function verifyCreatorStoryboardEvidence(doc:ProjectDoc,signal?:Abo
 async function verifyObservedStoryboardRows(
  analysis:NonNullable<ProjectDoc['clipMentorAnalysis']>,document:Awaited<ReturnType<typeof loadCreatorStoryboardDocument>>,
 ){
- const receipts=new Map<string,Awaited<ReturnType<typeof readSourceVideoReceipt>>>();
+ const {readSourceVideoReceipt}=await import('./source-video');
+ const receipts=new Map<string,Awaited<ReturnType<typeof ReadSourceVideoReceipt>>>();
  const ids=new Set(document.rows.flatMap(r=>[...r.visible_evidence_ids,...r.claim_evidence_ids]));
  const originalEvidence=analysis.evidence.filter(e=>ids.has(e.evidence_id));
  for(const evidence of originalEvidence){

@@ -2,23 +2,18 @@ import {referenceSource} from '../../src/agent/skills/shared-reference';
 import {creatorExemplarCards,creatorExemplars,legacyCreatorExamples} from './creator-exemplar-cards';
 import {sourceFrameSeekMs}from'../../shared/source-frame-seek';
 import {phraseSwitchKey,withWordTiming,voiceAssetProvenance} from '../../shared/voice-word-timing';
-import {assertFrozenParameterChanges} from '../../src/clipmentor/execution-parameters';
 import teachingPurpose from '../../src/agent/skills/clipmentor/references/teaching-purpose.json';
-import {assertLocalFeedbackPreservation} from './production-feedback';
 import {reusableVoiceForRequest} from './audio-reuse';
 import {assertProductionAudioFile} from './production-readiness';
 import {randomUUID} from 'node:crypto';
 import {readFile,rm} from 'node:fs/promises';
 import {join} from 'node:path';
-import {makeDraft} from '../../src/editor/store';
-import {migrateProjectDoc} from '../../src/persist/projectStore';
 import {revisionOf} from '../../src/agent/external-edit-session';
 import type {AgentContext} from '../../src/agent/context';
 import type {MediaAsset,ProjectDoc} from '../../src/editor/types';
 import {executeOfflineTool} from '../external-agent/offline-executor';
-import {DEFAULT_PERSISTENCE,type OfflineEditPersistence} from '../external-agent/offline-runtime-support';
-import {isProjectConnected} from '../external-agent/broker';
-import {assertDeliveryPicturePreservation} from '../../src/clipmentor/delivery-bindings';
+import type {OfflineEditPersistence} from '../external-agent/offline-runtime-support';
+import {openHeadlessProjectSession} from './headless-project-session';
 import {checkSourceBreakdown} from '../../src/clipmentor/source-breakdown';
 import {copyTeachingPacketFromDoc,clipMentorProductionBlock} from '../../src/clipmentor/production-gate';
 import {execClipMentorAnalysisTool} from '../../src/agent/tools/clipmentor-analysis-tools';
@@ -63,14 +58,17 @@ export interface RenderSnapshotBinding {
 export async function openHeadlessEditor(options:HeadlessOptions) {
  const checkedOrigin=new URL(options.origin);
  if(!['127.0.0.1','localhost','[::1]'].includes(checkedOrigin.hostname)||!['http:','https:'].includes(checkedOrigin.protocol)||checkedOrigin.username||checkedOrigin.password)throw new Error('Trusted local service origin required');
- const persistence=options.persistence??DEFAULT_PERSISTENCE;
- if((options.browserConnected??isProjectConnected)(options.projectId))throw new Error('project_busy_browser');
- const claimed=await persistence.claimProject(options.projectId,randomUUID());
- if(claimed.status!=='claimed')throw new Error(`project_${claimed.status}`);
- let ownership=claimed.claim,committed=claimed.doc,revision=claimed.revision,closed=false;
  const privateFrames=new Set<string>();
- let engine:ReturnType<typeof makeDraft>;
- try{engine=makeDraft(committed);}catch(error){await persistence.releaseOwnership(ownership);throw error;}
+ let ctx:AgentContext;
+ const session=await openHeadlessProjectSession({
+  projectId:options.projectId,signal:options.signal,finalFeedback:options.finalFeedback,
+  assertCanvas:options.assertCanvas,assertCurrent:options.assertCurrent,
+  persistence:options.persistence,browserConnected:options.browserConnected,
+  onSync:engine=>{if(!ctx)return;ctx.commands=engine.commands;ctx.getDoc=engine.getDoc;ctx.getState=engine.getState;},
+  // The save may apply even when acknowledgement fails. Referenced files then belong to the saved project.
+  onBeforeCommit:doc=>{for(const asset of doc.assets)if(asset.src.startsWith('/media/uploads/clipmentor-frame-'))privateFrames.delete(join(uploadDir(),asset.src.slice('/media/uploads/'.length)));},
+  onAfterClose:async()=>{await Promise.allSettled([...privateFrames].map(path=>rm(path,{force:true})));},
+ });
  const origin=checkedOrigin;
  const transport=options.fetch??fetch;
  async function local(path:string,init?:RequestInit) {
@@ -85,7 +83,7 @@ export async function openHeadlessEditor(options:HeadlessOptions) {
     init?.signal?.throwIfAborted();
     await options.assertCurrent?.();
     const {data}=await readStoryboardSnapshot(url,undefined,async projectId=>
-     projectId===options.projectId?{doc:committed}:null);
+     projectId===options.projectId?{doc:session.committed}:null);
     init?.signal?.throwIfAborted();
     return Response.json(data);
    }catch(error){return Response.json(storyboardReadError(error),{status:409});}
@@ -155,38 +153,14 @@ export async function openHeadlessEditor(options:HeadlessOptions) {
   }
   return local(path,init);
  };
- const ctx:AgentContext={...engine,templates:[],audio:[],hostFetch,getCreativeMode:()=>engine.getDoc().clipMentorAnalysis?'clipmentor':null,
+ ctx={...session.engine,templates:[],audio:[],hostFetch,getCreativeMode:()=>session.getDoc().clipMentorAnalysis?'clipmentor':null,
   registerInitialClipMentorBreakdown:options.registerInitialBreakdown,
   requireClipMentorRevisitPurpose:options.requireRevisitPurpose,
   requireClipMentorTeachingLine:options.requireTeachingLine,
   getProjectId:()=>options.projectId,getAgentRunId:()=>options.runId,...(options.signal?{getAgentRunSignal:()=>options.signal!}:{})};
- let operationTail:Promise<unknown>=Promise.resolve();
- function exclusive<T>(work:()=>Promise<T>):Promise<T>{const pending=operationTail.then(work,work);operationTail=pending.catch(()=>undefined);return pending;}
- const active=()=>{options.signal?.throwIfAborted();if(closed)throw new Error('Editor closed');if((options.browserConnected??isProjectConnected)(options.projectId))throw new Error('project_busy_browser');};
- const canCommit=()=>!closed&&!options.signal?.aborted&&!(options.browserConnected??isProjectConnected)(options.projectId);
+ const {exclusive,active,validate,commitDraft,commit,close}=session;
  const savedResult=(result:unknown)=>result&&typeof result==='object'&&!Array.isArray(result)
-  ?{...result,projectId:options.projectId,projectRevision:revision,saved:true}:result;
- let leaseError:unknown;
- let leaseTail:Promise<unknown>=Promise.resolve();
- function withLease<T>(work:()=>Promise<T>):Promise<T>{const pending=leaseTail.then(work,work);leaseTail=pending.catch(()=>undefined);return pending;}
- const heartbeat=setInterval(()=>{void validate().catch(error=>{if(!closed)leaseError=error;});},10000);heartbeat.unref?.();
- const sync=()=>{ctx.commands=engine.commands;ctx.getDoc=engine.getDoc;ctx.getState=engine.getState;};
- async function renew(){
-  active();if(leaseError)throw leaseError;
-  const renewed=await persistence.renewOwnership(ownership,revision);active();if(renewed.status!=='renewed')throw new Error('Project ownership lost');ownership=renewed.claim;
- }
- const validate=()=>withLease(renew);
- async function commitDraft(onWrite?:()=>void){return withLease(async()=>{
-  await renew();await options.assertCurrent?.();active();const doc=migrateProjectDoc(engine.getDoc());if(!doc)throw new Error('Invalid saved project');
-  if(revisionOf(doc)!==revision){options.assertCanvas?.(doc);assertFrozenParameterChanges(committed,doc);assertLocalFeedbackPreservation(committed,doc,options.finalFeedback);assertDeliveryPicturePreservation(committed,doc);onWrite?.();
-   // The save may apply even when acknowledgement fails. Referenced files then belong to the saved project.
-   for(const asset of doc.assets)if(asset.src.startsWith('/media/uploads/clipmentor-frame-'))privateFrames.delete(join(uploadDir(),asset.src.slice('/media/uploads/'.length)));
-   const result=await persistence.commitProject({projectId:options.projectId,expectedRevision:revision,doc,ownership,canCommit});
-   if(result.status!=='applied'||!result.revision)throw new Error(`Project commit ${result.status}`);revision=result.revision;ownership=result.ownership??{...ownership,baseRevision:revision};
-  }
-  committed=doc;engine=makeDraft(doc);sync();return {saved:true,revision,projectId:options.projectId};
- });}
- const commit=()=>exclusive(async()=>{try{return await commitDraft();}catch(error){engine=makeDraft(committed);sync();throw error;}});
+  ?{...result,projectId:options.projectId,projectRevision:session.revision,saved:true}:result;
  async function readExport(id:string,binding?:RenderSnapshotBinding,deliveryProfile?:ExportPlan['deliveryProfile']){
   options.signal?.throwIfAborted();
   if(!/^[a-zA-Z0-9_-]+$/.test(id))throw new Error('Render ID required');
@@ -215,14 +189,14 @@ export async function openHeadlessEditor(options:HeadlessOptions) {
  }
  const execute=(name:string,args:Record<string,unknown>,callId:string)=>exclusive(()=>executeOperation(name,args,callId));
  async function executeOperation(name:string,args:Record<string,unknown>,callId:string):Promise<unknown>{
-  await validate();await options.assertCurrent?.();active();const before=engine.getDoc(),beforeRevision=revision;
+  await validate();await options.assertCurrent?.();active();const before=session.getDoc(),beforeRevision=session.revision;
   if(args.projectId!==undefined&&args.projectId!==options.projectId)throw new Error('Tool project binding mismatch');
   try{
    const blocked=await clipMentorProductionBlock(name,args,ctx);
    if(blocked)return {...blocked,issues:before.clipMentorAnalysis?checkSourceBreakdown(before,true).issues:[]};
    if(name==='save_clipmentor_source_frame'){
     const asset=before.assets.find(a=>a.id===args.assetId);const seconds=args.seconds;
-    if(!asset||asset.kind!=='video'||typeof seconds!=='number'||!Number.isFinite(seconds)||seconds<0||seconds>=asset.durationInFrames/engine.getState().fps)throw new Error('Invalid source frame');
+    if(!asset||asset.kind!=='video'||typeof seconds!=='number'||!Number.isFinite(seconds)||seconds<0||seconds>=asset.durationInFrames/session.getState().fps)throw new Error('Invalid source frame');
     const file=resolveUploadFile(asset.src.replace(/^\/media\/uploads\//,''));if(!file||!asset.sourceContentHash||await sha256File(file)!==asset.sourceContentHash)throw new Error('Source changed');
     const name=`clipmentor-frame-${randomUUID()}.png`,target=join(uploadDir(),name);
     let commitStarted=false;
@@ -267,23 +241,23 @@ export async function openHeadlessEditor(options:HeadlessOptions) {
    }
    if(name==='submit_render_job'){
     options.assertCanvas?.(before);
-    if(revisionOf(before)!==revision)throw new Error('export_requires_committed_project');
+    if(revisionOf(before)!==session.revision)throw new Error('export_requires_committed_project');
     const result=await options.effect('render',callId,async(operationId)=>{
-     const response=await local('/export/job',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...args,operationId,tailReuseProjectId:options.projectId,format:'video',state:ctx.getState(),project:committed,timelineId:committed.activeTimelineId})});
+     const response=await local('/export/job',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...args,operationId,tailReuseProjectId:options.projectId,format:'video',state:ctx.getState(),project:session.committed,timelineId:session.committed.activeTimelineId})});
      const result=await response.json();if(!response.ok||!result.renderId)throw new Error(result.error??'Render submission failed');
-     if(result.renderId!==operationId||result.projectRevision!==revision||result.timelineId!==committed.activeTimelineId)
+     if(result.renderId!==operationId||result.projectRevision!==session.revision||result.timelineId!==session.committed.activeTimelineId)
       throw new Error('Render snapshot binding mismatch; inspect original job, no resubmission');
      return {...result,projectId:options.projectId};
     },async(operationId)=>{
      const response=await local(`/export/job/${operationId}`);
      if(!response.ok)throw new Error('Original render operation unavailable; do not resubmit');
      const job=await response.json();
-     if(job.id!==operationId||job.params?.projectRevision!==revision||job.params?.timelineId!==committed.activeTimelineId)
+     if(job.id!==operationId||job.params?.projectRevision!==session.revision||job.params?.timelineId!==session.committed.activeTimelineId)
       throw new Error('Render snapshot binding missing or mismatch; no resubmission');
      return {renderId:job.id,projectRevision:job.params.projectRevision,timelineId:job.params.timelineId,
       attemptId:job.params.exportAttemptId,projectId:options.projectId};
     });
-    if(result.projectId!==options.projectId||result.projectRevision!==revision||result.timelineId!==committed.activeTimelineId)
+    if(result.projectId!==options.projectId||result.projectRevision!==session.revision||result.timelineId!==session.committed.activeTimelineId)
      throw new Error('Cached render snapshot binding mismatch; no resubmission');
     return result;
    }
@@ -324,15 +298,15 @@ export async function openHeadlessEditor(options:HeadlessOptions) {
     if(!res.ok)throw new Error('Timeline frame render failed');const data=await res.json();return {...data,__images:data.frames};
    }
    let result:unknown;
-   if(name==='edit_item')result=executeCoreEditItem(args,ctx,options.stageEditWrites?committed:undefined);
+   if(name==='edit_item')result=executeCoreEditItem(args,ctx,options.stageEditWrites?session.committed:undefined);
    else if(name.includes('clipmentor'))result=await execClipMentorAnalysisTool(name,args,ctx);
    else if(isExternalServerDirectCall(name,args))result=await executeOfflineTool(name,args,ctx);
    else throw new Error(`Tool/action requires an unsupported browser host: ${name}`);
-   if(result&&typeof result==='object'&&'error' in result){engine=makeDraft(before);sync();return result;}
+   if(result&&typeof result==='object'&&'error' in result){session.resetTo(before);return result;}
    if(options.stageEditWrites)return result;
    // Preparation and committed editing never rely on browser settlement.
-   await commitDraft();return revision!==beforeRevision?savedResult(result):result;
-  }catch(error){engine=makeDraft(options.stageEditWrites?before:committed);sync();throw error;}
+   await commitDraft();return session.revision!==beforeRevision?savedResult(result):result;
+  }catch(error){session.resetTo(options.stageEditWrites?before:session.committed);throw error;}
  }
  async function loadSkill(name:string,file='SKILL.md'){
   if(name==='clipmentor'&&file==='references/teaching-purpose.json')return JSON.stringify(teachingPurpose,null,2)+'\n';
@@ -359,10 +333,5 @@ export async function openHeadlessEditor(options:HeadlessOptions) {
   if(end===Number(offset)&&end<body.length)throw new Error('Page limit is too small for a Unicode character');
   return {skill:name,file,contents:{[file]:body.slice(Number(offset),end)},offset,nextOffset:end<body.length?end:null,totalChars:body.length};
  }
- async function close(){
-  closed=true;clearInterval(heartbeat);await operationTail;await leaseTail;
-  try{await persistence.releaseOwnership(ownership);}
-  finally{await Promise.allSettled([...privateFrames].map(path=>rm(path,{force:true})));}
- }
- return {context:ctx,execute,commit,readExport,getDoc:()=>engine.getDoc(),get revision(){return revision;},close,loadSkill,loadSkillTool};
+ return {context:ctx,execute,commit,readExport,getDoc:session.getDoc,get revision(){return session.revision;},close,loadSkill,loadSkillTool};
 }

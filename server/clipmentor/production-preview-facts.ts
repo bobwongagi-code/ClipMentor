@@ -1,5 +1,4 @@
 import {scheduledPreviewCallback} from './production-preview-callbacks';
-import {createHash} from 'node:crypto';
 import {timelineTrackIds,trackKind,isVisualItemKind} from '../../src/editor/timelineTypes';
 import {checkTransitionManifest,type Scene,type PictureLayer} from '../../src/clipmentor/transition-check';
 import type {ProjectDoc,TimelineState,TimelineItem} from '../../src/editor/types';
@@ -8,13 +7,8 @@ import {nativeTextRendererVersion} from '../../shared/native-text-style';
 import {deliveryAudio} from '../../src/clipmentor/delivery-bindings';
 import {contiguousPlaybackRuns,nativeExecutionMapping} from '../../src/clipmentor/source-breakdown';
 import {validatePreviewReviewInput,type PreviewReviewInput} from './preview-review';
-
-function canonical(value:unknown):string {
- if(value===null||typeof value!=='object')return JSON.stringify(value)??'null';
- if(Array.isArray(value))return `[${value.map(canonical).join(',')}]`;
- return `{${Object.entries(value).filter(([,v])=>v!==undefined).sort(([a],[b])=>a.localeCompare(b)).map(([k,v])=>`${JSON.stringify(k)}:${canonical(v)}`).join(',')}}`;
-}
-export const previewFactsDigest=(value:unknown)=>createHash('sha256').update(canonical(value)).digest('hex');
+import {previewFactsDigest} from './production-feedback-guard';
+export {previewFactsDigest} from './production-feedback-guard';
 const renderKeys=['srcInFrame','playbackRate','props','templateId','width','height','transform','keyframes','filters','backgroundFill','backgroundFillStrength','zoom','effects','fadeInFrames','fadeOutFrames'] as const;
 const record=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
 const nonblank=(v:unknown):v is string=>typeof v==='string'&&!!v.trim();

@@ -6,7 +6,7 @@ import type {ProjectDoc} from '../../src/editor/types';
 import {deliverySectionsFromDoc, isFixedRecruitmentPoster} from '../../src/clipmentor/delivery-bindings';
 import {digestValue} from '../agent-runs/store-values';
 import {loadOfflineProjectVersion, loadOfflineStoredProject} from '../external-agent/offline-project-store';
-import {openHeadlessEditor} from './headless-editor';
+import {openHeadlessProjectSession} from './headless-project-session';
 import {assertEditorLocks} from './production-editor-locks';
 import {assertProductionCanvas} from './production-format';
 import {productionOpeningComparison} from './production-opening-policy';
@@ -115,11 +115,11 @@ async function previousVisualPlan(task: ProductionTask, doc: ProjectDoc, criteri
 
 export const runV2BlueprintStage: StageWorker = (task, stage) => withViewingTrace(task.taskId,async () => {
   const finalFeedback = task.repairContext?.activeRepair?.final_feedback;
-  const editor = await openHeadlessEditor({
-    projectId: task.projectId, runId: task.taskId, origin: task.input.author.origin, review: task.input.reviewer,
-    signal: stage.signal, assertCurrent: stage.assertCurrent,
+  const editor = await openHeadlessProjectSession({
+    projectId: task.projectId,
+    signal: stage.signal,
+    assertCurrent: stage.assertCurrent,
     finalFeedback: task.stage === 'blueprint' && finalFeedback?.kind === 'content' ? finalFeedback : undefined,
-    effect: (kind, key, work, recover) => stage.effect(kind, key, work, recover),
   });
   try {
     const doc = editor.getDoc();
@@ -227,7 +227,7 @@ export const runV2BlueprintStage: StageWorker = (task, stage) => withViewingTrac
         poster: scope && {assetId: scope.ctaAssetId, sha256: scope.ctaAssetHash}} : undefined});
     await stage.assertCurrent?.();
     if (digestValue(bound.doc) !== digestValue(doc)) {
-      editor.context.commands.applyDoc(bound.doc);
+      editor.applyDoc(bound.doc);
       await editor.commit();
     }
     const saved = await loadOfflineStoredProject(task.projectId);
