@@ -21,28 +21,25 @@ const ROUTER_MAX_LINES = new Map([
   ['production-panel.ts', 250],
 ]);
 
-// Legacy modules already above DEFAULT_MAX_LINES before R4.
-// Caps prevent further bloat; remove an entry once the module is split below DEFAULT_MAX_LINES.
-const GRANDFATHERED_MAX_LINES = new Map([
-  ['production-task.ts', 900],
-  ['copy-review.ts', 880],
-  ['teaching-baseline-validator.ts', 830],
-  ['production-creator-quality.ts', 820],
-]);
+// Legacy modules above DEFAULT_MAX_LINES (currently empty — all modules <= DEFAULT_MAX_LINES).
+const GRANDFATHERED_MAX_LINES = new Map();
 
 const V2_ENTRY = 'stage-v2-blueprint.ts';
 const V2_MAX_RUNTIME_CLOSURE = 58;
 const V2_FORBIDDEN_RUNTIME_DEPS = new Set([
   'blueprint-review-board.ts',
+  'copy-review-contract.ts',
   'copy-review.ts',
   'headless-editor.ts',
   'preview-review.ts',
+  'production-creator-checks.ts',
   'production-creator-quality.ts',
   'production-feedback.ts',
   'production-panel-actions.ts',
   'production-panel-get-views.ts',
   'production-panel-get.ts',
   'production-panel.ts',
+  'production-task-controls.ts',
   'production-task.ts',
   'source-video.ts',
 ]);
