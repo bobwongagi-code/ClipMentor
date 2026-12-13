@@ -1,5 +1,6 @@
 import {useEffect,useMemo,useState} from 'react';
 import {readBlueprint} from '../../clipmentor/blueprint-lint';
+import {useT} from '../../i18n/locale';
 import {isArtwork,narrationText,priorArtwork,resolvePhraseSwitches,switchKey,switchOf,type PhraseSwitch} from '../../editor/phraseSwitch';
 import type {MediaAsset,ProjectDoc,TimelineItem,TimelineState} from '../../editor/types';
 import type {MinimaxSubtitleBinding,SpeechWordClock} from '../../../shared/voice-word-timing';
@@ -20,6 +21,7 @@ async function legacyClock(asset:MediaAsset,text:string):Promise<SpeechWordClock
 }
 
 export function PhraseSwitchControl({item,state,project,save}:{item:TimelineItem;state:TimelineState;project?:ProjectDoc;save:(key:string,value:unknown)=>void}){
+  const t=useT();
   const binding=switchOf(item);
   const prev=priorArtwork(state,item);
   const assets=project?.assets??state.assets??[];
@@ -49,16 +51,16 @@ export function PhraseSwitchControl({item,state,project,save}:{item:TimelineItem
     save(switchKey,next);
     setSelection('');
   }
-  return <details open={!!pending||undefined}><summary>跟随口播切换标注</summary>
+  return <details open={!!pending||undefined}><summary>{t('跟随口播切换标注')}</summary>
     {pending&&<p role="status">{pending}</p>}
     {binding&&<p lang="ms">{binding.phrase}</p>}
-    {choices.length>1&&<select aria-label="对应口播" value={voice?.id??''} onChange={e=>{setChosen(e.target.value);setSelection('');}}>
+    {choices.length>1&&<select aria-label={t('对应口播')} value={voice?.id??''} onChange={e=>{setChosen(e.target.value);setSelection('');}}>
       {choices.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}</select>}
-    {text&&<textarea key={text} aria-label="选中触发短语" readOnly lang="ms" value={text} onSelect={e=>{
+    {text&&<textarea key={text} aria-label={t('选中触发短语')} readOnly lang="ms" value={text} onSelect={e=>{
       const el=e.currentTarget;setSelection(text.slice(el.selectionStart,el.selectionEnd).trim());
     }}/>}
-    <button type="button" disabled={!selection||!text?.includes(selection)||busy||prev.length!==1} onClick={apply}>绑定选中短语</button>
-    {binding&&<button type="button" disabled={busy} onClick={()=>save(switchKey,null)}>恢复手动切换</button>}
+    <button type="button" disabled={!selection||!text?.includes(selection)||busy||prev.length!==1} onClick={apply}>{t('绑定选中短语')}</button>
+    {binding&&<button type="button" disabled={busy} onClick={()=>save(switchKey,null)}>{t('恢复手动切换')}</button>}
 
   </details>;
 }

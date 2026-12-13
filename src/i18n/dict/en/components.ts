@@ -363,4 +363,9 @@ export default {
   '边框阴影': 'Border shadow',
   '边框颜色': 'Border color',
   '预览画布片段变换': 'Preview canvas clip transform',
+  '跟随口播切换标注': 'Switch callout with narration',
+  '对应口播': 'Matching narration',
+  '选中触发短语': 'Select trigger phrase',
+  '绑定选中短语': 'Bind selected phrase',
+  '恢复手动切换': 'Restore manual switch',
 } as Record<string, string>;
