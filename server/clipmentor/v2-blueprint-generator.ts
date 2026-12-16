@@ -69,6 +69,7 @@ export type V2VisualReview = {
   accepts: (candidate: Pick<V2Generation, 'blueprint' | 'storyboard'>) => Promise<boolean>;
 };
 export interface V2Generation {
+  viewingNotesDegraded?:true;
   blueprint: V2Blueprint;
   storyboard?: V2Storyboard;
   review: {status: 'retained' | 'revised' | 'unavailable'; note: string; issue?: V2ReviewIssue; values?:ValueRecord[]; valueQuestions?:string[]};
@@ -556,6 +557,7 @@ export async function generateV2Blueprint(input: {
       review = {...review,values,valueQuestions:valueQuestions(values)};
       logValueDecisions(values);
     }
-    return {blueprint:final.blueprint,review,generationRetries,...(storyboard?{storyboard}:{}),...(visualReview?{visualReview}:{})};
+    return {blueprint:final.blueprint,review,generationRetries,
+      ...((frozenBlueprint?frozenBlueprint.viewingNotesDegraded:!viewingNotes)?{viewingNotesDegraded:true as const}:{}),...(storyboard?{storyboard}:{}),...(visualReview?{visualReview}:{})};
   });
 }

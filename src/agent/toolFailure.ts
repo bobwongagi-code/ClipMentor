@@ -111,6 +111,16 @@ export function toolFailureReason(result: unknown): string {
 
 /** A successful retry of the same tool resolves its latest failure. */
 export class ToolFailureTracker {
+  #signature = '';
+  #consecutive = 0;
+  repeatedContractError(name:string, failure?:unknown) {
+    const reason = failure === undefined ? '' : toolFailureReason(failure);
+    const signature = reason.match(/no compatible track [^\s]+|unknown field "[^"]+"|do not combine source frame windows|production_assembly_locked: [^\n]+|unsupported caption track fields: [^\n]+/u)?.[0];
+    const key = signature ? name+'\0'+signature : '';
+    this.#consecutive = key && key===this.#signature ? this.#consecutive+1 : Number(!!key);
+    this.#signature = key;
+    return this.#consecutive>=3;
+  }
   readonly #unresolved = new Map<string, PersistedToolFailure>();
 
   record(name: string, outcome: ToolExecutionOutcome, operation?: string): void {
@@ -126,6 +136,7 @@ export class ToolFailureTracker {
   }
 
   clear(): void {
+    this.repeatedContractError('');
     this.#unresolved.clear();
   }
 

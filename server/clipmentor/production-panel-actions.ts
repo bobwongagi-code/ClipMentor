@@ -26,6 +26,9 @@ import { panelProductionBudget } from './production-budget';
 import { createBlueprintContinuations } from './production-continuation';
 import { assertEditorLocks, blueprintEditorLines, editedGroupAwaitingReview, editorGroupFingerprint, editorWriteUnpublished, undoEditorLine, replaceEditorLine, retainedEditorDisposition } from './production-editor-groups';
 import { productionFeedbackAnchor, sharedContentFeedbackLocked } from './production-feedback';
+import {sha256File} from '../../shared/node-content-hash';
+import {resolveUploadFile} from '../media-dir';
+import {authorizePreviewRetry} from './production-preview-retry';
 import { publishedProductionParent } from './production-output-authority';
 import { assertPanelDeliveryReady, declaredPanelOpening, panelDeliveryIssues, panelOpeningComparison, panelPartnerCardIssue, panelSalesEvidence } from './production-panel-delivery';
 import { panelDraftRetry } from './production-panel-draft-retry';
@@ -154,6 +157,21 @@ export async function handlePanelPost(
       const pendingDirection = existing.blueprintRequests?.direction && !existing.blueprintRequests.direction.adopted;
       if (paused && body.action !== 'resume_blueprint') throw new PanelReviewIssue('binding', reviewMessages.paused);
       if (pendingDirection && body.action !== 'choose_blueprint') throw new PanelReviewIssue('binding', reviewMessages.refreshBoard);
+      if (body.action === 'retry_preview_review') {
+        if (body.taskId!==existing.taskId || deferred(existing.taskId) || saved.revision!==existing.projectRevision
+          || isProjectConnected(projectId) || body.chargeConfirmed!==true) throw new PanelReviewIssue('binding',reviewMessages.updated);
+        if (!previewReviewCredential()) throw Error(missingPreviewReviewCredential);
+        const src=existing.completed.export?.artifact.path??existing.completed.export?.artifact.downloadUrl;
+        const file=typeof src==='string'&&/^\/media\/uploads\/[^/?#]+\.mp4$/.test(src)?resolveUploadFile(src.slice('/media/uploads/'.length)):null;
+        if(!file)throw Error('preview_retry_export_changed');
+        const next=authorizePreviewRetry(existing,body,await sha256File(file));
+        next.input.author.origin=origin;
+        next.input.reviewer.origin=origin;
+        releaseSlot=reserveSlot(existing.blueprintApproval?.sourceProjectId??projectId);
+        await saveProductionControl(existing,next,productionTaskStore,undefined,saved.doc,existing.sequence);
+        launch(next);
+        send({accepted:true});return;
+      }
       if (body.action === 'choose_blueprint') {
         if (body.taskId !== existing.taskId || isProjectConnected(projectId)) throw new PanelReviewIssue('binding', reviewMessages.refreshBoard);
         const revision = await adoptBlueprintDirection(existing, saved, body.requestId, body.choice, body.sequence, origin);

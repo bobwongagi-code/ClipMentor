@@ -1,6 +1,14 @@
 import {createParser} from 'eventsource-parser';
 
-export class V2PayloadError extends Error {}
+export class V2PayloadError extends Error {
+  readonly diagnostic: {code:string;finishReason?:string;packetCode?:number};
+  constructor(message:string,reason?:unknown,code?:unknown){
+    super(message);
+    this.diagnostic={code:message,
+      ...(typeof reason==='string'&&/^[A-Z_]{1,48}$/.test(reason)?{finishReason:reason}:{}),
+      ...(typeof code==='number'&&Number.isSafeInteger(code)?{packetCode:code}:{})};
+  }
+}
 
 function parseJson(text: string) {
   try {
@@ -23,7 +31,7 @@ function checkParts(parts: Part[]) {
 }
 
 function finish(reason: string | undefined, text: string) {
-  if (reason !== 'STOP') throw new V2PayloadError('blueprint_response_incomplete');
+  if (reason !== 'STOP') throw new V2PayloadError('blueprint_response_incomplete',reason??'MISSING');
   return parseJson(text);
 }
 
@@ -48,7 +56,7 @@ export async function readStreamResponse(response: Response, signal: AbortSignal
   const parser = createParser({onEvent({data}) {
     if (!data.trim() || data.trim() === '[DONE]') return;
     const packet = parseJson(data);
-    if (packet?.error) throw new V2PayloadError('blueprint_response_incomplete');
+    if (packet?.error) throw new V2PayloadError('blueprint_response_incomplete','ERROR_PACKET',packet.error.code);
     const candidates: Candidate[] = packet?.candidates ?? [];
     for (const [i, candidate] of candidates.entries()) {
       const parts = candidate.content?.parts ?? [];

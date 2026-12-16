@@ -81,6 +81,7 @@ export async function executeBrowserTool(
   let hostRequested=false,hostOutcomeRecorded=false,operation:string|undefined;
   let referenceResolved=false;
   try {
+    run.abort?.signal.throwIfAborted();
     activation.host?.signal?.throwIfAborted();
     activation.current = activation.current.admit(schema.name);
     args=activation.host?.normalizeArgs?.(schema.name,args)??args;
@@ -139,11 +140,17 @@ export async function executeBrowserTool(
       activation.toolFailures.record(schema.name,{success:false,result:shaped.result},referenceResolved?undefined:operation);
       const r=shaped.result as Record<string,unknown>;
       pushRunEvent(run,'server-tool-diagnostic',{toolCallId,name:schema.name,...(structuredToolFailure(r)??{error:toolFailureReason(r),production_gate:r.production_gate,issues:r.issues,breakdown_check:r.breakdown_check})});
+      if(activation.toolFailures.repeatedContractError(schema.name,shaped.result)){
+        const error=new Error(`Repeated tool contract error: ${schema.name}: ${toolFailureReason(shaped.result).slice(0,160)}`);
+        run.abort?.abort(error);
+        throw error;
+      }
       await activation.host.afterFailure?.(schema.name, args, delivered, submittedArgs);
       references?.stop?.();
       return shaped.result;
     }
     activation.toolFailures.record(schema.name, { success: true, result: shaped.result },referenceResolved?undefined:operation);
+    activation.toolFailures.repeatedContractError(schema.name);
     if (!followup) recordTool(activation, schema, args);
     if (cacheablePureTool(schema.name)) {
       activation.lastSuccessfulPureTool = { name: schema.name, argsDigest, result: shaped.result };

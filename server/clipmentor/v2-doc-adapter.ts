@@ -27,7 +27,7 @@ type Line = {
   source_seconds: V2Window; labels: string[];
 };
 type V2Unit = AnalysisUnit & {
-  v2: Pick<V2Group, 'stage' | 'sentence_ids' | 'quote_zh' | 'frame_id' | 'visible_action' | 'claim_boundary' | 'visual_emphasis'>;
+  v2: Pick<V2Group, 'stage' | 'sentence_ids' | 'quote_zh' | 'frame_id' | 'visible_action' | 'claim_boundary' | 'visual_emphasis'> & {teachingFrames?: Array<{id:string;seconds:number}>};
   v2OpeningHook?: V2Bilingual;
   internal_review: {
     current_script_candidate: 'copy'; current_picture_plan: 'picture';
@@ -88,7 +88,10 @@ function mapGroup(group: V2Group, index: number, dossier: V2DossierFacts, source
   };
   const v2: V2Unit['v2'] = {stage: group.stage, sentence_ids: group.sentence_ids, quote_zh: group.quote_zh,
     frame_id: group.frame_id, visible_action: group.visible_action, claim_boundary: group.claim_boundary,
-    visual_emphasis: group.visual_emphasis};
+    visual_emphasis: group.visual_emphasis,
+    teachingFrames: dossier.frames.filter(f=>f.seconds>=window[0]&&f.seconds<window[1]
+      && (f.id===group.frame_id||group.visual_emphasis.detail.match(/F\d+/gu)?.includes(f.id)))
+      .map(({id,seconds})=>({id,seconds}))};
   const unit: V2Unit = {unit_id: unitId, intent_zh: group.design_why_zh, point_ids: [pointId], line_guidance: group.claim_boundary, v2,
     internal_review: {current_script_candidate: 'copy', current_picture_plan: 'picture',
       copy: {lines: [{id: lineId, point_ids: [pointId], narration_ms: group.narration_ms,

@@ -25,7 +25,7 @@ function gatewayFailure(kind:GatewayKind,result:unknown,operationId:string,proje
   return receipt;
 }
 
-function transportFailure(receipt:Record<string,unknown>,operationId:string) {
+function transportFailure(receipt:Record<string,unknown>,operationId:string,allowInterimOnly=false) {
   const diagnostic=record(receipt.transport_diagnostic);
   const metrics=record(diagnostic?.metrics);
   const ids=record(diagnostic?.request_ids);
@@ -35,7 +35,9 @@ function transportFailure(receipt:Record<string,unknown>,operationId:string) {
   const code=diagnostic.curl_exit_code;
   // 100 Continue is not a final response. A body upload may stall after the
   // server has received some bytes: keep the attempt charged, never refund it.
-  if(receipt.upstream_http_status===100&&diagnostic.http_status===100){
+  // Only manual preview recovery accepts a 100 found solely in the persisted curl diagnostic.
+  const interim=receipt.upstream_http_status===100 || (allowInterimOnly && receipt.upstream_http_status==null);
+  if(interim && diagnostic.http_status===100){
     if(typeof diagnostic.request_bytes==='number'&&Number.isFinite(diagnostic.request_bytes)&&diagnostic.request_bytes>0
       &&typeof metrics.size_upload==='number'&&Number.isFinite(metrics.size_upload)
       &&metrics.size_upload>=0&&metrics.size_upload<=diagnostic.request_bytes&&metrics.size_download===0
@@ -86,6 +88,12 @@ function checkedReadback(kind:GatewayKind,value:unknown,original:unknown,operati
   if(receipt.status!=='failed')return {reason:'original_receipt_not_terminal'};
   if(receipt.receipt_persisted!==true)return {reason:'original_receipt_not_persisted'};
   return {result:kind==='observation'?{error:receipt.error,receipt}:value,completed:false};
+}
+
+export function uncertainPreviewSubmission(body:unknown,operationId:string,projectId:string,videoHash:string){
+  const receipt=gatewayFailure('preview_review',body,operationId,projectId,videoHash);
+  return !!receipt && receipt.scope==='rendered_preview_continuous_review' && receipt.full_film_accepted===false
+    && transportFailure(receipt,operationId,true)==='uncertain';
 }
 
 export function confirmedUnsubmittedGateway(kind:string,result:unknown,operationId:string,projectId:string) {

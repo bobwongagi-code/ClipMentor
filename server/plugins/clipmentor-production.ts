@@ -328,6 +328,8 @@ export function clipMentorProductionPlugin(worker:StageWorker=productionStageWor
      const file=typeof src==='string'&&/^\/media\/uploads\/[^/?#]+\.mp4$/.test(src)?resolveUploadFile(src.slice('/media/uploads/'.length)):null;
      if(!file||!snapshot||snapshot.revision!==task.projectRevision)throw Error('preview_retry_export_changed');
      const next=authorizePreviewRetry(task,body,await sha256File(file));
+     next.input.author.origin=origin;
+     next.input.reviewer.origin=origin;
      await saveProductionControl(task,next,productionTaskStore,undefined,snapshot.doc,task.sequence);
      launch(next);send(202,{taskId:task.taskId,projectId:task.projectId,status:'queued'});return;
     }

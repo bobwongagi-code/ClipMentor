@@ -89,6 +89,7 @@ export function requestV2Structured(sheets: Buffer[], signal: AbortSignal, media
       jpegBytes:[...(includeSheets ? sheets : []),...visualFrames].reduce((n,v)=>n+v.length,reference?.length ?? 0),
     };
     let response:Response | undefined;
+    let payload:V2PayloadError['diagnostic']|undefined;
     let headersMs:number | undefined;
     let firstTextMs: number | undefined;
     let outcome:BlueprintRequest['outcome'] = 'request_failed';
@@ -125,7 +126,7 @@ export function requestV2Structured(sheets: Buffer[], signal: AbortSignal, media
       return result;
     } catch (error) {
       if (signal.aborted) outcome = 'cancelled';
-      else if (error instanceof V2PayloadError) outcome = 'invalid_payload';
+      else if (error instanceof V2PayloadError) { outcome = 'invalid_payload'; payload=error.diagnostic; }
       else if (error instanceof UnsupportedMedia) outcome = 'unsupported_media';
       else if (response && !response.ok) outcome = 'http_error';
       signal.throwIfAborted();
@@ -143,7 +144,7 @@ export function requestV2Structured(sheets: Buffer[], signal: AbortSignal, media
         void response.body?.cancel().catch(() => {});
       }
       if(policy?.record)await journal(outcome);
-      logViewing({...trace,route,outcome,elapsedMs:Math.round(performance.now()-start),headersMs,firstTextMs,
+      logViewing({...trace,route,outcome,payload,elapsedMs:Math.round(performance.now()-start),headersMs,firstTextMs,
         status:response?.status,responseIds:response && responseTraceIds(response.headers,key)});
     }
   };

@@ -31,6 +31,17 @@ export type SelectionReviewSummary = {
 }
 
 export const reviewMessages={
+  preview_review_receipt_unavailable:'复核没有返回有效回执。请核对服务状态，避免重复提交。',
+  preview_review_timeout_unconfirmed:'复核超时，服务端结果未知。请先核实上次请求。',
+  preview_review_incomplete_generation:'复核答复被截断，请联系维护人员检查生成限制。',
+  preview_review_invalid_judgment_schema:'复核答复格式错误，请联系维护人员核对响应。',
+  preview_review_evidence_unverified:'复核证据未通过核验，请核对原片及对应段落。',
+  preview_retry_original_outcome_unavailable:'未能查到上次结果，已停止自动提交。',
+  uploadUncertain:'复核传输中断，上次请求可能已计费。',
+  producerUnavailable:'无法读取已合作版的制作状态，请刷新后核对。',
+  preview_retry_content_review_required:'本次复核未通过，请查看成片并核对退回原因。',
+  producerStopped:'共用片段的制作已停止，请先处理已合作版。',
+
   ...groupReviewNotices,
   unlockGroup:'请先解除本组锁定，再修改口播。',
   groupEditPending:'请先核对上次改过的句子。',

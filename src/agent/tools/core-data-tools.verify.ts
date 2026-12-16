@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { resolveTrackId } from '../../editor/timelineTypes';
 import { makeDraft } from '../../editor/store';
 import { docFromTimeline } from '../../persist/projectStore';
 import type { AgentContext } from '../context';
@@ -36,4 +37,16 @@ assert.deepEqual(
   },
   'read_timeline shares the full media/state projection',
 );
+const text = makeDraft(docFromTimeline({fps:30,width:720,height:1280,selectedId:null,
+  trackOrder:['C1','V1','V2'],tracks:{C1:{kind:'caption'},V1:{kind:'video'},V2:{kind:'video'}},
+  items:[{id:'label',name:'label',kind:'text',track:'V1',startFrame:0,durationInFrames:30}],
+}));
+const initialTrack=text.getState().items[0].track;
+const targetTrack=resolveTrackId(text.getState(),'V2','video');
+const move = (track:string)=>execCoreDataTool('move_item',{itemId:'label',track,startFrame:0},
+  {...ctx,commands:text.commands,getDoc:text.getDoc,getState:text.getState});
+assert.deepEqual(move('C1'),{error:'no compatible track C1'});
+assert.equal(text.getState().items[0].track,initialTrack);
+assert.deepEqual(move('V2'),{ok:true,itemId:'label'});
+assert.equal(text.getState().items[0].track,targetTrack);
 console.log('core-data-tools.verify: shared timeline projection passed');

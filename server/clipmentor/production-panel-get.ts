@@ -35,6 +35,7 @@ import {
   pendingBlueprintRepairPublication, publishFinalBlueprintRequest, saveProductionControl,
   sharedPreviewDeliveryHeld, type ProductionTask,
 } from './production-task';
+import {chargedPreviewOffer} from './production-preview-retry';
 import { productionTaskStore } from './production-task-store';
 import { boundVisualCriteria, visualCriteriaPlanApproved } from './visual-done-criteria';
 import { previewFile } from './production-panel-media';
@@ -108,7 +109,18 @@ export async function handlePanelGet(
   const running = !!task && active(task.taskId, projectId);
   const queued = !!task && !running && deferred(task.taskId);
   const operatorPause = task && await pendingBlueprintPause(task);
-  const waiting = !!task?.sharedProduction && !task.sharedProduction.prepared && task.status === 'queued';
+  const upstream = task?.status==='queued' && !task.sharedProduction?.prepared ? task.sharedProduction : undefined;
+  let producerIssue: string | undefined;
+  if (upstream) {
+    try {
+      const producer=await productionTaskStore.load(upstream.projectId,upstream.taskId);
+      if (producer.status==='blocked'||producer.status==='cancelled') producerIssue=reviewMessages.producerStopped;
+    } catch (error) {
+      console.error('ClipMentor shared producer unavailable',upstream.taskId,error);
+      producerIssue=reviewMessages.producerUnavailable;
+    }
+  }
+  const waiting = !!upstream && !producerIssue;
   const stopped = task && !running && !waiting && !queued && ['blocked', 'running', 'queued'].includes(task.status);
   const analysisSnapshot = task?.status === 'blocked' && !running && task.teachingAnalysisPublication
     ? await loadOfflineStoredProject(projectId) : undefined;
@@ -257,7 +269,7 @@ export async function handlePanelGet(
     await assertCurrentPendingPreview();
     pendingProject = saved;
     pendingPreviewRenderId = pendingPreview.renderId;
-    if (reviewIssue?.kind === 'binding') reviewIssue = undefined;
+    if (reviewIssue?.kind === 'binding' && !task?.error?.includes('preview_')) reviewIssue = undefined;
   } catch { /* Missing or stale media stays outside the playable preview. */ }
   let previewProject = verifiedProject;
   if (task && playablePreview) {
@@ -293,6 +305,10 @@ export async function handlePanelGet(
     previewFeedbackUnavailable = true;
     reviewIssue = { kind: 'binding', message: reviewMessages.deliveryCheckUnavailable };
   }
+  const retryOffer=task && pendingPreviewRenderId && !deliveryUnavailable && !sharedDeliveryHeld && !running && !queued
+    ? chargedPreviewOffer(task) : undefined;
+  if(retryOffer)reviewIssue={kind:'binding',message:reviewMessages.uploadUncertain};
+  if(producerIssue)reviewIssue={kind:'binding',message:producerIssue};
   if (sharedDeliveryHeld) reviewIssue = panelReviewIssue('preview_shared_body_requires_reconciliation');
   const canAcceptPreview = task?.status === 'awaiting_review' && !!playablePreview && !deliveryUnavailable && !sharedDeliveryHeld
     && (!task.input.panelDelivery || !!task.completed.self_check?.artifact.receipt);
@@ -313,7 +329,9 @@ export async function handlePanelGet(
   send({
     task: task ? {
       taskId: task.taskId, ...(task.blueprintApproval ? { sourceTaskId: task.blueprintApproval.sourceTaskId } : {}),
-      status: outputUnavailable || !running && !queued && uncheckedDraft ? 'blocked' : queued ? 'queued' : waiting ? 'waiting' : running && task.status === 'blocked' ? 'running' : stopped ? 'blocked' : task.status,
+      status: producerIssue || outputUnavailable || !running && !queued && uncheckedDraft ? 'blocked' : queued ? 'queued' : waiting ? 'waiting' : running && task.status === 'blocked' ? 'running' : stopped ? 'blocked' : task.status,
+      retryOffer,editUsage:task.editUsage,
+      viewingNotesDegraded:task.completed.blueprint?.artifact.viewingNotesDegraded===true,
       stage: task.stage, revision: task.projectRevision, sequence: task.sequence,
       active: running, stopReason: outputUnavailable ? 'service' : stopReason, feedbackUsed: task.feedbackUsed,
       ...(task.blueprintRequests?.final && (finalReviewDue || hasProductionOutputs) ? { finalBlueprintReview: true } : {}),

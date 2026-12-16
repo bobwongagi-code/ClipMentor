@@ -119,6 +119,14 @@ try{
   assert.match(stopRepeated.signal.reason?.message??'',/production_source_breakdown_no_progress/);
   assert.equal(repeated.events.filter(e=>e.type==='server-tool-result').length,2,'both original failed results stay in the run');
  }
+ requests=0;
+ const contractFailure=run();
+ await executeRun(contractFailure,{...input,tools:[writeSchema],host:{...input.host,maxTurns:8,
+  async execute(){return {error:'no compatible track C1'};},
+ }});
+ assert.equal(requests,3,'stop after three consecutive deterministic tool failures');
+ assert.notEqual(contractFailure.status,'completed');
+ assert.equal(contractFailure.events.filter(e=>e.type==='server-tool-result').length,3);
  const progress=new AbortController(),recordFailure=sourceBreakdownFailures(progress);
  for(const point_id of ['P1','P2'])recordFailure(writeSchema.name,{action:'set_source_breakdown',expectedRevision:8},{...breakdownFailures[1],point_id});
  recordFailure(writeSchema.name,{action:'set_source_breakdown',expectedRevision:9},breakdownFailures[1]);

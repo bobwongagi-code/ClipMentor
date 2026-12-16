@@ -254,6 +254,38 @@ for(const mode of ['missing-evidence','same-finding','same-group-finding','inter
    curl_exit_code:28,request_bytes:1000,metrics:{size_upload:1000,size_download:0},request_ids:{},response_body:{bytes:0}}};
  assert.equal(previewRetryReadback(next,localFailure),'stop','HTTP 100 and a completed upload are not a terminal response');
  assert.equal(previewRetryReadback(next,{...readback,status:'failed',receipt_persisted:true}),'stop');
+ const cut={...localFailure,transport_diagnostic:{...localFailure.transport_diagnostic,error_kind:'curl_failed',curl_exit_code:56,
+   metrics:{size_upload:400,size_download:0}}};
+ const charged=structuredClone(task);
+ charged.completed.export!.artifact.videoSha256=videoSha256;
+ charged.effects[taskKey].result={body:cut};
+ const explicit={...request,chargeConfirmed:true};
+ assert.throws(()=>authorizePreviewRetry(charged,explicit,videoSha256),/charge_not_allowed/);
+ charged.input.budget.preview_review=2;
+ assert.equal(previewRetryReadback(authorizePreviewRetry(charged,request,videoSha256),cut),'stop');
+ const {upstream_http_status:_,...diagnosticOnly}=cut;
+ charged.effects[taskKey].result={body:diagnosticOnly};
+ assert.equal(previewRetryReadback(authorizePreviewRetry(charged,request,videoSha256),diagnosticOnly),'stop');
+ const paid=authorizePreviewRetry(charged,explicit,videoSha256);
+ const changedReceipt={...diagnosticOnly,requestsAttempted:0,requestsSent:0};
+ assert.equal(previewRetryReadback(paid,changedReceipt),'stop','a conflicting failure cannot reuse billing consent');
+ const spent=structuredClone(paid);
+ spent.attempts.preview_review=spent.input.budget.preview_review!;
+ assert.equal(previewRetryReadback(spent,diagnosticOnly),'stop','budget is checked again at readback');
+ assert.equal(previewRetryReadback(paid,diagnosticOnly),'request');
+ assert.equal(previewRetryReadback(paid,{...cut,upstream_http_status:200}),'stop');
+ assert.equal(previewRetryReadback(paid,cut),'request');
+ assert.equal(previewRetryReadback(paid,{...cut,videoSha256:'x'}),'stop');
+ assert.notEqual(paid.previewReviewRetry!.operationId,priorOperationId);
+ let paidCalls=0;
+ await advanceProductionTask(paid,async(t,ctx)=>{
+  assert.equal(t.stage,'self_check');
+  await ctx.effect('preview_review',t.previewReviewRetry!.operationId,async()=>++paidCalls);
+  return {artifact:{receipt:cut},pause:'preview_review_receipt_unavailable'};
+ },store);
+ assert.equal(paidCalls,1);assert.equal(paid.attempts.preview_review,2);assert.equal(paid.attempts.render,0);
+ assert.equal(paid.completed.export?.artifact.renderId,'kept-render');
+ assert.throws(()=>authorizePreviewRetry(paid,{...explicit,sequence:paid.sequence},videoSha256),/preview_retry/);
  const unsubmitted={...readback,status:'failed',receipt_persisted:true,requestsAttempted:0,requestsSent:0,model_retry_policy:'no_automatic_retry'};
  assert.equal(previewRetryReadback(next,unsubmitted),'stop','a read-only lookup cannot become an authorization to submit');
  const unsentTask=structuredClone(task);unsentTask.effects[taskKey].result={body:unsubmitted};
@@ -1067,6 +1099,14 @@ const savedSourceRead=(failure:ReturnType<typeof partialSourceUpload>)=>({ok:tru
  assert.equal(confirmedUnsubmittedGateway('observation',{body:partialSourceUpload(gatewayArgs)},originalOperation,'test'),false);
 }
 
+{
+ const failed=partialSourceUpload(gatewayArgs);
+ const {upstream_http_status:_,...receipt}=failed.receipt;
+ let calls=0;
+ await recoverProductionGateway('observe_clipmentor_source_video',gatewayArgs,'test',()=>true,
+  async()=>{calls++;return {...failed,receipt};},async()=>{},2,{allowRetry:true});
+ assert.equal(calls,1,'diagnostic-only HTTP 100 must not enable automatic source retries');
+}
 const {freezeProductionInput}=await import('./production-task');
 const automaticInput={...input,budget:{...input.budget,routine:{model:1,review:1,observation:1,tts:1,render:1}}};
 assert.equal(freezeProductionInput(automaticInput).gatewayRecovery,'bounded');

@@ -1,4 +1,5 @@
 // Server-only, shared by source observation and actual-export review. No model calls or media conversions.
+import {REVIEW_R2_VERIFIED_BYTES} from '../../shared/clipmentor-preview-deadline';
 import { createHash } from 'node:crypto';
 import { mkdir, open, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -45,7 +46,14 @@ interface State {
   upload?: string; parts: Part[]; attempts: Record<string, number>;
   verified?: Head;
 }
+
+export function reviewMediaRoute(bytes:number){
+  if(!Number.isSafeInteger(bytes)||bytes<=0)throw new VideoMediaError('local_read','invalid_review_size');
+  if(bytes>REVIEW_R2_VERIFIED_BYTES)throw new VideoMediaError('local_read','review_url_size_unverified');
+  return 'r2' as const;
+}
 interface MediaOptions {
+  purpose?: 'preview';
   file: string; sha256: string; directory: string; namespace: string; store: VideoObjectStore; signal: AbortSignal;
 }
 function transient(error: unknown) {
@@ -81,7 +89,8 @@ export async function prepareR2Video(options: MediaOptions): Promise<PreparedVid
   try {
     signal.throwIfAborted();
     const size=(await handle.stat()).size;
-    if(!Number.isSafeInteger(size)||size<=0||size>VIDEO_URL_MAX_BYTES)throw new VideoMediaError(stage,'url_capability_unverified_above_15000000');
+    if(options.purpose==='preview')reviewMediaRoute(size);
+    else if(!Number.isSafeInteger(size)||size<=0||size>VIDEO_URL_MAX_BYTES)throw new VideoMediaError(stage,'url_capability_unverified_above_15000000');
     // Hash the same opened inode used for all parts. Rehash before returning to catch concurrent edits.
     const rangeStream=(start:number,end:number)=>Readable.from((async function*(){
       for(let at=start;at<=end;) {signal.throwIfAborted();const chunk=Buffer.alloc(Math.min(256*1024,end-at+1));
@@ -291,7 +300,7 @@ async function configuredStore(signal:AbortSignal):Promise<VideoObjectStore> {
 }
 
 /** Default pre-dispatch R2 selection within the tested admission; no fallback after failure. */
-export async function prepareVideoMedia(file:string,sha256:string,signal:AbortSignal):Promise<PreparedVideo> {
+export async function prepareVideoMedia(file:string,sha256:string,signal:AbortSignal,purpose?:'preview'):Promise<PreparedVideo> {
   signal.throwIfAborted();
   const format=videoFileFormat(file);
   if(!format)throw new VideoMediaError('local_read','unsupported_video_format');
@@ -300,7 +309,8 @@ export async function prepareVideoMedia(file:string,sha256:string,signal:AbortSi
   // Select before dispatch: large files retain the already bounded inline route. This is not a failure fallback.
   const bytesInFile=(await stat(file)).size;
   if(bytesInFile<=0||4*Math.ceil(bytesInFile/3)>VIDEO_REQUEST_MAX_BYTES)throw new VideoMediaError('local_read','inline_size_limit');
-  if(mode==='r2-small'&&bytesInFile<=VIDEO_URL_MAX_BYTES)return prepareR2Video({file,sha256,signal,store:await configuredStore(signal),
+  if(mode==='r2-small' && (purpose==='preview' ? reviewMediaRoute(bytesInFile)==='r2' : bytesInFile<=VIDEO_URL_MAX_BYTES))
+    return prepareR2Video({file,sha256,signal,purpose,store:await configuredStore(signal),
     directory:join(runtimeProfile().rootDir,'clipmentor-video-media'),namespace:runtimeProfile().id});
   const bytes=await readFile(file);signal.throwIfAborted();const media=videoInput(bytes,format.mimeType);
   if(media.sha256!==sha256)throw new VideoMediaError('local_read','source_hash_mismatch');

@@ -7,7 +7,7 @@ const motionWindow = /^连播\s*(?:(F\d+)\s*[-–—至到→]\s*(F\d+)|(\d+(?:\
 
 // The leading instruction declares the teaching insert. Other times in the description
 // may identify an original replay or an individual still, not a second moving shot.
-export function teachingMotionPlan(group: V2Group, frames: readonly V2SourceFrame[]) {
+export function teachingMotionPlan(group: Pick<V2Group,'visual_emphasis'|'replay_window'>, frames: readonly Pick<V2SourceFrame,'id'|'seconds'>[]) {
   const {technique,detail} = group.visual_emphasis;
   if (technique !== 'action_steps') return;
   const instruction = detail.trim();
@@ -24,5 +24,5 @@ export function teachingMotionPlan(group: V2Group, frames: readonly V2SourceFram
   if (from === undefined || to === undefined) return {error:'连续回看的帧号须来自本组原片'};
   if (to <= from || to - from > 6 + 1e-9) return {error:'连续回看须大于 0 且不超过 6 秒'};
   if (from < group.replay_window[0] || to > group.replay_window[1]) return {error:'连续回看须落在本组原声回放窗内'};
-  return {error:null};
+  return {error:null, from, to};
 }

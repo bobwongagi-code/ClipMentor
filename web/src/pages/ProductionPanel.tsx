@@ -1,3 +1,4 @@
+import {useT} from '../../../src/i18n/locale'
 import {openingMetricKeys, openingPerformanceShape, type OpeningEvidenceImages, type OpeningPerformanceResults} from '../../../shared/clipmentor-opening-metrics'
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { Check, Download, Play } from 'lucide-react'
@@ -25,6 +26,9 @@ export type Task = {
   stopReason?: 'materials' | 'limit' | 'service' | 'maintenance'; feedbackUsed: boolean; renderId?: string; hasBlueprintFeedback?:boolean; dualBlueprint?: boolean
   visualCriteria?: { digest: string }; downloadName?:string
   attachments?: {assetId:string;fileName:string}[]; attachmentUnavailable?:boolean; deliveryUnavailable?:boolean
+  retryOffer?:{renderId:string;videoSha256:string;priorOperationId:string}
+  viewingNotesDegraded?:boolean
+  editUsage?:{turns:number;usageEvents:number;toolCalls:number;toolFailures:number;inputTokens:number;outputTokens:number}
   inheritedBlueprint?:ConfirmedBlueprintUse
   boardIdentity?:string; boardPresentation?:string; blueprintRevision?: string; canApproveBlueprint?: boolean; blueprintMessage?: string
   canSubmitBlueprintOpinions?: boolean
@@ -283,6 +287,7 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
   mediaRefresh?:number; showPreview?:boolean; projectId?:string; reviewProjectId?:string; slotsFull?:boolean
   requestedAudience?:Audience; workspaceView?:TaskView; navigateTask?:TaskNavigation; onAudienceChange?:(audience:Audience)=>void; onPreviewTask?:(task:Task|undefined)=>void
 }) {
+  const t=useT()
   const endpoint = projectResource(outputAudience ? `${productionEndpoint}?audience=${outputAudience}` : productionEndpoint, projectId)
   const assetUrl=(view:string,key:string,value:string)=>projectResource(resourceUrl(view,key,value,outputAudience),projectId)
   const audienceTitle=outputAudience?audienceTitleFor(outputAudience):undefined
@@ -643,6 +648,8 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
   async function action(name: string, opinions?:BlueprintOpinion[], opinionConfirmation?:string, keepPreviewDraft=false,groupEdit?:GroupEdit,choice?:string) {
     if (actionController.current || awaitingAcceptance) return
     if(editorDirty&&!groupEdit)return
+    if(name==='retry_preview_review'&&(!task?.retryOffer||task.retryOffer.renderId!==task.renderId||
+      !window.confirm(t('确认上次结果未知，仍使用一次新复核额度，可能重复计费。只复核当前已导出文件。'))))return
     if(name==='accept'&&!canAccept)return
     if(name==='edit_blueprint_group'&&(!currentBoard||!groupEdit||!task?.taskId||!editorGroup||editorGroup.id!==groupEdit.unitId))return
     const latestFeedback=readFeedbackDraft()
@@ -677,6 +684,8 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
       const submit = () => requestApi(endpoint, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, signal:AbortSignal.any([signal,AbortSignal.timeout(30_000)]),
         body: JSON.stringify({action:name,revision,boardIdentity:identity,boardPresentation:currentBoard?.presentation,renderId:task?.renderId,
+          ...(name==='retry_preview_review'?{...task?.retryOffer,taskId:task?.taskId,sequence:task?.sequence,
+            confirmed:true,chargeConfirmed:true,reason:'Operator authorized one additional review for the existing export'}:{}),
           ...(name==='edit_blueprint_group'?{taskId:task?.taskId,sequence:task?.sequence,...groupEdit}:{}),
           ...(name==='start'&&metrics?(metricsIdentity?{confirmOpeningMetrics:metricsIdentity}:{omitOpeningMetrics:true}):{}),
           ...(name==='start'?{expectedCreatorReference}:{}),
@@ -953,6 +962,10 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
   const selectionReview=showBoard&&!boardRevision?task?.selectionReview:undefined
   return <>
     {draftRetry}
+    {task?.viewingNotesDegraded&&<p role="status" className="cm-caption">{t('视频观察笔记未完成，蓝图已用其余材料生成，请核对原片。')}</p>}
+    {task?.editUsage&&<p className="cm-caption">{t('剪辑调度 {turns} 次，模型用量事件 {usageEvents} 次，工具调用 {toolCalls} 次，失败 {toolFailures} 次，输入 {inputTokens}、输出 {outputTokens} tokens。',task.editUsage)}</p>}
+    {task?.retryOffer&&<button className="cm-button secondary" disabled={pending||slotsFull}
+      onClick={()=>void action('retry_preview_review')}>{t('授权一次新复核')}</button>}
     {!task ? outputAudience?<p role="status" className="cm-panel">这个版本的制作状态暂时无法获取。</p>:intakeReady&&<>
       <div className="cm-heading"><Title>素材已上传</Title><p>所选素材都已保存。</p></div>
       <section className="cm-panel">
@@ -1296,7 +1309,7 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
     </>}
     {reviewIssue&&(!selectionReview||actionIssue?.key===actionKey)&&<p className="cm-caption cm-upload-error" data-issue={reviewIssue.kind} role="alert">
       {pendingPreview&&task.renderId&&videoFailure!==videoKey&&reviewIssue.message===reviewMessages.reviewPaused
-        ?'成片已保存，可以先看。':displayReviewCopy(reviewIssue.message)}</p>}
+        ?'成片已保存，可以先看。':t(displayReviewCopy(reviewIssue.message))}</p>}
     {((!boardRevision&&error) || readError) && <p className="cm-caption cm-upload-error" role="alert">{(!boardRevision&&error) || readError}</p>}
   </>
 }

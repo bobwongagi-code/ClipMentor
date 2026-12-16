@@ -82,7 +82,7 @@ let attempts = 0;
 let mediaTransfer: Awaited<ReturnType<typeof prepareVideoMedia>>['receipt'] | undefined;
 try {
   if(!sourceBindingMatches)throw new VideoMediaError('local_read','host_source_hash_mismatch');
-  const media = await prepareVideoMedia(file, prepared.video_sha256, AbortSignal.timeout(PREVIEW_REVIEW_PREPARATION_MS));
+  const media = await prepareVideoMedia(file, prepared.video_sha256, AbortSignal.timeout(PREVIEW_REVIEW_PREPARATION_MS),'preview');
   mediaTransfer=media.receipt;
   const result = await reviewClipMentorPreview(media, input, { key, format, post: async (body, credential, signal, requestInfo) => {
     signal.throwIfAborted();

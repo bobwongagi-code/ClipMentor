@@ -64,7 +64,8 @@ export interface ProductionTask {
  sharedProduction?:{projectId:string;taskId:string;prepared?:true;endFrame?:number;digest?:string;workStartedAt?:number};
  blueprintDraftRetry?:{priorOperationId:string;originalName:'blueprint-v2'|'blueprint-v2-revise-copy';
   effectName:'blueprint-v2-retry-1';authorizedAt:number};
- previewReviewRetry?:{operationId:string;priorOperationId:string;renderId:string;videoSha256:string;reason:string;authorizedAt:number;readOnly?:true};
+ editUsage?:{turns:number;usageEvents:number;toolCalls:number;toolFailures:number;inputTokens:number;outputTokens:number};
+ previewReviewRetry?:{operationId:string;priorOperationId:string;renderId:string;videoSha256:string;reason:string;authorizedAt:number;readOnly?:true;chargeConfirmed?:true};
  sourceObservationContinuation?:{priorOperationId:string;analysisRevision:number;reason:string}&(
   {operationId:string;localEvidence?:never}|{operationId?:never;localEvidence:Array<{segmentId:string;evidence:AnalysisEvidence}>});
  blueprintApproval?:{sourceProjectId:string;sourceTaskId:string;sourceRevision:string;digest:string;requirementsDigest:string;requirements?:HandoffPolicy;teachingBrief?:FrozenTeachingBrief;confirmedTeachingDigest?:string;openingPictureAdjustment?:{before:string;after:string};confirmedAt:number};

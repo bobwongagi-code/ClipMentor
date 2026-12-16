@@ -21,6 +21,9 @@ createInterface({input:process.stdin}).on('line', line => {
   const m = JSON.parse(line);
   if (m.method === 'initialize') return send({id:m.id,result:{}});
   if (m.method === 'thread/start') {
+    if (m.params.dynamicTools.length === 0 && m.params.ephemeral && m.params.cwd === null
+      && m.params.sandbox === 'read-only' && m.params.config.tools.view_image === false)
+      return send({id:m.id,result:{thread:{id:'probe'}}});
     if (!m.params.ephemeral || m.params.cwd !== null || m.params.sandbox !== 'read-only'
       || m.params.dynamicTools.length !== 1 || m.params.dynamicTools[0].name !== 'read_review_frames'
       || m.params.config.features.unified_exec !== false) process.exit(81);
@@ -28,6 +31,7 @@ createInterface({input:process.stdin}).on('line', line => {
     return send({id:m.id,result:{thread:{id:'isolated'}}});
   }
   if (m.method === 'turn/start') {
+    if (m.params.threadId !== 'isolated') process.exit(84);
     send({id:m.id,result:{turn:{id:'one'}}});
     testPrompt = m.params.input[0].text;
     frameTotal = Number(testPrompt.match(/FRAME_COUNT=(\\d+)/)?.[1] ?? ((expectedBatches - 1) * 8 + 1));

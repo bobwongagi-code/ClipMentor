@@ -119,6 +119,7 @@ function unsupportedMessage(): string {
 
 function unavailableMessage(installation: CodexInstallation): string {
   if (!installation.installed) return 'OpenAI Codex CLI is not installed.';
+  if (installation.incompatibleProtocol) return 'Codex app-server initialization or thread/start failed. Check the selected CLI.';
   if (!installation.supported) return unsupportedMessage();
   return 'Codex app-server is unavailable.';
 }
@@ -169,7 +170,7 @@ export async function codexStatus(): Promise<CodexAgentStatus> {
       version: installation.version,
       account: null,
       loginPending: false,
-      error: unsupportedMessage(),
+      error: unavailableMessage(installation),
     };
   }
   try {

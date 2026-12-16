@@ -1,3 +1,4 @@
+import {REVIEW_R2_VERIFIED_BYTES} from '../../shared/clipmentor-preview-deadline';
 import { execFile } from 'node:child_process';
 import { mkdtemp, rename, rm, stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -10,8 +11,8 @@ export const WHATSAPP_MAX_BYTES = 32_000_000;
 const audioBitrate = 128_000;
 const probe = promisify(execFile);
 
-export function whatsappVideoBitrate(seconds: number): number {
-  const bitrate = Math.floor(WHATSAPP_TARGET_BYTES * 8 * 0.97 / seconds - audioBitrate);
+export function whatsappVideoBitrate(seconds: number, targetBytes = WHATSAPP_TARGET_BYTES): number {
+  const bitrate = Math.floor(targetBytes * 8 * 0.97 / seconds - audioBitrate);
   if (!Number.isFinite(bitrate) || seconds <= 0 || bitrate <= 0) {
     throw Error('成片时长无法满足 WhatsApp 体积预算');
   }
@@ -24,16 +25,18 @@ export function assertWhatsappDeliveryBytes(size: unknown): asserts size is numb
   }
   if (size > WHATSAPP_MAX_BYTES) throw Error(`成片 ${size} 字节，超过 WhatsApp 32 MB 上限`);
 }
-export async function fitWhatsappBudget(seconds: number, encode: (bitrate: number) => Promise<number>) {
-  const bitrate = whatsappVideoBitrate(seconds);
+export async function fitWhatsappBudget(seconds: number, encode: (bitrate: number) => Promise<number>,
+  targetBytes = WHATSAPP_TARGET_BYTES) {
+  const bitrate = whatsappVideoBitrate(seconds, targetBytes);
   let size = await encode(bitrate);
-  if (size > WHATSAPP_TARGET_BYTES) size = await encode(Math.floor(bitrate * 0.95));
+  if (size > targetBytes) size = await encode(Math.floor(bitrate * 0.95));
   assertWhatsappDeliveryBytes(size);
+  if (targetBytes < WHATSAPP_TARGET_BYTES && size > targetBytes) throw Error('review_url_size_unverified');
   return size;
 }
 
 export async function fitWhatsappMp4(path: string, signal?: AbortSignal): Promise<boolean> {
-  if ((await stat(path)).size <= WHATSAPP_TARGET_BYTES) return false;
+  if ((await stat(path)).size <= REVIEW_R2_VERIFIED_BYTES) return false;
   const { stdout } = await probe(ffprobeBin(), [
     '-v', 'error', '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', path,
   ], { signal, timeout: 10_000 });
@@ -54,7 +57,7 @@ export async function fitWhatsappMp4(path: string, signal?: AbortSignal): Promis
       const { size } = await stat(output);
       if (!size) throw Error('WhatsApp 压制未生成 MP4');
       return size;
-    });
+    }, REVIEW_R2_VERIFIED_BYTES);
     signal?.throwIfAborted();
     await rename(output, path);
     return true;

@@ -51,8 +51,9 @@ export function panelReviewIssue(error:unknown){
   return {kind:'binding',message:copy.openingPaused} as const;
  if(message.includes('preview_shared_body_requires_reconciliation'))
   return {kind:'content',message:copy.bothPreviews} as const;
- if(/preview_review_(?:receipt_unavailable|timeout_unconfirmed|incomplete_generation|invalid_judgment_schema|evidence_unverified)|preview_retry_original_outcome_unavailable/.test(message))
-  return {kind:'binding',message:copy.reviewPaused} as const;
+ const reviewCode=message.replace(/^Error: /u,'');
+ const failure=Object.entries(copy).find(([key])=>key.startsWith('preview_')&&key===reviewCode);
+ if(failure)return {kind:'binding',message:failure[1]} as const;
  if(/production_confirmed_teaching_baseline_changed/.test(message))
   return {kind:'gate',message:copy.choicesRetained} as const;
  if(message==='feedback_range_targets_required')return {kind:'binding',message:copy.feedbackRangeEmpty} as const;

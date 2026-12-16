@@ -676,3 +676,66 @@ openingIssue('delivery_opening_foreground_display_mismatch');
 openingIssue('delivery_opening_matte_display_uncovered');
 assert.equal(JSON.stringify(project),before,'positive and negative tests leave the saved source unchanged');
 console.log('native execution mapping: shared original block, measured audio, dynamic/reference coverage, empty gap maps, no blueprint writes; 16 invalid variants refused; layered opening exits and exact display protection passed');
+
+// Assemble from measured audio and approved windows. A follower may replace only the ending.
+{
+ const {assembleV2Timeline,assemblyToolSchema,refineV2Timeline}=await import('./production-v2-assembly');
+ const {commonProductionDigest}=await import('./production-continuation');
+ const schema=assemblyToolSchema({name:'edit_item',input_schema:{type:'object'}});
+ assert.deepEqual(Object.keys(schema.input_schema.properties!),['updates']);
+ assert.doesNotMatch(JSON.stringify(schema),/edit_track|volume|adds|removes/);
+ const before=structuredClone(nativeFixture);
+ before.timelines[0].items=[];
+ const analysis=before.clipMentorAnalysis!;
+ analysis.import_origin='blueprint_v2';
+ Object.assign(analysis.blueprint[0],{v2:{visual_emphasis:{detail:'定格 F001'},teachingFrames:[{id:'F001',seconds:1}]}});
+ const opening={kind:'performance_opening',line:{line_id:'intro'},picture:{asset_id:'reference',layout:{
+  kind:'original_underlay',source:{asset_id:'source'},range:[0,4],shade:.5,show_sales:true,headline:[],transition:[],
+ }}};
+ const ending={kind:'creator_invitation',line:{line_id:'outro'},picture:{asset_id:'reference'}};
+ const unit={unit_id:'U1',lines:[{line_id:'lesson',labels:['Fokus']}],picture_plan:{original_source_ranges:[[0,2]],
+  line_source_ranges:[{line_id:'lesson',source_range_seconds:[0,2]}],
+  execution_plan:{content:{phases:[{mode:'explanation',picture:'freeze_overlay · F001'}]}},
+ }};
+ const view={source:{asset_id:'source'},packet:{delivery_sections:[opening,ending],units:[unit]},
+  audio:['intro','lesson','outro'].map((line_id,i)=>({line_id,status:'reusable',assetId:i===1?'a1':'a2',durationSeconds:i===1?3:2}))
+ } as unknown as Parameters<typeof assembleV2Timeline>[1];
+ const frame=async (seconds:number)=>{
+  assert.equal(seconds,1);
+  return before.assets.find(a=>a.id==='reference')!;
+ };
+ const {doc,placement,editable,endingStart}=await assembleV2Timeline(before,view,frame);
+ assert.equal(before.timelines[0].items.length,0);
+ assert.deepEqual(placement.U1,{original:[60,120],explanation:[120,210]});
+ assert.equal(endingStart,210);
+ const items=doc.timelines[0].items;
+ assert.deepEqual(items.filter(i=>i.kind==='audio').map(i=>[i.startFrame,i.durationInFrames]),[[0,60],[120,90],[210,60]]);
+ const original=items.find(i=>i.kind==='video'&&i.volume===1)!;
+ assert.equal(original.startFrame,60);
+ const update={itemId:editable[0].itemId,startFrame:130,durationInFrames:80};
+ const refined=refineV2Timeline(doc,editable,{updates:[update]});
+ assert.deepEqual(refined.timelines[0].items.filter(i=>i.kind!=='text'),items.filter(i=>i.kind!=='text'));
+ for(const invalid of [{...update,startFrame:119},{...update,itemId:original.id},{...update,volume:0}])
+  assert.throws(()=>refineV2Timeline(doc,editable,{updates:[update,invalid]}),/production_assembly_locked/);
+ assert.equal(items.find(i=>i.id===update.itemId)?.startFrame,120);
+ const digest=commonProductionDigest(refined,endingStart);
+ refined.timelines[0].items=refined.timelines[0].items.filter(i=>i.startFrame<endingStart);
+ const follower=await assembleV2Timeline(refined,view,async()=>assert.fail('no body recomputation'),endingStart);
+ assert.equal(commonProductionDigest(follower.doc,endingStart),digest);
+ assert.equal(follower.editable.length,0);
+ assert.equal(follower.doc.timelines[0].items.filter(i=>i.startFrame>=endingStart).length,2);
+ await assert.rejects(assembleV2Timeline(doc,view,frame),/target_not_empty/);
+ const motionDoc=structuredClone(before);
+ Object.assign(motionDoc.clipMentorAnalysis!.blueprint[0],{v2:{visual_emphasis:{detail:'连播 0–2 秒，定格 F001'},teachingFrames:[{id:'F001',seconds:1}]}});
+ unit.picture_plan.execution_plan.content.phases[0].picture='action_steps · F001';
+ const motion=await assembleV2Timeline(motionDoc,view,frame);
+ const slip=motion.editable.find(slot=>slot.source)!;
+ const label=motion.editable.find(slot=>!slot.source)!;
+ const adjust=(durationInFrames:number)=>refineV2Timeline(motion.doc,motion.editable,
+  {updates:[{itemId:label.itemId,durationInFrames}]});
+ assert.throws(()=>adjust(29),/motion label coverage/);
+ assert.doesNotThrow(()=>adjust(30));
+ assert.throws(()=>refineV2Timeline(motion.doc,motion.editable,{updates:[{itemId:slip.itemId,srcInFrame:1}]}),/source range/);
+ assert.equal(motion.doc.timelines[0].items.find(i=>i.id===label.itemId)?.durationInFrames,90);
+ await assert.rejects(assembleV2Timeline(before,{...view,audio:[]},frame),/voice_missing/);
+}

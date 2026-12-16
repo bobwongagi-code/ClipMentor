@@ -220,7 +220,14 @@ try{
  assert.equal(diagnosticResponse.status,200);
  const diagnostic=await diagnosticResponse.json();
  assert.deepEqual(diagnostic.repairContext,panelTask.repairContext.history);
+ panelTask.editUsage={turns:1,usageEvents:4,toolCalls:3,toolFailures:2,inputTokens:1234,outputTokens:200};
+ panelTask.completed.blueprint={at:1,artifact:{viewingNotesDegraded:true}};
+ await productionTaskStore.save(panelTask);
  const pausedView=(await panelGet()).task;
+ assert.deepEqual(pausedView.editUsage,panelTask.editUsage);
+ assert.equal(pausedView.viewingNotesDegraded,true);
+ delete panelTask.editUsage;
+ delete panelTask.completed.blueprint;
  assert.equal(pausedView.stopReason,'maintenance');
  assert.doesNotMatch(JSON.stringify(pausedView),/缺内容|绑定错|门禁问题|blueprint_repair_no_progress/);
  const paused=await post({action:'resume',projectId:panelTask.projectId,taskId:panelTask.taskId});
@@ -808,6 +815,25 @@ try{
   assert.deepEqual(reopened.completed.blueprint?.artifact.approved_claims,frozenClaims,'both audience outputs inherit the approved blueprint checkpoint on disk');
  }
  assert.equal(batch[1].sharedProduction!.taskId,batch[0].taskId);
+ {
+  const load=productionTaskStore.load;
+  const url=origin+'/api/clipmentor/production-task?view=panel&audience=new_contact&projectId='+confirmationParent.projectId;
+  try{
+   for(const status of ['running','blocked','cancelled','unavailable'] as const){
+    productionTaskStore.load=async(projectId,taskId)=>{
+     if(taskId===batch[1].taskId)return {...batch[1],status:'queued'};
+     if(taskId!==batch[0].taskId)return load(projectId,taskId);
+     if(status==='unavailable')throw Error('synthetic unreadable producer');
+     return {...batch[0],status};
+    };
+    const response=await fetch(url,{headers:{Origin:origin,'Sec-Fetch-Site':'same-origin'}});
+    assert.equal(response.status,200);
+    const {task}=await response.json();
+    assert.equal(task.status,status==='running'?'waiting':'blocked');
+    if(status!=='running')assert.match(task.reviewIssue.message,/已合作版/);
+   }
+  }finally{productionTaskStore.load=load;}
+ }
  const reversedLabels=structuredClone(confirmationParent);
  reversedLabels.productionChildren!.forEach(entry=>{entry.audience=entry.audience==='new_contact'?'existing_partner':'new_contact';});
  const beforeWrongBatch=await Promise.all(batch.map(t=>productionTaskStore.load(t.projectId,t.taskId)));

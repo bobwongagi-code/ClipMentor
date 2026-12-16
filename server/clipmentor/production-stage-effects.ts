@@ -73,7 +73,8 @@ export function createProductionStageEffects(
    try{
     const authorized=kind==='preview_review'&&task.stage==='self_check'&&name===task.previewReviewRetry?.operationId
      &&task.completed.export?.artifact.renderId===task.previewReviewRetry.renderId;
-    const allowance=authorized?(task.previewReviewRetry?.readOnly?0:1):remaining(kind);
+    const allowance=authorized&&!task.previewReviewRetry?.chargeConfirmed
+     ? (task.previewReviewRetry?.readOnly?0:1) : remaining(kind);
     const decision=productionEffectDecision(old,!!recover,allowance);
     if(decision.action!=='submit'){
      await recordProductionDecision(task,{scope:'effect',...decision,effectKey:id,

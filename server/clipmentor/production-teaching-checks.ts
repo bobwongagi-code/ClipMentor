@@ -11,7 +11,7 @@ const end=(item:TimelineItem)=>item.startFrame+item.durationInFrames;
 const overlapFrames = (a: TimelineItem, b: TimelineItem) =>
   Math.max(0, Math.min(end(a), end(b)) - Math.max(a.startFrame, b.startFrame));
 
-function emphasis(unit:TeachingPacket['units'][number]){
+export function emphasis(unit:TeachingPacket['units'][number]){
   const phases=unit.picture_plan?.execution_plan?.content.phases;
   if(!Array.isArray(phases))return;
   const picture=phases.find(phase=>phase?.mode==='explanation')?.picture;
@@ -33,6 +33,13 @@ function canAppearOnCanvas(timeline:Timeline,item:TimelineItem){
   const {corners}=previewCandidateGeometry(timeline,{item,localFrame:0,transform});
   return corners.some(({x})=>x>0)&&corners.some(({x})=>x<timeline.width)
     &&corners.some(({y})=>y>0)&&corners.some(({y})=>y<timeline.height);
+}
+
+export function motionLabelCoverage(shot:TimelineItem,labels:Iterable<TimelineItem>,fps:number){
+  const required=Math.min(shot.durationInFrames,Math.max(1,Math.round(fps*.4),Math.round(shot.durationInFrames*.5)));
+  let covered=0;
+  for(const label of labels)covered+=overlapFrames(shot,label);
+  return covered>=required;
 }
 
 /** Structural proof of the selected technique. Pixel-level relevance stays with preview review. */
@@ -100,9 +107,7 @@ export function teachingPictureIssues(doc:ProjectDoc,packet:TeachingPacket,bindi
           implemented = false;
           break;
         }
-        const required = Math.min(shot.durationInFrames, Math.max(minFrames, Math.round(shot.durationInFrames * 0.5)));
-        const covered = [...spans].reduce((total, label) => total + overlapFrames(shot, label), 0);
-        implemented = covered >= required;
+        implemented = motionLabelCoverage(shot,spans,timeline.fps);
         if (implemented) {
           dynamicGroups++;
           implemented = dynamicGroups <= 2;

@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import { constants } from 'node:fs';
+import { CodexAppServerClient, CODEX_DISABLED_FEATURES } from './app-server.ts';
 import { access, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { delimiter, isAbsolute, join, resolve, sep } from 'node:path';
@@ -10,6 +11,7 @@ const VERSION_OUTPUT_LIMIT = 16 * 1024;
 export const MINIMUM_CODEX_VERSION = '0.146.0';
 
 export interface CodexInstallation {
+  readonly incompatibleProtocol?: true;
   readonly installed: boolean;
   readonly supported: boolean;
   readonly path: string | null;
@@ -114,9 +116,32 @@ async function readVersion(path: string): Promise<string | null> {
   return promise;
 }
 
+// Coalesce health checks for the same binary. Never dispatch a model turn here.
+let lastProbe: { identity: string; result: Promise<boolean> } | undefined;
+export async function probeCodexProtocol(path: string): Promise<boolean> {
+  const file = await stat(path);
+  const identity = JSON.stringify([path, file.ino, file.size, file.mtimeMs]);
+  if (lastProbe?.identity === identity) return lastProbe.result;
+  const client = new CodexAppServerClient(path);
+  const result = client.request('thread/start', {
+    cwd: null, approvalPolicy: 'never', sandbox: 'read-only', ephemeral: true, dynamicTools: [],
+    config: { tools: { view_image: false }, web_search: 'disabled',
+      features: { ...Object.fromEntries(CODEX_DISABLED_FEATURES.map(key => [key, false])), code_mode_host: true } },
+  }, { timeoutMs: VERSION_TIMEOUT_MS }).then(response => {
+    const id = (response as {thread?: {id?: unknown}} | null)?.thread?.id;
+    return typeof id === 'string' && !!id;
+  }, () => false).finally(() => client.stop());
+  lastProbe = { identity, result };
+  const ok = await result;
+  if (!ok && lastProbe?.result === result) lastProbe = undefined;
+  return ok;
+}
+
 export async function inspectCodexInstallation(): Promise<CodexInstallation> {
   const path = await resolveCodexCli();
   if (!path) return { installed: false, supported: false, path: null, version: null };
   const version = await readVersion(path);
-  return { installed: true, supported: isSupportedCodexVersion(version), path, version };
+  const supported = isSupportedCodexVersion(version);
+  if (supported && !await probeCodexProtocol(path)) return {installed:true, supported:false, incompatibleProtocol:true, path, version};
+  return { installed: true, supported, path, version };
 }

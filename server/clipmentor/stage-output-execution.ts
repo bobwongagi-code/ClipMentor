@@ -1,3 +1,4 @@
+import {assembleV2Timeline, assemblyToolSchema, refineV2Timeline} from './production-v2-assembly';
 import {handoffDigest} from '../../shared/clipmentor-handoff';
 import {currentAgentSessionGeneration} from '../../src/persist/agentSessionGeneration';
 import {copyTeachingPacketFromDoc} from '../../src/clipmentor/production-gate';
@@ -50,20 +51,42 @@ async function authorEdit(task: ProductionTask, stage: StageContext, editor: Edi
   const doc = editor.getDoc();
   const {author, authorBackend} = task.input;
   const backend = authorBackend ?? 'api';
-  const run = createRun({projectId: task.projectId, sessionGeneration: await currentAgentSessionGeneration(task.projectId),
-    backend, provider: author.provider, model: author.model, context: {productionTaskId: task.taskId, stage: 'edit'}});
-  const execution = await currentExecutionView(doc, task.input.voice);
+  let execution = await currentExecutionView(doc, task.input.voice);
   const sharedEnd=task.sharedProduction?.prepared?task.sharedProduction.endFrame:undefined;
   const timeline=doc.timelines.find(entry=>entry.id===doc.activeTimelineId)!;
   const mobile = doc.clipMentorAnalysis?.import_origin === 'blueprint_v2' && !reflow
     && (sharedEnd===undefined||!!timeline.tracks?.[productionCaptionTrack]);
+  const fresh = mobile && !task.repairContext?.activeRepair?.final_feedback
+    && timeline.items.every(i=>i.startFrame+i.durationInFrames<=(sharedEnd??0));
+  await stage.assertCurrent?.();
+  const assembly = fresh ? await assembleV2Timeline(doc, execution, async seconds=>{
+    await stage.assertCurrent?.();
+    const result = await editor.execute('save_clipmentor_source_frame', {assetId:execution.source.asset_id,seconds},
+      'assembly-frame-'+seconds) as {asset?: typeof doc.assets[number]};
+    if(!result.asset)throw Error('production_assembly_frame_missing');
+    return result.asset;
+  },sharedEnd) : undefined;
+  if(assembly){
+    editor.context.commands.applyDoc(assembly.doc);
+    execution=await currentExecutionView(editor.getDoc(),task.input.voice);
+  }
+  if (mobile && assembly && !assembly.editable.length) {
+    applyMobileCaptions(editor,execution,sharedEnd);
+    return;
+  }
+  const run = createRun({projectId: task.projectId, sessionGeneration: await currentAgentSessionGeneration(task.projectId),
+    backend, provider: author.provider, model: author.model, context: {productionTaskId: task.taskId, stage: 'edit'}});
   const tools = canonicalServerRunToolCatalog(false, true).filter(tool =>
-    !forbiddenEditTools.has(tool.name) && !(mobile&&tool.name==='edit_captions')
+    !forbiddenEditTools.has(tool.name) && !(mobile&&['edit_captions','edit_track'].includes(tool.name))
+    && (!assembly||['edit_item','read_project','view_timeline_frames','view_asset_frames'].includes(tool.name))
     && (editTools.has(tool.name) || isExternalServerDirectTool(tool.name)));
   await executeRun(run, {backend, provider: author.provider, model: author.model, openAiApiMode: author.apiMode,
     cacheMode: 'short', maxOutputTokens: 8192, autonomousAcceptance: false, maxAcceptanceIterations: 1,
     origin: author.origin, tools, ...(authorBackend === 'codex' ? {localProductionCodex: true as const} : {}),
-    instructions: '只执行已审蓝图和实测音频。源片原声正常播放，讲解回看视频静音。按现行逐句源窗、旁白时长和字幕原文组装原生实例。'
+    instructions: assembly ? '宿主已完成全部排轨。只检查已装配画面，符合要求直接结束，不必调用写工具。'
+      + '不可添加或删除实例。仅允许 edit_item({updates:[...]}) 精修 editable 列表。带 source 的回看仅可更新 srcInFrame，在给定源窗内保持时长。'
+      + '其他短标仅可在给定 from、to 帧内调整 startFrame 和 durationInFrames。字幕和阶段条由宿主自动添加。'
+      : '只执行已审蓝图和实测音频。源片原声正常播放，讲解回看视频静音。按现行逐句源窗、旁白时长和字幕原文组装原生实例。'
       + '配音以 execution.audio 中对应 line_id 的音频资产、实测时长和已审文字为准。仅在 speech_anchors 为 ready 时采用词级锚点，'
       + '禁止编造词级时间戳。'
       + '仅可对原片素材查询转写，禁止对生成配音调用 read_transcript 或 find_transcript。'
@@ -73,14 +96,40 @@ async function authorEdit(task: ProductionTask, stage: StageContext, editor: Edi
       + (mobile ? mobileTeaching : '')
       + '若图像时长不足，使用已登记同组证据，不慢放、循环或扩展到未审源窗。按实际组合帧自查，不改稿或自行导出。'
       + (reflow ? '保留所有实例和源窗，只将画布与排版恢复至 9:16。' : ''),
-    messages: [{role: 'user', content: JSON.stringify({execution, feedback: task.repairContext?.activeRepair?.final_feedback,
+    messages: [{role: 'user', content: JSON.stringify({execution,lockedPlacement:assembly?.placement,editable:assembly?.editable, feedback: task.repairContext?.activeRepair?.final_feedback,
       mapping: task.repairContext?.diagnostics?.execution_validation_error})}],
     host: {signal: stage.signal, maxTurns: Math.max(1, stage.remaining?.('model') ?? 1), deadlineAt: productionWorkDeadline(task),
+      ...(assembly ? {modelSchema:assemblyToolSchema} : {}),
       beforeRequest: () => stage.effect('model', 'edit-author-' + task.attempts.model, async () => null).then(() => undefined),
-      execute: (name, args, id) => editor.execute(name, args, id)},
+      execute: async (name, args, id) => {
+        if(assembly&&name==='edit_item'){
+          await stage.assertCurrent?.();
+          try{
+            const refined=refineV2Timeline(editor.getDoc(),assembly.editable,args);
+            editor.context.commands.applyDoc(refined);
+            return {ok:true};
+          }catch(error){
+            if(error instanceof Error&&error.message.startsWith('production_assembly_locked:'))return {error:error.message};
+            throw error;
+          }
+        }
+        return editor.execute(name,args,id);
+      }},
+  }).finally(()=>{
+    const usage=task.editUsage??={turns:0,usageEvents:0,toolCalls:0,toolFailures:0,inputTokens:0,outputTokens:0};
+    usage.turns++;
+    usage.usageEvents+=run.metrics?.requests??0;
+    usage.inputTokens+=run.metrics?.inputTokens??0;
+    usage.outputTokens+=run.metrics?.outputTokens??0;
+    usage.toolCalls+=run.events.filter(e=>e.type==='server-tool-request').length;
+    usage.toolFailures+=run.events.filter(e=>e.type==='server-tool-result'&&(e.data as {success?:boolean}).success===false).length;
   });
   if (run.status !== 'completed') throw Error(run.error ?? 'production_edit_author_failed');
-  if (mobile) {
+  if (mobile) applyMobileCaptions(editor,execution,sharedEnd);
+  return run.id;
+}
+
+function applyMobileCaptions(editor:Editor, execution:Awaited<ReturnType<typeof currentExecutionView>>, sharedEnd?:number) {
     const lines = [...execution.packet.units.flatMap(unit=>unit.lines),
       ...(execution.packet.delivery_sections??[]).map(section=>section.line)];
     const captions = execution.audio.flatMap(audio => {
@@ -89,8 +138,6 @@ async function authorEdit(task: ProductionTask, stage: StageContext, editor: Edi
       return [{...audio,caption_cards:audio.caption_cards,approvedCaptions:line.caption_lines,labels:line.labels}];
     });
     editor.context.commands.applyDoc(applyProductionCaptionCards(editor.getDoc(),captions,sharedEnd));
-  }
-  return run.id;
 }
 
 async function synthesizeMissingAudio(task: ProductionTask, editor: Editor) {

@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { ProductionTask } from './production-task';
 import { previewReviewRepairBlock } from './preview-review';
-import { confirmedUnsubmittedGateway } from './production-recovery';
+import {remainingProductionEffect} from './production-budget';
+import { confirmedUnsubmittedGateway, uncertainPreviewSubmission } from './production-recovery';
 import { PREVIEW_REVIEW_PROCESS_TIMEOUT_MS } from '../../shared/clipmentor-preview-deadline';
 import {productionWorkDeadline} from './production-shared-clock';
 
@@ -18,6 +19,18 @@ export function productionDeadline(task: ProductionTask) {
  const retry = task.previewReviewRetry;
  return retry && task.stage === 'self_check' && task.completed.export?.artifact.renderId === retry.renderId
   ? Math.max(regular, retry.authorizedAt + reviewWindowMs) : regular;
+}
+
+export function chargedPreviewOffer(task:ProductionTask){
+ const saved=task.completed.export?.artifact;
+ if(task.stage!=='self_check'||task.status!=='blocked'||task.completed.self_check||!saved||saved.revision!==task.projectRevision
+   ||typeof saved.videoSha256!=='string'||typeof saved.renderId!=='string'||remainingProductionEffect(task,'preview_review')<1)return;
+ const existing=task.previewReviewRetry;
+ if(existing?.renderId===saved.renderId&&(!existing.readOnly||Object.values(task.effects).some(e=>e.operationId===existing.operationId)))return;
+ const prefix=`self_check:${task.feedbackUsed?'feedback':'initial'}:${task.repairs}:`;
+ const prior=Object.entries(task.effects).filter(([k,e])=>k.startsWith(prefix)&&['preview_review','review'].includes(e.kind)).at(-1)?.[1];
+ if(prior?.status!=='completed'||!uncertainPreviewSubmission((prior.result as {body?:unknown})?.body,prior.operationId,task.projectId,saved.videoSha256))return;
+ return {priorOperationId:prior.operationId,videoSha256:saved.videoSha256,renderId:saved.renderId};
 }
 
 export function authorizePreviewRetry(task: ProductionTask, request: Record<string, unknown>, videoSha256: string, now = Date.now()) {
@@ -41,10 +54,15 @@ export function authorizePreviewRetry(task: ProductionTask, request: Record<stri
   ||!(body.status==='failed'&&body.receipt_persisted===true
    ||body.status==='completed'&&(body.effective_review as {can_use_as_pass?:boolean}|undefined)?.can_use_as_pass===false
      &&previewReviewRepairBlock(body))))throw Error('preview_retry_receipt_not_reconciled');
+ const paid=request.chargeConfirmed===true;
+ if(paid){
+  const offer=chargedPreviewOffer(task);
+  if(!offer||offer.videoSha256!==videoSha256||offer.priorOperationId!==previous.operationId)throw Error('preview_retry_charge_not_allowed');
+ }
  const mayReplace=!existing?.readOnly&&confirmedUnsubmittedGateway('preview_review',{body},previous.operationId,task.projectId);
  const next=structuredClone(task);
- next.previewReviewRetry={operationId:existing?.operationId??randomUUID(),priorOperationId:previous.operationId,renderId:request.renderId,
-  videoSha256,reason:request.reason.trim(),authorizedAt:now,...(mayReplace?{}:{readOnly:true})};
+ next.previewReviewRetry={operationId:paid?randomUUID():existing?.operationId??randomUUID(),priorOperationId:previous.operationId,renderId:request.renderId,
+  videoSha256,reason:request.reason.trim(),authorizedAt:now,...(paid?{chargeConfirmed:true as const}:mayReplace?{}:{readOnly:true as const})};
  next.status='queued';delete next.error;
  return next;
 }
@@ -54,8 +72,16 @@ export function previewRetryReadback(task:ProductionTask,readback:Record<string,
  if(!retry||readback.projectId!==task.projectId||readback.operationId!==retry.priorOperationId||readback.videoSha256!==retry.videoSha256
   ||readback.scope!=='rendered_preview_continuous_review'||readback.full_film_accepted!==false)return 'stop';
  // A local timeout or a broken response says nothing about remote completion.
- // The only replacement allowed here is an explicitly authorized, proven unsent request.
- if(readback.status==='failed'&&!retry.readOnly&&confirmedUnsubmittedGateway('preview_review',{body:readback},retry.priorOperationId,task.projectId))return 'request';
+ // An uncertain submission requires separate billing consent and a matching persisted failure.
+ if(readback.status==='failed'){
+  if(retry.readOnly)return 'stop';
+  if(retry.chargeConfirmed){
+   const authorized=remainingProductionEffect(task,'preview_review')>0
+    && uncertainPreviewSubmission(readback,retry.priorOperationId,task.projectId,retry.videoSha256);
+   return authorized?'request':'stop';
+  }
+  return confirmedUnsubmittedGateway('preview_review',{body:readback},retry.priorOperationId,task.projectId)?'request':'stop';
+ }
  if(readback.status!=='completed')return 'stop';
  if((readback.effective_review as {can_use_as_pass?:boolean}|undefined)?.can_use_as_pass===true||!previewReviewRepairBlock(readback))return 'reuse';
  return 'stop';

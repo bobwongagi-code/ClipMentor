@@ -200,3 +200,10 @@ const size={full_analysis_bytes:Buffer.byteLength(JSON.stringify(historical.clip
 assert(size.current_view_bytes<size.full_analysis_bytes);
 for(const entry of saved.cases){const doc=entry.doc as unknown as ProjectDoc;console.log('saved-case-bytes',entry.case_id,{analysis:Buffer.byteLength(JSON.stringify(doc.clipMentorAnalysis)),execution_view:Buffer.byteLength(JSON.stringify(await currentExecutionView(doc)))});}
 console.log('execution view / constants / audio / repair / feedback: zero-provider positive and adversarial checks passed',size);
+
+const previewFailures=['preview_review_receipt_unavailable','preview_review_timeout_unconfirmed',
+ 'preview_review_incomplete_generation','preview_review_invalid_judgment_schema',
+ 'preview_review_evidence_unverified','preview_retry_original_outcome_unavailable'];
+const guidance=previewFailures.map(code=>panelReviewIssue('Error: '+code)?.message);
+assert(guidance.every(Boolean));
+assert.equal(new Set(guidance).size,previewFailures.length,'each stalled review explains its next action');

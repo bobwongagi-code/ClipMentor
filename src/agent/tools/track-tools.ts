@@ -84,6 +84,12 @@ export async function execTrackTool(name: string, args: Args, ctx: AgentContext)
       if (!id) return { error: `no track ${args.trackId}`, tracks: list(state) };
       const data = payload(args.json);
       if ('error' in data) return data;
+      if (trackKind(state, id) === 'caption') {
+        const unsupported = ['muted', 'role', 'audioRouting'].filter(field => field in data);
+        if ('hidden' in data && !captionsOnTrack(state, id)) unsupported.push('hidden');
+        if (unsupported.length) return { error: `unsupported caption track fields: ${unsupported.join(', ')}`,
+          code: 'caption_track_update_unsupported', unsupported, track: describe(state, id) };
+      }
       const patch: TrackUpdate = {};
       if (typeof data.order === 'number') patch.order = Math.round(data.order);
       if (typeof data.hidden === 'boolean') patch.hidden = data.hidden;

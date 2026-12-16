@@ -23,6 +23,10 @@ const made = await execTrackTool('edit_track', { action: 'create', json: '{"trac
 assert.strictEqual(made.created[0].alias, 'V3');
 const caption = await execTrackTool('edit_track', { action: 'create', json: '{"trackType":"caption"}' }, ctx) as { created: { id: string; alias: string; trackType: string }[] };
 assert.deepStrictEqual([caption.created[0].alias, caption.created[0].trackType], ['C1', 'caption']);
+for (const patch of [{hidden:false}, {muted:true}, {role:'anchor'}, {audioRouting:{duckDepthDb:-4}}]) {
+  const result = await execTrackTool('edit_track', {action:'update',trackId:'C1',json:JSON.stringify(patch)},ctx);
+  assert.equal((result as {code:string}).code,'caption_track_update_unsupported');
+}
 const secondCaption = await execTrackTool('edit_track', { action: 'create', json: '{"trackType":"caption"}' }, ctx) as { created: { id: string; alias: string; trackType: string }[] };
 assert.deepStrictEqual([secondCaption.created[0].alias, secondCaption.created[0].trackType], ['C2', 'caption']);
 const afterCreate = await execTrackTool('edit_track', { action: 'list' }, ctx) as { id: string; alias: string }[];

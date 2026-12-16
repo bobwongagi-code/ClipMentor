@@ -94,6 +94,6 @@ export default defineConfig(({ mode, command, isPreview }) => {
       __CLIPMENTOR_API_BASE_PATH__: JSON.stringify(apiBasePath),
       __CLIPMENTOR_WORKSPACE__: JSON.stringify(localWorkspace || !!publicApiPath && CLIPMENTOR_PUBLIC_WORKSPACE==='1'),
     },
-    resolve: { alias: { '@': path.resolve(__dirname, './src') } },
+    resolve: { dedupe: ['react','react-dom'], alias: { '@': path.resolve(__dirname, './src') } },
   }
 })

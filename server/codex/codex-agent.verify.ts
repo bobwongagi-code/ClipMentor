@@ -89,7 +89,13 @@ if (direct) {
 const requiredFeatureArgs = ${JSON.stringify(CODEX_DISABLED_FEATURES.map((feature) => `features.${feature}=false`))};
 if (requiredFeatureArgs.some((arg) => !process.argv.includes(arg))) process.exit(71);
 if (!direct && !process.argv.includes('features.code_mode_host=true')) process.exit(71);
-if (!process.argv.includes('tools.view_image=false') || !process.argv.includes('web_search=disabled')) process.exit(71);
+if (!process.argv.includes('web_search=disabled')) process.exit(71);
+if (process.argv.includes('--new-cli')) {
+  if (process.argv.includes('tools.view_image=false')) {
+    console.error('unknown configuration field ' + String.fromCharCode(96) + 'tools.view_image' + String.fromCharCode(96));
+    process.exit(71);
+  }
+} else if (!process.argv.includes('tools.view_image=false')) process.exit(71);
 const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
 const send = (message) => process.stdout.write(JSON.stringify(message) + '\n');
 let activeThread = '';
@@ -154,6 +160,7 @@ lines.on('line', (line) => {
   }
   if (message.method === 'test/hang') return;
   if (message.method === 'thread/start') {
+    assert.equal(message.params.config.tools.view_image, false);
     if (message.params.model !== 'gpt-5.4') process.exit(77);
     if (!message.params.dynamicTools?.some((tool) => tool.name === 'read_project')) process.exit(79);
     const observe = message.params.dynamicTools.find((tool) => tool.name === 'observe_clipmentor_source')?.inputSchema;
@@ -349,6 +356,12 @@ try {
     account: { type: 'chatgpt', email: 'test@example.com', planType: 'pro' },
   });
 
+  const currentClient = new CodexAppServerClient(process.execPath, [scriptPath, '--new-cli']);
+  try {
+    assert.deepEqual(await currentClient.request('account/read', {refreshToken:false}),account);
+  } finally {
+    currentClient.stop();
+  }
   const login = await client.startLogin('chatgpt');
   assert.deepEqual(login, {
     type: 'chatgpt', loginId: 'login-1', authUrl: 'https://auth.openai.com/test',

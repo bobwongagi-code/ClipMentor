@@ -219,7 +219,7 @@ export async function prepareProductionEditPublication({
  next:ProjectDoc;
  beforeExecution:ProjectDoc;
  analysisRevision:number;
- runId:string;
+ runId:string|undefined;
  policy:HandoffPolicy|null;
  styleTeaching:()=>boolean;
 }):Promise<EditStagePublication>{
@@ -236,7 +236,7 @@ export async function prepareProductionEditPublication({
    instruction:'上轮草稿未发布。先读现存工程，再针对实际摆放校验指出的差异完成本轮。保留已审计划、稿件或音频。整张已审片尾卡须原样完整显示，按实际组合帧自查。宿主验证并保存后才导出。'},repair:'edit'}};
  }
  assertLocalFeedbackPreservation(beforeExecution,next,task.repairContext?.activeRepair?.final_feedback);
- const editArtifact={revision:revisionOf(next),analysisRevision,runId,
+ const editArtifact={revision:revisionOf(next),analysisRevision,...(runId?{runId}:{hostAssembled:true}),
   blueprintReadiness:await productionBlueprintReadiness(next,task.input.voice),executionReport,semantic_quality:'not_certified_by_structure',
   ...(presentation.units.length?{teachingPresentation:presentation.units}:{})};
  await stage.checkpointEditPublication?.({baseRevision:editor.revision,repairEpoch:task.repairs,feedbackUsed:task.feedbackUsed,

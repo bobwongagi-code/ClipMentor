@@ -25,6 +25,7 @@ import {uploadDir} from '../media-dir';
 import {ASR_AUDIO, FUNASR_MODEL} from '../../shared/clipmentor-asr';
 import {checkCopyProduction, copyTeachingPacketFromDoc} from '../../src/clipmentor/production-gate';
 import {generateV2Blueprint, type V2Blueprint} from './v2-blueprint-generator';
+import {readStreamResponse} from './v2-model-response';
 import {requestV2Draft, requestV2Structured, V2PayloadError, V2TransportError} from './v2-model-request';
 import {adaptV2Blueprint, bindV2CopyReceipt} from './v2-doc-adapter';
 import {motionPeaks,type V2SourceDossier} from './v2-source-dossier';
@@ -689,6 +690,7 @@ try {
     const result=await generateV2Blueprint({dossier:{...dossier,viewingMedia:{...media,videoUrl:url?'https://media.invalid/example':undefined}},product:{name:'Test',category:'fixture'},
       brief:'测试',signal,storyboardPlan});
     assert.deepEqual(result.storyboard?.shots,storyboardShots);
+    assert.equal(result.viewingNotesDegraded,expire || rejected.includes('audio/mp3') ? true : undefined);
     assert.deepEqual(requests,expected);
   };
   try {
@@ -1415,3 +1417,17 @@ try {
   await rm(scratch,{recursive:true,force:true});
 }
 console.log('V2 production contracts · preview feedback scope, single-audience ends, visual receipt, bookend claims and recovery identity');
+
+// Preserve only bounded failure categories from a response with no assistant text.
+for (const [packet,diagnostic] of [
+ [{error:{code:503,message:'private detail'}},{finishReason:'ERROR_PACKET',packetCode:503}],
+ [{candidates:[{finishReason:'MAX_TOKENS'}]},{finishReason:'MAX_TOKENS'}],
+] as const){
+ const response=new Response('data: '+JSON.stringify(packet)+'\n\n');
+ await assert.rejects(readStreamResponse(response,new AbortController().signal,()=>{},()=>assert.fail('no first text')),
+  (error:unknown)=>{
+   assert(error instanceof V2PayloadError);
+   assert.deepEqual(error.diagnostic,{code:'blueprint_response_incomplete',...diagnostic});
+   return true;
+  });
+}

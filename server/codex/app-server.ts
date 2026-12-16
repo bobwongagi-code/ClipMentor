@@ -40,7 +40,6 @@ export const CODEX_DISABLED_FEATURES = [
 ] as const;
 const APP_SERVER_ARGS: readonly string[] = [
   ...CODEX_DISABLED_FEATURES.flatMap((feature) => ['-c', `features.${feature}=false`]),
-  '-c', 'tools.view_image=false',
   '-c', 'web_search=disabled',
   'app-server', '--listen', 'stdio://',
 ];
@@ -144,6 +143,7 @@ export class CodexAppServerClient {
   private startup: { promise: Promise<void>; controller: AbortController } | null = null;
   private directImageModels = new Set<string>();
   private initialized = false;
+  private legacyImageFlag = true;
   private nextRequestId = 1;
   private readonly pending = new Map<number, PendingRpc>();
   private readonly notifications = new Set<NotificationHandler>();
@@ -298,7 +298,7 @@ export class CodexAppServerClient {
     }
     const command = codexCommand(this.executablePath, [...this.argsPrefix,
       '-c', `features.code_mode_host=${!this.directTools}`,
-      ...(catalog ? ['-c', 'model_catalog_json=' + JSON.stringify(catalog)] : []), ...APP_SERVER_ARGS]);
+      ...(catalog ? ['-c', 'model_catalog_json=' + JSON.stringify(catalog)] : []), ...(this.legacyImageFlag ? ['-c', 'tools.view_image=false'] : []), ...APP_SERVER_ARGS]);
     const child = spawn(command.executable, command.args, {
       cwd: runtimeCwd,
       env: childEnvironment(),
@@ -309,6 +309,9 @@ export class CodexAppServerClient {
     });
     this.child = child;
     this.runtimeCwd = runtimeCwd;
+    let startupError = '';
+    const collect = (data: Buffer) => { startupError = (startupError + data.toString()).slice(-4096); };
+    child.stderr.on('data', collect);
     this.attachProcess(child);
     try {
       await this.rawRequest('initialize', {
@@ -320,7 +323,14 @@ export class CodexAppServerClient {
       this.initialized = true;
     } catch (error) {
       this.resetProcess(child, error instanceof Error ? error : new CodexProcessError());
+      // Retry only an explicit pre-initialization rejection. Thread-level restrictions stay in force.
+      if (!signal.aborted && this.legacyImageFlag && startupError.includes('unknown configuration field `tools.view_image`')) {
+        this.legacyImageFlag = false;
+        return this.startProcess(signal);
+      }
       throw error;
+    } finally {
+      child.stderr.off('data', collect);
     }
   }
 

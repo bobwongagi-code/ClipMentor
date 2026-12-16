@@ -1,6 +1,6 @@
 import { seedKeystore } from '../keystore';
 import { recoverProductionGateway, confirmedUnsubmittedGateway } from './production-recovery';
-import { prepareVideoMedia } from './video-media';
+import { prepareVideoMedia, reviewMediaRoute } from './video-media';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdtemp, readFile, writeFile, rm, mkdir, readdir } from 'node:fs/promises';
@@ -13,6 +13,9 @@ import { buildPreviewReviewRequest, reviewClipMentorPreview } from './preview-re
 import { buildSourceVideoRequest, observeSourceVideo, recoverSourceVideoReceipt, readSourceVideoReceipt } from './source-video';
 import type { SourceVideoRequest } from '../../shared/clipmentor-source-video';
 import fixture from '../../src/clipmentor/fixtures/copy-teaching-blind-v2-20261019.json';
+for (const size of [15_000_000, 15_000_001, 30_670_506]) assert.equal(reviewMediaRoute(size),'r2');
+assert.throws(()=>reviewMediaRoute(30_670_507),/review_url_size_unverified/);
+assert.throws(()=>reviewMediaRoute(0),/invalid_review_size/);
 const hash=(v:Uint8Array)=>createHash('sha256').update(v).digest('hex');
 const temporary=await mkdtemp(join(tmpdir(),'clipmentor-media-'));
 const data=Buffer.alloc(9*1024*1024,71),sha256=hash(data),file=join(temporary,'original.mp4');
@@ -141,6 +144,19 @@ try {
   const large=join(temporary,'large.mp4');await writeFile(large,Buffer.alloc(15_000_001));
   await assert.rejects(prepareR2Video({...options(f,'large'),file:large}),/url_capability/);assert.equal(f.calls.create,0);
   assert.throws(()=>videoInput({sha256,bytes:data.length,part:{fileData:{fileUri:'https://evil',mimeType:'video/mp4'}}} as any),/Unverified/);
+ });
+ await run('full-size preview uses verified multipart bytes, never the source inline fallback',async()=>{
+  const path=join(temporary,'review.mp4'),bytes=Buffer.alloc(30_670_506,42),digest=hash(bytes);
+  await writeFile(path,bytes);
+  await assert.rejects(prepareVideoMedia(path,digest,AbortSignal.timeout(5000),'preview'),
+   (e:unknown)=>e instanceof VideoMediaError && e.code==='r2_configuration_unavailable');
+  const f=fake();
+  const media=await prepareR2Video({...options(f,'review'),file:path,sha256:digest,purpose:'preview'});
+  assert.equal(media.receipt.mode,'r2');assert.equal(media.sha256,digest);
+  assert(f.calls.part>1);assert.equal(f.calls.get,1);
+  assert.equal(hash(await readFile(path)),digest);
+  await writeFile(path,Buffer.alloc(bytes.length+1));
+  await assert.rejects(prepareVideoMedia(path,digest,AbortSignal.timeout(5000),'preview'),/review_url_size_unverified/);
  });
  await run('authorization errors not retried and do not echo provider credentials',async()=>{
   const f=fake();f.failure='auth';let error:unknown;try {await prepareR2Video(options(f,'auth'));}catch(e){error=e;}
