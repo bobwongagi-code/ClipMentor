@@ -16,6 +16,12 @@ function payload(value: unknown): Args | { error: string } {
   }
 }
 
+function unsupportedCaptionFields(data: Args, hasCaptions: boolean) {
+  const fields = ['muted', 'role', 'audioRouting'].filter(field => field in data);
+  if (!hasCaptions && 'hidden' in data) fields.push('hidden');
+  return fields;
+}
+
 function describe(state: TimelineState, id: TrackId) {
   const alias = trackAlias(state, id);
   const config = state.tracks?.[id] ?? {};
@@ -62,6 +68,11 @@ export async function execTrackTool(name: string, args: Args, ctx: AgentContext)
       if ('error' in data) return data;
       const kind = data.trackType as TrackKind;
       if (kind !== 'video' && kind !== 'audio' && kind !== 'caption') return { error: 'create requires json.trackType = video, audio, or caption' };
+      if (kind === 'caption') {
+        const unsupported = unsupportedCaptionFields(data, false);
+        if (unsupported.length) return { error: `unsupported caption track fields: ${unsupported.join(', ')}`,
+          code: 'caption_track_create_unsupported', unsupported };
+      }
       const count = Math.max(1, Math.min(32, Math.round(Number(data.count) || 1)));
       const role = data.role === 'anchor' || data.role === 'follower' ? data.role as TrackRole : undefined;
       const duckDepthDb = typeof (data.audioRouting as Args | undefined)?.duckDepthDb === 'number'
@@ -85,8 +96,7 @@ export async function execTrackTool(name: string, args: Args, ctx: AgentContext)
       const data = payload(args.json);
       if ('error' in data) return data;
       if (trackKind(state, id) === 'caption') {
-        const unsupported = ['muted', 'role', 'audioRouting'].filter(field => field in data);
-        if ('hidden' in data && !captionsOnTrack(state, id)) unsupported.push('hidden');
+        const unsupported = unsupportedCaptionFields(data, !!captionsOnTrack(state, id));
         if (unsupported.length) return { error: `unsupported caption track fields: ${unsupported.join(', ')}`,
           code: 'caption_track_update_unsupported', unsupported, track: describe(state, id) };
       }

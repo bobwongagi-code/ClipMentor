@@ -26,6 +26,10 @@ assert.deepStrictEqual([caption.created[0].alias, caption.created[0].trackType],
 for (const patch of [{hidden:false}, {muted:true}, {role:'anchor'}, {audioRouting:{duckDepthDb:-4}}]) {
   const result = await execTrackTool('edit_track', {action:'update',trackId:'C1',json:JSON.stringify(patch)},ctx);
   assert.equal((result as {code:string}).code,'caption_track_update_unsupported');
+  const before=timelineTrackIds(ctx.getState());
+  const rejected=await execTrackTool('edit_track',{action:'create',json:JSON.stringify({trackType:'caption',count:2,...patch})},ctx);
+  assert.equal((rejected as {code:string}).code,'caption_track_create_unsupported');
+  assert.deepEqual(timelineTrackIds(ctx.getState()),before,'invalid creation never leaves empty caption lanes');
 }
 const secondCaption = await execTrackTool('edit_track', { action: 'create', json: '{"trackType":"caption"}' }, ctx) as { created: { id: string; alias: string; trackType: string }[] };
 assert.deepStrictEqual([secondCaption.created[0].alias, secondCaption.created[0].trackType], ['C2', 'caption']);

@@ -6,7 +6,8 @@ export const TRACK_TOOL_SCHEMAS: AgentToolSchema[] = [{
     'Manage tracks. Actions: list | create | update | delete | tighten | reorder_items. '
     + 'Tracks have stable ids plus C1/C2/V1/A1 aliases that may renumber after insertion. '
     + 'create accepts json with trackType video/audio/caption, optional count/order/name/role/audioRouting. '
-    + 'Each caption track owns independent caption data. update changes order/hidden/muted/locked/name/role/audioRouting — locked freezes the lane. '
+    + 'update changes order/hidden/muted/locked/name/role/audioRouting — locked freezes the lane. '
+    + 'Caption tracks own caption data only. Place text items on video tracks. Caption tracks reject muted, role and audioRouting. Set hidden only after adding caption data. '
     + 'delete removes empty tracks only. tighten closes gaps between media clips. '
     + 'reorder_items packs clips on one track in the given item id order (json.itemIds or json.orderedIds array), starting at the earliest startFrame of that set.',
   input_schema: {

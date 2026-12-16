@@ -391,6 +391,46 @@ try{
   durationSeconds:.4,width:720,height:1280,fps:30,facts_digest:'f'.repeat(64),
  });
  await productionTaskStore.save(strictTask);
+ {
+  const op='11933129-a8d5-4784-9d02-02662268091a';
+  const videoSha256=strictTask.completed.export!.artifact.videoSha256;
+  const effectKey=`self_check:initial:0:${op}`;
+  const readPanel=async()=>{
+   const response=await fetch(origin+'/api/clipmentor/production-task?view=panel&projectId='+strictProject,
+    {headers:{Origin:origin,'Sec-Fetch-Site':'same-origin'}});
+   assert.equal(response.status,200);
+   return (await response.json()).task;
+  };
+  const {reviewMessages}=await import('../../shared/clipmentor-review-feedback');
+  const original=structuredClone(strictTask);
+  strictTask.input.budget.preview_review=2;
+  strictTask.attempts.preview_review=1;
+  for(const [code,expected] of [
+   ['preview_review_receipt_unavailable',reviewMessages.uploadUncertain],
+   ['preview_review_timeout_unconfirmed',reviewMessages.preview_review_timeout_unconfirmed],
+   ['preview_retry_original_outcome_unavailable',reviewMessages.preview_retry_original_outcome_unavailable],
+  ] as const){
+   const timeout=code==='preview_review_timeout_unconfirmed';
+   strictTask.error='Error: '+code;
+   strictTask.effects[effectKey]={kind:'preview_review',operationId:op,status:'completed',result:{body:{
+    operationId:op,projectId:strictProject,scope:'rendered_preview_continuous_review',full_film_accepted:false,
+    status:'failed',videoSha256,requestsAttempted:1,receipt_persisted:true,
+    transport_diagnostic:{operation_id:op,http_status:100,request_bytes:1000,request_ids:{},response_body:{bytes:0},
+     metrics:{size_upload:timeout?1000:400,size_download:0},error_kind:timeout?'curl_timeout':'curl_failed',curl_exit_code:timeout?28:56},
+   }}};
+   await productionTaskStore.save(strictTask);
+   const pending=await readPanel();
+   assert.equal(pending.retryOffer?.priorOperationId,op);
+   assert.equal(pending.reviewIssue?.message,expected,'the retry offer must preserve the specific review failure');
+   assert.equal(pending.canAcceptPreview,false);
+  }
+  strictTask.attempts.preview_review=2;
+  await productionTaskStore.save(strictTask);
+  assert.equal((await readPanel()).retryOffer,undefined);
+  delete strictTask.error;
+  Object.assign(strictTask,original);
+  await productionTaskStore.save(strictTask);
+ }
  const pendingPdf=await downloadStrict();
  assert.equal(pendingPdf.status,200,'a playable pending preview exposes the same bound PDF');
  assert.equal(pendingPdf.headers.get('content-type'),'application/pdf');

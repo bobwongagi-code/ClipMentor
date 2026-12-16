@@ -80,6 +80,16 @@ export async function executeBrowserTool(
   }
   let hostRequested=false,hostOutcomeRecorded=false,operation:string|undefined;
   let referenceResolved=false;
+  let failureCounted=false;
+  function checkContractFailure(failure:unknown) {
+    if (!activation.host || failureCounted || run.abort?.signal.aborted) return;
+    failureCounted=true;
+    if (!activation.toolFailures.repeatedContractError(schema.name,failure)) return;
+    const message=`Repeated tool contract error: ${schema.name}: ${toolFailureReason(failure).slice(0,160)}`;
+    const error=new Error(message);
+    run.abort?.abort(error);
+    throw error;
+  }
   try {
     run.abort?.signal.throwIfAborted();
     activation.host?.signal?.throwIfAborted();
@@ -102,6 +112,7 @@ export async function executeBrowserTool(
       activation.repeatGuardNote = `Reused the adjacent successful ${schema.name} result; skipped duplicate browser execution.`;
       const shaped = activation.current.withToolResult(schema.name, cached.result);
       activation.current = shaped.activation;
+      activation.toolFailures.repeatedContractError(schema.name);
       recordTool(activation, schema, args);
       return shaped.result;
     }
@@ -140,11 +151,7 @@ export async function executeBrowserTool(
       activation.toolFailures.record(schema.name,{success:false,result:shaped.result},referenceResolved?undefined:operation);
       const r=shaped.result as Record<string,unknown>;
       pushRunEvent(run,'server-tool-diagnostic',{toolCallId,name:schema.name,...(structuredToolFailure(r)??{error:toolFailureReason(r),production_gate:r.production_gate,issues:r.issues,breakdown_check:r.breakdown_check})});
-      if(activation.toolFailures.repeatedContractError(schema.name,shaped.result)){
-        const error=new Error(`Repeated tool contract error: ${schema.name}: ${toolFailureReason(shaped.result).slice(0,160)}`);
-        run.abort?.abort(error);
-        throw error;
-      }
+      checkContractFailure(shaped.result);
       await activation.host.afterFailure?.(schema.name, args, delivered, submittedArgs);
       references?.stop?.();
       return shaped.result;
@@ -165,6 +172,7 @@ export async function executeBrowserTool(
       error:projectToolResultForPersistence(error instanceof Error?error.message:String(error)),
     });
     activation.toolFailures.record(schema.name, { success: false, result: error },referenceResolved?undefined:operation);
+    checkContractFailure(error);
     throw error;
   } finally {
     release?.();

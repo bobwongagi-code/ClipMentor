@@ -307,7 +307,9 @@ export async function handlePanelGet(
   }
   const retryOffer=task && pendingPreviewRenderId && !deliveryUnavailable && !sharedDeliveryHeld && !running && !queued
     ? chargedPreviewOffer(task) : undefined;
-  if(retryOffer)reviewIssue={kind:'binding',message:reviewMessages.uploadUncertain};
+  if (retryOffer && (!reviewIssue || reviewIssue.message===reviewMessages.preview_review_receipt_unavailable)) {
+    reviewIssue={kind:'binding',message:reviewMessages.uploadUncertain};
+  }
   if(producerIssue)reviewIssue={kind:'binding',message:producerIssue};
   if (sharedDeliveryHeld) reviewIssue = panelReviewIssue('preview_shared_body_requires_reconciliation');
   const canAcceptPreview = task?.status === 'awaiting_review' && !!playablePreview && !deliveryUnavailable && !sharedDeliveryHeld

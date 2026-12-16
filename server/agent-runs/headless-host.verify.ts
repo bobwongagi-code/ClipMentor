@@ -127,6 +127,14 @@ try{
  assert.equal(requests,3,'stop after three consecutive deterministic tool failures');
  assert.notEqual(contractFailure.status,'completed');
  assert.equal(contractFailure.events.filter(e=>e.type==='server-tool-result').length,3);
+ requests=0;
+ const thrownContract=run();
+ await executeRun(thrownContract,{...input,tools:[writeSchema],host:{...input.host,maxTurns:8,
+  async execute(){throw Error('no compatible track C1');},
+ }});
+ assert.equal(requests,3,'a thrown contract violation must stop like a rejected result');
+ assert.equal(thrownContract.status,'failed');
+ assert.equal(thrownContract.events.filter(e=>e.type==='server-tool-result').length,3);
  const progress=new AbortController(),recordFailure=sourceBreakdownFailures(progress);
  for(const point_id of ['P1','P2'])recordFailure(writeSchema.name,{action:'set_source_breakdown',expectedRevision:8},{...breakdownFailures[1],point_id});
  recordFailure(writeSchema.name,{action:'set_source_breakdown',expectedRevision:9},breakdownFailures[1]);
