@@ -15,7 +15,7 @@ export const productionEndpoint = `${__CLIPMENTOR_API_BASE_PATH__}/production`
 
 function ConfirmationUse({confirmation}:{confirmation:ConfirmedBlueprintUse}){
   const fields=Array.isArray(confirmation.fields)?confirmation.fields.filter(field=>typeof field==='string'&&field.trim()):[]
-  return <p role="status">{fields.length>0&&<>沿用 {confirmation.revision} 确认。已带入 {fields.join('、')}。</>}
+  return <p role="status">{fields.length>0&&<>历史蓝图 {confirmation.revision} 记录了{fields.join('、')}。本次将重新生成，请以当前蓝图为准。</>}
     {(!fields.length||confirmation.pictureReferencesIncomplete)&&confirmedPicturesIncomplete}</p>
 }
 

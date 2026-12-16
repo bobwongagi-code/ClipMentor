@@ -1,5 +1,8 @@
 import type {ProjectDoc} from '../../src/editor/types';
 import {revisionOf} from '../../src/agent/external-edit-session';
+import {loadOfflineProjectVersion} from '../external-agent/offline-project-store';
+import {openHeadlessProjectSession} from './headless-project-session';
+import {checkCopyProduction} from '../../src/clipmentor/production-gate';
 import {openHeadlessEditor} from './headless-editor';
 import {prepareTeachingEdit} from './production-teaching-edits';
 import type {TeachingRepairScope} from './production-teaching-repair-scope';
@@ -11,10 +14,32 @@ export {assertEditorLocks,blueprintEditorLines,editorGroupFingerprint};
 
 type EditorChange={
  baseRevision:string;beforeRevision:string;revision:string;unitId:string;lineId:string;text:string;
- scope?:TeachingRepairScope;reviewSubmitted?:true;
+ scope?:TeachingRepairScope;reviewSubmitted?:true;localCheckAt?:number;
  retained:Array<{id:string;fingerprint:string;disposition:GroupReviewDisposition}>;
 };
 export type EditorDecisions={locks:Record<string,string>;change?:EditorChange;staged?:EditorChange};
+
+export async function undoEditorLine(task:ProductionTask,doc:ProjectDoc,change:EditorChange,guards:EntryPreconditions){
+ if(change.reviewSubmitted||change.revision!==revisionOf(doc)||task.projectRevision!==change.baseRevision)
+  throw Error('editor_undo_subject_changed');
+ const original=await loadOfflineProjectVersion(task.projectId,change.baseRevision);
+ if(!original||!(await checkCopyProduction(original,'clipmentor')).allowed)throw Error('editor_original_unavailable');
+ assertLockedGroupsUnchanged(original,task);
+ const editor=await openHeadlessProjectSession({projectId:task.projectId});
+ try{
+  if(editor.revision!==change.revision)throw Error('editor_undo_subject_changed');
+  // Both sides of the commit remain readable on interruption. The old task already owns the base revision.
+  const prepared=structuredClone(task);
+  prepared.editorDecisions={locks:prepared.editorDecisions!.locks,change};
+  await saveProductionControl(task,prepared,productionTaskStore,guards,doc,task.sequence);
+  editor.applyDoc(original);
+  if(revisionOf(editor.getDoc())!==change.baseRevision)throw Error('editor_original_changed');
+  await editor.commit();
+  const restored=structuredClone(prepared);
+  delete restored.editorDecisions!.change;
+  await saveProductionControl(prepared,restored,productionTaskStore,guards,original,prepared.sequence);
+ }finally{await editor.close();}
+}
 
 export function editedGroupAwaitingReview(task:ProductionTask,doc:ProjectDoc,revision:string){
  const change=[task.editorDecisions?.staged,task.editorDecisions?.change].find(edit=>edit?.revision===revision);

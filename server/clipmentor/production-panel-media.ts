@@ -80,6 +80,8 @@ export function createPanelMediaStore(readMetrics = readOpeningMetrics) {
         if (!reading) {
           reading = readMetrics(bytes);
           metricsCache.set(hash, reading);
+          const forget = () => { if (metricsCache.get(hash) === reading) metricsCache.delete(hash); };
+          void reading.then(result => { if (result.status === 'unavailable') forget(); }, forget);
           if (metricsCache.size > 8) metricsCache.delete(metricsCache.keys().next().value!);
         }
       }

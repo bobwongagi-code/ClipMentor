@@ -10,6 +10,11 @@ const reviewWindowMs = PREVIEW_REVIEW_PROCESS_TIMEOUT_MS + 60_000;
 
 export function productionDeadline(task: ProductionTask) {
  const regular = productionWorkDeadline(task);
+ const edit=task.editorDecisions?.staged;
+ // Only a local copy check on a saved parent draft gets a fresh execution window.
+ if(task.stage==='copy_review'&&edit?.reviewSubmitted&&edit.localCheckAt&&edit.revision===task.projectRevision
+   &&task.input.humanBlueprintReview&&task.input.panelDelivery&&!task.input.panelDelivery.audience&&!task.blueprintApproval)
+  return Math.max(regular,edit.localCheckAt+task.input.budget.maxElapsedMs);
  const retry = task.previewReviewRetry;
  return retry && task.stage === 'self_check' && task.completed.export?.artifact.renderId === retry.renderId
   ? Math.max(regular, retry.authorizedAt + reviewWindowMs) : regular;

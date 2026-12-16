@@ -34,6 +34,7 @@ export const reviewMessages={
   ...groupReviewNotices,
   unlockGroup:'请先解除本组锁定，再修改口播。',
   groupEditPending:'请先核对上次改过的句子。',
+  editorInvalid:'这句未通过文字检查，请核对后修改，或撤销本次改句。',
   groupReviewUnavailable:'这次复核暂不可用，已保存的原句仍可查看和试听。',
   analysisPaused:'原片分析已暂停，已上传素材仍在。',
   analysisReferencePaused:'同一处引用补调后仍未通过。已保留回执，待维护侧核对。',
@@ -91,6 +92,11 @@ export const sourceAsrSetupNotice = '请先配置原片转写凭据和新加坡�
 
 export const blueprintNotices={
   ...groupReviewNotices,
+  reviewTransport:'复核服务暂时未返回结果，已保留首稿。本稿暂不能制作，可提交修改意见。',
+  reviewRejected:'复核建议修改，但改稿未通过检查。已保留首稿，请核对讲解并提交修改意见。',
+  reviewMissing:'蓝图缺少有效复核结果，请重新送审后再制作。',
+  editorPending:'已保存改句，请检查本组口播与画面，或撤销改句。',
+  editorChecked:'已检查改句的文字和画面时长。请逐组确认讲解与画面相符，再开始制作。',
   saved:'意见已保存，正在修改蓝图。',
   paused:'意见已保存，本次修改已暂停。',
   service:'制作服务暂时不可用，蓝图仍可查看。',

@@ -12,8 +12,9 @@ import { isProjectConnected } from '../external-agent/broker';
 import { previewReviewCredential } from '../keystore';
 import { getStoredEntry } from '../plugins/project-store';
 import { retryDraftName } from './blueprint-draft-retry';
+import { checkedV2CopySubject } from './v2-doc-adapter';
 import { withPictureTiming } from './blueprint-picture-timing';
-import { currentGroupReviewDisposition, groupProductionHold, usesGroupReviewDisposition } from './blueprint-review-board-disposition';
+import { currentGroupReviewDisposition, groupProductionHold, requiresPictureChecks } from './blueprint-review-board-disposition';
 import { currentCreatorDocument } from './creator-storyboard-document';
 import { handoffKey } from './handoff';
 import { registeredAssets, registeredAssetsIntact } from './material-intake';
@@ -23,7 +24,7 @@ import { prepareBlueprintOpinions, type BlueprintOpinionRecord } from './product
 import { canResumeFirstGlanceReview, resumeFirstGlanceReview } from './production-blueprint-recovery';
 import { panelProductionBudget } from './production-budget';
 import { createBlueprintContinuations } from './production-continuation';
-import { assertEditorLocks, blueprintEditorLines, editedGroupAwaitingReview, editorGroupFingerprint, editorWriteUnpublished, replaceEditorLine, retainedEditorDisposition } from './production-editor-groups';
+import { assertEditorLocks, blueprintEditorLines, editedGroupAwaitingReview, editorGroupFingerprint, editorWriteUnpublished, undoEditorLine, replaceEditorLine, retainedEditorDisposition } from './production-editor-groups';
 import { productionFeedbackAnchor, sharedContentFeedbackLocked } from './production-feedback';
 import { publishedProductionParent } from './production-output-authority';
 import { assertPanelDeliveryReady, declaredPanelOpening, panelDeliveryIssues, panelOpeningComparison, panelPartnerCardIssue, panelSalesEvidence } from './production-panel-delivery';
@@ -252,6 +253,7 @@ export async function handlePanelPost(
         const lines = typeof unitId === 'string' ? blueprintEditorLines(saved.doc, unitId) : [];
         if (typeof unitId !== 'string' || !lines.length) throw Error('请选择本组现行口播。');
         const pending = editedGroupAwaitingReview(existing, saved.doc, saved.revision);
+        const local = saved.doc.clipMentorAnalysis?.import_origin === 'blueprint_v2';
         if (editorWriteUnpublished(existing, saved.revision) && body.operation !== 'replace')
           throw Error('上一笔原句保存未完成，请重新采用。');
         const next = structuredClone(existing);
@@ -268,7 +270,12 @@ export async function handlePanelPost(
             decisions.locks[unitId] = editorGroupFingerprint(saved.doc, unitId)!;
           } else delete decisions.locks[unitId];
           await saveProductionControl(existing, next, productionTaskStore, guards, saved.doc, existing.sequence);
+        } else if (body.operation === 'undo') {
+          if (!local || !pending || pending.unitId!==unitId) throw new PanelReviewIssue('binding', reviewMessages.refreshBoard);
+          await undoEditorLine(existing,saved.doc,pending,guards);
         } else if (body.operation === 'replace') {
+          if (local ? !pending && !(await checkCopyProduction(saved.doc,'clipmentor')).allowed : Date.now() >= productionWorkDeadline(existing))
+            throw new PanelReviewIssue('content', reviewMessages.groupReviewUnavailable);
           if (decisions.locks[unitId]) throw new PanelReviewIssue('content', reviewMessages.unlockGroup);
           if (pending && (pending.unitId !== unitId || pending.lineId !== body.lineId)) throw new PanelReviewIssue('content', reviewMessages.groupEditPending);
           const receipt = subject.independentReview;
@@ -279,20 +286,27 @@ export async function handlePanelPost(
           const revision = await replaceEditorLine(existing, saved.doc, unitId, body.lineId, body.text, origin, scope, guards);
           send({ accepted: true, revision }); return;
         } else if (body.operation === 'review') {
-          if (!pending || pending.reviewSubmitted || pending.unitId !== unitId || Date.now() >= productionWorkDeadline(existing))
+          if (!pending || pending.reviewSubmitted || pending.unitId !== unitId
+            || (local ? !board.timingReady || boards.get(projectId)!==board || board.unreadableGroups.has(unitId) || board.timing.has(unitId)
+              : Date.now() >= productionWorkDeadline(existing)))
             throw new PanelReviewIssue('content', reviewMessages.groupReviewUnavailable);
+          if (local) {
+            try { await checkedV2CopySubject(saved.doc); }
+            catch { throw new PanelReviewIssue('content', reviewMessages.editorInvalid); }
+          }
           releaseSlot = reserveSlot(projectId);
           assertEditorLocks(saved.doc, existing);
           next.projectRevision = saved.revision; next.stage = 'copy_review'; next.status = 'queued';
-          next.repairs++; delete next.error; delete next.completed.copy_review; delete decisions.change; decisions.staged = { ...pending, reviewSubmitted: true };
+          next.repairs++; delete next.error; delete next.completed.copy_review; delete decisions.change; decisions.staged = { ...pending, reviewSubmitted: true, ...(local?{localCheckAt:Date.now()}:{}) };
           delete next.repairContext;
           next.completed.blueprint = {
-            at: Date.now(), artifact: {
+            at: local ? existing.completed.blueprint!.at : Date.now(), artifact: {
               ...existing.completed.blueprint?.artifact,
               revision: saved.revision, analysisRevision: saved.doc.clipMentorAnalysis!.revision,
               teaching_edit: { baseRevision: pending.baseRevision, changes: [{ unit_id: unitId, line_id: pending.lineId }] },
             },
           };
+          if(local)delete next.completed.blueprint.artifact.lightReview;
           await saveProductionControl(existing, next, productionTaskStore, guards, saved.doc, existing.sequence);
           launch(next);
         } else throw Error('不支持的蓝图编辑操作。');
@@ -351,7 +365,8 @@ export async function handlePanelPost(
         const actionPolicy = await readRequirements();
         if (!draftChecked(existing, saved.revision, actionPolicy) || productionConfirmation && existing.repairContext?.activeRepair?.pending_blueprint_feedback)
           throw Error('蓝图尚未完成教学自检');
-        const subject = await boardSubject(saved.revision, existing, actionPolicy);
+        const access = await draftAccess(existing, saved, actionPolicy);
+        const subject = await boardSubject(saved.revision, existing, actionPolicy, access?.notice);
         const presentation = boardPresentation(saved.doc);
         if (body.boardIdentity !== subject.identity || presentation && body.boardPresentation !== presentation) {
           res.statusCode = 409; send({ reason: 'review_board_changed' }); return;
@@ -367,9 +382,13 @@ export async function handlePanelPost(
         const latest = await snapshot();
         const latestPolicy = await readRequirements(), latestCriteria = boundVisualCriteria(latestPolicy);
         const latestRequirements = latestPolicy ? digestValue(latestPolicy.brief.doneCriteria) : undefined;
-        if (latest.revision !== body.revision || !draftChecked(existing, latest.revision, latestPolicy) || (await boardSubject(latest.revision, existing, latestPolicy)).identity !== body.boardIdentity || latestCriteria?.digest !== board.criteriaDigest || latestRequirements !== board.requirementsDigest)
+        if (latest.revision !== body.revision || !draftChecked(existing, latest.revision, latestPolicy) || (await boardSubject(latest.revision, existing, latestPolicy, access?.notice)).identity !== body.boardIdentity || latestCriteria?.digest !== board.criteriaDigest || latestRequirements !== board.requirementsDigest)
           throw new Error('蓝图版本已变化，请重新打开审片板');
-        if (productionConfirmation && usesGroupReviewDisposition(existing)) {
+        if (productionConfirmation && latest.doc.clipMentorAnalysis?.import_origin === 'blueprint_v2'
+          && !(await checkCopyProduction(latest.doc, 'clipmentor')).allowed)
+          throw new PanelReviewIssue('content', reviewMessages.groupCorrection);
+        if (productionConfirmation && requiresPictureChecks(existing, latest.doc)) {
+          if (!board.timingReady || boards.get(projectId) !== board) throw new PanelReviewIssue('binding', blueprintNotices.groupTimingPending);
           if (board.unreadableGroups.size) throw new PanelReviewIssue('content', blueprintNotices.groupPicturesUnavailable);
           const hold = groupProductionHold(blueprintReviewGroups(latest.doc).map(group => {
             const lines = blueprintEditorLines(latest.doc, group.id);

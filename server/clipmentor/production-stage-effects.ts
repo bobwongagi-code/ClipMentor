@@ -1,4 +1,4 @@
-import {StoryboardReviewError} from './v2-storyboard-review';
+import {InterruptedStoryboardReview,StoryboardReviewError} from './v2-storyboard-review';
 import {randomUUID} from 'node:crypto';
 import {productionBudgetKind,remainingProductionEffect} from './production-budget';
 import {recordProductionDecision} from './production-decision-log';
@@ -18,7 +18,7 @@ type EffectHost={
 /** Journal external work within the existing task checkpoint. */
 export function createProductionStageEffects(
  task:ProductionTask,{check,checkPause,published,save,pendingOperatorPause}:EffectHost,
-):Required<Pick<StageContext,'effect'|'hasEffect'|'remaining'>>{
+):Required<Pick<StageContext,'recordBlueprintRequest'|'effect'|'hasEffect'|'remaining'>>{
  // Older tasks may already have split counters while still keeping review-kind
  // preview effects. Normalize the effect kind even after the counter migration.
  const legacyPreview=Object.entries(task.effects).filter(([id,e])=>id.startsWith('self_check:')&&e.kind==='review');
@@ -38,6 +38,23 @@ export function createProductionStageEffects(
 
  return {
   remaining,
+  async recordBlueprintRequest(operationId,request){
+   const effect=Object.values(task.effects).find(entry=>entry.operationId===operationId);
+   if(task.stage!=='blueprint'||effect?.kind!=='model'||effect.status!=='reserved')throw Error('invalid_request_owner');
+   const rows=effect.requests??=[];
+   if(request.outcome==='pending'){
+    check();
+    await checkPause();
+    if(rows.some(r=>r.requestId===request.requestId))throw Error('duplicate_request');
+    rows.push({...request});
+   }else{
+    const row=rows.find(r=>r.requestId===request.requestId);
+    if(!row||row.outcome!=='pending'||row.phase!==request.phase)throw Error('invalid_request_completion');
+    Object.assign(row,request);
+   }
+   await save();
+   if(request.outcome==='pending')check();
+  },
   hasEffect:(kind,name)=>task.effects[effectKey(name)]?.kind===budgetKind(kind),
   async effect<T>(
    kind:EffectKind,name:string,work:(operationId:string)=>Promise<T>,
@@ -47,6 +64,7 @@ export function createProductionStageEffects(
    await checkPause();
    await published();
    check();
+   if(task.editorDecisions?.staged?.localCheckAt)throw Error('editor_check_local_only');
    const id=effectKey(name);
    const old=task.effects[id];
    if(old&&old.kind!==budgetKind(kind))throw Error('production_effect_kind_mismatch');
@@ -90,7 +108,7 @@ export function createProductionStageEffects(
      throw new Error(`${kind} budget exhausted`);
     }
     const counter=budgetKind(kind);
-    const effect={
+    const effect:ProductionTask['effects'][string]={
      kind:counter,operationId:/^[a-f0-9-]{36}$/.test(name)?name:randomUUID(),status:'reserved' as const,
      ...(submission!==undefined?{submission:structuredClone(submission)}:{}),
     };
@@ -114,6 +132,7 @@ export function createProductionStageEffects(
      check();
     }catch(error){
      task.effects[id]={...effect,status:'failed',error:String(error).slice(0,1200),
+      ...(error instanceof InterruptedStoryboardReview ? {unreviewedDraft:error.draft} : {}),
       ...(error instanceof StoryboardReviewError ? {storyboardReviewFailures:error.failures} : {})};
      await save();
      throw error;

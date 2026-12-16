@@ -25,7 +25,7 @@ export function matchReviewedStoryboard(sourceHash:string, plan:V2StoryboardPlan
 /** Save the exact model inputs needed for adaptation in the same checkpoint as its result. */
 export async function runV2StoryboardEffect(
   stage:Pick<StageContext,'effect'|'hasEffect'>,sourceHash:string,prepare:()=>Promise<V2SourceDossier>,
-  generate:(dossier:V2SourceDossier,frozen?:V2Generation,reviewed?:V2Storyboard)=>Promise<V2Generation>,
+  generate:(dossier:V2SourceDossier,frozen?:V2Generation,reviewed?:V2Storyboard,operationId?:string)=>Promise<V2Generation>,
   revision?:{document:CreatorStoryboardDocument; rejectedStoryboard:boolean},
   retry?:ProductionTask['blueprintDraftRetry'],
 ):Promise<StoryboardReceipt>{
@@ -34,9 +34,9 @@ export async function runV2StoryboardEffect(
   let reviewed:V2Storyboard | undefined;
   const reserve=async(name:string,frozen?:V2Generation)=>{
     if (!prepared && !stage.hasEffect?.('model',name)) prepared=await prepare();
-    return stage.effect<StoryboardReceipt|V2Generation>('model',name,async()=>{
+    return stage.effect<StoryboardReceipt|V2Generation>('model',name,async operationId=>{
       const dossier=prepared??await prepare();
-      const generation=await generate(dossier,frozen,reviewed);
+      const generation=await generate(dossier,frozen,reviewed,operationId);
       const {transcription,sentences,frames,metrics}=dossier;
       return {dossier:{transcription,sentences,frames,metrics},generation};
     });

@@ -6,13 +6,15 @@ export type EditorGroup = {
   locked:boolean
   canLock:boolean
   canReview:boolean
+  canReplace?:boolean
+  canUndo?:boolean
   needsReview:boolean
   needsReviewLineId?:string
   lines:{id:string;text:string}[]
 }
 export type GroupEdit =
   | {operation:'replace';unitId:string;lineId:string;text:string}
-  | {operation:'lock'|'unlock'|'review';unitId:string}
+  | {operation:'lock'|'unlock'|'review'|'undo';unitId:string}
 
 export type LineAudition = {blob:Blob;windowSeconds?:number}
 function SavedLineAudio({load,canAdjust,onEditLine,onPictureOpinion}:{
@@ -65,7 +67,7 @@ export function BlueprintGroupEditor({group,label,pending,canLock,otherGroupPend
   const heading=useId()
   useEffect(()=>{panel.current?.focus({preventScroll:true})},[])
   const locked=group.locked
-  const canReplace=(id:string)=>!locked&&!otherGroupPending&&(!group.needsReview||group.needsReviewLineId===id)
+  const canReplace=(id:string)=>group.canReplace!==false&&!locked&&!otherGroupPending&&(!group.needsReview||group.needsReviewLineId===id)
   const selected=group.lines.find(line=>line.id===editing?.id)
   const changed=!!editing&&editing.text!==selected?.text
   const invalidSpacing=!!editing&&editing.text!==editing.text.trim()
@@ -89,11 +91,12 @@ export function BlueprintGroupEditor({group,label,pending,canLock,otherGroupPend
     </section>)}
     {error&&<p role="alert">{error}</p>}
     {hasFeedback&&<p role="status">已填写修改意见，请先提交或清空，再直接改句或锁定。</p>}
-    {otherGroupPending&&!locked&&<p role="status">上一处改句仍待复核。完成后可继续改这组。</p>}
-    {group.needsReview&&<p role="status">请核对改过的口播与本组画面。</p>}
-    {group.needsReview&&!group.canReview&&<p role="status">这组暂时不能送审，改过的原句仍可查看和试听。</p>}
-    <footer>{group.needsReview&&!locked&&<button type="button" className="cm-button secondary" disabled={pending||changed||hasFeedback||!group.canReview}
-      onClick={()=>onEdit({operation:'review',unitId:group.id})}>只复核本组</button>}<button type="button" className="cm-button" disabled={pending||changed||(!locked&&(!canLock||hasFeedback))}
+    {otherGroupPending&&!locked&&<p role="status">上一处改句仍待检查。完成后可继续改这组。</p>}
+    {group.needsReview&&<p role="status">系统只检查文字与画面时长，请你确认讲解与画面相符。</p>}
+    {group.needsReview&&!group.canReview&&<p role="status">请先核对本组画面和口播时长，必要时缩短口播。</p>}
+    <footer>{group.canUndo&&<button type="button" className="cm-button secondary" disabled={pending||changed}
+      onClick={()=>onEdit({operation:'undo',unitId:group.id})}>撤销本次改句</button>}{group.needsReview&&!locked&&<button type="button" className="cm-button secondary" disabled={pending||changed||hasFeedback||!group.canReview}
+      onClick={()=>onEdit({operation:'review',unitId:group.id})}>检查本组口播与画面</button>}<button type="button" className="cm-button" disabled={pending||changed||(!locked&&(!canLock||hasFeedback))}
       onClick={()=>onEdit({operation:locked?'unlock':'lock',unitId:group.id})}>{locked?'解除本组锁定':'认可并锁定本组'}</button></footer>
   </aside>
 }

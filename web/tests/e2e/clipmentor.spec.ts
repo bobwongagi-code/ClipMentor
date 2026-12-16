@@ -864,10 +864,10 @@ test('confirmed blueprint is visible before start and a missing expected bluepri
   await expect(page.getByText(/沿用 v3-57b78e4e/)).toHaveCount(0)
   confirmation={...confirmation,fields:['教学决定与顺序','回看窗口与选镜理由','口播原句与对应画面','事实边界']}
   await page.reload()
-  await expect(page.getByText('沿用 v3-57b78e4e 确认。已带入 教学决定与顺序、回看窗口与选镜理由、口播原句与对应画面、事实边界。')).toBeVisible()
+  await expect(page.getByText('历史蓝图 v3-57b78e4e 记录了教学决定与顺序、回看窗口与选镜理由、口播原句与对应画面、事实边界。本次将重新生成，请以当前蓝图为准。')).toBeVisible()
   confirmation={...confirmation,fields:['教学决定与顺序'],pictureReferencesIncomplete:true}
   await page.reload()
-  await expect(page.getByText('沿用 v3-57b78e4e 确认。已带入 教学决定与顺序。档案中的逐句画面依据或事实边界不完整。')).toBeVisible()
+  await expect(page.getByText('历史蓝图 v3-57b78e4e 记录了教学决定与顺序。本次将重新生成，请以当前蓝图为准。档案中的逐句画面依据或事实边界不完整。')).toBeVisible()
   await start.click()
   await expect.poll(()=>posts).toEqual([{action:'start',expectedCreatorReference:'v3-57b78e4e'}])
 })

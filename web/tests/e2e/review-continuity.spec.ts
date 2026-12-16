@@ -40,7 +40,7 @@ test('a fixed-project board restores both drafts and keeps confirm blocked on re
       canConfirmBlueprint:!businessCheck,blueprintMessage:businessCheck?'请核对片尾的佣金等合作数字。':undefined,dualBlueprint:true,reviewGroups:groups}}})
   })
   await page.goto('/')
-  await expect(page.getByText('沿用 v3-57b78e4e 确认。已带入 口播原句与对应画面、事实边界。',{exact:true})).toBeVisible()
+  await expect(page.getByText('历史蓝图 v3-57b78e4e 记录了口播原句与对应画面、事实边界。本次将重新生成，请以当前蓝图为准。',{exact:true})).toBeVisible()
   businessCheck=true
   await page.reload()
   await expect(page.getByText('请核对片尾的佣金等合作数字是否正确。',{exact:true})).toBeVisible()
@@ -240,7 +240,7 @@ test('原字采用只提交本句，重开试听读现行稿，认可后冻结�
       return route.fulfill({json:{accepted:true}})
     }
     return route.fulfill({json:{task:{...base,taskId:'actual-board',status:'awaiting_blueprint',stage:'copy_review',sequence,
-      blueprintRevision:revision,boardIdentity:revision,reviewGroups:groups,editorGroups:[{id:'two',locked,canLock:!needsReview,canReview:needsReview,needsReview,needsReviewLineId:needsReview?'line-2':undefined,
+      blueprintRevision:revision,boardIdentity:revision,reviewGroups:groups,editorGroups:[{id:'two',locked,canLock:!needsReview,canUndo:needsReview,canReview:needsReview,needsReview,needsReviewLineId:needsReview?'line-2':undefined,
         lines:[{id:'line-1',text:'Tengok dulu.'},{id:'line-2',text}]}],canConfirmBlueprint:!needsReview}}})
   })
   await page.goto('/')
@@ -263,7 +263,9 @@ test('原字采用只提交本句，重开试听读现行稿，认可后冻结�
   expect(audioQuery?.toString()).not.toContain('Biarkan')
   await expect(dialog.getByRole('status').filter({hasText:'本次试读'})).toHaveText('本次试读 1.00 秒。')
   await expect(dialog.getByRole('button',{name:'提画面调整意见'})).toHaveCount(0)
-  await dialog.getByRole('button',{name:'只复核本组'}).click()
+  await expect(dialog.getByRole('button',{name:'撤销本次改句'})).toBeEnabled()
+  await expect(dialog.getByText(/系统只检查文字与画面时长/)).toBeVisible()
+  await dialog.getByRole('button',{name:'检查本组口播与画面'}).click()
   await dialog.getByRole('button',{name:'认可并锁定本组'}).click()
   await expect(dialog.getByRole('button',{name:'直接改第 2 句'})).toHaveCount(0)
   await dialog.getByRole('button',{name:'关闭'}).click()

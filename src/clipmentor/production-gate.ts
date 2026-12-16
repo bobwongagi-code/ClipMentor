@@ -64,6 +64,8 @@ export interface NarrationCheck {
   naturalness: 'natural' | 'awkward' | 'uncertain';
   reason: string;
 }
+export type V2ReviewIssue = 'transport' | 'revision_rejected' | 'invalid_response';
+export type V2ReviewState = 'retained' | 'revised' | 'unavailable' | 'editor_checked';
 export interface CopyUnitJudgment {
   unit_id: string;
   candidate_id: string;
@@ -102,7 +104,8 @@ export interface CopyProductionReview {
   visual_criteria_digest?: string;
   visual_criteria_checks?: Array<{id:string;answer:'yes'|'no'|'unknown';observation:string;picture_stage:string}>;
   /** Blueprint V2 certifies source and document bindings only. Human approval remains task-owned. */
-  blueprint_validation?: {method:'structured-output'; light_review:'retained'|'revised'|'unavailable'; attempt?: V2CopyAttempt};
+  blueprint_validation?: {method:'structured-output'; light_review:V2ReviewState; issue?:V2ReviewIssue;
+    editor_units?:string[]; attempt?: V2CopyAttempt};
 }
 type Row = Record<string, unknown>;
 const row = (v: unknown): v is Row => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -294,7 +297,14 @@ export function isCopyProductionReview(v: unknown): v is CopyProductionReview {
     && (v.l1_evidence_contract === undefined || v.l1_evidence_contract === 'v1')
     && (v.blueprint_validation === undefined || row(v.blueprint_validation)
       && v.blueprint_validation.method === 'structured-output'
-      && ['retained','revised','unavailable'].includes(String(v.blueprint_validation.light_review))
+      && typeof v.blueprint_validation.light_review==='string'
+      && ['retained','revised','unavailable','editor_checked'].includes(v.blueprint_validation.light_review)
+      && (v.blueprint_validation.issue===undefined || v.blueprint_validation.light_review==='unavailable'
+        && typeof v.blueprint_validation.issue==='string' && ['transport','revision_rejected','invalid_response'].includes(v.blueprint_validation.issue))
+      && (v.blueprint_validation.light_review==='editor_checked'
+        ? Array.isArray(v.blueprint_validation.editor_units) && v.blueprint_validation.editor_units.length>0
+          && v.blueprint_validation.editor_units.every(text)
+        : v.blueprint_validation.editor_units===undefined)
       && (v.blueprint_validation.attempt === undefined || isV2CopyAttempt(v.blueprint_validation.attempt)))
     && (v.opening_comparison_digest === undefined || typeof v.opening_comparison_digest === 'string' && /^[a-f0-9]{64}$/.test(v.opening_comparison_digest))
     && (v.ending_picture_contract === undefined || v.ending_picture_contract === 'v1')
@@ -456,8 +466,10 @@ export async function checkCopyProduction(
   if (r.units.length !== subject.units.length || !subject.units.every((u) => r.units.some((v) => v.unit_id === u.unit_id && v.candidate_id === u.candidate_id))) return result('copy_review_scope_incomplete');
   const breakdown = checkSourceBreakdown(doc);
   if (breakdown.status !== 'structurally_ready') return { ...result('source_breakdown_not_ready'), breakdown_issues: breakdown.issues };
-  if (r.blueprint_validation?.method === 'structured-output'
-    && ['retained','revised','unavailable'].includes(r.blueprint_validation.light_review)) {
+  if (r.blueprint_validation?.method === 'structured-output') {
+    const validation=r.blueprint_validation;
+    if (validation.light_review==='unavailable') return result('copy_review_incomplete');
+    if (validation.editor_units?.some(id=>!subject.units.some(unit=>unit.unit_id===id))) return result('copy_review_scope_incomplete');
     if (r.verdict !== 'pass' || r.units.some(unit => unit.verdict !== 'pass' || unit.findings.length))
       return result('copy_review_not_passed');
     try { await copyTeachingPacketFromDoc(doc); } catch { return result('copy_picture_plan_invalid'); }

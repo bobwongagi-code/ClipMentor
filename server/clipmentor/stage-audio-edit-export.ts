@@ -131,7 +131,7 @@ export async function runSavedProductionAudio(
 export async function assertProductionEditAudio(task:ProductionTask,doc:ProjectDoc){
  const shortfall=openingUnderlayShortfall(doc);
  if(shortfall)throw Error(`production_opening_underlay_shortfall:${shortfall.sectionId}:${shortfall.measured}:${shortfall.available}`);
- if(task.input.humanBlueprintReview&&usesGroupReviewDisposition(task)){
+ if(task.input.humanBlueprintReview&&(doc.clipMentorAnalysis?.import_origin==='blueprint_v2'||usesGroupReviewDisposition(task))){
   await verifyProductionNarrationFiles(doc,task.input.voice);
  }
 }

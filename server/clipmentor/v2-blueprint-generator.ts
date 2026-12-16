@@ -7,11 +7,12 @@ import {logViewing, logValueDecisions, observeCopyReview} from './v2-viewing-tra
 import {optionalViewingNotes, reviewObservations, viewingBoundary, hasEmptyResultClaim} from './v2-viewing-notes';
 import {sentenceThrough, type ReviewedReplayEnd} from './v2-replay-end';
 import {checkCalloutEvidence} from './v2-callout-evidence';
-import {requestV2Draft, requestV2Review, requestV2Structured, V2PayloadError, V2TransportError, type V2ModelRequest} from './v2-model-request';
+import type {V2ReviewIssue} from '../../src/clipmentor/production-gate';
+import {requestV2Draft, requestV2Review, requestV2Structured, V2PayloadError, V2TransportError, V2JournalError, type V2RequestPolicy, type V2ModelRequest} from './v2-model-request';
 import type {V2Metrics, V2SourceDossier} from './v2-source-dossier';
 import type {V2Window} from './v2-source-sentences';
 import {sameStoryboardFrameIds, type V2Storyboard, type V2StoryboardPlan, type V2StoryboardShot} from './v2-storyboard-plan';
-import {applyStoryboardReview, storyboardShotMaxLength, validStoryboardCopy, type StoryboardCheck} from './v2-storyboard-review';
+import {applyStoryboardReview, InterruptedStoryboardReview, storyboardShotMaxLength, validStoryboardCopy, type StoryboardCheck} from './v2-storyboard-review';
 import {v2OpeningQuestion} from './v2-opening';
 import {v2ClaimErrors} from './v2-copy-claims';
 import {teachingCopyKey} from '../../src/clipmentor/teaching-selection';
@@ -70,7 +71,7 @@ export type V2VisualReview = {
 export interface V2Generation {
   blueprint: V2Blueprint;
   storyboard?: V2Storyboard;
-  review: {status: 'retained' | 'revised' | 'unavailable'; note: string; values?:ValueRecord[]; valueQuestions?:string[]};
+  review: {status: 'retained' | 'revised' | 'unavailable'; note: string; issue?: V2ReviewIssue; values?:ValueRecord[]; valueQuestions?:string[]};
   generationRetries: number;
   visualReview?: {planDigest: string; checks: V2VisualCheck[]};
 }
@@ -347,7 +348,7 @@ function validate(phase:'draft'|'review', raw: unknown, dossier: V2SourceDossier
 
 // Decode the internal decision receipt separately from the public blueprint and bound storyboard.
 async function requestDraft(request:V2ModelRequest, payload:unknown, signal:AbortSignal, scene:string,
-  count:number, omitted:boolean, frozen:boolean, storyboardPlan?:V2StoryboardPlan) {
+  count:number, omitted:boolean, frozen:boolean, storyboardPlan?:V2StoryboardPlan, allowRetry=true) {
   const wrapper = !!(storyboardPlan || omitted);
   const fields = {
     ...(omitted ? {exchange_read:{...object({
@@ -362,7 +363,7 @@ async function requestDraft(request:V2ModelRequest, payload:unknown, signal:Abor
   const instruction = (frozen ? '' : (omitted ? exchangeListening : '') + drafting + scene
     + (count ? 'required_values 有据才合组或压缩保留，播到结果。逐条核实 essentials，双语讲清操作与结论，遵守 limit。忠实填 faithful，误读改义填 corrected，其他B可选，C不单教。' + valueDirection : ''))
     + (storyboardPlan ? storyboardVoice : '');
-  const {raw:response,generationRetries} = await requestV2Draft(request,instruction,payload,draftSchema,signal);
+  const {raw:response,generationRetries} = await requestV2Draft(request,instruction,payload,draftSchema,signal,allowRetry);
   const draft = splitValueDecisions(response,count);
   let raw = draft.copy;
   let hearing:ExchangeRead | undefined;
@@ -389,7 +390,7 @@ async function requestDraft(request:V2ModelRequest, payload:unknown, signal:Abor
 
 export async function generateV2Blueprint(input: {
   dossier: V2SourceDossier; product: {name: string; category: string}; brief: string; signal: AbortSignal;
-  revision?: V2Revision; request?: V2ModelRequest;
+  revision?: V2Revision; request?: V2ModelRequest; policy?:V2RequestPolicy;
   storyboardPlan?: V2StoryboardPlan;
   reviewedStoryboard?: V2Storyboard;
   frozenBlueprint?: V2Generation;
@@ -397,7 +398,7 @@ export async function generateV2Blueprint(input: {
 }): Promise<V2Generation> {
   const {dossier, product, brief, revision, signal, storyboardPlan, frozenBlueprint} = input;
   const request = input.request ?? requestV2Structured(dossier.sheets, signal, frozenBlueprint ? undefined : dossier.viewingMedia,
-    frozenBlueprint ? undefined : dossier.productReference);
+    frozenBlueprint ? undefined : dossier.productReference, input.policy);
   const words = frozenBlueprint ? [] : viewingWords(dossier.transcription);
   const source = {product, brief, words, sentences:dossier.sentences,frames:dossier.frames.map(({id,seconds,frame})=>({id,seconds,frame})),
     duration: dossier.transcription.duration_seconds, metrics: dossier.metrics satisfies V2Metrics | null};
@@ -421,7 +422,7 @@ export async function generateV2Blueprint(input: {
   const mainInput=frozenBlueprint?{storyboard_frames:storyboardFrames}
     :{source,examples,revision,reviewedQuotes,viewingNotes,unread_exchange:omitted,
       ...(turns.length?{required_values}:{}),...(storyboardFrames?{storyboard_frames:storyboardFrames}:{})};
-  const draft = await requestDraft(request,mainInput,signal,scene,turns.length,!!omitted,!!frozenBlueprint,storyboardPlan);
+  const draft = await requestDraft(request,mainInput,signal,scene,turns.length,!!omitted,!!frozenBlueprint,storyboardPlan,input.policy?.allowRetry);
   const {raw,hearing,generationRetries} = draft;
   let storyboard = draft.storyboard ?? input.reviewedStoryboard;
   const initial=frozenBlueprint?{blueprint:frozenBlueprint.blueprint,errors:[],needsLabelReview:false}:validate('draft',raw,dossier,product,revision,words);
@@ -476,7 +477,7 @@ export async function generateV2Blueprint(input: {
       const response = await requestV2Review(request, instruction, {...reviewCopy,
         首稿代码校验问题:initial.errors,visual_stages:visual?.stages,
         ...(storyboardPlan?{storyboard_frames:storyboardFrames,storyboard_shots:storyboard!.shots}:{}),
-      },responseSchema,visual?.images,signal);
+      },responseSchema,visual?.images,signal,input.policy?.allowRetry);
       const {copy:result, decisions:choices} = splitValueDecisions(response,reviewedTurns.length);
       // Keep a readable verdict even when a malformed candidate fails the envelope schema.
       if (result && typeof result === 'object' && 'verdict' in result
@@ -524,7 +525,7 @@ export async function generateV2Blueprint(input: {
         else {
           if (!proposed) observation.reason = 'initial_invalid';
           const rejection = proposed && !proposed.errors.length ? '改稿与已审视觉计划不一致' : '首稿仍有校验问题';
-          review = {status:'unavailable',note:proposed?.errors.join('，') || rejection};
+          review = {status:'unavailable',issue:proposed?'revision_rejected':'invalid_response',note:proposed?.errors.join('，') || rejection};
         }
       }
       storyboard = reviewedStoryboard;
@@ -538,8 +539,14 @@ export async function generateV2Blueprint(input: {
         observation.reason = 'invalid_response';
       }
       signal.throwIfAborted();
-      if (storyboard || error instanceof Error && error.message === 'blueprint_unexpected_model_tool') throw error;
-      review = {status: 'unavailable', note: error instanceof Error ? error.message : String(error)};
+      const interrupted = error instanceof V2TransportError || error instanceof TypeError && observation.reason==='request_failed';
+      if (storyboardPlan && interrupted && !initial.errors.length && !initial.needsLabelReview && !frozenBlueprint) {
+        throw new InterruptedStoryboardReview(error,initial.blueprint);
+      }
+      if (storyboardPlan || error instanceof V2JournalError || error instanceof Error && error.message === 'blueprint_unexpected_model_tool') throw error;
+      const issue = observation.verdict === 'revise' ? 'revision_rejected'
+        : interrupted ? 'transport' : 'invalid_response';
+      review = {status:'unavailable', issue, note:error instanceof Error ? error.message : String(error)};
     }
     if (final.errors.length) throw new V2PayloadError('blueprint_v2_validation:' + final.errors.join('，'));
     if (final.needsLabelReview && review.status === 'unavailable') {

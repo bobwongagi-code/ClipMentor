@@ -110,9 +110,16 @@ export function currentGroupReviewDisposition(task:ProductionTask,revision:strin
  const artifact=task.completed.blueprint?.artifact;
  const analysis=doc?.clipMentorAnalysis;
  const receiptBinding=analysis?.production_copy_review;
- if(analysis?.import_origin==='blueprint_v2'&&receiptBinding?.analysis_revision===analysis.revision
-   &&receiptBinding.blueprint_validation&&receiptBinding.units.some(unit=>unit.unit_id===unitId&&unit.verdict==='pass'))
-  return {level:'green',message:'原声、回放窗与口播已完成代码校验，待你确认。'};
+ if(analysis?.import_origin==='blueprint_v2'){
+  const validation=receiptBinding?.blueprint_validation;
+  const pending=task.editorDecisions?.staged;
+  if(pending?.revision===revision&&pending.unitId===unitId)return {level:'red',message:blueprintNotices.editorPending};
+  if(!validation||validation.light_review==='unavailable'||receiptBinding?.analysis_revision!==analysis.revision
+   ||!receiptBinding.units.some(unit=>unit.unit_id===unitId&&unit.verdict==='pass'))
+   return {level:'red',message:v2ReviewNotice(doc)??blueprintNotices.reviewMissing};
+  return {level:'green',message:validation.editor_units?.includes(unitId)
+   ?'本组由编辑改句，仅做文字和时长检查。请确认讲解与画面相符。':'原声、回放窗与口播已完成代码校验，待你确认。'};
+ }
  const feedback=task.repairContext?.diagnostics?.revision===revision?task.repairContext?.diagnostics:undefined;
  return humanGroupReviewDisposition({unitId,lineIds,review:receipt?.judgment,frameEvidence:receipt?.frames,
    visualOnly:visualOnlyTeachingUnit(doc?.clipMentorAnalysis?.source_breakdown?.units.find(unit=>unit.unit_id===unitId)),
@@ -126,6 +133,23 @@ export function usesGroupReviewDisposition(task:ProductionTask){
  const {blueprintGeneration:generation,humanBlueprintReview,panelDelivery}=task.input;
  return !!(humanBlueprintReview&&panelDelivery&&!panelDelivery.audience
    &&generation?.visualReview==='candidate-frames-v1'&&generation.spokenReview==='three-layers-v5');
+}
+
+export function v2ReviewNotice(doc?:ProjectDoc){
+ const analysis=doc?.clipMentorAnalysis;
+ if(analysis?.import_origin!=='blueprint_v2')return;
+ const validation=analysis.production_copy_review?.blueprint_validation;
+ if(validation && validation.light_review!=='unavailable')return;
+ if(validation?.issue==='revision_rejected')return blueprintNotices.reviewRejected;
+ if(validation?.issue==='transport')return blueprintNotices.reviewTransport;
+ return blueprintNotices.reviewMissing;
+}
+
+/** V2 uses the saved document identity, independently of legacy review generations. */
+export function requiresPictureChecks(task:ProductionTask,doc:ProjectDoc){
+ const {humanBlueprintReview,panelDelivery}=task.input;
+ return usesGroupReviewDisposition(task)||!!(humanBlueprintReview&&panelDelivery&&!panelDelivery.audience
+  &&doc.clipMentorAnalysis?.import_origin==='blueprint_v2');
 }
 
 export function groupProductionHold(groups:ReadonlyArray<{level:GroupReviewDisposition['level'];locked:boolean}>){

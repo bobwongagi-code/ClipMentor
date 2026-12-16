@@ -1,6 +1,15 @@
 import {v2ClaimErrors} from './v2-copy-claims';
 import {sameStoryboardFrameIds, type V2Storyboard, type V2StoryboardShot} from './v2-storyboard-plan';
 
+/** Keep the code-checked text for recovery without certifying unreviewed storyboard shots. */
+export class InterruptedStoryboardReview extends Error {
+  readonly draft:import('./v2-blueprint-generator').V2Blueprint;
+  constructor(cause:Error, draft:InterruptedStoryboardReview['draft']) {
+    super(cause.message,{cause});
+    this.draft=draft;
+  }
+}
+
 export const storyboardShotMaxLength = 200;
 
 export type StoryboardCheck = {

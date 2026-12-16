@@ -57,6 +57,7 @@ export function createProductionPanel(
   reserveSlot: (projectId: string) => () => void = () => () => {},
   deferred: (taskId: string) => boolean = () => false,
   readMetrics = readOpeningMetrics,
+  auditionLine = createLineAudition(),
 ) {
   const canContinueBlueprintRepair = (task: ProductionTask, saved: Awaited<ReturnType<typeof loadOfflineStoredProject>>, policy?: HandoffPolicy | null) => {
     const publication = pendingBlueprintRepairPublication(task);
@@ -103,7 +104,6 @@ export function createProductionPanel(
     return bytes;
   };
 
-  const auditionLine = createLineAudition();
   const media = createPanelMediaStore(readMetrics);
   const deps: PanelRuntimeDeps = {
     launch, active, deferred, reserveSlot, renderExcerpt, launchQueuedOutputs,

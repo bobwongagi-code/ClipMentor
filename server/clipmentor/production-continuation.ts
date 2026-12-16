@@ -109,6 +109,8 @@ export async function createBlueprintContinuation(parent:ProductionTask,source:{
 /** Persist both outputs before dispatch. A duplicate click or restart reuses the same children. */
 export async function createBlueprintContinuations(parent:ProductionTask,source:{doc:ProjectDoc;revision:string},requirements:HandoffPolicy|null,origin:string,guards?:EntryPreconditions,review?:BlueprintReviewRecord){
  // Validate BOTH scopes before creating either output.
+ if(source.doc.clipMentorAnalysis?.import_origin==='blueprint_v2'&&!(await checkCopyProduction(source.doc,'clipmentor')).allowed)
+  throw Error('copy_review_incomplete');
  await assertPanelStoryboardReady(source.doc,parent.input.panelDelivery);
  selectProductionAudience(source.doc,'existing_partner');selectProductionAudience(source.doc,'new_contact');
  const first=await createBlueprintContinuation(parent,source,'existing_partner',requirements,origin);

@@ -1,3 +1,5 @@
+import {createProductionStageEffects} from './production-stage-effects';
+import type {ProductionTask} from './production-types';
 import {streamReply} from './v2-model-stream.verify-suite';
 import assert from 'node:assert/strict';
 import {requestV2Draft, requestV2Review, requestV2Structured} from './v2-model-request';
@@ -7,6 +9,51 @@ export async function verifyDraftBudget() {
   const originalFetch = globalThis.fetch;
   const signal = new AbortController().signal;
   try {
+    for(const allowRetry of [false,true]){
+      const task={stage:'blueprint',repairs:0,effects:{},attempts:{model:0},input:{humanBlueprintReview:true,
+        gatewayRecovery:allowRetry?'bounded':'none',budget:{model:1,preview_review:1}}} as unknown as ProductionTask;
+      const noop=async()=>{};
+      const rows=()=>Object.values(task.effects)[0]?.requests??[];
+      const sent:string[]=[];
+      const stage=createProductionStageEffects(task,{check:()=>{},checkPause:noop,published:noop,save:noop});
+      globalThis.fetch=async (_url,init)=>{
+        const id=new Headers(init?.headers).get('x-request-id')!;
+        const pending=rows().at(-1)!;
+        assert.equal(pending.requestId,id);
+        assert.equal(pending.outcome,'pending');
+        sent.push(id);
+        if(pending.attempt===1)return new Response('',{status:pending.phase==='notes'?415:503});
+        return streamReply({ok:true});
+      };
+      const run=()=>stage.effect('model','blueprint-v2',async operationId=>{
+        const request=requestV2Structured([],signal,{videoUrl:'https://media.invalid/test',video:Buffer.from('fixture')},
+          undefined,{allowRetry,record:entry=>stage.recordBlueprintRequest(operationId,entry)});
+        const notes=()=>request('',{}, {},undefined,'notes');
+        const draft=()=>requestV2Draft(request,'',{}, {},signal);
+        const review=()=>requestV2Review(request,'',{}, {},undefined,signal);
+        if(allowRetry){
+          await notes();
+          assert.equal((await draft()).generationRetries,1);
+          return review();
+        }
+        await assert.rejects(notes(),/HTTP 415/);
+        await assert.rejects(draft(),/HTTP 503/);
+        return review();
+      });
+      if(allowRetry){
+        assert.deepEqual(await run(),{ok:true});
+        assert.deepEqual(await run(),{ok:true},'reuse the completed operation without resending requests');
+      }else await assert.rejects(run(),/HTTP 503/);
+      assert.equal(task.attempts.model,1);
+      assert.equal(Object.values(task.effects)[0].status,allowRetry?'completed':'failed');
+      assert.deepEqual(rows().map(r=>r.requestId),sent);
+      assert.equal(new Set(sent).size,allowRetry?6:3);
+      assert.deepEqual(rows().map(r=>[r.phase,r.route,r.attempt,r.status,r.outcome]),[
+        ['notes','r2',1,415,'unsupported_media'],['notes','inline_video',2,200,'response_parsed'],
+        ['draft','frames',1,503,'http_error'],['draft','frames',2,200,'response_parsed'],
+        ['review','frames',1,503,'http_error'],['review','frames',2,200,'response_parsed'],
+      ].filter(row=>allowRetry||row[2]===1));
+    }
     // An early gateway rejection can keep streaming its body after sending headers.
     // Release that response before starting the frames attempt.
     let cancelled = false;

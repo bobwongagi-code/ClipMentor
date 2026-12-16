@@ -26,7 +26,7 @@ import {panelBlueprintRequirementsDigest} from '../clipmentor/production-review-
 import {advanceProductionTask, createProductionTask} from '../clipmentor/production-task';
 import {productionTaskStore} from '../clipmentor/production-task-store';
 import type {ProductionTask, StageWorker} from '../clipmentor/production-types';
-import {v2RevisionForTask} from '../clipmentor/stage-v2-blueprint';
+import {runV2BlueprintStage,v2RevisionForTask} from '../clipmentor/stage-v2-blueprint';
 import {generateV2Blueprint, type V2Blueprint, type V2Generation, type V2Group} from '../clipmentor/v2-blueprint-generator';
 import {adaptV2Blueprint, bindV2CopyReceipt} from '../clipmentor/v2-doc-adapter';
 import type {V2SourceDossier} from '../clipmentor/v2-source-dossier';
@@ -144,7 +144,18 @@ export async function verifyV2PanelReview() {
   assert.deepEqual(recovered.generation.blueprint,blueprint);
   assert.deepEqual(await runV2StoryboardEffect(stage,source.sourceContentHash,noReplay,noReplay),recovered);
   let origin = '', pending: ProductionTask[] = [], requests = 0;
-  const panel = createProductionPanel(task=>pending.push(task),()=>false);
+  // Local speech is deterministic on CI, including machines without a Malay voice.
+  let reading:'long'|'offline'|'normal'='long';
+  const audition = async (text:string) => {
+    if(reading==='offline')throw Error('local voice offline');
+    const seconds = reading==='long'||text.includes('terlalu panjang') ? 9 : 2;
+    const bytes=Buffer.alloc(44+16000*seconds);
+    bytes.write('RIFF'); bytes.write('WAVEfmt ',8); bytes.writeUInt32LE(16,16);
+    bytes.writeUInt16LE(1,20); bytes.writeUInt32LE(16000,28); bytes.write('data',36); bytes.writeUInt32LE(bytes.length-44,40);
+    return bytes;
+  };
+  const newPanel = () => createProductionPanel(task=>pending.push(task),()=>false,undefined,undefined,undefined,undefined,undefined,audition);
+  let panel = newPanel();
   const server = createServer((req,res)=>{
     const query = new URL(req.url!,origin).searchParams;
     void panel(projectId,origin,query,req,res,async()=>{
@@ -294,13 +305,27 @@ export async function verifyV2PanelReview() {
     assert.equal(resumedTask.attempts.model,0);
     assert.equal(resumedTask.blueprintDraftRetry,undefined);
     await exerciseManualRetry(resumedTask,'blueprint-v2');
+    const beforeBoard = await state();
+    assert.equal(beforeBoard.canConfirmBlueprint,false,'V2 waits for picture evidence');
+    assert.match(await openBoard(beforeBoard),/9.00 秒/);
+    const red = await state();
+    assert.equal(red.canConfirmBlueprint,false);
+    assert.equal((await request({view:'panel'},{action:'produce_versions',revision:red.blueprintRevision,
+      boardIdentity:red.boardIdentity,boardPresentation:red.boardPresentation,blueprintReview:{scope:'whole_blueprint'}})).ok,false);
+    assert.equal(pending.length,0);
+    reading='offline';
+    panel=newPanel();
+    assert.match(await openBoard(beforeBoard),/请先核清本句的读音时长/);
+    assert.equal((await state()).canConfirmBlueprint,false);
+    reading='normal';
+    const html = await openBoard(beforeBoard);
     const initial = await state();
     assert.equal(initial.status,'awaiting_blueprint',(await productionTaskStore.load(projectId,task.taskId)).error);
     assert.equal(initial.canConfirmBlueprint,true);
     assert.equal(initial.canSubmitBlueprintOpinions,true);
     assert.notEqual(initial.finalBlueprintReview,true);
     assert.equal((await state()).sequence,initial.sequence);
-    const html = await openBoard(initial);
+    assert.equal(initial.boardIdentity,beforeBoard.boardIdentity);
     for (const [index, group] of blueprint.groups.entries()) {
       const section = html.split(`data-card="group-${index+1}"`)[1].split('</section>')[0];
       const heading = section.match(/教什么<\/span>(.*?)<\/h2>/u)?.[1];
@@ -376,9 +401,45 @@ export async function verifyV2PanelReview() {
     } finally {
       await writeFile(sourceFile,original);
     }
+    // Replay a review interruption on a real saved draft without changing the good fixture.
+    const validTask = await productionTaskStore.load(projectId,task.taskId);
+    const held = structuredClone(validTask);
+    const incomplete=await bindV2CopyReceipt({doc:saved,taskId:held.taskId,now:1,review:'unavailable',issue:'transport'});
+    await setStoredEntry('project:'+projectId,incomplete.doc);
+    held.projectRevision=(await loadOfflineStoredProject(projectId))!.revision;
+    const heldRevision=held.projectRevision;
+    Object.assign(held.completed.blueprint!.artifact,{revision:heldRevision,gate:incomplete.gate});
+    delete held.completed.copy_review;
+    held.status='queued';
+    await productionTaskStore.save(held);
+    await advanceProductionTask(held,runV2BlueprintStage);
+    const heldView=await state();
+    assert.equal(heldView.status,'blocked');
+    assert.equal(heldView.blueprintRevision,heldRevision,held.error);
+    assert.equal(heldView.canConfirmBlueprint,false);
+    assert.equal(heldView.canSubmitBlueprintOpinions,true);
+    assert.match(heldView.blueprintMessage,/复核服务暂时未返回结果/);
+    assert.match(await openBoard(heldView),/复核服务暂时未返回结果/);
+    assert.ok((await state()).editorGroups.every((group:{canReplace:boolean})=>!group.canReplace));
+    const response=await request({view:'panel'},{action:'revise_blueprint',revision:heldView.blueprintRevision,
+      boardIdentity:heldView.boardIdentity,boardPresentation:heldView.boardPresentation,
+      text:'请核对第二组说明。',feedbackTarget:{scope:'group',unitId:'U02'}});
+    assert.equal(response.status,200,await response.clone().text());
+    assert.equal(pending.pop()?.stage,'blueprint');
+    await setStoredEntry('project:'+projectId,saved);
+    validTask.sequence=(await productionTaskStore.load(projectId,task.taskId)).sequence;
+    await productionTaskStore.save(validTask);
     const prematurelyFinal = await productionTaskStore.load(projectId,task.taskId);
     prematurelyFinal.blueprintRequests = {final:{offeredAt:Date.now()}};
     delete prematurelyFinal.input.panelDelivery!.partnerEnding;
+    const historic=structuredClone(prematurelyFinal);
+    const salesHash='a'.repeat(64);
+    Object.assign(historic.input.panelDelivery!,{salesAssetHash:salesHash,creatorReference:{
+      originalSha256:source.sourceContentHash,salesSha256:salesHash,revision:'v3',groups:[],
+    }});
+    await productionTaskStore.save(historic);
+    assert.equal((await state()).inheritedBlueprint,undefined,'V2 never claims to have imported archived copy');
+    prematurelyFinal.sequence=historic.sequence;
     const productOnly = structuredClone(saved);
     const first = productOnly.clipMentorAnalysis!.blueprint[0];
     const plan = first.internal_review as {picture:{delivery_sections:ReturnType<typeof deliverySectionsFromDoc>}};
@@ -409,6 +470,9 @@ export async function verifyV2PanelReview() {
     assert.deepEqual(queued.blueprintFeedbackUnitIds,['U02']);
     pending = [];
     await exerciseManualRetry(queued,'blueprint-v2-revise-copy');
+    const beforeRevised = await state();
+    assert.equal(beforeRevised.canConfirmBlueprint,false);
+    assert.match(await openBoard(beforeRevised),/她又把颜色亮给大家看/);
     const revised = await state();
     assert.equal(revised.status,'awaiting_blueprint');
     assert.equal(revised.canConfirmBlueprint,true);
@@ -418,8 +482,47 @@ export async function verifyV2PanelReview() {
     assert.equal(deliverySectionsFromDoc(regenerated).find(section=>section.section_id==='existing_partner')?.picture.layout?.kind,
       'product_storyboard');
     assert.deepEqual(await productionAttachmentSlots(regenerated,undefined,0,queued.input.panelDelivery),slots);
-    const confirmation = await request({view:'panel'},{action:'produce_versions',revision:revised.blueprintRevision,
-      boardIdentity:revised.boardIdentity,boardPresentation:revised.boardPresentation,blueprintReview:{scope:'whole_blueprint'}});
+    const editLine = async (operation:string,text?:string) => {
+      const current=await state();
+      return request({view:'panel'},{action:'edit_blueprint_group',taskId:current.taskId,sequence:current.sequence,
+        revision:current.blueprintRevision,boardIdentity:current.boardIdentity,boardPresentation:current.boardPresentation,
+        operation,unitId:'U02',lineId:'U02-narration',text});
+    };
+    const confirm = async () => {
+      const current=await state();
+      return request({view:'panel'},{action:'produce_versions',revision:current.blueprintRevision,
+        boardIdentity:current.boardIdentity,boardPresentation:current.boardPresentation,blueprintReview:{scope:'whole_blueprint'}});
+    };
+    // Time passes during human review. The settled draft stays eligible, external work stays closed.
+    const expired=await productionTaskStore.load(projectId,task.taskId);
+    expired.createdAt-=86400000;
+    expired.completed.blueprint!.at-=86400000;
+    await productionTaskStore.save(expired);
+    assert.equal((await state()).canConfirmBlueprint,true);
+    assert.equal((await editLine('replace','Ayat terlalu panjang untuk gambar ini.')).status,200);
+    const tooLong=await openBoard(await state());
+    assert.match(tooLong,/9.00 秒/);
+    assert.equal((await state()).canConfirmBlueprint,false);
+    assert.equal((await editLine('review')).ok,false);
+    assert.equal((await confirm()).ok,false);
+    const undo=await editLine('undo');
+    assert.equal(undo.status,200,await undo.clone().text());
+    assert.equal((await state()).blueprintRevision,revised.blueprintRevision);
+    await openBoard(await state());
+    assert.equal((await state()).canConfirmBlueprint,true);
+    assert.equal((await editLine('replace','Dia tunjuk kereta merah supaya penonton nampak pintunya.')).status,200);
+    await openBoard(await state());
+    assert.equal((await editLine('review')).status,200);
+    const checking=pending.pop()!;
+    await advanceProductionTask(checking,runV2BlueprintStage);
+    assert.equal(checking.status,'awaiting_blueprint',checking.error);
+    assert.deepEqual(checking.attempts,expired.attempts);
+    const receipt=(await loadOfflineStoredProject(projectId))!.doc.clipMentorAnalysis!.production_copy_review!;
+    assert.equal(receipt.blueprint_validation?.light_review,'editor_checked');
+    assert.deepEqual(receipt.blueprint_validation?.editor_units,['U02']);
+    assert.match(await openBoard(await state()),/请确认讲解与画面相符/);
+    assert.equal((await state()).canConfirmBlueprint,true);
+    const confirmation = await confirm();
     assert.equal(confirmation.status,200,await confirmation.clone().text());
     const confirmed = await productionTaskStore.load(projectId,task.taskId);
     assert.deepEqual(confirmed.productionChildren?.map(item=>item.audience),['existing_partner','new_contact']);

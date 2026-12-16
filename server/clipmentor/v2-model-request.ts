@@ -1,3 +1,4 @@
+import type {BlueprintRequest} from './production-types';
 import {randomUUID} from 'node:crypto';
 import {logViewing, responseTraceIds} from './v2-viewing-trace';
 import type {ViewingMedia} from './v2-viewing-media';
@@ -12,42 +13,45 @@ export class V2TransportError extends Error {
     this.reason = reason;
   }
 }
+export type V2RequestPolicy = {allowRetry:boolean; record?:(entry:BlueprintRequest)=>Promise<void>};
+export class V2JournalError extends Error {}
 type RequestPhase = 'notes' | 'draft' | 'review';
-export type V2ModelRequest = (instruction: string, input: unknown, schema: unknown,
+export type V2ModelRequest = ((instruction: string, input: unknown, schema: unknown,
   visualFrames: Buffer[] | undefined, phase: RequestPhase,
-  stageDeadline?: AbortSignal) => Promise<unknown>;
+  stageDeadline?: AbortSignal) => Promise<unknown>) & {allowRetry?:boolean};
 
 const requestTimeoutMs = {notes: 120_000, draft: 240_000, review: 210_000} satisfies Record<RequestPhase, number>;
 
 // A transport retry spends only the time remaining in the original draft budget.
 export async function requestV2Draft(request: V2ModelRequest, instruction: string, input: unknown, schema: unknown,
-  signal: AbortSignal) {
+  signal: AbortSignal, allowRetry=true) {
   const deadline = AbortSignal.timeout(requestTimeoutMs.draft);
   const send = () => request(instruction, input, schema, undefined, 'draft', deadline);
   try {
     return {raw: await send(), generationRetries: 0};
   } catch (error) {
     signal.throwIfAborted();
-    if (!(error instanceof V2TransportError) || deadline.aborted) throw error;
+    if (!allowRetry || request.allowRetry===false || !(error instanceof V2TransportError) || deadline.aborted) throw error;
     return {raw: await send(), generationRetries: 1};
   }
 }
 
 // A transport retry spends only the time remaining in the original review budget.
 export async function requestV2Review(request: V2ModelRequest, instruction: string, input: unknown, schema: unknown,
-  visualFrames: Buffer[] | undefined, signal: AbortSignal) {
+  visualFrames: Buffer[] | undefined, signal: AbortSignal, allowRetry=true) {
   const deadline = AbortSignal.timeout(requestTimeoutMs.review);
   const send = () => request(instruction, input, schema, visualFrames, 'review', deadline);
   try {
     return await send();
   } catch (error) {
     signal.throwIfAborted();
-    if (!(error instanceof V2TransportError) || deadline.aborted) throw error;
+    if (!allowRetry || request.allowRetry===false || !(error instanceof V2TransportError) || deadline.aborted) throw error;
     return await send();
   }
 }
 
-export function requestV2Structured(sheets: Buffer[], signal: AbortSignal, media?:ViewingMedia, productReference?:Buffer): V2ModelRequest {
+export function requestV2Structured(sheets: Buffer[], signal: AbortSignal, media?:ViewingMedia, productReference?:Buffer,
+  policy?:V2RequestPolicy): V2ModelRequest {
   const key = getKey('ROOTIFY_GATEWAY_API_KEY');
   if (!key) throw Error('blueprint_model_credential_required');
   const endpoint = 'https://rootifyaiapi.rootifyglobal.com/v1beta/models/gemini-3.8-flash:streamGenerateContent?alt=sse';
@@ -87,7 +91,16 @@ export function requestV2Structured(sheets: Buffer[], signal: AbortSignal, media
     let response:Response | undefined;
     let headersMs:number | undefined;
     let firstTextMs: number | undefined;
-    let outcome = 'request_failed';
+    let outcome:BlueprintRequest['outcome'] = 'request_failed';
+    const route = !part ? 'frames' : 'fileData' in part ? 'r2' : hasVideo ? 'inline_video' : 'inline_audio';
+    const journal=async(state:BlueprintRequest['outcome'])=>{
+      try{
+        await policy?.record?.({phase,route,attempt:trace.attempt,requestId:trace.requestId,startedAt:trace.startedAt,
+          outcome:state,...(state==='pending'?{}:{elapsedMs:Math.round(performance.now()-start),status:response?.status})});
+      }catch(cause){throw new V2JournalError('blueprint_request_checkpoint_failed',{cause});}
+    };
+    deadline.throwIfAborted();
+    if(policy?.record)await journal('pending');
     const live = streamLiveness();
     const requestSignal = AbortSignal.any([signal, deadline, live.signal]);
     try {
@@ -129,12 +142,12 @@ export function requestV2Structured(sheets: Buffer[], signal: AbortSignal, media
       if (response && !response.ok && !response.bodyUsed) {
         void response.body?.cancel().catch(() => {});
       }
-      const route = !part ? 'frames' : 'fileData' in part ? 'r2' : hasVideo ? 'inline_video' : 'inline_audio';
+      if(policy?.record)await journal(outcome);
       logViewing({...trace,route,outcome,elapsedMs:Math.round(performance.now()-start),headersMs,firstTextMs,
         status:response?.status,responseIds:response && responseTraceIds(response.headers,key)});
     }
   };
-  return async (instruction,input,schema,frames=[],phase,stageDeadline) => {
+  const request:V2ModelRequest = async (instruction,input,schema,frames=[],phase,stageDeadline) => {
     if (phase === 'notes' && media) {
       const deadline = AbortSignal.timeout(requestTimeoutMs.notes);
       for (const part of viewingInputs(media)) {
@@ -143,11 +156,13 @@ export function requestV2Structured(sheets: Buffer[], signal: AbortSignal, media
           return await send(instruction,input,schema,frames,phase,part,deadline);
         } catch (error) {
           signal.throwIfAborted();
-          if (!(error instanceof UnsupportedMedia || error instanceof V2TransportError || error instanceof TypeError)) throw error;
+          if (policy?.allowRetry===false || !(error instanceof UnsupportedMedia || error instanceof V2TransportError || error instanceof TypeError)) throw error;
         }
       }
       throw new UnsupportedMedia('blueprint_viewing_inputs_unavailable');
     }
     return send(instruction,input,schema,frames,phase,undefined,stageDeadline);
   };
+  request.allowRetry=policy?.allowRetry;
+  return request;
 }

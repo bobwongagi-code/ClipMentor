@@ -1,6 +1,6 @@
 import {logViewing} from './v2-viewing-trace';
 import {viewingWords, valueRelations, type ValueRelation} from './v2-viewing-evidence';
-import type {V2ModelRequest} from './v2-model-request';
+import {V2JournalError,type V2ModelRequest} from './v2-model-request';
 import type {V2SourceDossier} from './v2-source-dossier';
 
 const resultClaim = /贴近本地生活|极具代入感|(?:观众|买家)(?:一定|肯定|不会)(?:认为|觉得|下单|购买)|(?:制造|引发|激发)(?:强烈共鸣|高互动率)|强力(?:引流|促单|带动下单|下单)|(?:观众|买家|用户)(?:会|就|也|都|自然|因此|更|一定|肯定|更愿意|更想|忍不住){1,5}(?:点进去|点击购买|点击下单)|(?:menjamin|pasti meningkatkan) (?:interaksi|jualan)/iu;
@@ -153,6 +153,7 @@ export async function optionalViewingNotes(dossier:V2SourceDossier, request:V2Mo
     return notes;
   } catch (error) {
     signal.throwIfAborted();
+    if (error instanceof V2JournalError) throw error;
     if (error instanceof ViewingNotesInvalid) {
       logViewing({stage:'notes_result',outcome:'validation_rejected',reason:error.message});
     } else {

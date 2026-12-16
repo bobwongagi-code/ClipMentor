@@ -53,6 +53,11 @@ export interface ProductionInput {
  reviewerBackend?:'codex';
  budget:EffectCounts&{maxElapsedMs:number;maxRepairs:number;routine?:EffectCounts;firstPassOnly?:true};
 }
+export interface BlueprintRequest {
+ phase:'notes'|'draft'|'review'; route:'r2'|'inline_video'|'inline_audio'|'frames';
+ requestId:string; attempt:number; startedAt:string; elapsedMs?:number; status?:number;
+ outcome:'pending'|'cancelled'|'timeout'|'http_error'|'unsupported_media'|'invalid_payload'|'response_parsed'|'request_failed';
+}
 export interface ProductionTask {
  productionChild?:{projectId:string;taskId:string;audience:ProductionAudience};
  productionChildren?:Array<{projectId:string;taskId:string;audience:ProductionAudience}>;
@@ -85,7 +90,8 @@ export interface ProductionTask {
  visualAcceptance?:{criteriaDigest:string;renderId:string;confirmedIds:string[];scope?:'whole_preview'};
  createdAt:number;updatedAt:number;sequence:number;feedback?:string;feedbackUsed:boolean;repairs:number;technicalRecoveryEpochs?:number[];focusedBlueprintIssues?:string[];deliveryDraftRecoveryUsed?:true;sourceEvidenceRecoveryOperation?:string;sourceObservationUnavailableOperation?:string;focusedAuthorChecks?:string[];authorCheckContractRevision?:number;focusedIndependentUnits?:string[];
  completed:Partial<Record<ProductionStage,{at:number;artifact:Record<string,unknown>}>>;
- effects:Record<string,{kind:EffectKind;operationId:string;status:'reserved'|'completed'|'failed';submission?:unknown;result?:unknown;error?:string;storyboardReviewFailures?:StoryboardReviewFailure[];transportUnsubmitted?:true}>;
+ effects:Record<string,{kind:EffectKind;operationId:string;status:'reserved'|'completed'|'failed';submission?:unknown;requests?:BlueprintRequest[];
+  unreviewedDraft?:import('./v2-blueprint-generator').V2Blueprint;result?:unknown;error?:string;storyboardReviewFailures?:StoryboardReviewFailure[];transportUnsubmitted?:true}>;
  attempts:EffectCounts;error?:string;projectRevision?:string;repairContext?:ProductionRepairContext;
  teachingWriteFailures?:TeachingWriteFailures;
  approvedSourceReadRecovered?:true;
@@ -99,6 +105,7 @@ export interface ProductionTask {
 export interface TaskStore {save(task:ProductionTask,entryPreconditions?:EntryPreconditions):Promise<void>;load(projectId:string,id:string):Promise<ProductionTask>}
 
 export interface StageContext {
+ recordBlueprintRequest?(operationId:string,request:BlueprintRequest):Promise<void>;
  effect<T>(kind:EffectKind,key:string,work:(operationId:string)=>Promise<T>,recover?:(operationId:string)=>Promise<T>,submission?:unknown):Promise<T>;
  signal:AbortSignal;
  assertCurrent?():Promise<void>;

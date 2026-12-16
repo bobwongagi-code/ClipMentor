@@ -12,7 +12,7 @@ const unknown:TimingFinding={level:'red',reason:'unresolved',message:'请先核�
 export function withPictureTiming(teaching:GroupReviewDisposition,issue:TimingFinding|undefined):GroupReviewDisposition{
   if(!issue)return teaching;
   return {...teaching,level:issue.level,
-    message:(teaching.level==='green'?'教学复核已通过。':teaching.message)+' '+issue.message};
+    message:teaching.level==='green'?issue.message:teaching.message+' '+issue.message};
 }
 
 export function pictureTimingDecision(speech:number,available:number,moving:number,readingCard:boolean,explicitOutput=true,localRead=false):TimingFinding|undefined {

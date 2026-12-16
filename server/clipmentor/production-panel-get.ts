@@ -1,3 +1,4 @@
+import { checkCopyProduction } from '../../src/clipmentor/production-gate';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { deliverySectionsFromDoc } from '../../src/clipmentor/delivery-bindings';
 import { handoffDigest, sourcePerformanceCriterion, type HandoffPolicy } from '../../shared/clipmentor-handoff';
@@ -8,7 +9,7 @@ import { loadOfflineStoredProject } from '../external-agent/offline-project-stor
 import { previewReviewCredential } from '../keystore';
 import { getStoredEntry } from '../plugins/project-store';
 import { withPictureTiming } from './blueprint-picture-timing';
-import { currentGroupReviewDisposition, groupProductionHold, usesGroupReviewDisposition } from './blueprint-review-board-disposition';
+import { currentGroupReviewDisposition, groupProductionHold, requiresPictureChecks } from './blueprint-review-board-disposition';
 import { deliveryFileName } from './delivery-filename';
 import { handoffKey } from './handoff';
 import { registeredAssets } from './material-intake';
@@ -139,6 +140,8 @@ export async function handlePanelGet(
   const subject = blueprintRevision ? await boardSubject(blueprintRevision, task, policy, access?.notice) : undefined;
   const groups = draft ? blueprintReviewGroups(draft.doc) : [];
   const pendingEdit = task && draft && blueprintRevision ? editedGroupAwaitingReview(task, draft.doc, blueprintRevision) : undefined;
+  const isV2 = draft?.doc.clipMentorAnalysis?.import_origin === 'blueprint_v2';
+  const validCopy = !isV2 || !!draft && (await checkCopyProduction(draft.doc, 'clipmentor')).allowed;
   const editorGroups = draft && task && task.stage === 'copy_review' && blueprintRevision && !task.blueprintApproval && !task.productionChild && !task.productionChildren?.length && isPanelBlueprintDraft(task) ? groups.map(group => {
     const lines = blueprintEditorLines(draft.doc, group.id);
     const needsReview = pendingEdit?.unitId === group.id;
@@ -150,7 +153,11 @@ export async function handlePanelGet(
     const locked = !!task.editorDecisions?.locks[group.id];
     return {
       id: group.id, lines, locked, needsReview, level, ...(needsReview ? { needsReviewLineId: pendingEdit.lineId } : {}),
-      canReview: needsReview && !pendingEdit.reviewSubmitted && Date.now() < productionWorkDeadline(task),
+      canReplace: isV2 ? validCopy || !!pendingEdit : Date.now() < productionWorkDeadline(task),
+      canUndo: isV2 && needsReview && !pendingEdit.reviewSubmitted && task.projectRevision===pendingEdit.baseRevision,
+      canReview: needsReview && !pendingEdit.reviewSubmitted && (isV2
+        ? !!cachedBoard?.timingReady && cachedBoard.artifactIdentity===subject?.artifactIdentity && !timing && !cachedBoard.unreadableGroups.has(group.id)
+        : Date.now() < productionWorkDeadline(task)),
       canLock: !needsReview && !!lines.length && level !== 'red' && !(boards.get(projectId)?.artifactIdentity === subject?.artifactIdentity
         && boards.get(projectId)?.unreadableGroups.has(group.id)),
     };
@@ -169,7 +176,7 @@ export async function handlePanelGet(
     if (endings.length !== 2 || missingPartnerStoryboard) reviewIssue ??= { kind: 'binding', message: reviewMessages.endingMissing };
   }
   const unfinishedWrite = !!task && !!blueprintRevision && editorWriteUnpublished(task, blueprintRevision);
-  const canApproveBlueprint = !unfinishedWrite && !pendingEdit && !!blueprintRevision && previewReviewAvailable
+  const canApproveBlueprint = validCopy && !unfinishedWrite && !pendingEdit && !!blueprintRevision && previewReviewAvailable
     && task?.status === 'awaiting_blueprint' && task.stage === 'copy_review' && blueprintRevision === task.projectRevision
     && checked?.revision === blueprintRevision && checked.authorSelfCheck === 'passed'
     && (checked.gate as { allowed?: boolean } | undefined)?.allowed === true
@@ -177,13 +184,13 @@ export async function handlePanelGet(
     && (!teachingDigest || draft?.doc.clipMentorAnalysis?.production_copy_review?.teaching_brief_digest === teachingDigest)
     && (!criteria || visualCriteriaPlanApproved(criteria, draft?.doc.clipMentorAnalysis?.production_copy_review));
   const currentBoard = boards.get(projectId);
-  const productionHold = task && dualBlueprint && usesGroupReviewDisposition(task) && blueprintRevision
+  const productionHold = task && dualBlueprint && draft && requiresPictureChecks(task, draft.doc) && blueprintRevision
     ? currentBoard?.artifactIdentity !== subject?.artifactIdentity || !currentBoard?.timingReady
       ? blueprintNotices.groupTimingPending
       : currentBoard?.unreadableGroups.size
         ? blueprintNotices.groupPicturesUnavailable : groupProductionHold(editorGroups ?? [])
     : undefined;
-  const canConfirmBlueprint = !operatorPause && !productionHold && !pendingEdit && !missingPartnerStoryboard
+  const canConfirmBlueprint = validCopy && !unfinishedWrite && !operatorPause && !productionHold && !pendingEdit && !missingPartnerStoryboard
     && !!blueprintRevision && endings.length === 2 && previewReviewAvailable && task?.status === 'awaiting_blueprint' && task.stage === 'copy_review'
     && blueprintRevision === task.projectRevision && !!task.input.panelDelivery && !task.input.panelDelivery.audience
     && !task.blueprintApproval && !task.repairContext?.activeRepair?.pending_blueprint_feedback && !running
@@ -225,7 +232,10 @@ export async function handlePanelGet(
     ? /^(?:Error: )?(?:Original video asset missing|Original upload unavailable|Original source changed)$/.test(task?.error ?? '') ? 'materials'
       : atLimit ? 'limit' : 'maintenance'
     : undefined;
-  const blueprintMessage = operatorPause ? blueprintNotices.paused : subject?.notice ?? productionHold ?? (!blueprintRevision || canConfirmBlueprint || !dualBlueprint && canApproveBlueprint ? undefined
+  const editorChecked = draft?.doc.clipMentorAnalysis?.production_copy_review?.blueprint_validation?.editor_units?.length;
+  const blueprintMessage = operatorPause ? blueprintNotices.paused : subject?.notice ?? productionHold ?? (
+    canConfirmBlueprint && editorChecked ? blueprintNotices.editorChecked
+    : !blueprintRevision || canConfirmBlueprint || !dualBlueprint && canApproveBlueprint ? undefined
     : task?.repairContext?.activeRepair?.pending_blueprint_feedback ? (running || queued ? blueprintNotices.saved : blueprintNotices.paused)
     : atLimit ? blueprintNotices.checkStopped
     : dualBlueprint && !canConfirmBlueprint && !!task && task.attempts.model >= task.input.budget.model ? blueprintNotices.checkStopped
@@ -328,7 +338,7 @@ export async function handlePanelGet(
       ...(blueprintChoice ? { blueprintChoice } : choicePending && !operatorPause ? { blueprintMessage: blueprintNotices.directionsUnavailable } : {}),
       ...(!operatorPause && !choicePending && !running && !queued && (repairReady || canResumeFirstGlanceReview(task)) ? { canContinueBlueprintReview: true } : {}),
       hasBlueprintFeedback: !!task.blueprintFeedback,
-      ...(dualBlueprint && draft && delivery?.creatorReference
+      ...(dualBlueprint && draft && draft.doc.clipMentorAnalysis?.import_origin !== 'blueprint_v2' && delivery?.creatorReference
         && draft.doc.clipMentorAnalysis?.source.sourceContentHash === delivery.creatorReference.originalSha256
         && delivery.salesAssetHash === delivery.creatorReference.salesSha256
         ? { inheritedBlueprint: panelBlueprintConfirmation(delivery.creatorReference, task.input.doneCriteria ?? [], draft.doc.clipMentorAnalysis.source.duration_seconds) } : {}),

@@ -6,7 +6,7 @@ import type {AnalysisEvidence, AnalysisUnit, ClipMentorAnalysis} from '../../src
 import {
   deliverySectionsFromDoc, openingPerformanceHeadlines, type DeliverySection,
 } from '../../src/clipmentor/delivery-bindings';
-import {bindCopyProductionReview, checkCopyProduction, copyReviewSubject, type V2CopyAttempt} from '../../src/clipmentor/production-gate';
+import {bindCopyProductionReview, checkCopyProduction, copyReviewSubject, type V2CopyAttempt, type V2ReviewIssue, type V2ReviewState} from '../../src/clipmentor/production-gate';
 import type {SourceBreakdown} from '../../src/clipmentor/source-breakdown';
 import type {MediaAsset, ProjectDoc} from '../../src/editor/types';
 import {panelEndingEvidence, panelPartnerPicture, panelSalesEvidence, partnerStoryboardRequired} from './production-panel-delivery';
@@ -321,7 +321,7 @@ export async function checkedV2CopySubject(doc: ProjectDoc) {
 }
 
 export async function bindV2CopyReceipt(input: {
-  doc: ProjectDoc; taskId: string; now: number; review: V2Generation['review']['status'];
+  doc: ProjectDoc; taskId: string; now: number; review: V2ReviewState; issue?:V2ReviewIssue; editorUnits?:string[];
   opening?: OpeningComparisonCriterion; teachingBriefDigest?: string; endingPictureRequired?: boolean;
   visualPlan?: V2VisualPlanBinding;
   attempt?: V2CopyAttempt;
@@ -329,11 +329,15 @@ export async function bindV2CopyReceipt(input: {
   const {doc, taskId, now, review, opening, teachingBriefDigest, endingPictureRequired} = input;
   const {analysis, subject, sections} = await checkedV2CopySubject(doc);
   const visualReceipt = await bindV2VisualPlan(sections, input.visualPlan);
+  const verdict = review !== 'unavailable' ? 'pass'
+    : input.issue === 'revision_rejected' ? 'needs_revision' : 'insufficient_evidence';
   const receipt = await bindCopyProductionReview(doc, {
     analysis_revision: subject.revision, content_digest: subject.digest, reviewed_at: now,
-    author_run_id: taskId, reviewer_run_id: taskId + ':v2-validation', verdict: 'pass',
-    blueprint_validation: {method: 'structured-output', light_review: review, ...(input.attempt ? {attempt: input.attempt} : {})},
-    units: subject.units.map(unit => ({unit_id: unit.unit_id, candidate_id: unit.candidate_id, verdict: 'pass', findings: []})),
+    author_run_id: taskId, reviewer_run_id: taskId + ':v2-validation', verdict,
+    blueprint_validation: {method: 'structured-output', light_review: review,
+      ...(input.issue ? {issue:input.issue} : {}), ...(input.editorUnits ? {editor_units:input.editorUnits} : {}),
+      ...(input.attempt ? {attempt: input.attempt} : {})},
+    units: subject.units.map(unit => ({unit_id: unit.unit_id, candidate_id: unit.candidate_id, verdict, findings: []})),
     ...visualReceipt,
     ...(opening ? {opening_comparison_digest: await handoffDigest(opening)} : {}),
     ...(teachingBriefDigest ? {teaching_brief_digest: teachingBriefDigest} : {}),
@@ -341,6 +345,6 @@ export async function bindV2CopyReceipt(input: {
   });
   const reviewed = {...doc, clipMentorAnalysis: {...analysis, production_copy_review: receipt}};
   const gate = await checkCopyProduction(reviewed, 'clipmentor', undefined, opening, endingPictureRequired, teachingBriefDigest);
-  if (!gate.allowed) throw Error('blueprint_v2_copy_gate:' + JSON.stringify(gate));
+  if (!gate.allowed && gate.code !== 'copy_review_incomplete') throw Error('blueprint_v2_copy_gate:' + JSON.stringify(gate));
   return {doc: reviewed, digest: subject.digest, gate};
 }

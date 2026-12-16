@@ -11,7 +11,7 @@ import { blueprintTimingFindings, withPictureTiming, type TimingFinding } from '
 import { exclusiveLineWindow } from './blueprint-line-audio';
 import { loadReviewBoardInput, renderReviewBoards } from './blueprint-review-board';
 import { reviewBoardArtifactRoot } from './blueprint-review-board-artifacts';
-import { currentGroupReviewDisposition, usesGroupReviewDisposition } from './blueprint-review-board-disposition';
+import { currentGroupReviewDisposition, requiresPictureChecks } from './blueprint-review-board-disposition';
 import { publicEndingSpeechFor } from './blueprint-review-board-ending';
 import { representativeTeachingExcerpt, TEACHING_EXCERPT_MAX_BYTES, verifyTeachingExcerptAsset } from './blueprint-teaching-excerpt';
 import { copyReviewDependencies } from './copy-review';
@@ -23,7 +23,7 @@ import { blueprintEditorLines, retainedEditorDisposition } from './production-ed
 import { matchesExportedPreviewProject } from './production-feedback';
 import { publishedProductionParent } from './production-output-authority';
 import { panelDeliveryFindings } from './production-panel-delivery';
-import { PanelReviewIssue } from './production-panel-review';
+import { blueprintReviewGroups, PanelReviewIssue } from './production-panel-review';
 import { openPendingProductionPreview, type pendingProductionPreview } from './production-playable-preview';
 import { panelBlueprintRequirementsDigest } from './production-review-requirements';
 import { previewHasBoundContentIssue } from './production-shared-review';
@@ -198,6 +198,10 @@ export async function handlePanelGetView(ctx: PanelGetViewContext): Promise<bool
       res.end(bytes); return true;
     }
     let board = boards.get(projectId);
+    // A failed local audition or frame read is retryable when the editor reloads the board.
+    if (board?.timingReady && (board.unreadableGroups.size || [...board.timing.values()].some(t => t.reason === 'unresolved'))) {
+      board = undefined;
+    }
     if (board?.identity !== identity) {
       const reusable = board?.artifactIdentity === artifactIdentity ? board : undefined;
       const timing = reusable?.timing ?? new Map<string, TimingFinding>();
@@ -233,14 +237,17 @@ export async function handlePanelGetView(ctx: PanelGetViewContext): Promise<bool
         input.embedded = true;
         input.valueQuestions = subject.valueQuestions;
         input.teachingGoals = spokenTeachingView(saved.doc, task).reviewGoals;
-        if (usesGroupReviewDisposition(task)) {
+        const checkPictures = requiresPictureChecks(task, saved.doc);
+        if (checkPictures) {
+          for (const group of blueprintReviewGroups(saved.doc)) unreadableGroups.add(group.id);
           for (const [id, issue] of await blueprintTimingFindings(saved.doc, auditionLine, task.input.voice)) timing.set(id, issue);
         }
-        if (usesGroupReviewDisposition(task)) input.groupReview = (unitId, lines, picturesVisible) => {
+        if (checkPictures) input.groupReview = (unitId, lines, picturesVisible) => {
           if (!picturesVisible) {
             unreadableGroups.add(unitId);
             return { level: 'red', message: '本组的画面暂时无法完整显示。' };
           }
+          unreadableGroups.delete(unitId);
           const teaching = retainedEditorDisposition(task, saved.doc, revision, unitId)
             ?? currentGroupReviewDisposition(task, revision, unitId, lines, subject.independentReview, saved.doc);
           return withPictureTiming(teaching, timing.get(unitId));
@@ -259,9 +266,9 @@ export async function handlePanelGetView(ctx: PanelGetViewContext): Promise<bool
       void file.catch(() => { if (boards.get(projectId)?.file === file) boards.delete(projectId); });
     }
     const bytes = await readFile(await board.file);
-    board.timingReady = true;
     await board.assertUnchanged?.();
     await assertBoardCurrent();
+    board.timingReady = true;
     res.setHeader('X-ClipMentor-Board-Identity', identity);
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.setHeader('Content-Security-Policy', "default-src 'none'; img-src data:; media-src blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'");

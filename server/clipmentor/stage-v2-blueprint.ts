@@ -170,11 +170,13 @@ export const runV2BlueprintStage: StageWorker = (task, stage) => withViewingTrac
         return {...dossier,productReference};
       };
       const draftDoc = candidate;
-      const generate=(dossier:V2SourceDossier,frozenBlueprint?:V2Generation,reviewedStoryboard?:V2Storyboard)=>{
+      const generate=(dossier:V2SourceDossier,frozenBlueprint?:V2Generation,reviewedStoryboard?:V2Storyboard,operationId?:string)=>{
         const plannedSections=async(draft:Pick<V2Generation,'blueprint'|'storyboard'>)=>
           (await prepareV2Delivery(draftDoc,task,source,dossier,draft,stage.signal)).sections;
         return generateV2Blueprint({
           dossier,product:task.input.product,brief:task.input.brief,signal:stage.signal,revision,frozenBlueprint,
+          policy:{allowRetry:task.input.gatewayRecovery==='bounded'&&!task.input.budget.firstPassOnly,
+            record:stage.recordBlueprintRequest&&operationId ? entry=>stage.recordBlueprintRequest!(operationId,entry) : undefined},
           storyboardPlan:reviewedStoryboard ? undefined : dossier.storyboardPlan, reviewedStoryboard,
           visualReview:criteria&&!revision?.preserveDelivery?async draft=>{
             const plan=await prepareV2VisualPlanReview(await plannedSections(draft),criteria,stage.signal,scope?.ctaAssetHash);
@@ -193,7 +195,7 @@ export const runV2BlueprintStage: StageWorker = (task, stage) => withViewingTrac
       const retry=currentDraftRetry(task);
       const receipt=needsStoryboard?await runV2StoryboardEffect(stage,digest,prepare,generate,reuse,retry):await (async()=>{
         const dossier=await prepare();
-        return {dossier,generation:await stage.effect('model',retry?.effectName ?? 'blueprint-v2',()=>generate(dossier))};
+        return {dossier,generation:await stage.effect('model',retry?.effectName ?? 'blueprint-v2',id=>generate(dossier,undefined,undefined,id))};
       })();
       generation=receipt.generation;
       candidate=await adaptV2Blueprint({doc:draftDoc,task,source,dossier:receipt.dossier,result:generation,revision,signal:stage.signal});
@@ -213,16 +215,47 @@ export const runV2BlueprintStage: StageWorker = (task, stage) => withViewingTrac
       await checkedV2CopySubject(doc);
       const receipt = doc.clipMentorAnalysis!.production_copy_review!;
       const gate = await checkCopyProduction(doc, 'clipmentor', undefined, opening, endingPictureRequired, teachingBriefDigest);
-      if (!gate.allowed || criteria && !visualCriteriaPlanApproved(criteria, receipt)) {
+      if ((!gate.allowed && gate.code !== 'copy_review_incomplete') || criteria && !visualCriteriaPlanApproved(criteria, receipt)) {
         throw Error('production_project_revision_conflict');
       }
       await stage.assertCurrent?.();
-      return {artifact: artifact(editor.revision, receipt.content_digest, gate)};
+      return {artifact: artifact(editor.revision, receipt.content_digest, gate),
+        ...(task.stage==='copy_review'&&!gate.allowed ? {pause:gate.code} : {})};
     }
     const prior = candidate.clipMentorAnalysis?.production_copy_review;
-    const review = generation?.review.status ?? prior?.blueprint_validation?.light_review ?? 'unavailable';
-    const bound = await bindV2CopyReceipt({doc: candidate, taskId: task.taskId, review, opening, endingPictureRequired,
-      teachingBriefDigest, attempt: v2CopyAttempt(task), now: !generation && prior ? prior.reviewed_at : Date.now(),
+    let validation = prior?.blueprint_validation;
+    const shared = task.sharedProduction;
+    const approved = task.completed.blueprint?.artifact;
+    // A shared rebase removes the old whole-document receipt. Only the verified producer owns the new body.
+    if (!prior && task.stage==='copy_review' && task.blueprintApproval && shared?.prepared
+      && approved?.sharedFromProject===shared.projectId && approved.sharedFromTask===shared.taskId
+      && approved.revision===editor.revision && approved.ownEndingPreserved===true) {
+      const producer=await loadOfflineStoredProject(shared.projectId);
+      if (!producer || producer.revision!==approved.sharedSourceRevision || !(await checkCopyProduction(producer.doc,'clipmentor')).allowed)
+        throw Error('shared_producer_review_changed');
+      validation=producer.doc.clipMentorAnalysis?.production_copy_review?.blueprint_validation;
+    }
+    const change = task.stage==='copy_review' ? task.editorDecisions?.staged : undefined;
+    if (change?.reviewSubmitted && (change.revision!==editor.revision || !validation || validation.light_review==='unavailable')) {
+      throw Error('blueprint_editor_base_review_missing');
+    }
+    if (!generation && !change?.reviewSubmitted && !task.blueprintApproval && prior) {
+      const current = await copyReviewSubject(candidate);
+      if (prior.analysis_revision!==current.revision || prior.content_digest!==current.digest) throw Error('copy_review_stale');
+      // Keep the original author checkpoint readable while the review is incomplete.
+      if (task.stage==='copy_review' && validation?.light_review==='unavailable') {
+        const gate=await checkCopyProduction(candidate,'clipmentor',undefined,opening,endingPictureRequired,teachingBriefDigest);
+        await stage.assertCurrent?.();
+        return {artifact:artifact(editor.revision,current.digest,gate),pause:gate.code};
+      }
+    }
+    const review = change?.reviewSubmitted ? 'editor_checked'
+      : generation?.review.status ?? validation?.light_review ?? 'unavailable';
+    const editorUnits = change?.reviewSubmitted ? [...new Set([...(validation?.editor_units??[]),change.unitId])]
+      : !generation ? validation?.editor_units : undefined;
+    const issue = generation ? generation.review.issue : validation?.issue;
+    const bound = await bindV2CopyReceipt({doc: candidate, taskId: task.taskId, review, issue, editorUnits, opening, endingPictureRequired,
+      teachingBriefDigest, attempt: v2CopyAttempt(task), now: !generation && prior && !change?.reviewSubmitted ? prior.reviewed_at : Date.now(),
       visualPlan: criteria ? {criteria, previous, review: generation?.visualReview,
         poster: scope && {assetId: scope.ctaAssetId, sha256: scope.ctaAssetHash}} : undefined});
     await stage.assertCurrent?.();
@@ -234,7 +267,8 @@ export const runV2BlueprintStage: StageWorker = (task, stage) => withViewingTrac
     if (saved?.revision !== editor.revision || digestValue(saved.doc.clipMentorAnalysis) !== digestValue(bound.doc.clipMentorAnalysis)) {
       throw Error('production_saved_readback_mismatch');
     }
-    return {artifact: artifact(saved.revision, bound.digest, bound.gate, generation)};
+    return {artifact: artifact(saved.revision, bound.digest, bound.gate, generation),
+      ...(task.stage==='copy_review'&&!bound.gate.allowed ? {pause:bound.gate.code} : {})};
   } finally {
     await editor.close();
   }

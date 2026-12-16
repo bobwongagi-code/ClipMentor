@@ -1,5 +1,7 @@
 import {modelReply, streamReply, verifyModelStream} from './v2-model-stream.verify-suite';
 import {verifyActiveSelection,verifyValueDecisions} from './v2-value-decisions.verify-suite';
+import {assertProductionEditAudio} from './stage-audio-edit-export';
+import {createPanelMediaStore} from './production-panel-media';
 import {verifyDraftBudget} from './v2-draft-budget.verify-suite';
 import {withViewingTrace} from './v2-viewing-trace';
 import type {ProjectDoc} from '../../src/editor/types';
@@ -945,6 +947,46 @@ const task = {taskId:'fixture',input:{brief:'测试', product:{name:'Test',categ
 const mapped = await adaptV2Blueprint({doc:project,task,source:project.assets[0],dossier,result});
 const bound = await bindV2CopyReceipt({doc:mapped,taskId:'fixture',now:0,review:'revised'});
 assert.equal(bound.gate.allowed,true);
+{
+  const ledger = {stage:'blueprint',repairs:0,effects:{},attempts:{model:0},
+    input:{humanBlueprintReview:true,budget:{model:1,preview_review:1}}} as unknown as ProductionTask;
+  const noop=async()=>{};
+  const stage=createProductionStageEffects(ledger,{check:()=>{},checkPause:noop,published:noop,save:noop});
+  await assert.rejects(stage.effect('model','blueprint-v2',()=>generateV2Blueprint({...storyboardReviewInput,
+    signal:new AbortController().signal,policy:{allowRetry:false},request:async (_i,_p,_s,_f,phase)=>{
+      if(phase==='draft')return {blueprint:draft,storyboard_shots:storyboardShots};
+      throw new V2TransportError('http_5xx','Blueprint review HTTP 503');
+    }})),/Blueprint review HTTP 503/);
+  const stopped=Object.values(ledger.effects)[0];
+  assert.equal(stopped.status,'failed');
+  assert.equal(stopped.result,undefined);
+  assert.equal(stopped.unreviewedDraft?.groups[0].narration_ms,draft.groups[0].narration_ms);
+  const rejected = await generateV2Blueprint({...storyboardReviewInput, signal:new AbortController().signal,
+    request:async (_i,_p,_s,_f,phase)=>phase==='draft'?{blueprint:draft,storyboard_shots:storyboardShots}
+      :{verdict:'revise',note:'需修订',blueprint:bad,storyboard_checks:[retainedShot]}});
+  const interrupted = await generateV2Blueprint({...storyboardReviewInput,storyboardPlan:undefined,
+    signal:new AbortController().signal,request:async (_i,_p,_s,_f,phase)=>{
+      if(phase==='draft')return draft;
+      throw new V2TransportError('timeout','review timed out');
+    }});
+  for(const [generated,issue,verdict] of [[rejected,'revision_rejected','needs_revision'],
+    [interrupted,'transport','insufficient_evidence']] as const){
+    assert.equal(generated.review.status,'unavailable');
+    assert.equal(generated.review.issue,issue);
+    assert.equal(generated.blueprint.groups[1].narration_ms,draft.groups[1].narration_ms);
+    const held=await bindV2CopyReceipt({doc:mapped,taskId:'fixture',now:0,review:generated.review.status,issue});
+    assert.equal(held.gate.allowed,false);
+    assert.equal(held.gate.code,'copy_review_incomplete');
+    const review=held.doc.clipMentorAnalysis.production_copy_review;
+    assert.equal(review.verdict,verdict);
+    assert.ok(review.units.every(unit=>unit.verdict===verdict));
+    review.verdict='pass';
+    for(const unit of review.units)unit.verdict='pass';
+    assert.equal((await checkCopyProduction(held.doc,'clipmentor')).code,'copy_review_incomplete');
+  }
+  const panelTask={...task,input:{...task.input,humanBlueprintReview:true,blueprintGeneration:undefined}};
+  await assert.rejects(assertProductionEditAudio(panelTask,bound.doc),/audio|narration|配音/i);
+}
 const editContext = (doc:ProjectDoc) => ({getDoc:()=>doc}) as AgentContext;
 const stageText = (doc:ProjectDoc,text:string) =>
   assertHandoffCopy('edit_item',{adds:[{type:'text',props:{text,placement:'top_strip'}}]},editContext(doc));
@@ -1240,6 +1282,20 @@ try {
   const product = await still('product','#fefefe');
   const poster = await still('poster','#000000');
   const sales = await still('sales','#112244');
+  {
+    let reads=0;
+    const store=createPanelMediaStore(async()=>{
+      if(++reads===1)return {status:'unavailable'};
+      if(reads===2)throw Error('temporary OCR failure');
+      return {status:'unreadable'};
+    });
+    const read=(id:string)=>store.readPanelOpeningMetrics(id,'r1',source,sales);
+    assert.equal((await read('a')).status,'unavailable');
+    await assert.rejects(read('b'),/temporary OCR failure/);
+    assert.equal((await read('c')).status,'unreadable');
+    assert.equal((await read('d')).status,'unreadable');
+    assert.equal(reads,3,'only stable OCR results may survive across tasks');
+  }
   const media = {...project,assets:[source,product,poster,sales]};
   const panelDelivery = {productAssetId:product.id,productAssetHash:product.sourceContentHash,
     ctaAssetId:poster.id,ctaAssetHash:poster.sourceContentHash,audience:'new_contact' as const};

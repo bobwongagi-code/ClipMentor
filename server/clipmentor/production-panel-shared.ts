@@ -6,7 +6,7 @@ import { sourcePerformanceCriterion, type HandoffPolicy } from '../../shared/cli
 import { blueprintNotices } from '../../shared/clipmentor-review-feedback';
 import { digestValue } from '../agent-runs/store-values';
 import { loadOfflineStoredProject } from '../external-agent/offline-project-store';
-import { candidateTeachingReview, usesGroupReviewDisposition } from './blueprint-review-board-disposition';
+import { candidateTeachingReview, usesGroupReviewDisposition, v2ReviewNotice } from './blueprint-review-board-disposition';
 import type { TimingFinding } from './blueprint-picture-timing';
 import type { createLineAudition } from './blueprint-line-audio';
 import type { renderTeachingExcerpt } from './blueprint-teaching-excerpt';
@@ -151,8 +151,8 @@ export function createPanelRequestHelpers(
   const draftChecked = (current: ProductionTask, revision: string, currentPolicy: HandoffPolicy | null) =>
     !isPanelBlueprintDraft(current) || panelAuthorCheckMatches(current, revision, panelBlueprintRequirementsDigest(currentPolicy));
   const draftAccess = async (current: ProductionTask, saved: Awaited<ReturnType<typeof snapshot>>, currentPolicy: HandoffPolicy | null) => {
-    if (editedGroupAwaitingReview(current, saved.doc, saved.revision)) return { notice: '已保存编辑原句，待复核。' };
-    if (draftChecked(current, saved.revision, currentPolicy) || stoppedCandidateReadable(current, saved.revision)) return {};
+    if (editedGroupAwaitingReview(current, saved.doc, saved.revision)) return { notice: blueprintNotices.editorPending };
+    if (draftChecked(current, saved.revision, currentPolicy) || stoppedCandidateReadable(current, saved.revision)) return {notice:v2ReviewNotice(saved.doc)};
     if (await readableSourceObservationDraft(current, saved)) return { notice: blueprintNotices.sourceObservationStopped };
   };
   // This identity belongs to the HTTP review surface, never to the authored blueprint.
@@ -176,7 +176,7 @@ export function createPanelRequestHelpers(
       : Array.isArray(artifact?.blueprint_picture_review_pending) && artifact.blueprint_picture_review_pending.length
         ? blueprintNotices.picturesPending : undefined);
     const artifactIdentity = digestValue({
-      version: 2, projectId, taskId: currentTask?.taskId, revision,
+      version: 3, projectId, taskId: currentTask?.taskId, revision,
       criteriaDigest: boundVisualCriteria(currentPolicy)?.digest,
       requirementsDigest: currentPolicy ? panelBlueprintRequirementsDigest(currentPolicy) : undefined,
       sourceCriteriaDigest: currentTask?.input.doneCriteria?.length ? digestValue(currentTask.input.doneCriteria) : undefined,
