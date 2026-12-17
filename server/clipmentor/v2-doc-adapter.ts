@@ -143,7 +143,7 @@ async function buildV2Delivery(doc: ProjectDoc, task: ProductionTask, source: Me
     line_id: id + '-voice', narration_ms: content.ms, caption_lines: teachingCaptionLines(content.ms), meaning_zh: content.zh, labels: [],
   });
   const clock = dossier.transcription.duration_seconds;
-  const resultLine = v2OpeningQuestion(task.input.product, metrics);
+  const resultLine = v2OpeningQuestion(task.input.product, metrics, draft.opening.hook);
   const start = Math.min(draft.groups[0].replay_window[0], Math.max(0, clock - 12));
   const sections: DeliverySection[] = [
     {section_id: 'performance_opening', kind: 'performance_opening', line: line('opening', resultLine),

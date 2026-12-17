@@ -15,7 +15,6 @@ import type {V2Window} from './v2-source-sentences';
 import {sameStoryboardFrameIds, type V2Storyboard, type V2StoryboardPlan, type V2StoryboardShot} from './v2-storyboard-plan';
 import {applyStoryboardReview, InterruptedStoryboardReview, storyboardShotMaxLength, validStoryboardCopy, type StoryboardCheck} from './v2-storyboard-review';
 import {v2OpeningQuestion} from './v2-opening';
-import {selectOpeningPerformance} from '../../shared/clipmentor-opening-metrics';
 import {v2ClaimErrors} from './v2-copy-claims';
 import {teachingCopyKey} from '../../src/clipmentor/teaching-selection';
 import {teachingCaptionLines} from '../../src/clipmentor/teaching-caption-cards';
@@ -244,11 +243,6 @@ export function v2GroupErrors({narration_ms, narration_zh}: Pick<V2Group, 'narra
 }
 
 const metricNumber = /(?:\bRM\s*\d|\d+(?:[.,]\d+)?\s*(?:[KM]\b|万|亿|次播放|件售出)|(?:播放量|销量|营收|tontonan|terjual)\s*\d)/iu;
-function isCategoryQuestion({ms,zh}:V2Bilingual) {
-  return !/\d/u.test(ms + zh)
-    && /^sama-sama rakam (?:video )?[^,，?]{1,28}[,，]\s*kenapa video (?:ni|ini) .+\?$/iu.test(ms.trim())
-    && /^同样[^，,？?]{1,28}[，,]为什么.+[？?]$/u.test(zh.trim());
-}
 
 type SecondaryField = 'visual_emphasis' | 'callout_labels';
 type FieldError = {group:number; field:SecondaryField};
@@ -273,8 +267,8 @@ function validate(phase:'draft'|'review', raw: unknown, dossier: V2SourceDossier
     });
   }
   const hook = blueprint.opening.hook;
-  const fallback = v2OpeningQuestion(product,dossier.metrics);
-  if (metricNumber.test(hook.ms + ' ' + hook.zh) && (hook.ms !== fallback.ms || hook.zh !== fallback.zh)) {
+  const resolved = v2OpeningQuestion(product,dossier.metrics,hook);
+  if (metricNumber.test(hook.ms + ' ' + hook.zh) && (hook.ms !== resolved.ms || hook.zh !== resolved.zh)) {
     errors.push('开场钩子不可自行填业绩数字');
   }
   if (!revision?.preserveDelivery) {
@@ -372,8 +366,8 @@ function validate(phase:'draft'|'review', raw: unknown, dossier: V2SourceDossier
     }
   }
   if (hasNewMotion && motionCount > 2) errors.push('整片连续动态回看最多两组');
-  if (!revision?.preserveDelivery && !errors.length && (selectOpeningPerformance(dossier.metrics).length || !isCategoryQuestion(hook))) {
-    blueprint.opening.hook = fallback;
+  if (!revision?.preserveDelivery && !errors.length) {
+    blueprint.opening.hook = resolved;
   }
   return {blueprint, errors, fieldErrors, needsLabelReview};
 }

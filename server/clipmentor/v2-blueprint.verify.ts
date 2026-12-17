@@ -1144,7 +1144,23 @@ const openingProduct={name:'An excessively long listing title',category:'待核�
   assert.deepEqual(await generate({...hook,ms:hook.ms.replace('gelas',openingProduct.name)}),v2OpeningQuestion(openingProduct,null));
   assert.deepEqual(await generate({...hook,zh:'同样拍杯子，为什么这条视频卖了999单？'}),v2OpeningQuestion(openingProduct,null));
   const metrics = {views:'1.2m',revenue:'RM56,700'};
-  assert.deepEqual(await generate(hook,metrics),v2OpeningQuestion(openingProduct,metrics));
+  const scored = {
+    ms:'Sama-sama rakam gelas, kenapa video ni boleh capai 1.2 juta tontonan dan hasil jualan 56,700 Ringgit?',
+    zh:'同样拍杯子，为什么这条视频能拿到 1,200,000 次播放，做到 56,700 林吉特的销售额？',
+  };
+  assert.deepEqual(await generate(hook,metrics),scored);
+  assert.deepEqual(await generate(scored,metrics),scored);
+  assert.deepEqual(await generate(draft.opening.hook,metrics),v2OpeningQuestion(openingProduct,metrics));
+  assert.deepEqual(await generate({...hook,ms:hook.ms.replace('gelas',openingProduct.name)},metrics),v2OpeningQuestion(openingProduct,metrics));
+  assert.deepEqual(await generate({...hook,zh:'同样拍杯子，为什么这条视频卖了999单？'},metrics),v2OpeningQuestion(openingProduct,metrics));
+  const perfumeHook = {
+    ms:'Sama-sama rakam minyak wangi, kenapa video ni boleh dapat sambutan dan jualan tinggi macam ni?',
+    zh:'同样拍香水，为什么这条视频能拿到这么高的播放和销量？',
+  };
+  assert.deepEqual(v2OpeningQuestion(openingProduct,{views:'1.62m',units:'1.51k',revenue:'RM16.27k'},perfumeHook),{
+    ms:'Sama-sama rakam minyak wangi, kenapa video ni boleh capai 1.62 juta tontonan dan hasil jualan 16,200 Ringgit?',
+    zh:'同样拍香水，为什么这条视频能拿到 1,620,000 次播放，做到 16,200 林吉特的销售额？',
+  });
 }
 for(const [metrics,headlines] of [
   [{views:'2.6m',units:'4.87k',revenue:'RM71.18k'},['2.6 juta tontonan','71,100 Ringgit']],
@@ -1430,6 +1446,17 @@ try {
     assert.equal(scoredOpening.line.meaning_zh,'同样都是拍fixture，为什么这支视频能拿到 1,200,000 次播放，做到 56,700 林吉特的销售额？');
     assert(scoredOpening.picture.layout?.kind==='original_underlay'&&scoredOpening.picture.layout.show_sales);
     assert.deepEqual(scoredOpening.picture.layout.headline,['1.2 juta tontonan','56,700 Ringgit']);
+    const categoryTask={...performanceTask,input:{...performanceTask.input,product:openingProduct}};
+    const categoryResult={...result,blueprint:{...result.blueprint,opening:{hook:{
+      ms:'Sama-sama rakam minyak wangi, kenapa video ni boleh dapat sambutan dan jualan tinggi macam ni?',
+      zh:'同样拍香水，为什么这条视频能拿到这么高的播放和销量？',
+    }}}};
+    const [categoryOpening]=deliverySectionsFromDoc(await adaptV2Blueprint({
+      doc:media,task:categoryTask,source,dossier:{...dossier,metrics},result:categoryResult}));
+    assert.equal(categoryOpening.line.narration_ms,
+      'Sama-sama rakam minyak wangi, kenapa video ni boleh capai 1.2 juta tontonan dan hasil jualan 56,700 Ringgit?');
+    assert.equal(categoryOpening.line.meaning_zh,
+      '同样拍香水，为什么这条视频能拿到 1,200,000 次播放，做到 56,700 林吉特的销售额？');
     const unsafe = structuredClone(version);
     const first = unsafe.clipMentorAnalysis!.blueprint[0];
     const activePlan = first.internal_review as {picture:{delivery_sections:typeof sections}};
