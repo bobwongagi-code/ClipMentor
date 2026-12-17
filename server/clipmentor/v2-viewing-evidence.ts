@@ -38,6 +38,30 @@ export function viewingWords(asr:SourceTranscription):V2Sentence[] {
 // Model timestamps rounded to hundredths can precede the last audible word by half a hundredth.
 const earlyRoundingSeconds = 0.005;
 
+export const replayFrameStart = (seconds:number, fps:number) => Math.floor(seconds * fps + 1e-7) / fps;
+
+export function modelReplayStartCut(words:readonly V2Sentence[], sentence:readonly [number,number], start:number, fps:number) {
+  let nearest:number | undefined;
+  let match:number | undefined;
+  for (const {window:[wordStart, wordEnd]} of words) {
+    if (wordStart < sentence[0] || wordEnd > sentence[1]) continue;
+    const distance = Math.abs(start - wordStart);
+    if (nearest === undefined || distance < Math.abs(start - nearest)) nearest = wordStart;
+    // Snapping moves the start earlier. Only decimal rounding can move it past the word.
+    if (start <= wordStart + earlyRoundingSeconds && wordStart - start < 1 / fps + earlyRoundingSeconds) {
+      if (replayFrameStart(wordStart, fps) === start) {
+        match = wordStart;
+        break;
+      }
+      if (match === undefined || distance < Math.abs(start - match)) match = wordStart;
+    }
+  }
+  if (nearest === undefined) return {outcome:'no_word_anchor' as const, start:sentence[0]};
+  const deltaMs = Math.round((start - (match ?? nearest)) * 1e6) / 1000;
+  if (match === undefined) return {outcome:'word_miss' as const, start:sentence[0], deltaMs};
+  return {outcome:'word_hit' as const, start:match, deltaMs};
+}
+
 export function modelReplayCut(words:readonly V2Sentence[], sentence:readonly [number,number], end:number, fps:number) {
   let nearest:number | undefined;
   let match:number | undefined;

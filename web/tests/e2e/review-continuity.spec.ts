@@ -277,24 +277,45 @@ test('原字采用只提交本句，重开试听读现行稿，认可后冻结�
   expect(posts.map(post=>post.operation)).toEqual(['replace','review','lock','unlock'])
 })
 
-test('blocked groups open the right editor without showing internal diagnostics',async({page})=>{
+async function openGroupBoard(page:Page,locked:boolean,blockedReason?:'duration') {
   await stubIntake(page)
   await page.route(production,route=>{
     if(new URL(route.request().url()).searchParams.get('view')==='panel_board')return route.fulfill({
       contentType:'text/html',headers:{'X-ClipMentor-Board-Identity':'r1'},body:`<main>${groupOpinionField('two',1,true)}</main>${embeddedOpinionsScript}`})
     return route.fulfill({json:{task:{...base,taskId:'board-task',status:'awaiting_blueprint',stage:'copy_review',
       blueprintRevision:'r1',boardIdentity:'r1',canConfirmBlueprint:false,dualBlueprint:true,reviewGroups:groups,
-      blueprintMessage:'请先核清蓝图中待修正的组。',
+      blueprintMessage:blockedReason?'请先核清蓝图中待修正的组。':undefined,
       editUsage:{turns:2,usageEvents:4,toolCalls:5,toolFailures:1,inputTokens:500,outputTokens:100},
-      editorGroups:[{id:'two',locked:false,canLock:false,canReview:false,needsReview:false,blockedReason:'duration',
+      editorGroups:[{id:'two',locked,canLock:false,canReview:false,needsReview:false,blockedReason,
         lines:[{id:'line-2',text:'Tengok dulu.'}]}]}}})
   })
   await page.goto('/')
+  return page.getByRole('dialog',{name:/第 2 组/})
+}
+
+test('blocked groups open the right editor without showing internal diagnostics',async({page})=>{
+  const editor=await openGroupBoard(page,false,'duration')
   await page.getByRole('button',{name:/第 2 组.*口播偏长/}).click()
-  const editor=page.getByRole('dialog',{name:/第 2 组/})
   await expect(editor.getByText(/请缩短口播/)).toBeVisible()
   await expect(editor.getByRole('button',{name:'提画面调整意见'})).toBeEnabled()
   await expect(editor.getByRole('button',{name:'直接改第 1 句'})).toBeEnabled()
   await expect(page.getByRole('button',{name:'确认蓝图，开始制作'})).toBeDisabled()
   await expect(page.getByText(/剪辑调度|模型用量事件|tokens/)).toHaveCount(0)
+})
+
+test('locked groups show the duration issue and require unlocking before edits',async({page})=>{
+  const editor=await openGroupBoard(page,true,'duration')
+  await page.getByRole('button',{name:/第 2 组.*口播偏长.*去处理/}).click()
+  await expect(editor.getByRole('status')).toContainText('画面结束时口播还没说完，请缩短口播。')
+  await expect(editor.getByRole('status')).toContainText('请先解除本组锁定再修改。')
+  await expect(editor.getByRole('button',{name:'解除本组锁定'})).toBeEnabled()
+  await expect(editor.getByRole('button',{name:'提画面调整意见'})).toHaveCount(0)
+  await expect(editor.getByRole('button',{name:'直接改第 1 句'})).toHaveCount(0)
+})
+
+test('pending timing checks do not ask users to review the narration',async({page})=>{
+  const editor=await openGroupBoard(page,false)
+  await page.frameLocator('iframe[title="人审版蓝图"]').getByRole('button',{name:'编辑本组'}).click()
+  await expect(editor).toBeVisible()
+  await expect(editor.getByText('请对照画面核对本组讲解。')).toHaveCount(0)
 })

@@ -509,13 +509,14 @@ try {
       if (phase==='draft') {
         assert.ok(plan.flatMap(span=>span.ids).includes('T01'));
         assert.match(instruction,/required_values.*合组或压缩保留/u);
+        assert.match(instruction,/essentials 只供核实事实和边界.*limit.*同行短句/u);
         assert.match(instruction,/仅有拼图和转写时.*不据此认定语气、笑声或重拍/u);
         assert.match(instruction,/只改变聊天气氛.*same_meaning/u);
       }
       if (phase==='review') {
         assert.match(instruction,/按 turn_coverage 的 turn_anchor 和 uses_scene 核对本组分工/u);
         assert.match(instruction,/引文只能核对措辞.*语气或说话人/u);
-        assert.match(instruction,/连续原词短引文.*禁止拼接不连续原词.*不能复用整句/u);
+        assert.match(instruction,/本组中马旁白各摘 1 条.*连续短引文.*evidence 和 evidence_ms.*不必按 essentials 拆分.*改写或拉长旁白/u);
       }
       if (phase==='draft') return {exchange_read:{closing_quote:'ya',reading:'reframes',observation:'她回答 Ya。'},
         blueprint:scopedDraft,storyboard_shots:storyboardShots};
@@ -1182,6 +1183,53 @@ const edgeGallery = edgeBoard.plans[0].rows.find(row => row.unit_id === 'U02' &&
 assert.equal(edgeGallery.range?.[0],snappedLeadingStart);
 assert.ok((edgeGallery.replayFrames ?? edgeGallery.frames).some(sample => sample.seconds === leadingFrameTime),
   'a teaching frame accepted at the start edge must also appear in the human gallery');
+
+{
+  const words = [dossier.transcription.words[0],
+    {text:'Kod',start_seconds:2.2,end_seconds:2.7}, {text:'99',start_seconds:2.8,end_seconds:3.4},
+    {text:'tadi',start_seconds:3.5,end_seconds:4}, {text:'ya,',start_seconds:4.09,end_seconds:4.12},
+    {text:'Saya',start_seconds:4.123,end_seconds:4.7},
+    {text:'cuba',start_seconds:4.8,end_seconds:5.5}, {text:'sekali.',start_seconds:5.6,end_seconds:6.6}];
+  const sentences = v2SourceSentences(words,dossier.transcription.duration_seconds);
+  const merged = {...dossier,sentences,transcription:{...dossier.transcription,words,chunks:[{
+    chunk_id:'a',offset_seconds:0,end_seconds:6.6,status:'completed' as const,words,
+    audio_bytes:200,audio_sha256:'a'.repeat(64),detected_language:'ms',
+    display_sentences:[{text:sentences[1].text,start_seconds:2.2,end_seconds:6.6}]}]}};
+  const replay = (start:number, expected:number, inputDossier:V2SourceDossier=merged, label='Tepi gelas jernih') => {
+    const candidate = structuredClone(draft);
+    candidate.groups[1].replay_window[0] = start;
+    candidate.groups[1].callout_labels = [label];
+    return generateV2Blueprint({dossier:inputDossier,product:task.input.product,brief:task.input.brief,
+      signal:AbortSignal.timeout(5000),request:async (_instruction,input,_schema,_frames,phase)=>{
+        if (phase==='draft') return candidate;
+        const {blueprint} = input as {blueprint:V2Blueprint};
+        assert.equal(blueprint.groups[1].replay_window[0],expected);
+        const reviewed = structuredClone(blueprint);
+        reviewed.groups[1].replay_window[0] = Number(expected.toFixed(2));
+        return {...retained,verdict:'revise',blueprint:reviewed};
+      }});
+  };
+  // Review rounds frame 122 to 4.07, closer to the preceding 4.06 word than the intended 4.09 word.
+  const adjacent = structuredClone(merged);
+  Object.assign(adjacent.transcription.words[4],{start_seconds:4.06,end_seconds:4.09});
+  adjacent.transcription.words[5].start_seconds = 4.09;
+  const rounded = await replay(4.09,122/30,adjacent);
+  assert.equal(rounded.review.status,'revised');
+  assert.equal(rounded.blueprint.groups[1].replay_window[0],122/30);
+  const cut = await replay(4.12,123/30);
+  assert.equal(cut.review.status,'revised');
+  assert.equal(cut.blueprint.groups[1].replay_window[0],123/30);
+  const doc = await adaptV2Blueprint({doc:project,task,source,dossier:merged,result:cut});
+  const quote = doc.clipMentorAnalysis!.evidence.find(e=>e.evidence_id==='U02-S02')!;
+  assert.equal(quote.text,'Saya cuba sekali.');
+  assert.deepEqual(quote.source_range_seconds,[4.123,6.6]);
+  assert.equal(sentenceThrough(sentences[1],5.5,words,4.1)?.text,'Saya cuba');
+  await assert.rejects(replay(4.12,123/30,merged,'Kod 99'),/短标签的客观标识/u);
+  for (const result of [await replay(3.7,2.2),await replay(4.12,2.2,{...merged,transcription:{...merged.transcription,chunks:[]}})]) {
+    assert.equal(result.review.status,'revised');
+    assert.equal(result.blueprint.groups[1].replay_window[0],2.2);
+  }
+}
 
 const numericSpoiler = structuredClone(draft);
 numericSpoiler.opening.hook = {ms:'Kenapa dia angkat gelas sebelum catat RM999?',zh:'为什么她先举杯才有 RM999 营收？'};

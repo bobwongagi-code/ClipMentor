@@ -77,11 +77,12 @@ export function BlueprintGroupEditor({group,label,pending,canLock,otherGroupPend
   return <aside ref={panel} role="dialog" aria-modal="false" tabIndex={-1} className="cm-group-editor" aria-labelledby={heading}
     onKeyDown={event=>{if(event.key==='Escape'&&!pending&&!changed)onClose()}}>
     <header><h2 id={heading}>{label} · 口播</h2><button type="button" className="cm-button secondary" disabled={pending||changed} onClick={onClose}>关闭</button></header>
-    {!locked&&!group.canLock&&!group.needsReview&&<p role="status">
+    {!!group.blockedReason&&!group.needsReview&&<p role="status">
       {group.blockedReason==='duration'?t('画面结束时口播还没说完，请缩短口播。')
         :group.blockedReason==='picture'?t('画面未能完整显示，请重新打开蓝图。')
         :t('请对照画面核对本组讲解。')}
-      {onPictureOpinion&&group.blockedReason==='duration'&&<button type="button" className="cm-button secondary"
+      {locked&&<> {t('请先解除本组锁定再修改。')}</>}
+      {!locked&&onPictureOpinion&&group.blockedReason==='duration'&&<button type="button" className="cm-button secondary"
         disabled={pending||changed} onClick={onPictureOpinion}>{t('提画面调整意见')}</button>}
     </p>}
     {group.lines.map((line,index)=><section key={line.id}>

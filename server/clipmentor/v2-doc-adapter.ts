@@ -42,9 +42,10 @@ type V2Unit = AnalysisUnit & {
 };
 
 function quoteEvidence(group: V2Group, dossier: V2DossierFacts, source: Source, unitId: string): AnalysisEvidence[] {
+  const [from, stop] = group.replay_window;
   return group.sentence_ids.map((id, index) => {
     const registered = dossier.sentences.find(sentence => sentence.id === id);
-    const sentence = registered && sentenceThrough(registered, group.replay_window[1], dossier.transcription.words);
+    const sentence = registered && sentenceThrough(registered, stop, dossier.transcription.words, from);
     if (!sentence) throw Error('blueprint_quote_outside_replay:' + id);
     return {evidence_id: unitId + '-' + id, kind: 'original_claim', status: 'source_asr_not_listening_verified',
       text: sentence.text, ...(index === 0 ? {meaning_zh: group.quote_zh} : {}), source_ids: [source.asset_id],

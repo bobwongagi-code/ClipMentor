@@ -33,10 +33,18 @@ export function verifyValueDecisions({groups}:V2Blueprint) {
   assert.equal(run(two,joined)[1].result,'accepted');
   const pair = {...second,buyer_delta:{...second.buyer_delta,essentials:['举杯','触感像丝绸']}};
   const both = {...two,evidence:['举起杯子','像丝绸'],evidence_ms:['angkat gelas','macam sutera']};
-  assert.equal(run(both,joined,pair)[1].result,'accepted');
-  for (const row of [two,{...both,evidence_ms:two.evidence_ms},{...both,evidence:['像丝绸','像丝绸 ']},
+  for (const row of [two,both,{...both,evidence_ms:two.evidence_ms},
+    {...two,evidence_ms:['angkat gelas','Rasanya','macam sutera']}]) {
+    assert.equal(run(row,joined,pair)[1].result,'accepted');
+  }
+  for (const row of [{...two,evidence:[]},{...two,evidence_ms:[]},{...two,evidence:[' 像 ']},
+    {...both,evidence:['像丝绸','像丝绸 ']},{...two,evidence_ms:['macam sutera',' macam sutera']},
+    {...two,evidence:two.evidence_ms},{...two,evidence_ms:two.evidence},
     {...both,evidence_ms:['angkat gelas','minum']}]) {
     assert.equal(run(row,joined,pair)[1].result,'evidence_missing');
+  }
+  for (const evidence of [[' '],['举起','杯子','有人','像丝绸']]) {
+    assert.equal(run({...two,evidence},joined,pair)[1].result,'decision_missing');
   }
   const corrected = {...two,decision:'corrected',explanation:'保留比喻，只讲主观触感'};
   assert.equal(run(corrected,joined)[1].result,'accepted');

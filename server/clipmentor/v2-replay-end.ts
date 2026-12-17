@@ -27,9 +27,11 @@ export function reviewedReplayEnd(opinion: string): number | undefined {
   return unique[0];
 }
 
-export function sentenceThrough(sentence: V2Sentence, end: number, words: SourceWord[]): V2Sentence | undefined {
-  if (end >= sentence.window[1]) return sentence;
-  const included = words.filter(word => word.start_seconds >= sentence.window[0] && word.end_seconds <= end);
+export function sentenceThrough(sentence: V2Sentence, end: number, words: SourceWord[], start = 0): V2Sentence | undefined {
+  const [first, last] = sentence.window;
+  if (start <= first && end >= last) return sentence;
+  const from = Math.max(first, start), to = Math.min(last, end);
+  const included = words.filter(word => word.start_seconds >= from && word.end_seconds <= to);
   if (!included.length) return undefined;
   return {...sentence, window:[included[0].start_seconds, included[included.length - 1].end_seconds],
     text:included.map(word => word.text).join(' ').replace(/\s+([.,!?;:])/gu, '$1')};

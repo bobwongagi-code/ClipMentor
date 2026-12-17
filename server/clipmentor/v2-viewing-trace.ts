@@ -16,6 +16,8 @@ type ReviewObservation = {verdict:ReviewVerdict; reason:ReviewReason};
 
 type TraceEvent =
   | {stage:'review_result'; verdict:ReviewVerdict; outcome:'retained'|'revised'|'kept_initial'|'failed'; reason?:ReviewReason}
+  | {stage:'replay_start'; phase:'draft'|'review'; group:number; proposedStart:number; sentenceStart:number;
+      outcome:'word_hit'|'word_miss'|'no_word_anchor'; deltaMs?:number}
   | {stage:'replay_end'; phase:'draft'|'review'; group:number; proposedEnd:number; sentenceEnd:number;
       outcome:'word_hit'|'word_miss'|'no_word_anchor'; deltaMs?:number}
   | {stage:'prepare'; route:'none'|'r2'|'inline_video'|'inline_audio'; durationMs:number; videoBytes?:number;

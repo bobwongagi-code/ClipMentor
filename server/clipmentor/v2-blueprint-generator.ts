@@ -2,7 +2,8 @@ import {selectValues} from './v2-value-selection';
 import {adjudicateValues, decisionSchema, protectsDraft, splitValueDecisions, valueQuestions,
   type ValueDecision, type ValueRecord} from './v2-value-decisions';
 import {teachingMotionPlan} from './v2-teaching-motion';
-import {modelReplayCut, locateExchangePayoff, reviewReplayContext, valueGaps, unreadExchange, viewingWords} from './v2-viewing-evidence';
+import {modelReplayCut, modelReplayStartCut, replayFrameStart, locateExchangePayoff, reviewReplayContext,
+  valueGaps, unreadExchange, viewingWords} from './v2-viewing-evidence';
 import {logViewing, logValueDecisions, observeCopyReview} from './v2-viewing-trace';
 import {optionalViewingNotes, reviewObservations, viewingBoundary, hasEmptyResultClaim} from './v2-viewing-notes';
 import {sentenceThrough, type ReviewedReplayEnd} from './v2-replay-end';
@@ -96,7 +97,7 @@ function sceneDirection(formatHook: string | undefined) {
 
 const coreHighlights = '按买家对卖点的新增理解选2–4组，必要时5组。动作、互动或音乐本身不算增量。'
   + '主观体验与形象联想只归当事人，不能写成商品属性或实测效果。保留判断变化的收句，按时序留白。';
-const valueDirection = '逐项填 value_decisions。合组、压缩或独立均按 essentials 顺序逐条摘本组中马旁白连续原词短引文到 evidence/evidence_ms，禁止拼接不连续原词，不能复用整句。'
+const valueDirection = '逐项填 value_decisions。保留项从本组中马旁白各摘 1 条能定位卖点的连续短引文，分别填入 evidence 和 evidence_ms。不必按 essentials 拆分，别为了凑引文改写或拉长旁白。'
   + '组号从1计。dropped 填原因，重复引等价组，否则组号0、前数组仅放源锚点、后数组空。';
 const visualTechnique = '可见结果先找观众能核对的参照物，同条件只变一项。不可见体验保留谁先问、谁何时改口或亲自试用，只归因给说话者。'
   + '看帧时特别找画中画、贴图、截图、局部特写和道具演示，避免只选举产品说话的画面。'
@@ -125,7 +126,8 @@ const exchangeListening = '核对 unread_exchange，先填 exchange_read，再�
   + 'closing_quote 摘换题前能在词表中唯一定位的最后一句相关原话。立场没变也摘，歌曲或无关话题填 none。'
   + '若回话补出新用途、印象或购买依据，reading 填 reframes；只改变聊天气氛填 same_meaning，话意不明填 unclear。observation 写出前后原话的差别。'
   + '选用这条购买理由时，同组保留发问、关键回应和可见反应，收在相关词尾；两人观点不同也能成立。说话人有疑义时只讲问答顺序。';
-const drafting = viewingBoundary + '引用填 S 句号，可以在本句要保留的完整 W 词尾收住回放和译文。' + '人审指定回放终点时，严格使用 reviewedQuotes 中截止该时刻的原话与时间，义译、讲解均不得带入后文。'
+const drafting = viewingBoundary + '引用填 S 句号。首句过长或并句时，回放和译文可从完整 W 词起点切入，末句可在完整 W 词尾收住。'
+  + '人审指定回放终点时，严格使用 reviewedQuotes 中截止该时刻的原话与时间，义译、讲解均不得带入后文。'
   + '写给马来西亚带货创作者。素材是证据。按源片顺序选 2–5 组，首组 hook 或 pain_or_hook。'
   + coreHighlights + visualTechnique + teachingPicture
   + '最多一组 advanced_cta 且必须收尾，购买邀约之外还需核心卖点或痛点回扣、从众理由或组合价值。'
@@ -135,12 +137,12 @@ const drafting = viewingBoundary + '引用填 S 句号，可以在本句要保�
   + 'design_why_zh 写一句 15–30 字左右的教学要点，点明可复用的拍法或解决的转化问题，禁止用“吸引注意力”“增强可信度”等泛标签代替具体判断，避免复述口播。'
   + openingVoice + endingVoice
   + '有人工意见时优先落实。保持锁定组的顺序与内容。preserveDelivery 时可改选中组的口播、画面和回放证据，保持组数、片头和片尾。' + boundary;
-const valueReview = '仅听首稿马来语，逐条核对中文、essentials、原片和 limit。误读须 corrected，尤其 essentials 写死不明说话人时须改为中性话序。'
+const valueReview = '仅听首稿马来语，对照中文、原片和 limit 核实事实。别为逐条对应 essentials 的措辞拉长口播。误读须 corrected，尤其 essentials 写死不明说话人时须改为中性话序。'
   + '只讲卖点结果不算覆盖参照方法、换人亲试或选购依据。漏讲或剪窗丢证据须 restored，补全双语和回放。两者均须 revise，完整准确才 faithful。' + valueDirection;
 const critique = (hasCandidates:boolean) => viewingBoundary + (hasCandidates ? valueReview : '')
   + '按 turn_coverage 的 turn_anchor 和 uses_scene 核对本组分工：灭灯组还在讲场景或人设互动须 revise 剥掉、改讲产品证据或可照拍招数；亮灯组只贴场景标签却没讲清场景怎么帮本组成立须 revise 补透。'
   + '独立复核 exchange_read 的 closing_quote。引文只能核对措辞，语气或说话人无据时只讲问答顺序。已选互动须播全关键回话。'
-  + '共享句会从句首重播，重叠过长须合组或改引新句。'
+  + '共享长句可按完整 W 词边界分开回放和译文，重叠过长须合组或改引新句。'
   + '分镜核验只看该行绑定帧。同组有据的语气解读可留；把商品换成无关日用品，旁白仍然成立，或灭灯组硬扯形式、亮灯组漏讲或泛谈形式与卖点的关系、漏选改变购买判断的实物验货或卖点展示，须 revise，改用原片里的具体证据。'
   + '只做一轮轻审校，直接输出结构化结果。只修有明确依据的问题，首稿代码校验问题非空时逐项修好并返回 revise。'
   + '核对五项。① 去掉教研分析腔、结构套话和开场重复过渡，发现即返回 revise。按每种语言分别检查，每组直接动作提示超过一句须改写并返回 revise。' + peerVoice + openingVoice
@@ -159,10 +161,10 @@ const examples = [
     ms: 'Kawannya tengah jinjing beg sebelah tangan. Dia hulurkan barang berlipat tu, sekali tekan terus terbuka. Bila sebelah tangan penuh baru nampak guna rekaan macam ni.'},
   {avoid: '杯口证明一定不留痕。', zh: '喝完直接把透明杯转过来，停在刚碰过嘴唇的杯沿。不用多解释，观众自己就能看清有没有留印。',
     ms: 'Lepas minum terus pusing gelas jernih tu dan tahan pada tepi bibir tadi. Tak perlu cakap banyak, penonton boleh tengok sendiri ada kesan atau tak.'},
-  {avoid: '这个结果证明每次都一样。', zh: '先让旁边的人猜这件肯定很贵，再报出单价和组合价。预期先抬高了，真实售价一出来自然觉得划算。',
-    ms: 'Biar orang sebelah teka mahal dulu sebelum sebut harga sebotol dan set. Bila jangkaan dah naik, harga sebenar terus rasa berbaloi.'},
-  {avoid: '两个人都喜欢，说明效果好。', zh: '对方还在犯嘀咕时，她没多争辩，直接把东西递过去让对方自己上手试。与其费劲解释，不如当着镜头给人亲自验。',
-    ms: 'Masa orang sebelah masih ragu, dia tak sibuk terangkan panjang lebar, terus hulur suruh cuba sendiri depan kamera. Cara ni buat penonton lagi senang percaya.'},
+  {avoid: '这把刷子质量更好。', zh: '把两个刷头并排放在同一盏灯下。哪边刷毛更密，一眼就看出来了。',
+    ms: 'Letak dua kepala berus ni sebelah-sebelah bawah lampu yang sama. Terus nampak yang mana bulunya lebih rapat.'},
+  {avoid: '新款用起来很省力。', zh: '同一根胡萝卜，她用旧刨刀削了三下。换成新刀，一下就削出一长条。',
+    ms: 'Lobak merah yang sama, pengupas lama kena tarik tiga kali. Tukar yang baru, sekali tarik dah dapat satu jalur panjang.'},
   {avoid: '最后说便宜就拆成促单组。', zh: '她把整套摊开点清件数，再顺口带出购买入口。先让观众看明白能到手什么，再提下单才不突兀。',
     ms: 'Dia susun satu set dan kira isinya dulu baru sebut cara beli. Bila orang dah jelas apa yang bakal dapat, ajakan beli tak rasa mengejut.'},
 ];
@@ -278,7 +280,7 @@ function validate(phase:'draft'|'review', raw: unknown, dossier: V2SourceDossier
     || blueprint.groups.filter(group => group.stage === 'advanced_cta').length > 1)) errors.push('复合 CTA 最多 1 组且位于末组');
   const {duration_seconds: duration, fps} = dossier.transcription;
   const clamp = (n: number) => Math.max(0, Math.min(duration, n));
-  const snapStart = (n: number) => clamp(Math.floor(n * fps + 1e-7) / fps);
+  const snapStart = (n: number) => clamp(replayFrameStart(n, fps));
   const snapEnd = (n: number) => n >= duration ? duration : clamp(Math.ceil(n * fps - 1e-7) / fps);
   let motionCount = 0;
   let hasNewMotion = false;
@@ -296,6 +298,13 @@ function validate(phase:'draft'|'review', raw: unknown, dossier: V2SourceDossier
       const first = dossier.sentences[indexes[0]], last = dossier.sentences[indexes.at(-1)!];
       if (first.window[0] > end + 2 || last.window[1] < start - 2) fail('原话与回放窗不相邻');
       if (!revision?.locked.includes(i)) {
+        let from = Math.min(start, first.window[0]);
+        if (start > first.window[0] && start < first.window[1]) {
+          const cut = modelReplayStartCut(words, first.window, start, fps);
+          from = cut.start;
+          logViewing({stage:'replay_start',phase,group:i+1,proposedStart:start,sentenceStart:first.window[0],
+            outcome:cut.outcome,deltaMs:cut.deltaMs});
+        }
         let stop = bound ? snapStart(end) : snapEnd(end);
         if (!bound && proposedEnd < last.window[1]) {
           const cut = modelReplayCut(words, last.window, proposedEnd, fps);
@@ -303,7 +312,7 @@ function validate(phase:'draft'|'review', raw: unknown, dossier: V2SourceDossier
           logViewing({stage:'replay_end',phase,group:i+1,proposedEnd,sentenceEnd:last.window[1],
             outcome:cut.outcome,deltaMs:cut.deltaMs});
         }
-        current.replay_window = [snapStart(Math.min(start, first.window[0])),stop];
+        current.replay_window = [snapStart(from),stop];
       }
     }
     const frame = dossier.frames.find(frame => frame.id === current.frame_id);
@@ -332,8 +341,8 @@ function validate(phase:'draft'|'review', raw: unknown, dossier: V2SourceDossier
     v2GroupErrors(current).forEach(fail);
     if (!revision?.locked.includes(i)) {
       const quotes = dossier.sentences.filter(sentence => current.sentence_ids.includes(sentence.id))
-        .flatMap(sentence => sentenceThrough(sentence, stop, dossier.transcription.words) ?? []);
-      if (quotes.length !== current.sentence_ids.length) fail('所引句在回放终点前没有完整词');
+        .flatMap(sentence => sentenceThrough(sentence, stop, dossier.transcription.words, from) ?? []);
+      if (quotes.length !== current.sentence_ids.length) fail('所引句在回放窗内没有完整词');
       const teaching = v2TeachingErrors(current, quotes.map(sentence => sentence.text));
       teaching.errors.forEach(fail);
       needsLabelReview ||= teaching.needsLabelReview;
@@ -362,7 +371,7 @@ async function requestDraft(request:V2ModelRequest, payload:unknown, signal:Abor
   const mainSchema = wrapper ? {...object(fields),propertyOrdering:Object.keys(fields)} : blueprintSchema;
   const draftSchema = count ? object({...mainSchema.properties,...decisionSchema(count)}) : mainSchema;
   const instruction = (frozen ? '' : (omitted ? exchangeListening : '') + drafting + scene
-    + (count ? 'required_values 有据才合组或压缩保留，播到结果。逐条核实 essentials，双语讲清操作与结论，遵守 limit。忠实填 faithful，误读改义填 corrected，其他B可选，C不单教。' + valueDirection : ''))
+    + (count ? 'required_values 有据才合组或压缩保留，播到结果。essentials 只供核实事实和边界，遵守 limit。双语用同行短句讲清关键操作和结果，别照搬笔记逐条分析。忠实填 faithful，误读改义填 corrected，其他B可选，C不单教。' + valueDirection : ''))
     + (storyboardPlan ? storyboardVoice : '');
   const {raw:response,generationRetries} = await requestV2Draft(request,instruction,payload,draftSchema,signal,allowRetry);
   const draft = splitValueDecisions(response,count);

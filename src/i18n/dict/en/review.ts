@@ -19,6 +19,7 @@ export default {
   '画面结束时口播还没说完，请缩短口播。': 'Shorten the narration to fit the footage.',
   '画面未能完整显示，请重新打开蓝图。': 'Some visuals could not be displayed. Reopen the blueprint.',
   '请对照画面核对本组讲解。': 'Check this group’s narration against the footage.',
+  '请先解除本组锁定再修改。': 'Unlock this group before making changes.',
   '提画面调整意见': 'Suggest a visual change',
 
   '审阅评论': 'Review comments',

@@ -59,16 +59,18 @@ type Check = 'accepted'|'decision_missing'|'evidence_missing'|'disputed_loss'|'n
 type Coverage = ReturnType<typeof valueCoverage>[number];
 type Entry = {turn:ValueCandidate; choice?:ValueDecision; coverage:Coverage; compact:Coverage};
 
-function quotesGroup(choice:ValueDecision, group:V2Group|undefined, count:number) {
-  const matches = (quotes:string[], line:string) => quotes.length===count
-    && new Set(quotes.map(q=>q.trim())).size===count
-    && quotes.every(q=>q.trim().length>=2 && line.includes(q.trim()));
+function quotesGroup(choice:ValueDecision, group:V2Group|undefined) {
+  const matches = (quotes:string[], line:string) => {
+    const excerpts = quotes.map(q=>q.trim());
+    return excerpts.length >= 1 && excerpts.length <= 3 && new Set(excerpts).size === excerpts.length
+      && excerpts.every(q=>q.length >= 2 && line.includes(q));
+  };
   return !!group && matches(choice.evidence,group.narration_zh) && matches(choice.evidence_ms,group.narration_ms);
 }
 
 function conveyed(entry:Entry, groups:V2Group[]) {
   const {choice,coverage,compact} = entry;
-  if (!choice || choice.decision === 'dropped' || !quotesGroup(choice,groups[choice.target_group-1],entry.turn.buyer_delta.essentials.length)) return false;
+  if (!choice || choice.decision === 'dropped' || !quotesGroup(choice,groups[choice.target_group-1])) return false;
   const required = choice.reason === 'compact' ? compact : coverage;
   return required.complete_groups.includes(choice.target_group);
 }
@@ -85,7 +87,7 @@ function check(entry:Entry, entries:Entry[], groups:V2Group[], required:boolean,
   const {choice,turn} = entry;
   if (!choice) return 'decision_missing';
   if (choice.decision !== 'dropped') {
-    if (choice.decision === 'restored' && (!draft || draft.some(g => quotesGroup(choice,g,turn.buyer_delta.essentials.length)))) {
+    if (choice.decision === 'restored' && (!draft || draft.some(g => quotesGroup(choice,g)))) {
       return 'evidence_missing';
     }
     if (turn.priority === 'C' && choice.decision !== 'corrected') return 'no_contribution';
@@ -94,7 +96,7 @@ function check(entry:Entry, entries:Entry[], groups:V2Group[], required:boolean,
   if (choice.reason === 'duplicate') {
     const prior = entries[turn.buyer_delta.equivalent_to-1];
     return prior && conveyed(prior,groups) && prior.choice?.target_group === choice.target_group
-      && quotesGroup(choice,groups[choice.target_group-1],entry.turn.buyer_delta.essentials.length) ? 'accepted' : 'evidence_missing';
+      && quotesGroup(choice,groups[choice.target_group-1]) ? 'accepted' : 'evidence_missing';
   }
   if (required || turn.priority === 'A') return 'disputed_loss';
   if (choice.reason === 'budget_tradeoff') return 'budget_unproven';
