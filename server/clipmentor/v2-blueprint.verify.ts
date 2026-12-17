@@ -498,6 +498,8 @@ try {
         assert.match(instruction,/接触部位.*遮挡、跳切.*最后清晰可见.*未实测.*limit.*沉默.*台词设想/u);
         assert.match(instruction,/format_hook 留空，全片 uses_scene=false.*单个夸张动作/u);
         assert.match(instruction,/解决哪1–2个直拍讲不清的难点.*不打包全片卖点.*最多再标一条/u);
+        assert.match(instruction,/纯寒暄.*斗嘴打趣.*沉默.*单方形容词.*contribution 填 none.*loss 填 none/u);
+        assert.match(instruction,/不可替代.*买家预期反差.*uses_scene=true.*纯打趣.*uses_scene=false/u);
         assert.match(instruction,/优先记推进购买理由的证据.*实物递交.*感官反馈/u);
         assert.match(instruction,/essentials 写清关键操作、参照、换谁怎样验证或选择依据/u);
         assert.match(instruction,/口型或画面能唯一确认.*observation 和 essentials.*中性.*不预设是同一个人改口/u);
@@ -511,6 +513,8 @@ try {
         return gapNotes;
       }
       assert.match(instruction,/只在 uses_scene 为真且场景改变购买判断/u);
+      assert.match(instruction,/faithful\/corrected\/restored.*merge\/compact\/separate.*corrected 也不能用 unsupported 或 irrelevant/u);
+      assert.match(instruction,/仅 decision 为 dropped.*duplicate\/unsupported\/irrelevant\/budget_tradeoff\/secondary/u);
       assert.match(instruction,/事实只认同组原片帧拼图和转写原话.*corrected/u);
       assert.match(instruction,/稀疏帧.*接触部位或完整过程.*退回直接可见.*visible_action/u);
       assert.match(instruction,/本组中马旁白各摘.*最短连续短语.*evidence 和 evidence_ms.*勿凑引文/u);
@@ -1071,10 +1075,14 @@ reportVoice.groups[1].narration_zh = '现在我们一起拆解她的表达节奏
 const peerVoice = await generateV2Blueprint({dossier,product:task.input.product,brief:task.input.brief,
   signal:AbortSignal.timeout(5000),request:async(instruction,input)=>{
     assert.match(instruction,/稀疏帧.*接触部位或完整过程.*试用.*退回直接可见.*visible_action/u);
+    assert.match(instruction,/visible_action 只写 frame_id 单张绑定帧.*不串写跨帧动作链/u);
     assert.match(instruction,/句式随拍法变化.*别多组套用.*删去泛泛.*画面反差.*动作结果.*收尾/u);
+    assert.match(instruction,/大马口语.*垫高预期.*一下就立住了.*biar satu pihak/u);
     assert.doesNotMatch(instruction,/14–34|直接动作提示.*一句/u);
     assert.match(instruction,/只讲商品证据与拍法/u);
     if(!('首稿代码校验问题' in (input as object))) {
+      assert.match(instruction,/design_why_zh.*15–30 字.*具体可复拍手法.*本品解决的买家判断问题.*不只讲互动气氛或构图/u);
+      assert.match(instruction,/每组口播.*买家判断本品.*拿掉本品买点.*任意对话或切镜就重写/u);
       assert.match(instruction,/同行少学什么.*每秒2词.*candidate_windows.*safe_max_words/);
       assert.match(instruction,/不把回话或夸奖归给画面焦点人物/u);
       assert.match(instruction,/选 action_steps 连续动态回看/u);
@@ -1091,10 +1099,15 @@ const peerVoice = await generateV2Blueprint({dossier,product:task.input.product,
       assert.match(instruction,/装饰性或脱节的图直接跳过/u);
       assert.match(instruction,/禁止把图当成真实性、普遍效果或因果的实证/u);
       const {examples} = input as {examples:{avoid:string;zh:string;ms:string}[]};
+      assert.equal(examples.length,6);
+      assert.doesNotMatch(JSON.stringify(examples),/才不突兀|tak rasa mengejut/u);
+      assert.ok(examples.some(e=>e.zh.includes('小风扇') && e.ms.includes('kawan sebelah') && e.ms.includes('terus jawab')));
+      for (const {ms} of examples) assert.ok(ms.split(/\s+/u).length>=15 && ms.split(/\s+/u).length<=22);
       assert.ok(examples.some(e=>e.avoid.includes('跟着听对话') && e.zh.includes('单手打开') && e.ms.includes('sebelah tangan')));
       return reportVoice;
     }
     assert.doesNotMatch(instruction,/value_decisions/u);
+    assert.match(instruction,/本品的买家判断.*拍戏或报幕.*跨组重复句式/u);
     assert.match(instruction,/编辑四问.*同行少学.*删复述空评.*needsPicturePlan.*同组原帧原话/u);
     assert.match(instruction,/中文同义、搭配自然.*动词错配.*句内重复.*灭灯组.*berhenti skrol/u);
     assert.match(instruction,/action_steps.*定格.*连播 起点–终点 秒.*连播 F起–F止.*回放窗内且≤6秒/u);
@@ -1114,6 +1127,25 @@ const localOpening = v2OpeningQuestion({name:'桌面支架',category:'aksesori m
 assert.match(localOpening.ms,/^Sama-sama rakam video aksesori meja,/u);
 assert.match(localOpening.zh,/^同样都是拍aksesori meja，/u);
 const openingProduct={name:'An excessively long listing title',category:'待核实'};
+{
+  const hook = {ms:'Sama-sama rakam gelas, kenapa video ni buat orang berhenti skrol dan nak beli?',
+    zh:'同样拍杯子，为什么这条视频让人停下来看、想下单？'};
+  const generate = async (opening:typeof hook,metrics:V2SourceDossier['metrics']=null) => {
+    const result = await generateV2Blueprint({dossier:{...dossier,metrics},product:openingProduct,brief:'',
+      signal:AbortSignal.timeout(5000),request:async (_prompt,input,_schema,_frames,phase)=>{
+        if (phase==='draft') return {...draft,opening:{hook:opening}};
+        return {verdict:'revise',note:'核对片头',blueprint:(input as {blueprint:V2Blueprint}).blueprint};
+      }});
+    assert.equal(result.review.status,'revised');
+    return result.blueprint.opening.hook;
+  };
+  assert.deepEqual(await generate(hook),hook);
+  assert.deepEqual(await generate(draft.opening.hook),v2OpeningQuestion(openingProduct,null));
+  assert.deepEqual(await generate({...hook,ms:hook.ms.replace('gelas',openingProduct.name)}),v2OpeningQuestion(openingProduct,null));
+  assert.deepEqual(await generate({...hook,zh:'同样拍杯子，为什么这条视频卖了999单？'}),v2OpeningQuestion(openingProduct,null));
+  const metrics = {views:'1.2m',revenue:'RM56,700'};
+  assert.deepEqual(await generate(hook,metrics),v2OpeningQuestion(openingProduct,metrics));
+}
 for(const [metrics,headlines] of [
   [{views:'2.6m',units:'4.87k',revenue:'RM71.18k'},['2.6 juta tontonan','71,100 Ringgit']],
   [{views:'1.2m',orders:'1,023',revenue:'RM8,400'},['1.2 juta tontonan','lebih daripada 1,000 pesanan']],
@@ -1275,6 +1307,8 @@ for (const [audience, condition] of [
         assert.match(instruction,/分别进入两支独立成片/);
         assert.match(instruction,/existing_partner.*商品图和原片分镜/);
         assert.match(instruction,/new_contact.*一句简短自然的口语.*邀约.*招募海报联系我们.*不编造海报之外的政策或数字/u);
+        assert.match(instruction,/new_contact 只用一句.*不要拆成问答或多句说明/u);
+        assert.match(instruction,/new_contact.*开头和收尾.*想……的话.*kalau nak mula.*kalau berminat nak mula/u);
         assert.doesNotMatch(instruction,/了解合作方式/u);
         return firstDraft;
       }

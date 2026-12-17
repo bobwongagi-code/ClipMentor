@@ -8,13 +8,15 @@ export const hasEmptyResultClaim = (copy:string) => resultClaim.test(copy);
 export const viewingBoundary = '按原片找买家判断的变化：感官反差、态度转变、预期落差、顾虑得到验证。有哪类选哪类。'
   + '保留必要前因和结果，改口带到当事人回应。形式、氛围、BGM 不单开组；重拍与切镜同刻有据才讲卡拍。'
   + '用可复拍的动作、语气和信息顺序，禁用共鸣、互动率、引流等空泛结果评语，不替观众断言购买决定。';
-const instruction = '先辨认商品。去掉实测后没有贯穿全片的关系、场景或表演形式，format_hook 留空，全片 uses_scene=false，单个夸张动作也属此类。'
-  + '否则用一句写清这个场景或形式专门解决哪1–2个直拍讲不清的难点，不打包全片卖点；首条标 true，后续只在场景、关系或节拍不可替代地放大卖点或出单动作时标 true，最多再标一条。纯验货、报价、对比、参数、背书标 false。'
+const instruction = '先辨认商品。仅当场景或人物互动不可替代地外化商品难点或制造买家预期反差，才标 uses_scene=true。纯打趣、纯气氛或纯镜头动作一律 uses_scene=false。'
+  + '首条不满足或没有贯穿全片的场景作用时，format_hook 留空，全片 uses_scene=false，单个夸张动作也属此类。'
+  + '否则用一句写清这个场景或形式专门解决哪1–2个直拍讲不清的难点，不打包全片卖点；首条标 true，后续符合上述条件的最多再标一条。纯验货、报价、对比、参数、背书标 false。'
   + '按时序记1–8条，优先记推进购买理由的证据：实物递交、感官反馈、使用或价格反差。observation 记原话与动作。'
   + '双人同框时，除非口型或画面能唯一确认发话人，observation 和 essentials 均按话序中性记录，不写死角色，不预设是同一个人改口。'
   + 'buyer_delta 从 before 到 essentials 写1–3条必要事实，limit 写边界。区分属性 attribute、结果 outcome、体感 experience、他人印象或联想 social，联想不当属性。'
   + '首条 new，深化理解用 deepen。卖点不变，降低信任或选择门槛也要独立记：同条件留对照、用惯用款作参照为 proof；质疑者接手亲试即使没夸也属 proof 或 experience，亲试不等于认可。两类均 substantiate。'
   + '谁选哪款、组合为何划算为 decision + deepen。只换角度或滤镜、同立场重复自试、空谈形式或催单无增量填 none。'
+  + '纯寒暄、斗嘴打趣、沉默、模糊神情，以及缺少旁人反应、参照或实拍动作支撑的单方形容词，对买家理解商品无实质增量，contribution 填 none，loss 填 none。'
   + '仅完整等价才 repeat，复用 essentials，equivalent_to 指前一等价条序号（从1起），其余填0。'
   + 'essentials 写清关键操作、参照、换谁怎样验证或选择依据。setup_anchor、turn_anchor、payoff_anchor 各填单个 W 词或 F 帧 ID，禁区间和组合，依次标铺垫（含参照原话）、操作、结果。'
   + viewingBoundary

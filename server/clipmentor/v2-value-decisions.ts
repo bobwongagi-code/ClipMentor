@@ -7,10 +7,12 @@ const decisions = ['faithful','corrected','restored','dropped'] as const;
 const placements = ['merge','compact','separate'] as const;
 const omissions = ['duplicate','unsupported','irrelevant','budget_tradeoff','secondary'] as const;
 const reasons = [...placements,...omissions];
+export const valueReasonGuide = `decision 为 faithful/corrected/restored 时，reason 只能用 ${placements.join('/')}，corrected 也不能用 unsupported 或 irrelevant。`
+  + `仅 decision 为 dropped 时，reason 只能用 ${omissions.join('/')}。`;
 const excerpts = {type:'ARRAY',items:{type:'STRING'},minItems:0,maxItems:3};
 const fields = {
   candidate_id:{type:'STRING'}, explanation:{type:'STRING'}, decision:{type:'STRING',enum:decisions}, target_group:{type:'INTEGER'},
-  reason:{type:'STRING',enum:reasons}, evidence:excerpts, evidence_ms:excerpts,
+  reason:{type:'STRING',enum:reasons,description:valueReasonGuide}, evidence:excerpts, evidence_ms:excerpts,
 };
 
 export function decisionSchema(count:number) {
@@ -57,7 +59,12 @@ export function splitValueDecisions(result:unknown, count:number) {
 
 type Check = 'accepted'|'decision_missing'|'evidence_missing'|'disputed_loss'|'no_contribution'|'budget_unproven'|'unverified_drop';
 type Coverage = ReturnType<typeof valueCoverage>[number];
-type Entry = {turn:ValueCandidate; choice?:ValueDecision; coverage:Coverage; compact:Coverage};
+type Windows = {coverage:Coverage; compact:Coverage};
+type Entry = Windows & {turn:ValueCandidate; choice?:ValueDecision};
+
+function requiredWindow(windows:Windows, choice:ValueDecision) {
+  return choice.reason === 'compact' ? windows.compact : windows.coverage;
+}
 
 function quotesGroup(choice:ValueDecision, group:V2Group|undefined) {
   const matches = (quotes:string[], line:string) => {
@@ -69,26 +76,29 @@ function quotesGroup(choice:ValueDecision, group:V2Group|undefined) {
 }
 
 function conveyed(entry:Entry, groups:V2Group[]) {
-  const {choice,coverage,compact} = entry;
+  const {choice} = entry;
   if (!choice || choice.decision === 'dropped' || !quotesGroup(choice,groups[choice.target_group-1])) return false;
-  const required = choice.reason === 'compact' ? compact : coverage;
-  return required.complete_groups.includes(choice.target_group);
+  return requiredWindow(entry,choice).complete_groups.includes(choice.target_group);
 }
 
 function citesTurn(choice:ValueDecision, turn:ValueCandidate) {
   const anchors = [turn.setup_anchor,turn.turn_anchor,turn.payoff_anchor];
-  if (choice.evidence.length!==1 || choice.evidence_ms.length) return false;
-  const cited = choice.evidence[0].trim().split(/\s*[-–—]\s*/u);
-  if (cited.length === 1) return anchors.includes(cited[0]);
-  return cited.length === 2 && cited[0] === turn.setup_anchor && cited[1] === turn.payoff_anchor;
+  if (!choice.evidence.length || choice.evidence.length > 3 || choice.evidence_ms.length) return false;
+  return choice.evidence.every(item => {
+    const cited = item.trim().split(/\s*[-–—]\s*/u);
+    if (cited.length === 1) return anchors.includes(cited[0]);
+    return cited.length === 2 && cited[0] === turn.setup_anchor && cited[1] === turn.payoff_anchor;
+  });
 }
 
-function check(entry:Entry, entries:Entry[], groups:V2Group[], required:boolean, draft?:V2Group[]):Check {
+function check(entry:Entry, entries:Entry[], groups:V2Group[], required:boolean, draft?:V2Group[], prior?:Windows):Check {
   const {choice,turn} = entry;
   if (!choice) return 'decision_missing';
   if (choice.decision !== 'dropped') {
-    if (choice.decision === 'restored' && (!draft || draft.some(g => quotesGroup(choice,g)))) {
-      return 'evidence_missing';
+    if (choice.decision === 'restored') {
+      if (!draft || !prior) return 'evidence_missing';
+      const complete = requiredWindow(prior,choice).complete_groups;
+      if (complete.some(group => quotesGroup(choice,draft[group-1]))) return 'evidence_missing';
     }
     if (turn.priority === 'C' && choice.decision !== 'corrected') return 'no_contribution';
     return conveyed(entry,groups) ? 'accepted' : 'evidence_missing';
@@ -106,18 +116,24 @@ function check(entry:Entry, entries:Entry[], groups:V2Group[], required:boolean,
 
 export function adjudicateValues(turns:ValueCandidate[], decisions:ValueDecision[], groups:V2Group[],
   words:V2Sentence[], sentences:V2Sentence[], required:readonly string[], draft?:V2Group[]) {
-  const full = valueCoverage(groups,words,sentences,turns);
-  const compact = valueCoverage(groups,words,sentences,turns.map(turn => ({
-    ...turn,setup_anchor:turn.turn_anchor,window:[turn.pivot_seconds,turn.window[1]],
-  })));
+  const compactTurns = turns.map(turn => ({
+    ...turn,setup_anchor:turn.turn_anchor,window:[turn.pivot_seconds,turn.window[1]] as const,
+  }));
+  const coverageFor = (copy:V2Group[]) => {
+    const full = valueCoverage(copy,words,sentences,turns);
+    const compact = valueCoverage(copy,words,sentences,compactTurns);
+    return full.map((coverage,i)=>({coverage,compact:compact[i]}));
+  };
+  const current = coverageFor(groups);
+  const prior = draft && coverageFor(draft);
   const entries:Entry[] = turns.map((turn,i) => {
     const matches = decisions.filter(row => row.candidate_id === turn.candidate_id);
-    return {turn,choice:matches.length === 1 ? matches[0] : undefined,coverage:full[i],compact:compact[i]};
+    return {turn,choice:matches.length === 1 ? matches[0] : undefined,...current[i]};
   });
-  return entries.map(entry => {
+  return entries.map((entry,i) => {
     const {turn,choice,coverage} = entry;
     const planned = required.includes(turn.candidate_id);
-    const result = check(entry,entries,groups,planned,draft);
+    const result = check(entry,entries,groups,planned,draft,prior?.[i]);
     return {candidate_id:turn.candidate_id, planned, priority:turn.priority, buyer_delta:turn.buyer_delta,
       window:turn.window,coverage,choice,result};
   });

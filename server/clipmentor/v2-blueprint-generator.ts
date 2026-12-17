@@ -1,5 +1,5 @@
 import {selectValues} from './v2-value-selection';
-import {adjudicateValues, decisionSchema, protectsDraft, splitValueDecisions, valueQuestions,
+import {adjudicateValues, decisionSchema, valueReasonGuide, protectsDraft, splitValueDecisions, valueQuestions,
   type ValueDecision, type ValueRecord} from './v2-value-decisions';
 import {teachingMotionPlan} from './v2-teaching-motion';
 import {modelReplayCut, modelReplayStartCut, replayFrameStart, locateExchangePayoff, reviewReplayContext, windowBudget,
@@ -15,6 +15,7 @@ import type {V2Window} from './v2-source-sentences';
 import {sameStoryboardFrameIds, type V2Storyboard, type V2StoryboardPlan, type V2StoryboardShot} from './v2-storyboard-plan';
 import {applyStoryboardReview, InterruptedStoryboardReview, storyboardShotMaxLength, validStoryboardCopy, type StoryboardCheck} from './v2-storyboard-review';
 import {v2OpeningQuestion} from './v2-opening';
+import {selectOpeningPerformance} from '../../shared/clipmentor-opening-metrics';
 import {v2ClaimErrors} from './v2-copy-claims';
 import {teachingCopyKey} from '../../src/clipmentor/teaching-selection';
 import {teachingCaptionLines} from '../../src/clipmentor/teaching-caption-cards';
@@ -78,14 +79,17 @@ export interface V2Generation {
   visualReview?: {planDigest: string; checks: V2VisualCheck[]};
 }
 
-const physicalAction = '稀疏帧未清晰拍到接触部位或完整过程，涂抹、吞服、拆装、试用等一律退回直接可见的递出、拿起、打开查看或放回，旁白、visible_action、引文一致。';
+const physicalAction = 'visible_action 只写 frame_id 单张绑定帧内肉眼可见的静态细节，不串写跨帧动作链。'
+  + '稀疏帧未清晰拍到接触部位或完整过程，涂抹、吞服、拆装、试用等一律退回直接可见的递出、拿起、打开查看或放回，旁白、visible_action、引文一致。';
 const boundary = '同组声画能定位的试探、调侃和预期反差可保留。没有可核实的原声时，只从可定位的措辞和可见动作解读，不猜笑声、语调或节拍。双人同框且说话人不明时，只讲先哪句试探、再哪句回应及可见反应；不把回话或夸奖归给画面焦点人物，不写成同一人改口。'
   + physicalAction
   + '价格或促销只引同组画面或原话明确给出的信息。成分、功效与因果不得超出核实事实。分镜 shot_ms 只描述绑定帧内肉眼可见的物件、动作和状态。单个动作或个例不能写成“直接证明”、terus buktikan 或“受众很广”。禁止把未呈现或未证实的功效、清洁因果写成事实。';
-const phrasing = '句式随拍法变化，别多组套用“别A，要B”或“先A再B，才更C”。删去泛泛的好坏点评，用画面反差、动作结果或同行能照拍的细节收尾。';
-const peerVoice = '原声刚播完，只补同行下次拍摄会用到的一个选择。删掉这段，同行少学什么？动作已看清就留给画面，保留决定性的参照、时机或反差。'
+const phrasing = '句式随拍法变化，别多组套用“别A，要B”或“先A再B，才更自然”。删去泛泛的好坏点评，用画面反差、动作结果或同行能照拍的细节收尾。'
+  + '用自然的大马口语，避开“垫高预期”“一下就立住了”“biar satu pihak”这类书面分析腔。';
+const peerVoice = '原声刚播完，同行少学什么？每组口播点破一个拍法如何帮买家判断本品的体验、价差、实物结构或使用场景。'
+  + '拿掉本品买点仍像在教任意对话或切镜就重写。看得清的动作留给画面。'
   + phrasing
-  + '先用大马同行会说的马来语短句，再自然对应中文。说话人不明也可直接教拍法。每组7–45词。参考每秒2词，按 candidate_windows 的实际窗长取舍。safe_max_words 是避免超时的参考上限，尽量再短，不用填满。合组按实际选段重估，别按整句跨度多写。';
+  + '先用大马同行会说的马来语短句，再自然对应中文。说话人不明也可直接教拍法。参考每秒2词，按 candidate_windows 的实际窗长取舍。safe_max_words 是避免超时的参考上限，尽量再短，不用填满。合组按实际选段重估，别按整句跨度多写。';
 const openingVoice = '开场 hook 双语各用一句短句，用简短同品类对比留住同行。类目不清时用 produk sejenis，省略长商品名或品牌。'
   + '以“Sama-sama rakam …, kenapa video ni …?”同行口吻设问。代码只接入这支视频已核对的至多两项指标及明确发布后时长，不自行报数或添加判断。'
   + '无成绩时问为什么这条视频更能让人停下来看并愿意下单。禁止剧透第 1 组的镜头动作、画面内容或拍摄细节，去掉“一起拆解”式过渡。';
@@ -96,6 +100,7 @@ function sceneDirection(hook:string | undefined) {
 const coreHighlights = '按买家对卖点的新增理解选2–4组，必要时5组。动作、互动或音乐本身不算增量。'
   + '主观体验与形象联想只归当事人，不能写成商品属性或实测效果。保留判断变化的收句，按时序留白。';
 const valueDirection = '逐项填 value_decisions。卖点由原声、画面、短标和旁白共同承担。viewingNotes 仅是初看草稿，事实只认同组原片帧拼图和转写原话。'
+  + valueReasonGuide
   + '不凭同框猜关系、语气猜情绪、沉默推同意、反应推性能。笔记有无据细节或过度归因，全部字段删掉并标 corrected，说明依据，即使正文已避开也标。'
   + '从本组中马旁白各摘定位卖点的最短连续短语填 evidence 和 evidence_ms，勿凑引文。组号从1计。dropped 填原因，重复引等价组，否则组号0、前数组仅放源锚点、后数组空。';
 const visualTechnique = '可见结果先找观众能核对的参照物，同条件只变一项。不可见体验保留谁先问、谁何时改口或亲自试用，只归因给说话者。'
@@ -110,7 +115,8 @@ const visualTechnique = '可见结果先找观众能核对的参照物，同条�
 const endingVoice = '两段片尾分别进入两支独立成片，定向发给对应达人。'
   + '禁止用“如果你已经和我们合作过”或“如果你还没合作过”筛选受众，马来语同样禁用 Kalau/Jika anda sudah pernah bekerjasama 或 Kalau belum bekerjasama 等开场。'
   + 'existing_partner 直接对已合作达人说，承接前面讲的拍法，请对方参考商品图和原片分镜开拍或沿用节奏。'
-  + 'new_contact 用一句简短自然的口语直接邀约，请对方看画面里的招募海报联系我们。省去合作流程说明，不编造海报之外的政策或数字。';
+  + 'new_contact 只用一句简短自然的口语直接邀约，请对方看画面里的招募海报联系我们。不要拆成问答或多句说明，不编造海报之外的政策或数字。'
+  + '直接邀请合作，开头和收尾都不用“想……的话”、kalau nak mula 或 kalau berminat nak mula 等条件句。';
 const teachingPicture = '每组另给 1–2 条 2–5 词的马来语 callout_labels，不重复分页字幕，不写功效、价格、折扣或业绩数字。仅可引用该组原话或绑定帧能核实的客观编号、型号或数量。'
   + '若依据帧，visible_action 原样记下对应标识或可点数的数量与对象。呼应前组可复用本组也有证据的标识，或用半句旁白回扣，禁止跨窗借帧。'
   + '紧密因果选入同一连续源窗，detail 写明看哪里及可见变化。静态实物或局部差异用定格、closeup_focus；freeze_overlay 突出叠加图，split_compare 比较组内可见状态。仅当亮灯转折记下了重拍且相应切镜落在本组源窗，中马旁白各用半句指出哪一拍切了什么。'
@@ -133,12 +139,13 @@ const drafting = viewingBoundary + '引用填 S 句号。首句过长或并句�
   + '最多一组 advanced_cta 且必须收尾，购买邀约之外还需核心卖点或痛点回扣、从众理由或组合价值。'
   + peerVoice
   + '安心感用 rasa selesa 或 rasa yakin，避开 jaminan 和 dijamin。'
-  + '每组保留 1–5 条相邻原话的 ID、中文大意和一张范围内的关键帧 ID。visible_action 只描述那张帧直接可见的状态。'
-  + 'design_why_zh 写一句 15–30 字左右的教学要点，点明可复用的拍法或解决的转化问题，禁止用“吸引注意力”“增强可信度”等泛标签代替具体判断，避免复述口播。'
+  + '每组保留 1–5 条相邻原话的 ID、中文大意和一张范围内的关键帧 ID。'
+  + 'design_why_zh 用一句 15–30 字写清具体可复拍手法和它为本品解决的买家判断问题，如外化无形体验、拉开价差预期、核验实物或联想使用场景。'
+  + '不只讲互动气氛或构图，不用“吸引注意力”“增强可信度”等泛标签，避免复述口播。'
   + openingVoice + endingVoice
   + '有人工意见时优先落实。保持锁定组的顺序与内容。preserveDelivery 时可改选中组的口播、画面和回放证据，保持组数、片头和片尾。' + boundary;
 const valueReview = '不明说话人用中性话序。保留关键参照、购买依据与必要回应，已拍清的过程不用复述。确实丢失关键证据才 restored，修复回放与双语。准确才 faithful。' + valueDirection;
-const critique = (hasCandidates:boolean) => '编辑四问。① 同行少学哪个具体拍摄选择？② 原声画面已说清什么？删复述空评。按每秒2词对照 narration_words 和参考上限 safe_max_words，needsPicturePlan 为真优先精简，不扩窗凑时长。'
+const critique = (hasCandidates:boolean) => '编辑四问。① 同行少学哪个具体拍摄选择？是否落到本品的买家判断，流于拍戏或报幕就重写。② 删复述空评和跨组重复句式。按每秒2词对照 narration_words 和参考上限 safe_max_words，needsPicturePlan 为真优先精简，不扩窗凑时长。'
   + '③ 马来语像同行在说、能照拍吗？中文同义、搭配自然吗？改正感官动词错配和句内重复。④ 同组原帧原话支持归因、价格、功效、购买依据及回应吗？核对片尾对象与 limit。'
   + phrasing + physicalAction
   + '仅笔记或商品图有的细节删去并标 corrected。灭灯组不扯形式人设，停滑用 berhenti skrol。'
@@ -148,16 +155,18 @@ const critique = (hasCandidates:boolean) => '编辑四问。① 同行少学哪�
   + '修好首稿代码校验问题。改动返回 revise 和完整蓝图，否则 retain。' + (hasCandidates ? valueReview : '');
 
 const examples = [
-  {avoid: '先让观众跟着听对话，最后顺着玩笑提醒下单。', zh: '同伴一只手还提着袋子，她顺手递过折好的东西，对方一按就单手打开。把手占满再拍开合，比干说便携省事直观得多。',
-    ms: 'Kawannya tengah jinjing beg sebelah tangan. Dia hulurkan barang berlipat tu, sekali tekan terus terbuka. Bila sebelah tangan penuh baru nampak guna rekaan macam ni.'},
-  {avoid: '杯口证明一定不留痕。', zh: '喝完直接把透明杯转过来，停在刚碰过嘴唇的杯沿。不用多解释，观众自己就能看清有没有留印。',
-    ms: 'Lepas minum terus pusing gelas jernih tu dan tahan pada tepi bibir tadi. Tak perlu cakap banyak, penonton boleh tengok sendiri ada kesan atau tak.'},
+  {avoid: '让人跟着听对话。', zh: '让同伴一手提袋，拍清她用空着的那只手一按就能单手打开伞。',
+    ms: 'Kawan tengah jinjing beg sebelah tangan. Tangan yang lagi satu tekan butang payung, terus kembang.'},
+  {avoid: '杯口证明一定不留痕。', zh: '口红沾不沾杯？喝完把透明杯转过来，停在嘴唇刚碰过的杯沿。',
+    ms: 'Gincu melekat pada gelas tak? Lepas minum, pusing gelas jernih tu dan tunjuk bahagian yang kena bibir tadi.'},
   {avoid: '这把刷子质量更好。', zh: '把两个刷头并排放在同一盏灯下。哪边刷毛更密，一眼就看出来了。',
     ms: 'Letak dua kepala berus ni sebelah-sebelah bawah lampu yang sama. Terus nampak yang mana bulunya lebih rapat.'},
   {avoid: '新款用起来很省力。', zh: '同一根胡萝卜，她用旧刨刀削了三下。换成新刀，一下就削出一长条。',
     ms: 'Lobak merah yang sama, pengupas lama kena tarik tiga kali. Tukar yang baru, sekali tarik dah dapat satu jalur panjang.'},
-  {avoid: '最后说便宜就拆成促单组。', zh: '她把整套摊开点清件数，再顺口带出购买入口。先让观众看明白能到手什么，再提下单才不突兀。',
-    ms: 'Dia susun satu set dan kira isinya dulu baru sebut cara beli. Bila orang dah jelas apa yang bakal dapat, ajakan beli tak rasa mengejut.'},
+  {avoid: '最后催一句下单。', zh: '整套三个饭盒摆成一排，手指逐个点过去，最后指向小黄车。',
+    ms: 'Tiga bekas makanan dalam satu set tu disusun sebaris. Tunjuk satu-satu dengan jari, kemudian tunjuk beg kuning.'},
+  {avoid: '只说小风扇很安静。', zh: '小风扇开到最大，邻座仍能听清轻声问话，回头就答。把这一问一答的原声留下。',
+    ms: 'Masa kipas mini paling kuat pun, kawan sebelah dengar soalan perlahan dan terus jawab. Kekalkan bunyi asal tu.'},
 ];
 
 type Schema = {
@@ -235,6 +244,12 @@ export function v2GroupErrors({narration_ms, narration_zh}: Pick<V2Group, 'narra
 }
 
 const metricNumber = /(?:\bRM\s*\d|\d+(?:[.,]\d+)?\s*(?:[KM]\b|万|亿|次播放|件售出)|(?:播放量|销量|营收|tontonan|terjual)\s*\d)/iu;
+function isCategoryQuestion({ms,zh}:V2Bilingual) {
+  return !/\d/u.test(ms + zh)
+    && /^sama-sama rakam (?:video )?[^,，?]{1,28}[,，]\s*kenapa video (?:ni|ini) .+\?$/iu.test(ms.trim())
+    && /^同样[^，,？?]{1,28}[，,]为什么.+[？?]$/u.test(zh.trim());
+}
+
 type SecondaryField = 'visual_emphasis' | 'callout_labels';
 type FieldError = {group:number; field:SecondaryField};
 
@@ -257,7 +272,11 @@ function validate(phase:'draft'|'review', raw: unknown, dossier: V2SourceDossier
       return group;
     });
   }
-  if (metricNumber.test(blueprint.opening.hook.ms + ' ' + blueprint.opening.hook.zh)) errors.push('开场钩子不可自行填业绩数字');
+  const hook = blueprint.opening.hook;
+  const fallback = v2OpeningQuestion(product,dossier.metrics);
+  if (metricNumber.test(hook.ms + ' ' + hook.zh) && (hook.ms !== fallback.ms || hook.zh !== fallback.zh)) {
+    errors.push('开场钩子不可自行填业绩数字');
+  }
   if (!revision?.preserveDelivery) {
     errors.push(...v2PeerVoiceErrors(blueprint.opening.hook).map(error => 'opening: ' + error));
     for (const [audience, {ms, zh}] of Object.entries(blueprint.endings)) {
@@ -353,7 +372,9 @@ function validate(phase:'draft'|'review', raw: unknown, dossier: V2SourceDossier
     }
   }
   if (hasNewMotion && motionCount > 2) errors.push('整片连续动态回看最多两组');
-  if (!revision?.preserveDelivery && !errors.length) blueprint.opening.hook = v2OpeningQuestion(product);
+  if (!revision?.preserveDelivery && !errors.length && (selectOpeningPerformance(dossier.metrics).length || !isCategoryQuestion(hook))) {
+    blueprint.opening.hook = fallback;
+  }
   return {blueprint, errors, fieldErrors, needsLabelReview};
 }
 

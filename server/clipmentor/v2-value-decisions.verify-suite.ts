@@ -47,6 +47,9 @@ export function verifyValueDecisions({groups}:V2Blueprint) {
     return adjudicateValues([first,turn],decisions,copy,[],[],required?['T01','T02']:['T01'],initial);
   };
   assert.ok(decisionSchema(2).value_decisions);
+  const reason = decisionSchema(2).value_decisions!.items.properties.reason;
+  assert.match(reason.description,/faithful\/corrected\/restored.*merge\/compact\/separate/u);
+  assert.match(reason.description,/dropped.*duplicate\/unsupported\/irrelevant\/budget_tradeoff\/secondary/u);
   assert.deepEqual(decisionSchema(0),{});
   assert.equal(run(two,joined)[1].result,'accepted');
   const pair = {...second,buyer_delta:{...second.buyer_delta,essentials:['举杯','触感像丝绸']}};
@@ -70,6 +73,21 @@ export function verifyValueDecisions({groups}:V2Blueprint) {
   const restored = {...two,decision:'restored'};
   assert.equal(run(restored,joined,second,true,groups)[1].result,'accepted');
   assert.equal(run(restored,joined,second,true,joined)[1].result,'evidence_missing');
+  assert.equal(run(restored,joined)[1].result,'evidence_missing');
+  const short = structuredClone(joined);
+  short[0].replay_window[1] = 2.9;
+  const compactOnly = structuredClone(joined);
+  compactOnly[0].replay_window[0] = 2.1;
+  const compactRestore = {...restored,reason:'compact'};
+  assert.equal(run(restored,joined,second,true,short)[1].result,'accepted');
+  assert.equal(run(compactRestore,compactOnly,second,true,short)[1].result,'accepted');
+  assert.equal(run(compactRestore,compactOnly,second,true,compactOnly)[1].result,'evidence_missing');
+  assert.equal(run(restored,joined,second,true,compactOnly)[1].result,'accepted');
+  assert.equal(run(restored,short,second,true,short)[1].result,'evidence_missing');
+  const separateEvidence = structuredClone(short);
+  separateEvidence[1].replay_window = [1.8,3.1];
+  assert.equal(run(restored,joined,second,true,separateEvidence)[1].result,'accepted');
+  assert.equal(run({...corrected,reason:'unsupported'},joined)[1].result,'decision_missing');
   const zhOnly = structuredClone(joined);
   zhOnly[0].narration_ms = groups[0].narration_ms;
   assert.equal(run(restored,joined,second,true,zhOnly)[1].result,'accepted');
@@ -90,6 +108,16 @@ export function verifyValueDecisions({groups}:V2Blueprint) {
   assert.equal(run(supplement,groups,detail,false)[1].result,'accepted');
   assert.equal(run(supplement,groups,detail)[1].result,'disputed_loss');
   assert.equal(run({...supplement,evidence:['F002–F999']},groups,detail,false)[1].result,'unverified_drop');
+  const chat:ValueCandidate = {...second,priority:'C',setup_anchor:'W26',turn_anchor:'W36',payoff_anchor:'F016',
+    buyer_delta:{...second.buyer_delta,contribution:'none',loss:'none'}};
+  const dropped = (evidence:string[],evidence_ms:string[]=[]) =>
+    run({...drop,reason:'unsupported',evidence,evidence_ms},groups,chat,false)[1].result;
+  assert.equal(dropped(['W26','W36','F016']),'accepted');
+  assert.equal(dropped(['W36','W26–F016']),'accepted');
+  assert.equal(dropped(['W26','F999']),'unverified_drop');
+  assert.equal(dropped(['W26','W36–F016']),'unverified_drop');
+  assert.equal(dropped(['W26'],['W36']),'unverified_drop');
+  assert.equal(dropped([]),'unverified_drop');
   const elsewhere = {...drop,reason:'duplicate',target_group:1,evidence:one.evidence,evidence_ms:one.evidence_ms};
   assert.equal(run(elsewhere)[1].result,'evidence_missing');
   const repeated:ValueCandidate={...second,priority:'C',value_relation:'repeat',
