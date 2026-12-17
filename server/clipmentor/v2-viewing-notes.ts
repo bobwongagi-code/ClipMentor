@@ -17,7 +17,10 @@ const instruction = '先辨认商品。去掉实测后没有贯穿全片的关�
   + '谁选哪款、组合为何划算为 decision + deepen。只换角度或滤镜、同立场重复自试、空谈形式或催单无增量填 none。'
   + '仅完整等价才 repeat，复用 essentials，equivalent_to 指前一等价条序号（从1起），其余填0。'
   + 'essentials 写清关键操作、参照、换谁怎样验证或选择依据。setup_anchor、turn_anchor、payoff_anchor 各填单个 W 词或 F 帧 ID，禁区间和组合，依次标铺垫（含参照原话）、操作、结果。'
-  + viewingBoundary;
+  + viewingBoundary
+  + 'observation 和 buyer_delta.essentials 只记连续画面明确可见的动作步骤、接触部位和可定位原话。逐步核实谁拿什么、碰到哪里、看到何种结果。遮挡、跳切、未拍清时停在最后清晰可见的一步，不补中间过程。'
+  + '画面或原话未明确的品牌、规格组合、人物关系、情绪动机以及未实测的速度、持久度、普适效果等只归入 limit，其他字段包括 format_hook 不得当作事实。'
+  + '沉默、未反驳、表情留白都不能推为认可或同意。区分台词设想与实拍事件，主观陈述只归原话，方言含混处保留原词不猜含义。';
 
 function isRelation(value:unknown):value is ValueRelation {
   return valueRelations.some(relation => relation === value);

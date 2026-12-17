@@ -29,7 +29,7 @@ import {readStreamResponse} from './v2-model-response';
 import {requestV2Draft, requestV2Structured, V2PayloadError, V2TransportError} from './v2-model-request';
 import {adaptV2Blueprint, bindV2CopyReceipt} from './v2-doc-adapter';
 import {motionPeaks,type V2SourceDossier} from './v2-source-dossier';
-import {StoryboardReviewError} from './v2-storyboard-review';
+import {StoryboardReviewError, storyboardShotMaxLength} from './v2-storyboard-review';
 import {createProductionStageEffects} from './production-stage-effects';
 import {matchReviewedStoryboard} from './v2-storyboard-effect';
 import {reviewedReplayEnd, sentenceThrough} from './v2-replay-end';
@@ -47,6 +47,7 @@ import {getKey, seedKeystore} from '../keystore';
 import {planReviewBoards} from './blueprint-review-board';
 import {panelOpeningComparison} from './production-panel-delivery';
 import {teachingMotionPlan} from './v2-teaching-motion';
+import {safeMaxNarrationWords} from '../../shared/clipmentor-picture-capacity';
 import {v2OpeningQuestion} from './v2-opening';
 
 function buildFakeSourceTranscript(): V2SourceDossier {
@@ -352,6 +353,12 @@ try {
     };
     const checkReview = (outcome:string,reason:string) => assert.deepEqual(
       events('review_result').map(e=>[e.verdict,e.outcome,e.reason]),[['revise',outcome,reason]]);
+    const brokenLabels = structuredClone(draft);
+    brokenLabels.groups[1].callout_labels = ['Gelas','Gelas'];
+    assert.equal((await cutReview(draft,brokenLabels)).review.status,'revised');
+    assert.deepEqual(events('review_field_recovery').map(e=>e.fields),[[{group:2,field:'callout_labels'}]]);
+    assert.equal((await cutReview(draft,brokenLabels,true)).review.status,'unavailable');
+    assert.deepEqual(events('review_field_recovery'),[]);
     assert.equal((await cutReview(draft,bad)).review.status,'unavailable');
     checkReview('kept_initial','validation_errors');
     assert.match((await cutReview(draft,draft,true)).review.note,/视觉计划/);
@@ -401,7 +408,7 @@ try {
   assert.deepEqual(context.cuts[1].shared_sentence_ids,['S01']);
   assert.deepEqual(split.cuts[1].shared_sentence_ids,[]);
   assert.deepEqual(context.cuts[0].shared_sentence_ids,[]);
-  assert.equal(context.longest_estimated_seconds,9);
+  assert.equal(context.longest_estimated_seconds,10);
   const uncited = reviewReplayContext([{replay_window:[0,4],narration_ms:'a',sentence_ids:['S01']}],
     [],[{id:'S01',window:[0,2],text:'Soalan.'},{id:'S02',window:[2,4],text:'Jawapan.'}],
     '',[''],[{...value,window:[0,4],turn_anchor:'W2',uses_scene:false,payoff_anchor:'W8',quote_window:[1.8,4]}]);
@@ -488,6 +495,7 @@ try {
         const {items} = (schema as NotesSchema).properties.teaching_turns;
         assert.deepEqual(items.properties.uses_scene,{type:'BOOLEAN'});
         for (const field of ['uses_scene','value_relation','buyer_delta']) assert.ok(items.required.includes(field));
+        assert.match(instruction,/接触部位.*遮挡、跳切.*最后清晰可见.*未实测.*limit.*沉默.*台词设想/u);
         assert.match(instruction,/format_hook 留空，全片 uses_scene=false.*单个夸张动作/u);
         assert.match(instruction,/解决哪1–2个直拍讲不清的难点.*不打包全片卖点.*最多再标一条/u);
         assert.match(instruction,/优先记推进购买理由的证据.*实物递交.*感官反馈/u);
@@ -502,33 +510,37 @@ try {
         assert.match(instruction,/decision.*deepen.*同立场重复自试.*none/u);
         return gapNotes;
       }
-      assert.match(instruction,/首组用半句点清 format_hook.*仅 uses_scene=true.*uses_scene=false/u);
-      assert.match(instruction,/脱掉场景与人设外壳/u);
+      assert.match(instruction,/只在 uses_scene 为真且场景改变购买判断/u);
+      assert.match(instruction,/事实只认同组原片帧拼图和转写原话.*接触部位.*退回直接可见.*corrected/u);
+      assert.match(instruction,/本组中马旁白各摘.*最短连续短语.*evidence 和 evidence_ms.*勿凑引文/u);
       assert.deepEqual((input as {viewingNotes:typeof gapNotes}).viewingNotes.teaching_turns.map(t=>t.uses_scene),[true,false,false]);
       const plan = (input as {required_values:{ids:string[]}[]}).required_values;
       if (phase==='draft') {
         assert.ok(plan.flatMap(span=>span.ids).includes('T01'));
+        assert.deepEqual(Object.keys(plan[0]).sort(),['ids','sentence_ids','uses_scene']);
+        const data = input as {candidate_windows:unknown[];viewingNotes:{teaching_turns:{window:number[]}[]}};
+        const [start,end] = data.viewingNotes.teaching_turns[0].window;
+        assert.deepEqual(data.candidate_windows[0],{candidate_id:'T01',window_seconds:end-start,safe_max_words:safeMaxNarrationWords(end-start)});
         assert.match(instruction,/required_values.*合组或压缩保留/u);
         assert.match(instruction,/essentials 只供核实事实和边界.*limit.*同行短句/u);
         assert.match(instruction,/仅有拼图和转写时.*不据此认定语气、笑声或重拍/u);
         assert.match(instruction,/只改变聊天气氛.*same_meaning/u);
       }
-      if (phase==='review') {
-        assert.match(instruction,/按 turn_coverage 的 turn_anchor 和 uses_scene 核对本组分工/u);
-        assert.match(instruction,/引文只能核对措辞.*语气或说话人/u);
-        assert.match(instruction,/本组中马旁白各摘 1 条.*连续短引文.*evidence 和 evidence_ms.*不必按 essentials 拆分.*改写或拉长旁白/u);
-      }
       if (phase==='draft') return {exchange_read:{closing_quote:'ya',reading:'reframes',observation:'她回答 Ya。'},
         blueprint:scopedDraft,storyboard_shots:storyboardShots};
       assert.equal(plan,undefined);
-      assert.match(instruction,/仅听首稿马来语.*corrected.*restored.*faithful/u);
+      assert.match(instruction,/value_gaps.*拉齐起止.*corrected.*restored.*faithful/u);
       assert.doesNotMatch(instruction,/unmarked|required_values|retained/u);
       const decisions = (schema as {properties:{value_decisions:{minItems:number;maxItems:number;items:{properties:{decision:{enum:string[]}}}}}}).properties.value_decisions;
       assert.deepEqual(decisions.items.properties.decision.enum,['faithful','corrected','restored','dropped']);
       assert.deepEqual([decisions.minItems,decisions.maxItems],[3,3]);
       const checked=input as {value_gaps:ReturnType<typeof valueGaps>;exchange_read:{payoff:{id:string;window:number[]}};
         source:{frames:{id:string;seconds:number}[]}; viewingNotes:{teaching_turns:{observation:string}[]};
-        replay_context:Pick<ReturnType<typeof reviewReplayContext>,'turn_coverage'>};
+        replay_context:ReturnType<typeof reviewReplayContext>};
+      const cut = checked.replay_context.cuts[0];
+      assert.equal(cut.narration_words,scopedDraft.groups[0].narration_ms.split(/\s+/u).length);
+      assert.equal(cut.safe_max_words,safeMaxNarrationWords(cut.window_seconds));
+      assert.equal(cut.needsPicturePlan,cut.narration_words>cut.safe_max_words);
       assert.equal(checked.value_gaps[0].payoff_anchor,'W3');
       assert.ok(checked.value_gaps[0].quote.endsWith('Ya.'));
       assert.equal(checked.value_gaps[1].candidate_id,'T02');
@@ -678,7 +690,7 @@ try {
       const fields=body.generationConfig.responseSchema.properties;
       const data=JSON.parse(parts[0].text);
       if (!fields.format_hook) {
-        assert.match(body.systemInstruction.parts[0].text,/全片灭灯/u);
+        assert.match(body.systemInstruction.parts[0].text,/只讲商品证据与拍法/u);
         if (expire || rejected.includes('audio/mp3')) assert.equal(data.viewingNotes,undefined);
         else assert.equal(data.viewingNotes.teaching_turns[0].window[1],5);
       }
@@ -796,6 +808,9 @@ const storyboardReviewInput = {
 const reviewStoryboard = (check: unknown, changes: Partial<typeof storyboardReviewInput> = {}) => {
   let requests = 0;
   return generateV2Blueprint({...storyboardReviewInput, ...changes, request:async (_instruction, input) => {
+    if ('storyboard_shots' in (input as object)) {
+      assert.ok(_instruction.includes(`replacement_ms 建议不超过 140 字符，硬上限 ${storyboardShotMaxLength} 字符（含空格）`));
+    }
     assert.ok(++requests <= 2, 'a correction must fit in the same visual review');
     return 'storyboard_shots' in (input as object)
       ? {...retained, storyboard_checks:[check]} : {blueprint:draft, storyboard_shots:storyboardShots};
@@ -808,6 +823,7 @@ for (const check of [
   {...correctedShot, frame_ids:['F002']},
   {...correctedShot, verdict:'unsupported'},
   {...correctedShot, replacement_ms:[]},
+  {...correctedShot, replacement_ms:['a'.repeat(storyboardShotMaxLength+1)]},
   {...correctedShot, replacement_ms:[storyboardShots[0].shot_ms]},
   {...correctedShot, replacement_ms:['Produk ini dijamin menghilangkan kesan.']},
   {...retainedShot, replacement_ms:['Gelas diangkat ke paras dada.']},
@@ -1053,38 +1069,37 @@ reportVoice.opening.hook = {ms:'Jom bedah rentak dia.',zh:'我们一起拆解原
 reportVoice.groups[1].narration_zh = '现在我们一起拆解她的表达节奏。';
 const peerVoice = await generateV2Blueprint({dossier,product:task.input.product,brief:task.input.brief,
   signal:AbortSignal.timeout(5000),request:async(instruction,input)=>{
-    assert.match(instruction,/指着画面聊天/);
-    assert.match(instruction,/不把回话或夸奖归给画面焦点人物/u);
-    assert.match(instruction,/选 action_steps 连续动态回看/u);
-    assert.match(instruction,/按 frames 的秒数核算.*6 秒/u);
-    assert.match(instruction,/没有原声或同组看片记录时.*语调/u);
-    assert.match(instruction,/静态实物或局部差异用定格、closeup_focus/u);
-    assert.match(instruction,/仅当亮灯转折记下了重拍.*中马旁白各用半句指出哪一拍切了什么/u);
-    assert.match(instruction,/卖点的新增理解.*主观体验.*保留判断变化的收句/u);
-    assert.match(instruction,/讲回应或改口就选当事人/u);
-    assert.match(instruction,/开场 hook 双语各用一句短句/);
-    assert.match(instruction,/画中画、贴图、截图/u);
-    assert.match(instruction,/消费者口碑、评价反馈、资质或检测认证图/u);
-    assert.match(instruction,/核对图出现时原作者在说什么、做什么/u);
-    assert.match(instruction,/装饰性或脱节的图直接跳过/u);
-    assert.match(instruction,/禁止把图当成真实性、普遍效果或因果的实证/u);
-    assert.match(instruction,/全片灭灯。各组中马旁白只讲商品卖点、动作与原片证据/u);
+    assert.doesNotMatch(instruction,/14–34|直接动作提示.*一句/u);
+    assert.match(instruction,/只讲商品证据与拍法/u);
     if(!('首稿代码校验问题' in (input as object))) {
+      assert.match(instruction,/同行少学什么.*每秒2词.*candidate_windows.*safe_max_words/);
+      assert.match(instruction,/不把回话或夸奖归给画面焦点人物/u);
+      assert.match(instruction,/选 action_steps 连续动态回看/u);
+      assert.match(instruction,/按 frames 的秒数核算.*6 秒/u);
+      assert.match(instruction,/没有可核实的原声时.*语调/u);
+      assert.match(instruction,/静态实物或局部差异用定格、closeup_focus/u);
+      assert.match(instruction,/仅当亮灯转折记下了重拍.*中马旁白各用半句指出哪一拍切了什么/u);
+      assert.match(instruction,/卖点的新增理解.*主观体验.*保留判断变化的收句/u);
+      assert.match(instruction,/讲回应或改口就选当事人/u);
+      assert.match(instruction,/开场 hook 双语各用一句短句/);
+      assert.match(instruction,/画中画、贴图、截图/u);
+      assert.match(instruction,/消费者口碑、评价反馈、资质或检测认证图/u);
+      assert.match(instruction,/核对图出现时原作者在说什么、做什么/u);
+      assert.match(instruction,/装饰性或脱节的图直接跳过/u);
+      assert.match(instruction,/禁止把图当成真实性、普遍效果或因果的实证/u);
       const {examples} = input as {examples:{avoid:string;zh:string;ms:string}[]};
       assert.ok(examples.some(e=>e.avoid.includes('跟着听对话') && e.zh.includes('单手打开') && e.ms.includes('sebelah tangan')));
       return reportVoice;
     }
     assert.doesNotMatch(instruction,/value_decisions/u);
-    assert.match(instruction,/双语旁白的卖点.*同组原话或原帧.*商品参考图/u);
-    assert.match(instruction,/把商品换成无关日用品，旁白仍然成立.*须 revise/u);
-    assert.match(instruction,/灭灯组硬扯形式、亮灯组漏讲或泛谈形式与卖点的关系.*实物验货或卖点展示，须 revise/u);
+    assert.match(instruction,/编辑四问.*同行少学.*删复述空评.*needsPicturePlan.*同组原帧原话/u);
+    assert.match(instruction,/物理动作退回.*灭灯组.*berhenti skrol/u);
+    assert.match(instruction,/action_steps.*定格.*连播 起点–终点 秒.*连播 F起–F止.*回放窗内且≤6秒/u);
+    assert.match(instruction,/callout_labels.*2–5.*36字符.*已合规.*保持不动/u);
+    assert.doesNotMatch(instruction,/开场 hook 双语|画中画、贴图、截图|unmarked|required_values|retained/u);
     const {首稿代码校验问题:issues}=input as {首稿代码校验问题:string[]};
     assert(issues.some(issue=>issue.startsWith('opening:')&&issue.includes('元分析')));
     assert(issues.some(issue=>issue.startsWith('第 2 组')&&issue.includes('元分析')));
-    assert.match(instruction,/遗漏或夸大视觉辅助须 revise.*禁止把图当成真实性、普遍效果或因果的实证/u);
-    assert.match(instruction,/每组直接动作提示超过一句须改写并返回 revise/u);
-    assert.match(instruction,/指出“就是这一刻”吗/u);
-    assert.match(instruction,/漏讲亮灯转折有声画依据的关键卡点，必须返回 revise/u);
     return {verdict:'revise',note:'改成指着画面讲。',blueprint:draft};
   }});
 assert.equal(peerVoice.review.status,'revised');
@@ -1253,14 +1268,16 @@ for (const [audience, condition] of [
   const directed = await generateV2Blueprint({dossier, product:task.input.product, brief:task.input.brief,
     signal:AbortSignal.timeout(5000), request:async(instruction,input)=>{
       requests++;
-      assert.match(instruction,/分别进入两支独立成片/);
-      assert.match(instruction,/existing_partner.*商品图和原片分镜/);
-      assert.match(instruction,/new_contact.*招募海报/);
-      if (!('首稿代码校验问题' in (input as object))) return firstDraft;
+      if (!('首稿代码校验问题' in (input as object))) {
+        assert.match(instruction,/分别进入两支独立成片/);
+        assert.match(instruction,/existing_partner.*商品图和原片分镜/);
+        assert.match(instruction,/new_contact.*招募海报/);
+        return firstDraft;
+      }
       const {首稿代码校验问题:issues} = input as {首稿代码校验问题:string[]};
       assert.equal(issues.length,1);
       assert.match(issues[0],new RegExp('^'+audience+':.*条件句'));
-      assert.match(instruction,/发现条件分流句必须返回 revise/);
+      assert.match(instruction,/核对片尾对象.*修好首稿代码校验问题.*改动返回 revise/);
       return {verdict:'revise', note:'直接对定向受众开口。', blueprint:{...firstDraft,endings}};
     }});
   assert.equal(requests,2);

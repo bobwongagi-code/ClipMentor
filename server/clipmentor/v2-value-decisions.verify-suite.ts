@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import {generateV2Blueprint,type V2Blueprint} from './v2-blueprint-generator';
 import type {V2SourceDossier} from './v2-source-dossier';
+import {needsPicturePlan, safeMaxNarrationWords} from '../../shared/clipmentor-picture-capacity';
+import {valueCoverage} from './v2-viewing-evidence';
 import {selectValues} from './v2-value-selection';
 import {adjudicateValues, missingValues, protectsDraft, decisionSchema, splitValueDecisions, valueQuestions} from './v2-value-decisions';
 import type {ValueCandidate} from './v2-viewing-notes';
@@ -11,6 +13,22 @@ export function verifyValueDecisions({groups}:V2Blueprint) {
     buyer_delta:{before:'不知道看哪里',essentials:['举杯可看清杯口'],limit:'不代表使用效果',contribution:'experience',equivalent_to:0,loss:'completion'},
     setup_anchor:'F001',turn_anchor:'F001',payoff_anchor:'F001',pivot_seconds:1,window:[0,1],uses_scene:true,
   };
+  for (const seconds of [0.75,1.5,2,2.25,3.5,6.3,8.3,13.999999999999998]) {
+    const max = safeMaxNarrationWords(seconds);
+    assert.equal(needsPicturePlan(max/2,seconds),false);
+    assert.equal(needsPicturePlan((max+1)/2,seconds),true);
+  }
+  assert.equal(safeMaxNarrationWords(6.3),19);
+  const coverage = (from:number,to:number,speech=false) => valueCoverage(
+    [{...groups[0],replay_window:[from,to]}],[],[{id:'S01',window:[1,3],text:'Jawapan'}],
+    [{...first,window:[1,3],payoff_anchor:speech?'S01':'F003'}])[0].coverage;
+  assert.equal(coverage(1.00304,3.1),'complete');
+  assert.equal(coverage(1.005,2.995,true),'complete');
+  assert.equal(coverage(1.0051,3.1),'partial');
+  assert.equal(coverage(1.86,3.1),'partial');
+  assert.equal(coverage(1,2.994,true),'partial');
+  assert.equal(coverage(1,3),'partial');
+  assert.equal(coverage(1,2.999),'partial');
   const second:ValueCandidate = {
     ...first,candidate_id:'T02',value_relation:'deepen',uses_scene:false,
     buyer_delta:{before:'只知道看杯口',essentials:['有人说触感像丝绸'],limit:'不能断言材质',contribution:'experience',equivalent_to:0,loss:'distinction'},
@@ -132,6 +150,7 @@ export function verifyValueDecisions({groups}:V2Blueprint) {
 
 // Identical evidence and buyer need. Only the approved bilingual copy and the reason for dropping it vary.
 export async function verifyActiveSelection(source:V2SourceDossier, plain:V2Blueprint) {
+  await verifyFieldRecovery(source,plain);
   const combined = structuredClone(plain);
   combined.groups[0].narration_zh += ' 她形容触感像丝绸。';
   combined.groups[0].narration_ms += ' Katanya rasa macam sutera.';
@@ -164,7 +183,7 @@ export async function verifyActiveSelection(source:V2SourceDossier, plain:V2Blue
         assert.deepEqual(facts.teaching_turns.map(t=>[t.essentials,t.limit]),
           notes.teaching_turns.map(t=>[t.buyer_delta.essentials,t.buyer_delta.limit]));
         assert.ok(facts.teaching_turns.every(t=>!('priority' in t) && !('loss' in t)));
-        assert.match(_prompt,/只讲卖点结果.*参照方法.*换人亲试.*选购依据.*剪窗.*restored/u);
+        assert.match(_prompt,/保留关键参照、购买依据与必要回应.*不用复述.*丢失关键证据才 restored/u);
         return {verdict:'revise',note:'核对',blueprint,value_decisions:rows};
       }});
     assert.deepEqual(phases,['notes','draft','review']);
@@ -194,7 +213,7 @@ export async function verifyActiveSelection(source:V2SourceDossier, plain:V2Blue
         return mistaken;
       }
       if (phase==='draft') return {...combined,value_decisions:[retain,quote]};
-      assert.match(prompt,/corrected.*essentials.*不明说话人.*中性话序.*revise/u);
+      assert.match(prompt,/corrected.*revise.*不明说话人.*中性话序.*过度归因.*corrected/u);
       assert.deepEqual((input as {viewingNotes:{teaching_turns:{essentials:string[]}[]}})
         .viewingNotes.teaching_turns[1].essentials,quote.evidence);
       return {verdict:'revise',note:'说话人未确认',blueprint:neutral,value_decisions:[retain,
@@ -206,4 +225,53 @@ export async function verifyActiveSelection(source:V2SourceDossier, plain:V2Blue
   assert.equal(correction.review.values?.[1].result,'accepted');
   assert.equal(correction.blueprint.groups[0].narration_zh,neutral.groups[0].narration_zh);
   assert.equal(correction.blueprint.groups[0].narration_ms,neutral.groups[0].narration_ms);
+}
+
+async function verifyFieldRecovery(dossier:V2SourceDossier, plain:V2Blueprint) {
+  const run = (draft:V2Blueprint, blueprint:V2Blueprint, veto=false) => generateV2Blueprint({
+    dossier,product:{name:'',category:''},brief:'',signal:new AbortController().signal,
+    visualReview:veto ? async()=>({images:[],planDigest:'check',stages:[],accepts:async()=>false}) : undefined,
+    request:async (_p,_i,_s,_f,phase)=>phase==='draft' ? draft :
+      {verdict:'revise',blueprint,note:'修订',...(veto?{visual_checks:[]}:{})},
+  });
+  const revised = structuredClone(plain);
+  const [one,two] = revised.groups;
+  one.visual_emphasis = {technique:'action_steps',detail:'连看杯缘的变化。'};
+  one.replay_window = [0,1.5];
+  one.callout_labels = ['Lihat bahagian tepi'];
+  one.visible_action = '杯子朝向镜头。';
+  one.narration_ms = 'Halakan gelas ke kamera supaya tepinya jelas kelihatan.';
+  one.narration_zh = '把杯子朝向镜头，让杯缘看得更清楚。';
+  two.callout_labels = ['Gelas'];
+  two.visual_emphasis.detail = '定格 F003，留意杯口。';
+  // The review fixed a bad label but broke a valid picture instruction in the same draft.
+  const first = structuredClone(plain);
+  first.groups[0].callout_labels = ['Gelas'];
+  const accepted = await run(first,revised);
+  assert.equal(accepted.review.status,'revised');
+  assert.deepEqual(accepted.blueprint.groups[0],{...one,visual_emphasis:plain.groups[0].visual_emphasis});
+  assert.deepEqual(accepted.blueprint.groups[1],{...two,replay_window:[4,dossier.transcription.duration_seconds],
+    callout_labels:plain.groups[1].callout_labels});
+  assert.match((await run(plain,revised,true)).review.note,/视觉计划/u);
+  await assert.rejects(run(revised,revised),/blueprint_v2_validation/u);
+  const long = structuredClone(plain);
+  long.groups[0].visual_emphasis = {technique:'action_steps',detail:'连播 0–1.9 秒：展示杯口。'};
+  assert.match((await run(long,revised)).review.note,/须落在本组/u);
+  const outside = structuredClone(plain);
+  outside.groups[0].visual_emphasis.detail = '定格 F002。';
+  const expanded = structuredClone(revised);
+  expanded.groups[0].replay_window = [0,5.5];
+  await assert.rejects(run(outside,expanded),/已审回放窗/u);
+  const numeric = structuredClone(plain);
+  numeric.groups[1].callout_labels = ['Kod 01'];
+  numeric.groups[1].visible_action = '帧中标有 Kod 01。';
+  await assert.rejects(run(numeric,revised),/numeric_callout_visual_review_required/u);
+  for (const invalid of [{narration_ms:'Pendek.'},{visible_action:'从未使用过的杯子。'},{frame_id:'F003'}]) {
+    const broken = structuredClone(revised);
+    Object.assign(broken.groups[0],invalid);
+    assert.equal((await run(plain,broken)).review.issue,'revision_rejected');
+  }
+  const extra = structuredClone(revised);
+  extra.groups.push(plain.groups[1]);
+  assert.equal((await run(plain,extra)).review.issue,'revision_rejected');
 }

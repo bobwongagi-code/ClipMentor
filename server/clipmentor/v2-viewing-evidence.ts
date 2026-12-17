@@ -1,3 +1,4 @@
+import {narrationWordsPerSecond, needsPicturePlan, safeMaxNarrationWords} from '../../shared/clipmentor-picture-capacity';
 import type {SourceTranscription, SourceWord} from '../../shared/clipmentor-asr';
 import {speechOverlaps, type V2Sentence} from './v2-source-sentences';
 
@@ -107,10 +108,11 @@ export function valueCoverage(groups:readonly ReplayGroup[], words:V2Sentence[],
       const [from,to] = group.replay_window;
       // A cut at a word end includes it. A frame exactly at the cut belongs to the next group.
       if (to <= start || (payoff ? from >= end : from > end)) continue;
-      const hasReply = from <= first && to > first && to >= last;
+      const hasReply = from <= first + earlyRoundingSeconds && to > first
+        && to + (payoff ? earlyRoundingSeconds : 0) >= last;
       const citedByGroup = (sentence:V2Sentence) => group.sentence_ids.includes(sentence.id);
       if (hasReply && reply.every(citedByGroup)) reply_groups.push(i+1);
-      if (from > start || !hasReply) partial_groups.push(i+1);
+      if (from > start + earlyRoundingSeconds || !hasReply) partial_groups.push(i+1);
       else if (!cited.every(citedByGroup)) missing_quote_groups.push(i+1);
       else complete_groups.push(i+1);
     }
@@ -162,11 +164,17 @@ export function valueGaps(turns:readonly (ReviewTurn & {candidate_id:string})[],
   });
 }
 
+export function windowBudget([start,end]:readonly [number,number]) {
+  const window_seconds = end - start;
+  return {window_seconds, safe_max_words:safeMaxNarrationWords(window_seconds)};
+}
+
+const count = (text:string) => text.trim().split(/\s+/u).filter(Boolean).length;
+
 export function estimateLongestCut(groups:readonly ReplayGroup[], opening:string, endings:string[]) {
-  const count = (text:string) => text.trim().split(/\s+/u).filter(Boolean).length;
   const replay = groups.reduce((n,g) => n + g.replay_window[1] - g.replay_window[0],0);
   const narration = count(opening) + groups.reduce((n,g) => n + count(g.narration_ms),0);
-  return replay + (narration + Math.max(...endings.map(count))) / 2.5;
+  return replay + (narration + Math.max(...endings.map(count))) / narrationWordsPerSecond;
 }
 
 export function reviewReplayContext(groups:readonly ReplayGroup[], words:V2Sentence[], sentences:V2Sentence[],
@@ -174,11 +182,15 @@ export function reviewReplayContext(groups:readonly ReplayGroup[], words:V2Sente
   return {
     longest_estimated_seconds: Math.ceil(estimateLongestCut(groups,opening,endings)),
     turn_coverage:valueCoverage(groups,words,sentences,turns),
-    cuts:groups.map(({replay_window:[start,end],sentence_ids},i) => {
+    cuts:groups.map(({replay_window,sentence_ids,narration_ms},i) => {
+      const [start,end] = replay_window;
+      const narration_words = count(narration_ms);
       const nextSentence = sentences.find(s => s.window[0] >= end - 0.05);
       const through = nextSentence?.window[1] ?? sentences.at(-1)?.window[1] ?? end;
       const previousEnd = i ? groups[i-1].replay_window[1] : start;
       return {
+        ...windowBudget(replay_window), narration_words,
+        needsPicturePlan:needsPicturePlan(narration_words / narrationWordsPerSecond,end - start),
         shared_sentence_ids:i ? sentence_ids.filter(id => groups[i-1].sentence_ids.includes(id)) : [],
         previous_overlap_seconds:Math.max(0,Math.min(previousEnd,end)-start),
         last_words:words.filter(w => w.window[0] >= start && w.window[1] <= end).slice(-8),

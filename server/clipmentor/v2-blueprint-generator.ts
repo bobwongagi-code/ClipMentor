@@ -2,7 +2,7 @@ import {selectValues} from './v2-value-selection';
 import {adjudicateValues, decisionSchema, protectsDraft, splitValueDecisions, valueQuestions,
   type ValueDecision, type ValueRecord} from './v2-value-decisions';
 import {teachingMotionPlan} from './v2-teaching-motion';
-import {modelReplayCut, modelReplayStartCut, replayFrameStart, locateExchangePayoff, reviewReplayContext,
+import {modelReplayCut, modelReplayStartCut, replayFrameStart, locateExchangePayoff, reviewReplayContext, windowBudget,
   valueGaps, unreadExchange, viewingWords} from './v2-viewing-evidence';
 import {logViewing, logValueDecisions, observeCopyReview} from './v2-viewing-trace';
 import {optionalViewingNotes, reviewObservations, viewingBoundary, hasEmptyResultClaim} from './v2-viewing-notes';
@@ -78,27 +78,23 @@ export interface V2Generation {
   visualReview?: {planDigest: string; checks: V2VisualCheck[]};
 }
 
-const boundary = '同组声画能定位的试探、调侃和预期反差可保留。没有原声或同组看片记录时，只从可定位的措辞和可见动作解读，不猜笑声、语调或节拍。双人同框且说话人不明时，只讲先哪句试探、再哪句回应及可见反应；不把回话或夸奖归给画面焦点人物，不写成同一人改口。'
+const boundary = '同组声画能定位的试探、调侃和预期反差可保留。没有可核实的原声时，只从可定位的措辞和可见动作解读，不猜笑声、语调或节拍。双人同框且说话人不明时，只讲先哪句试探、再哪句回应及可见反应；不把回话或夸奖归给画面焦点人物，不写成同一人改口。'
   + '物理动作只写画面中确实发生的；价格或促销只引同组画面或原话明确给出的信息。成分、功效与因果不得超出核实事实。分镜 shot_ms 只描述绑定帧内肉眼可见的物件、动作和状态。单个动作或个例不能写成“直接证明”、terus buktikan 或“受众很广”。禁止把未呈现或未证实的功效、清洁因果写成事实。';
-const peerVoice = '像和同行指着画面聊天，原声刚播完，别把台词和动作从头复述成笔录。前半句点住关键动作或反差，后半句留给同行能听懂的门道或可照拍抓手；删去只解释观众为何继续听的功能句。'
-  + '每组马来语正文 7–45 词，建议 14–34 词，中文忠实对应。合组时用自己的短句讲一次转折，不拼接两段旧旁白。'
-  + '句式随内容自然错开，不要每组都套“先A再B，让C更D”模板，也别全写成纯点评。每组最多一句直接动作提示，须有同组证据、具体物件或角色、先后顺序和目的。禁空泛命令、训话、镜头报幕、书面分析词（如存在感、风格定位、组合价差、试闻验货）和教研或结构套话，如拆解、表达节奏、接住前面的痛点、建立舒适感或信心、收尾时、回扣、这一组、这段、承上启下、结构上，'
-  + '以及 bedah rentak、susunan struktur、bahagian penutup。'
-  + '中文按马来西亚口语在上下文里的真实含义自然表达。去掉“顺着讲”“接着她”“然后她”等机械顺承填充词，直接说动作与观众反应。';
+const peerVoice = '原声刚播完，只补同行下次拍摄会用到的一个选择。删掉这段，同行少学什么？动作已看清就留给画面，保留决定性的参照、时机或反差。'
+  + '先用大马同行会说的马来语短句，再自然对应中文。说话人不明也可直接教拍法。每组7–45词。参考每秒2词，按 candidate_windows 的实际窗长取舍。safe_max_words 是避免超时的参考上限，尽量再短，不用填满。合组按实际选段重估，别按整句跨度多写。';
 const openingVoice = '开场 hook 双语各用一句短句，用简短同品类对比留住同行。类目不清时用 produk sejenis，省略长商品名或品牌。'
   + '以“Sama-sama rakam …, kenapa video ni …?”同行口吻设问。代码只接入这支视频已核对的至多两项指标及明确发布后时长，不自行报数或添加判断。'
   + '无成绩时问为什么这条视频更能让人停下来看并愿意下单。禁止剧透第 1 组的镜头动作、画面内容或拍摄细节，去掉“一起拆解”式过渡。';
-function sceneDirection(formatHook: string | undefined) {
-  if (!formatHook) return '全片灭灯。各组中马旁白只讲商品卖点、动作与原片证据，不讲互动形式、氛围或音乐。';
-  return '首组用半句点清 format_hook 如何解决难点。后续按各转折的 uses_scene 分工：'
-    + '仅 uses_scene=true 可讲该场景、关系或节拍怎样放大本组的新卖点或出单动作，同一转折只用一次，前半句点画面，后半句讲清场景帮了什么忙；'
-    + '未匹配、uses_scene=false 或纯验货、报价、对比、参数、背书脱掉场景与人设外壳，只讲产品证据与可照拍招数；合组时也不向相邻动作借灯。';
+function sceneDirection(hook:string | undefined) {
+  return hook ? '只在 uses_scene 为真且场景改变购买判断时点明它的作用，融入同一拍法。' : '只讲商品证据与拍法。';
 }
 
 const coreHighlights = '按买家对卖点的新增理解选2–4组，必要时5组。动作、互动或音乐本身不算增量。'
   + '主观体验与形象联想只归当事人，不能写成商品属性或实测效果。保留判断变化的收句，按时序留白。';
-const valueDirection = '逐项填 value_decisions。保留项从本组中马旁白各摘 1 条能定位卖点的连续短引文，分别填入 evidence 和 evidence_ms。不必按 essentials 拆分，别为了凑引文改写或拉长旁白。'
-  + '组号从1计。dropped 填原因，重复引等价组，否则组号0、前数组仅放源锚点、后数组空。';
+const valueDirection = '逐项填 value_decisions。卖点由原声、画面、短标和旁白共同承担。viewingNotes 仅是初看草稿，事实只认同组原片帧拼图和转写原话。'
+  + '稀疏帧未清晰拍到接触部位或完整过程，涂抹、吞服、拆装、试用等一律退回直接可见的递出、拿起、打开查看或放回，旁白、visible_action、引文一致。'
+  + '不凭同框猜关系、语气猜情绪、沉默推同意、反应推性能。笔记有无据细节或过度归因，全部字段删掉并标 corrected，说明依据，即使正文已避开也标。'
+  + '从本组中马旁白各摘定位卖点的最短连续短语填 evidence 和 evidence_ms，勿凑引文。组号从1计。dropped 填原因，重复引等价组，否则组号0、前数组仅放源锚点、后数组空。';
 const visualTechnique = '可见结果先找观众能核对的参照物，同条件只变一项。不可见体验保留谁先问、谁何时改口或亲自试用，只归因给说话者。'
   + '看帧时特别找画中画、贴图、截图、局部特写和道具演示，避免只选举产品说话的画面。'
   + '区分两种用途：用痛点示意、现象或痕迹、前后对比、实验图或道具把痛点和卖点说具体；'
@@ -116,13 +112,14 @@ const teachingPicture = '每组另给 1–2 条 2–5 词的马来语 callout_la
   + '若依据帧，visible_action 原样记下对应标识或可点数的数量与对象。呼应前组可复用本组也有证据的标识，或用半句旁白回扣，禁止跨窗借帧。'
   + '紧密因果选入同一连续源窗，detail 写明看哪里及可见变化。静态实物或局部差异用定格、closeup_focus；freeze_overlay 突出叠加图，split_compare 比较组内可见状态。仅当亮灯转折记下了重拍且相应切镜落在本组源窗，中马旁白各用半句指出哪一拍切了什么。'
   + 'action_steps 的 detail 开头明确选一种：静态步骤写“定格”，指明要并看或依次看的两三张动作帧；“连看”无法区分定格与动态。选连续动态回看时，detail 用“连播 起点–终点 秒”标明唯一教学短段，描述该段实际可见的接话或动作，按 frames 的秒数核算，最长 6 秒；原声回放窗可更长。超出就缩到变化发生的短段，无法讲清则收紧旁白。叠同组已审短标，全片最多两组。双人接话、神态松动或态度反转要靠过程辨认时，选 action_steps 连续动态回看，detail 指明源窗内哪句接哪句、看谁的反应；否则把旁白收紧到声画均可核对的问答动作。一两张静态表情帧撑不起笑场松口或改口。';
+const storyboardLength = `建议不超过 140 字符，硬上限 ${storyboardShotMaxLength} 字符（含空格）。`;
 const storyboardVoice = '为 storyboard_frames 每行返回一条 storyboard_shots，原样保留 id 与 frame_ids。'
   + '先在拼图中找到画面上方同时标有本行 R 编号与对应 F 编号的格子。shot_ms 只按该行 frame_ids 描述，禁止借用相邻格、其他分镜或蓝图回放中的动作和道具。'
   + '先写第一张绑定帧可见的主体或动作，只有第二张绑定帧显示不同动作才补一句。用自然马来语。'
-  + `建议不超过 140 字符，硬上限 ${storyboardShotMaxLength} 字符（含空格）。`
+  + storyboardLength
   + '无需报时间，左右手、动作方向和前后变化看不清就省略。不得依据台词猜测动作、使用经历、身份、状态或功效。';
 type ExchangeRead = {closing_quote:string; reading:'reframes'|'same_meaning'|'unclear'; observation:string};
-const exchangeListening = '核对 unread_exchange，先填 exchange_read，再写蓝图。起草使用已采纳的看片笔记。仅有拼图和转写时只摘可定位的措辞，不据此认定语气、笑声或重拍。'
+const exchangeListening = '核对 unread_exchange，先填 exchange_read，再写蓝图。起草独立核对看片笔记。仅有拼图和转写时只摘可定位的措辞，不据此认定语气、笑声或重拍。'
   + 'closing_quote 摘换题前能在词表中唯一定位的最后一句相关原话。立场没变也摘，歌曲或无关话题填 none。'
   + '若回话补出新用途、印象或购买依据，reading 填 reframes；只改变聊天气氛填 same_meaning，话意不明填 unclear。observation 写出前后原话的差别。'
   + '选用这条购买理由时，同组保留发问、关键回应和可见反应，收在相关词尾；两人观点不同也能成立。说话人有疑义时只讲问答顺序。';
@@ -137,24 +134,14 @@ const drafting = viewingBoundary + '引用填 S 句号。首句过长或并句�
   + 'design_why_zh 写一句 15–30 字左右的教学要点，点明可复用的拍法或解决的转化问题，禁止用“吸引注意力”“增强可信度”等泛标签代替具体判断，避免复述口播。'
   + openingVoice + endingVoice
   + '有人工意见时优先落实。保持锁定组的顺序与内容。preserveDelivery 时可改选中组的口播、画面和回放证据，保持组数、片头和片尾。' + boundary;
-const valueReview = '仅听首稿马来语，对照中文、原片和 limit 核实事实。别为逐条对应 essentials 的措辞拉长口播。误读须 corrected，尤其 essentials 写死不明说话人时须改为中性话序。'
-  + '只讲卖点结果不算覆盖参照方法、换人亲试或选购依据。漏讲或剪窗丢证据须 restored，补全双语和回放。两者均须 revise，完整准确才 faithful。' + valueDirection;
-const critique = (hasCandidates:boolean) => viewingBoundary + (hasCandidates ? valueReview : '')
-  + '按 turn_coverage 的 turn_anchor 和 uses_scene 核对本组分工：灭灯组还在讲场景或人设互动须 revise 剥掉、改讲产品证据或可照拍招数；亮灯组只贴场景标签却没讲清场景怎么帮本组成立须 revise 补透。'
-  + '独立复核 exchange_read 的 closing_quote。引文只能核对措辞，语气或说话人无据时只讲问答顺序。已选互动须播全关键回话。'
-  + '共享长句可按完整 W 词边界分开回放和译文，重叠过长须合组或改引新句。'
-  + '分镜核验只看该行绑定帧。同组有据的语气解读可留；把商品换成无关日用品，旁白仍然成立，或灭灯组硬扯形式、亮灯组漏讲或泛谈形式与卖点的关系、漏选改变购买判断的实物验货或卖点展示，须 revise，改用原片里的具体证据。'
-  + '只做一轮轻审校，直接输出结构化结果。只修有明确依据的问题，首稿代码校验问题非空时逐项修好并返回 revise。'
-  + '核对五项。① 去掉教研分析腔、结构套话和开场重复过渡，发现即返回 revise。按每种语言分别检查，每组直接动作提示超过一句须改写并返回 revise。' + peerVoice + openingVoice
-  + '核对两种旁白的比较方向、操作顺序和归因，错漏或翻译腔须 revise。'
-  + '停下滑动用 berhenti skrol，berhenti menonton 是停止观看。'
-  + '② 复合促单有没有真实购买邀约和额外理由，购买入口须有原话或画面支持。'
-  + '③ 产品引出和用法须落在同组原话和画面里。'
-  + coreHighlights + '④ 遗漏或夸大视觉辅助须 revise。' + visualTechnique
-  + teachingPicture + '逐组读旁白：达人能在刚才的原声回放和教学画面里指出“就是这一刻”吗？此刻看哪只手、哪处物件、哪位说话者？定格撑不起态度变化、把接话认给错的人，或任一语言漏讲亮灯转折有声画依据的关键卡点，必须返回 revise，收紧归因、点明切点或调整 visual_emphasis。保留已有且准确的动作短标，只改有误或与合组后画面不符的标签。价值反差由原声和旁白交代，短标只指可见动作或反应；即使不带数值，也不能写 harga 等商业词。编号和数量须有同组原话或绑定帧依据，销量不能当作套装数量。'
-  + '双语旁白的卖点须能指回同组原话或原帧。仅商品参考图或看片笔记提到的属性、无法从原片核实的经历与效果，须 revise 删去。'
-  + '⑤ 两段片尾是否直接对各自受众说话，发现条件分流句必须返回 revise。' + endingVoice
-  + '尊重本轮人工意见和锁定组。preserveDelivery 时保留已审片头和片尾。没有改善时返回 retain。' + boundary;
+const valueReview = '不明说话人用中性话序。保留关键参照、购买依据与必要回应，已拍清的过程不用复述。确实丢失关键证据才 restored，修复回放与双语。准确才 faithful。' + valueDirection;
+const critique = (hasCandidates:boolean) => '编辑四问。① 同行少学哪个具体拍摄选择？② 原声画面已说清什么？删复述空评。按每秒2词对照 narration_words 和参考上限 safe_max_words，needsPicturePlan 为真优先精简，不扩窗凑时长。'
+  + '③ 马来语像同行在说、能照拍吗？中文同义吗？④ 同组原帧原话支持归因、价格、功效、购买依据及回应吗？核对片尾对象与 limit。'
+  + '仅笔记或商品图有的细节删去并标 corrected。无清晰接触或完整过程，物理动作退回帧中可见步骤。灭灯组不扯形式人设，停滑用 berhenti skrol。'
+  + '定格撑不起态度变化就收紧旁白或改连播。action_steps 的 detail 静态须以“定格”开头，动态须以“连播 起点–终点 秒”或“连播 F起–F止”开头，落在回放窗内且≤6秒。'
+  + 'callout_labels 每条2–5个马来语词、≤36字符，无中文换行或商业词，编号须有对象和依据。'
+  + '已合规且事实节奏无误的剪法、短标和回放窗保持不动。value_gaps 非空逐项查首尾，保留项若截掉证据，拉齐起止并包含结果帧，不可只标 corrected。'
+  + '修好首稿代码校验问题。改动返回 revise 和完整蓝图，否则 retain。' + (hasCandidates ? valueReview : '');
 
 const examples = [
   {avoid: '先让观众跟着听对话，最后顺着玩笑提醒下单。', zh: '同伴一只手还提着袋子，她顺手递过折好的东西，对方一按就单手打开。把手占满再拍开合，比干说便携省事直观得多。',
@@ -202,6 +189,7 @@ function v2PeerVoiceErrors({ms, zh}: V2Bilingual) {
 
 function v2TeachingErrors(group: V2Group, quotes: string[]) {
   const errors = v2PeerVoiceErrors({ms: group.narration_ms, zh: group.narration_zh});
+  const labelErrors:string[] = [];
   const captionCopy=new Set(teachingCaptionLines(group.narration_ms).map(teachingCopyKey));
   const seenLabels=new Set<string>();
   let needsLabelReview = false;
@@ -209,16 +197,15 @@ function v2TeachingErrors(group: V2Group, quotes: string[]) {
     const normalized = label.normalize('NFKC');
     const words = normalized.match(/[\p{L}\p{N}]+(?:[-’'][\p{L}\p{N}]+)*/gu) ?? [];
     if (words.length < 2 || words.length > 5 || /[\p{Script=Han}\r\n]/u.test(label) || Array.from(label).length > 36)
-      errors.push('画面短标签须为 2–5 个马来语词，限 36 字符且不可含中文或换行');
+      labelErrors.push('画面短标签须为 2–5 个马来语词，限 36 字符且不可含中文或换行');
     const evidence = checkCalloutEvidence(normalized, quotes, group.visible_action);
-    if (evidence.kind === 'invalid') errors.push(evidence.message);
+    if (evidence.kind === 'invalid') labelErrors.push(evidence.message);
     needsLabelReview ||= evidence.kind === 'review_frame';
-    errors.push(...v2ClaimErrors({ms:label,zh:''}));
+    labelErrors.push(...v2ClaimErrors({ms:label,zh:''}));
     const key=teachingCopyKey(label);
-    if(captionCopy.has(key)||seenLabels.has(key))errors.push('画面短标签须彼此区分，并与分页字幕区分');
+    if(captionCopy.has(key)||seenLabels.has(key))labelErrors.push('画面短标签须彼此区分，并与分页字幕区分');
     seenLabels.add(key);
   }
-  if (Array.from(group.visual_emphasis.detail).length > 240) errors.push('教学剪法说明须简短');
   if (teachingCopyKey(group.design_why_zh) === teachingCopyKey(group.narration_zh)) {
     errors.push('教学要点不可复述整句中文口播，请写可复用的拍法');
   }
@@ -226,7 +213,7 @@ function v2TeachingErrors(group: V2Group, quotes: string[]) {
   if (/从未(?:使用|用过)|未曾使用|(?:未|没(?:有)?)使用过|未使用的/u.test(observable)) {
     errors.push('画面描述不可凭外观断定使用状态，请写可见的物品、动作或原图文字');
   }
-  return {errors, needsLabelReview};
+  return {errors, labelErrors, needsLabelReview};
 }
 
 const chineseAudienceCondition =
@@ -244,10 +231,14 @@ export function v2GroupErrors({narration_ms, narration_zh}: Pick<V2Group, 'narra
 }
 
 const metricNumber = /(?:\bRM\s*\d|\d+(?:[.,]\d+)?\s*(?:[KM]\b|万|亿|次播放|件售出)|(?:播放量|销量|营收|tontonan|terjual)\s*\d)/iu;
+type SecondaryField = 'visual_emphasis' | 'callout_labels';
+type FieldError = {group:number; field:SecondaryField};
+
 function validate(phase:'draft'|'review', raw: unknown, dossier: V2SourceDossier, product: {name: string; category: string}, revision?: V2Revision, words:ReturnType<typeof viewingWords> = []) {
   assertShape(raw, blueprintSchema as Schema);
   const blueprint = structuredClone(raw) as V2Blueprint;
   const errors: string[] = [];
+  const fieldErrors:FieldError[] = [];
   if (revision) {
     if ((revision.locked.length || revision.preserveDelivery) && blueprint.groups.length !== revision.current.groups.length) {
       errors.push('范围返修须保持组数');
@@ -288,6 +279,10 @@ function validate(phase:'draft'|'review', raw: unknown, dossier: V2SourceDossier
   let needsLabelReview = false;
   for (const [i, current] of blueprint.groups.entries()) {
     const fail = (message: string) => errors.push('第 ' + (i + 1) + ' 组 ' + message);
+    const failField = (field:SecondaryField, message:string) => {
+      fieldErrors.push({group:i+1,field});
+      fail(message);
+    };
     const indexes = current.sentence_ids.map(id => dossier.sentences.findIndex(sentence => sentence.id === id));
     const [start, proposedEnd] = current.replay_window;
     const bound = revision?.replayEnds?.find(item => item.group === i);
@@ -335,7 +330,7 @@ function validate(phase:'draft'|'review', raw: unknown, dossier: V2SourceDossier
       // A text-only revision must not reopen previously approved pictures.
       if (!revision?.locked.includes(i)) {
         hasNewMotion = true;
-        if (motion.error) fail(motion.error);
+        if (motion.error) failField('visual_emphasis',motion.error);
       }
     }
     v2GroupErrors(current).forEach(fail);
@@ -345,15 +340,33 @@ function validate(phase:'draft'|'review', raw: unknown, dossier: V2SourceDossier
       if (quotes.length !== current.sentence_ids.length) fail('所引句在回放窗内没有完整词');
       const teaching = v2TeachingErrors(current, quotes.map(sentence => sentence.text));
       teaching.errors.forEach(fail);
+      teaching.labelErrors.forEach(error => failField('callout_labels',error));
+      if (Array.from(current.visual_emphasis.detail).length > 240) failField('visual_emphasis','教学剪法说明须简短');
       needsLabelReview ||= teaching.needsLabelReview;
       const namedFrames=current.visual_emphasis.detail.match(/\bF\d{2,4}\b/gu)??[];
       if(namedFrames.some(id=>!dossier.frames.some(candidate=>candidate.id===id&&candidate.seconds>=from&&candidate.seconds<stop)))
-        fail('教学剪法引用的关键帧必须来自该组已审回放窗');
+        failField('visual_emphasis','教学剪法引用的关键帧必须来自该组已审回放窗');
     }
   }
   if (hasNewMotion && motionCount > 2) errors.push('整片连续动态回看最多两组');
   if (!revision?.preserveDelivery && !errors.length) blueprint.opening.hook = v2OpeningQuestion(product);
-  return {blueprint, errors, needsLabelReview};
+  return {blueprint, errors, fieldErrors, needsLabelReview};
+}
+
+// Retry validation on the raw revision so window snapping and evidence checks use its own source choices.
+function restoreSecondaryFields(initial:ReturnType<typeof validate>, proposed:ReturnType<typeof validate>, raw:V2Blueprint) {
+  if (initial.blueprint.groups.length !== raw.groups.length || proposed.errors.length !== proposed.fieldErrors.length) return;
+  const fields = proposed.fieldErrors.filter(({group,field},i,all) =>
+    all.findIndex(item=>item.group===group && item.field===field)===i);
+  const copy = structuredClone(raw);
+  for (const {group,field} of fields) {
+    if (initial.fieldErrors.some(item => item.group===group && item.field===field)) return;
+    const prior = initial.blueprint.groups[group-1];
+    const current = copy.groups[group-1];
+    if (field==='visual_emphasis') current.visual_emphasis = prior.visual_emphasis;
+    else current.callout_labels = prior.callout_labels;
+  }
+  return {copy,fields};
 }
 
 // Decode the internal decision receipt separately from the public blueprint and bound storyboard.
@@ -431,11 +444,14 @@ export async function generateV2Blueprint(input: {
   const omitted = revision ? undefined : unreadExchange(turns,dossier.sentences,words);
   const mainInput=frozenBlueprint?{storyboard_frames:storyboardFrames}
     :{source,examples,revision,reviewedQuotes,viewingNotes,unread_exchange:omitted,
-      ...(turns.length?{required_values}:{}),...(storyboardFrames?{storyboard_frames:storyboardFrames}:{})};
+      ...(turns.length ? {
+        required_values:required_values.map(({ids,sentence_ids,uses_scene})=>({ids,sentence_ids,uses_scene})),
+        candidate_windows:turns.map(({candidate_id,window})=>({candidate_id,...windowBudget(window)})),
+      } : {}),...(storyboardFrames?{storyboard_frames:storyboardFrames}:{})};
   const draft = await requestDraft(request,mainInput,signal,scene,turns.length,!!omitted,!!frozenBlueprint,storyboardPlan,input.policy?.allowRetry);
   const {raw,hearing,generationRetries} = draft;
   let storyboard = draft.storyboard ?? input.reviewedStoryboard;
-  const initial=frozenBlueprint?{blueprint:frozenBlueprint.blueprint,errors:[],needsLabelReview:false}:validate('draft',raw,dossier,product,revision,words);
+  const initial=frozenBlueprint?{blueprint:frozenBlueprint.blueprint,errors:[],fieldErrors:[],needsLabelReview:false}:validate('draft',raw,dossier,product,revision,words);
   const payoff = hearing && omitted && locateExchangePayoff(omitted.words,hearing.closing_quote);
   const reviewedTurns = turns.map(turn =>
     hearing?.reading === 'reframes' && payoff && omitted && turn.window === omitted.previous
@@ -473,7 +489,7 @@ export async function generateV2Blueprint(input: {
         +(storyboardPlan?'按 storyboard_frames 找到同时标有本行 R 编号和绑定 F 编号的画面，逐行独立核对 shot_ms。'
           + '只在该行绑定图内核查每个动作、物品和状态。蓝图回放或其他行的画面不能为本行作证。'
           + '原句完整可见则记 visible，replacement_ms 留空。若原句有无证据细节，只用本行原帧写一句修正句，'
-          + '重新核对修正句中的每个动作、物品与状态，确认全部可见且保留首张帧的重点后，记 corrected，replacement_ms 只填该句。'
+          + '重新核对修正句中的每个动作、物品与状态，确认全部可见且保留首张帧的重点后，记 corrected，replacement_ms 只填该句。replacement_ms ' + storyboardLength
           + '没有足够可见内容可写时记 unsupported，replacement_ms 留空。逐行原样返回 id 和 frame_ids。':'');
       const reviewed = initial.blueprint;
       const reviewCopy = frozenBlueprint ? {} : {source,revision,reviewedQuotes,
@@ -501,7 +517,9 @@ export async function generateV2Blueprint(input: {
       observation.reason = 'storyboard_rejected';
       const reviewedStoryboard = storyboardPlan ? applyStoryboardReview(storyboard!, storyboard_checks!) : storyboard;
       observation.reason = 'validation_errors';
-      const proposed = verdict === 'revise' && !frozenBlueprint ? validate('review',blueprint, dossier, product, revision,words) : null;
+      let proposed = verdict === 'revise' && !frozenBlueprint ? validate('review',blueprint,dossier,product,revision,words) : null;
+      const recovery = proposed?.errors.length && blueprint ? restoreSecondaryFields(initial,proposed,blueprint) : undefined;
+      if (recovery) proposed = validate('review',recovery.copy,dossier,product,revision,words);
       const acceptsPicture = async (candidate:V2Blueprint) => {
         if (!visual) return true;
         const previous = observation.reason;
@@ -522,6 +540,7 @@ export async function generateV2Blueprint(input: {
           final = proposed;
           values = revised;
           review = {status:'revised',note};
+          if (recovery) console.info('[clipmentor-viewing]',JSON.stringify({stage:'review_field_recovery',fields:recovery.fields}));
         }
       } else {
         if (visual && reviewedStoryboard !== storyboard && !await acceptsPicture(initial.blueprint)) {

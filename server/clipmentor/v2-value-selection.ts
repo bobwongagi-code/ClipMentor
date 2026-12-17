@@ -1,3 +1,4 @@
+import {narrationWordsPerSecond as wordsPerSecond} from '../../shared/clipmentor-picture-capacity';
 import type {ValueCandidate} from './v2-viewing-notes';
 import type {V2Sentence} from './v2-source-sentences';
 
@@ -13,7 +14,6 @@ function compare(a:Plan,b:Plan) {
 
 // At most eight observations. Compare feasible consecutive passages, without scoring scene or camera style.
 // Estimate 25 words for each main explanation and the ending, plus 10 per joined point.
-const wordsPerSecond = 2.5;
 const baseWords = 25;
 const extensionSeconds = 15;
 export function selectValues(turns:ValueCandidate[], sentences:V2Sentence[], fps:number, opening:string) {
