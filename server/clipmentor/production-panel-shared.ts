@@ -25,7 +25,7 @@ import type { PanelMediaStore } from './production-panel-media';
 export type PanelSettings = { unavailable: string } | { provider: 'openai'; model: string; apiMode: 'chat' | 'responses'; backend: 'api' | 'codex' };
 
 export const panelServiceUnavailable = '制作服务暂时不可用。';
-export const boardPresentationVersion = 'panel-opinions-v28';
+export const boardPresentationVersion = 'panel-opinions-v31';
 export const panelMaterialsUnavailable = '所需素材不齐全或无法读取，请重新核对上传素材。';
 export const missingPreviewReviewCredential = '服务端尚未配置成片复核凭据。';
 
@@ -163,6 +163,7 @@ export function createPanelRequestHelpers(
     const sibling = siblingEntry ? await loadOfflineStoredProject(siblingEntry.projectId) : undefined;
     const artifact = currentTask?.completed.blueprint?.artifact;
     const review = artifact?.revision === revision && !artifact.teaching_edit ? artifact.lightReview : undefined;
+    // Preserve the identity used by existing opinion drafts without sending review notes to the page.
     const valueQuestions = review && typeof review === 'object' && 'valueQuestions' in review
       && Array.isArray(review.valueQuestions) && review.valueQuestions.every(item => typeof item === 'string')
       ? review.valueQuestions as string[] : undefined;
@@ -197,7 +198,7 @@ export function createPanelRequestHelpers(
       feedbackUnits: currentTask?.blueprintFeedbackUnitIds, pending: currentTask?.repairContext?.activeRepair?.pending_blueprint_feedback,
       feedbackEpoch: currentTask?.blueprintFeedbackEpoch,
     });
-    return { identity, artifactIdentity, valueQuestions, siblingEntry, sibling, siblingRevision: sibling?.revision, narrationDecisions, independentReview, notice };
+    return { identity, artifactIdentity, siblingEntry, sibling, siblingRevision: sibling?.revision, narrationDecisions, independentReview, notice };
   };
   return { snapshot, send, readRequirements, draftChecked, draftAccess, boardSubject };
 }

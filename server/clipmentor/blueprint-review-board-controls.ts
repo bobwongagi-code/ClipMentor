@@ -123,8 +123,6 @@ export const embeddedOpinionsScript=`<script>{
    button.disabled=event.data.pending===true;
    const locked=groupStates.get(unitId)===true;
    button.textContent=locked?'已锁定 · 查看本组':'编辑本组';
-   const disposition=button.closest('section.group')?.querySelector('.review-disposition.green,.review-disposition.yellow');
-   if(disposition)disposition.hidden=locked;
   }
   const drafts=Array.isArray(event.data.entries)?new Map(event.data.entries.map(entry=>[entry.unitId,entry.text])):null;
   for(const field of fields){

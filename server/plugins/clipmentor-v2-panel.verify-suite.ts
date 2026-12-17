@@ -307,21 +307,26 @@ export async function verifyV2PanelReview() {
     await exerciseManualRetry(resumedTask,'blueprint-v2');
     const beforeBoard = await state();
     assert.equal(beforeBoard.canConfirmBlueprint,false,'V2 waits for picture evidence');
-    assert.match(await openBoard(beforeBoard),/9.00 秒/);
+    const longBoard=await openBoard(beforeBoard);
+    assert.doesNotMatch(longBoard,/9\.00 秒|参考试读|代码校验|可确认本组/);
+    assert.match(longBoard,/<section class="group" [^>]*data-review-level="red"/);
     const red = await state();
     assert.equal(red.canConfirmBlueprint,false);
+    assert.ok(red.editorGroups.some((g:{blockedReason?:string})=>g.blockedReason==='duration'));
     assert.equal((await request({view:'panel'},{action:'produce_versions',revision:red.blueprintRevision,
       boardIdentity:red.boardIdentity,boardPresentation:red.boardPresentation,blueprintReview:{scope:'whole_blueprint'}})).ok,false);
     assert.equal(pending.length,0);
     reading='offline';
     panel=newPanel();
-    assert.match(await openBoard(beforeBoard),/请先核清本句的读音时长/);
+    assert.doesNotMatch(await openBoard(beforeBoard),/请先核清本句的读音时长/);
+    assert.ok((await state()).editorGroups.some((g:{blockedReason?:string})=>g.blockedReason==='review'));
     assert.equal((await state()).canConfirmBlueprint,false);
     reading='normal';
     const html = await openBoard(beforeBoard);
     const initial = await state();
     assert.equal(initial.status,'awaiting_blueprint',(await productionTaskStore.load(projectId,task.taskId)).error);
     assert.equal(initial.canConfirmBlueprint,true);
+    assert.ok(initial.editorGroups.every((g:{blockedReason?:string})=>!g.blockedReason));
     assert.equal(initial.canSubmitBlueprintOpinions,true);
     assert.notEqual(initial.finalBlueprintReview,true);
     assert.equal((await state()).sequence,initial.sequence);
@@ -419,7 +424,7 @@ export async function verifyV2PanelReview() {
     assert.equal(heldView.canConfirmBlueprint,false);
     assert.equal(heldView.canSubmitBlueprintOpinions,true);
     assert.match(heldView.blueprintMessage,/复核服务暂时未返回结果/);
-    assert.match(await openBoard(heldView),/复核服务暂时未返回结果/);
+    assert.doesNotMatch(await openBoard(heldView),/复核服务暂时未返回结果/);
     assert.ok((await state()).editorGroups.every((group:{canReplace:boolean})=>!group.canReplace));
     const response=await request({view:'panel'},{action:'revise_blueprint',revision:heldView.blueprintRevision,
       boardIdentity:heldView.boardIdentity,boardPresentation:heldView.boardPresentation,
@@ -501,7 +506,9 @@ export async function verifyV2PanelReview() {
     assert.equal((await state()).canConfirmBlueprint,true);
     assert.equal((await editLine('replace','Ayat terlalu panjang untuk gambar ini.')).status,200);
     const tooLong=await openBoard(await state());
-    assert.match(tooLong,/9.00 秒/);
+    assert.doesNotMatch(tooLong,/9\.00 秒|参考试读/);
+    assert.match(tooLong,/<section class="group" data-card="group-2" data-review-level="red"/);
+    assert.equal((await state()).editorGroups.find((g:{id:string})=>g.id==='U02').canReview,false);
     assert.equal((await state()).canConfirmBlueprint,false);
     assert.equal((await editLine('review')).ok,false);
     assert.equal((await confirm()).ok,false);
@@ -520,7 +527,8 @@ export async function verifyV2PanelReview() {
     const receipt=(await loadOfflineStoredProject(projectId))!.doc.clipMentorAnalysis!.production_copy_review!;
     assert.equal(receipt.blueprint_validation?.light_review,'editor_checked');
     assert.deepEqual(receipt.blueprint_validation?.editor_units,['U02']);
-    assert.match(await openBoard(await state()),/请确认讲解与画面相符/);
+    assert.doesNotMatch(await openBoard(await state()),/请确认讲解与画面相符/);
+    assert.match((await state()).blueprintMessage,/请逐组确认讲解与画面相符/);
     assert.equal((await state()).canConfirmBlueprint,true);
     const confirmation = await confirm();
     assert.equal(confirmation.status,200,await confirmation.clone().text());

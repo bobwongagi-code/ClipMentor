@@ -118,7 +118,7 @@ export function currentGroupReviewDisposition(task:ProductionTask,revision:strin
    ||!receiptBinding.units.some(unit=>unit.unit_id===unitId&&unit.verdict==='pass'))
    return {level:'red',message:v2ReviewNotice(doc)??blueprintNotices.reviewMissing};
   return {level:'green',message:validation.editor_units?.includes(unitId)
-   ?'本组由编辑改句，仅做文字和时长检查。请确认讲解与画面相符。':'原声、回放窗与口播已完成代码校验，待你确认。'};
+   ?'本组由编辑改句，仅做文字和时长检查。请确认讲解与画面相符。':'可确认本组'};
  }
  const feedback=task.repairContext?.diagnostics?.revision===revision?task.repairContext?.diagnostics:undefined;
  return humanGroupReviewDisposition({unitId,lineIds,review:receipt?.judgment,frameEvidence:receipt?.frames,

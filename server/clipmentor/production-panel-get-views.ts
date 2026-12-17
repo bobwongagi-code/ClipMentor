@@ -235,7 +235,6 @@ export async function handlePanelGetView(ctx: PanelGetViewContext): Promise<bool
         // Human product review shows this project's storyboard and actual preview.
         if ((await snapshot()).revision !== revision) throw new Error('蓝图版本已变化，请刷新');
         input.embedded = true;
-        input.valueQuestions = subject.valueQuestions;
         input.teachingGoals = spokenTeachingView(saved.doc, task).reviewGoals;
         const checkPictures = requiresPictureChecks(task, saved.doc);
         if (checkPictures) {

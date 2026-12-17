@@ -1,3 +1,4 @@
+import {useT} from '../../../src/i18n/locale'
 import {needsPicturePlan} from '../../../shared/clipmentor-picture-capacity'
 import {useEffect, useId, useRef, useState} from 'react'
 
@@ -5,6 +6,7 @@ export type EditorGroup = {
   id:string
   locked:boolean
   canLock:boolean
+  blockedReason?:'duration'|'picture'|'review'
   canReview:boolean
   canReplace?:boolean
   canUndo?:boolean
@@ -63,6 +65,7 @@ export function BlueprintGroupEditor({group,label,pending,canLock,otherGroupPend
   onEdit:(edit:GroupEdit)=>void;onClose:()=>void;editing?:{id:string;text:string};setEditing:(value:{id:string;text:string}|undefined)=>void
   loadAudio:(lineId:string,signal:AbortSignal)=>Promise<LineAudition>;onPictureOpinion?:()=>void
 }){
+  const t=useT()
   const panel=useRef<HTMLElement>(null)
   const heading=useId()
   useEffect(()=>{panel.current?.focus({preventScroll:true})},[])
@@ -74,6 +77,13 @@ export function BlueprintGroupEditor({group,label,pending,canLock,otherGroupPend
   return <aside ref={panel} role="dialog" aria-modal="false" tabIndex={-1} className="cm-group-editor" aria-labelledby={heading}
     onKeyDown={event=>{if(event.key==='Escape'&&!pending&&!changed)onClose()}}>
     <header><h2 id={heading}>{label} · 口播</h2><button type="button" className="cm-button secondary" disabled={pending||changed} onClick={onClose}>关闭</button></header>
+    {!locked&&!group.canLock&&!group.needsReview&&<p role="status">
+      {group.blockedReason==='duration'?t('画面结束时口播还没说完，请缩短口播。')
+        :group.blockedReason==='picture'?t('画面未能完整显示，请重新打开蓝图。')
+        :t('请对照画面核对本组讲解。')}
+      {onPictureOpinion&&group.blockedReason==='duration'&&<button type="button" className="cm-button secondary"
+        disabled={pending||changed} onClick={onPictureOpinion}>{t('提画面调整意见')}</button>}
+    </p>}
     {group.lines.map((line,index)=><section key={line.id}>
       <h3>第 {index+1} 句</h3>
       {!locked&&editing?.id===line.id?<><textarea className="cm-line-replacement" aria-label="替换后的马来语原句" lang="ms" maxLength={4000}
@@ -87,7 +97,7 @@ export function BlueprintGroupEditor({group,label,pending,canLock,otherGroupPend
             onClick={()=>setEditing({id:line.id,text:line.text})}>直接改第 {index+1} 句</button>}</>}
       <SavedLineAudio key={line.text} load={signal=>loadAudio(line.id,signal)}
         canAdjust={canReplace(line.id)&&!pending&&!changed&&!hasFeedback}
-        onEditLine={()=>setEditing({id:line.id,text:line.text})} onPictureOpinion={onPictureOpinion}/>
+        onEditLine={()=>setEditing({id:line.id,text:line.text})} onPictureOpinion={group.blockedReason==='duration'?undefined:onPictureOpinion}/>
     </section>)}
     {error&&<p role="alert">{error}</p>}
     {hasFeedback&&<p role="status">已填写修改意见，请先提交或清空，再直接改句或锁定。</p>}

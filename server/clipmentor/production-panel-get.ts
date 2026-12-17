@@ -160,18 +160,22 @@ export async function handlePanelGet(
     const teaching = (retainedEditorDisposition(task, draft.doc, blueprintRevision, group.id)
       ?? currentGroupReviewDisposition(task, blueprintRevision, group.id, lines.map(line => line.id), subject?.independentReview, draft.doc));
     const cachedBoard = boards.get(projectId);
-    const timing = cachedBoard?.artifactIdentity === subject?.artifactIdentity ? cachedBoard?.timing.get(group.id) : undefined;
+    const board = cachedBoard?.artifactIdentity === subject?.artifactIdentity ? cachedBoard : undefined;
+    const timing = board?.timing.get(group.id);
+    const unreadable = board?.unreadableGroups.has(group.id);
     const level = withPictureTiming(teaching, timing).level;
     const locked = !!task.editorDecisions?.locks[group.id];
+    const blockedReason = unreadable ? 'picture' : timing?.reason === 'capacity' ? 'duration'
+      : level === 'red' ? 'review' : undefined;
     return {
       id: group.id, lines, locked, needsReview, level, ...(needsReview ? { needsReviewLineId: pendingEdit.lineId } : {}),
+      blockedReason: board?.timingReady && !needsReview ? blockedReason : undefined,
       canReplace: isV2 ? validCopy || !!pendingEdit : Date.now() < productionWorkDeadline(task),
       canUndo: isV2 && needsReview && !pendingEdit.reviewSubmitted && task.projectRevision===pendingEdit.baseRevision,
       canReview: needsReview && !pendingEdit.reviewSubmitted && (isV2
-        ? !!cachedBoard?.timingReady && cachedBoard.artifactIdentity===subject?.artifactIdentity && !timing && !cachedBoard.unreadableGroups.has(group.id)
+        ? !!board?.timingReady && !timing && !unreadable
         : Date.now() < productionWorkDeadline(task)),
-      canLock: !needsReview && !!lines.length && level !== 'red' && !(boards.get(projectId)?.artifactIdentity === subject?.artifactIdentity
-        && boards.get(projectId)?.unreadableGroups.has(group.id)),
+      canLock: !needsReview && !!lines.length && level !== 'red' && !unreadable,
     };
   }) : undefined;
   let endings: ReturnType<typeof blueprintReviewEndings> = [];

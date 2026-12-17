@@ -102,7 +102,7 @@ header,main{max-width:1120px;margin:auto;padding:18px clamp(14px,4vw,40px)}heade
 h1,h2,h3,p,figure{margin:0}h1{font-size:clamp(23px,3vw,34px)}h2{font-size:22px;line-height:1.4}h2 span,.overview,figcaption{color:#686155}
 h2 span{display:block;font-size:14px;margin-bottom:6px}h3{font-size:18px}.gain,.overview{margin-top:6px}
 section{padding:clamp(14px,3vw,28px);background:white;border:1px solid #ded8cb;border-radius:16px;margin-bottom:18px}
-.review-disposition{margin-block:5px;font-weight:600}.review-disposition.red{color:#962c21}.review-disposition.yellow{color:#805400}.review-disposition.green{color:#245a3a}
+.group[data-review-level="red"]{border-color:#b34a27;box-shadow:inset 4px 0 #b34a27}
 .phase-block,.group-opinion{margin-top:18px;padding-top:12px;border-top:1px solid #ece6da}.stage-cue{display:inline-block;font-size:13px;font-weight:650;padding:2px 9px;border-radius:5px;margin:5px 0}
 .thumb-strip,.replay-navigation{display:flex;gap:8px;overflow-x:auto;padding:4px 0}.thumb-strip figure{flex:0 0 clamp(104px,16vw,170px)}
 figcaption{font-size:13px}.image-button{border:0;background:transparent;padding:0;cursor:zoom-in;display:block;max-width:100%}img{display:block;max-width:100%;height:auto;border-radius:8px}
@@ -147,9 +147,6 @@ export const humanReviewBoardPage:typeof maintenanceReviewBoardPage=(board,data,
  const header=`<header><h1>${esc(title)}</h1><p class="overview">${groups.length}组教学</p></header>`;
  const embeddedHeader=productName?'header{padding:0 0 12px}header h1{font-size:22px}header .overview{display:none}':'header{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);padding:0}';
  const excerpt=embedded&&groups.includes(teachingExcerptUnit??'')?teachingExcerptUnit:undefined;
- const questions=generation?.valueQuestions;
- const valueReview=questions?.length
-   ? `<section class="delivery"><h2>请核对商品信息取舍</h2>${questions.map(q=>`<p>${esc(q)}</p>`).join('')}</section>` : '';
  const sections=groups.map((id,index)=>{
   const selection=saved?.units?.find(unit=>unit.unit_id===id)?.teaching_selection;
   const goal=generation?.teachingGoals?.get(id);
@@ -171,11 +168,9 @@ export const humanReviewBoardPage:typeof maintenanceReviewBoardPage=(board,data,
   const summary=(isTeachingCopy(takeaway)?takeaway:'')||(changedMeaning?'口播已改，请对照画面确认本组教法。':
     registered||(goals.length||takeaway?'':spoken.join(' ')));
   const level=disposition?.level;
-  const status=disposition?`<p class="review-disposition ${level}">${esc(displayCopy(disposition.message,labels)||
-    (level==='green'?'可确认本组':level==='yellow'?'请听本句，选择保留或修改。':'本组待核对。'))}</p>`:'';
   const target=registered&&teachingCopyKey(registered)!==teachingCopyKey(summary)
     ?`<details class="subtitles"><summary>原定教学目标</summary><p>${esc(registered)}</p></details>`:'';
-  return `<section class="group" data-card="group-${index+1}"${level?` data-review-level="${level}"`:''}><h2><span>第${index+1}组 · 教什么</span>${esc(summary||'请结合本组画面看片')}</h2>${target}${status}${id===excerpt?excerptHtml:''}${playback(rows)}${generation?.readOnly?'':groupOpinionField(id,index,embedded)}</section>`;
+  return `<section class="group" data-card="group-${index+1}"${level?` data-review-level="${level}"`:''}><h2><span>第${index+1}组 · 教什么</span>${esc(summary||'请结合本组画面看片')}</h2>${target}${id===excerpt?excerptHtml:''}${playback(rows)}${generation?.readOnly?'':groupOpinionField(id,index,embedded)}</section>`;
  }).join('');
  const frames=(row:ReviewBoardRow,label:string)=>`<div class="provided">${row.frames.map((frame,index)=>{
   const name=row.stage==='opening'&&row.deliveryLayout?displayCopy(frame.label)||label:label;
@@ -190,5 +185,5 @@ export const humanReviewBoardPage:typeof maintenanceReviewBoardPage=(board,data,
   const label=endingLabel(audience,index);
   return `<article class="ending"><h3>${label}</h3>${frames(row,label)}${publicEndingSpeechPending(row,generation?.publicEndingSpeech)?'<p>这段片尾口播需要修改。</p>':narration([row])}</article>`;
  }).join('');
- return `${humanBoardDocumentStart}<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; media-src blob:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><title>${esc(title)}</title><style>${styles}${embedded?embeddedHeader+'main{padding:0}dialog{position:absolute;inset:auto 0;margin:0 auto;max-height:var(--review-viewport,600px)}dialog img{max-height:calc(var(--review-viewport,600px) - 80px)}':''}</style></head><body>${embedded?'':header}<main>${embedded?header:''}${valueReview}${openingHtml}${sections}${endingHtml?`<section class="delivery" data-card="endings"><h2>片尾</h2><div class="ending-grid">${endingHtml}</div></section>`:''}${embedded||generation?.readOnly?'':standaloneOpinionsFooter()}</main><dialog id="zoom"><button type="button">关闭</button><img alt=""></dialog>${zoomScript}${replayScript}${excerpt?excerptScript:''}${generation?.readOnly?'':embedded?embeddedOpinionsScript:standaloneOpinionsScript(board.candidate_sha256)}</body></html>`;
+ return `${humanBoardDocumentStart}<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; media-src blob:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><title>${esc(title)}</title><style>${styles}${embedded?embeddedHeader+'main{padding:0}dialog{position:absolute;inset:auto 0;margin:0 auto;max-height:var(--review-viewport,600px)}dialog img{max-height:calc(var(--review-viewport,600px) - 80px)}':''}</style></head><body>${embedded?'':header}<main>${embedded?header:''}${openingHtml}${sections}${endingHtml?`<section class="delivery" data-card="endings"><h2>片尾</h2><div class="ending-grid">${endingHtml}</div></section>`:''}${embedded||generation?.readOnly?'':standaloneOpinionsFooter()}</main><dialog id="zoom"><button type="button">关闭</button><img alt=""></dialog>${zoomScript}${replayScript}${excerpt?excerptScript:''}${generation?.readOnly?'':embedded?embeddedOpinionsScript:standaloneOpinionsScript(board.candidate_sha256)}</body></html>`;
 };

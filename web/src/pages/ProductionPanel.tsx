@@ -408,6 +408,14 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
   const editing = lineDraft?.key===boardKey && lineDraft.unitId===editorGroup?.id ? lineDraft : undefined
   const editorDirty = !!editing && editing.text!==editorGroup?.lines.find(line=>line.id===editing.id)?.text
   const editorGroups=task?.editorGroups
+  const openGroup=useCallback((unitId:string)=>{
+    if(!task?.taskId||actionController.current||editorDirty)return
+    if(editorGroup?.id===unitId)boardFrame.current?.contentWindow?.postMessage({type:'clipmentor:show-editor-group',unitId},'*')
+    else setSelectedEditor({taskId:task.taskId,unitId})
+  },[task?.taskId,editorDirty,editorGroup?.id])
+  const blockedGroups=currentBoard&&(task?.blueprintMessage===blueprintNotices.groupCorrection
+    ||task?.blueprintMessage===blueprintNotices.groupPicturesUnavailable)
+    ?editorGroups?.filter(group=>group.blockedReason) : undefined
   const pendingOpinion=opinionReview?.key===actionKey&&sameDraft(opinionReview.draft,opinionDraft)?opinionReview:undefined
   useEffect(()=>{
     if(pendingOpinion)opinionPrompt.current?.focus()
@@ -605,8 +613,7 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
       }
       if(event.data?.type==='clipmentor:edit-blueprint-group'){
         const unitId=event.data.unitId
-        if(!actionController.current&&!editorDirty&&task?.taskId&&editorGroups?.some(group=>group.id===unitId))
-          setSelectedEditor({taskId:task.taskId,unitId})
+        if(editorGroups?.some(group=>group.id===unitId))openGroup(unitId)
         return
       }
       if(event.data?.type==='clipmentor:blueprint-opinion'){
@@ -643,7 +650,7 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
       window.removeEventListener('message', receive)
       window.removeEventListener('resize', resize)
     }
-  }, [currentBoard, boardUrl, requestApi, groups, writeOpinion, editorGroups,task?.taskId,editorDirty,editorGroup?.id])
+  }, [currentBoard, boardUrl, requestApi, groups, writeOpinion, editorGroups,openGroup,editorGroup?.id])
 
   async function action(name: string, opinions?:BlueprintOpinion[], opinionConfirmation?:string, keepPreviewDraft=false,groupEdit?:GroupEdit,choice?:string) {
     if (actionController.current || awaitingAcceptance) return
@@ -962,8 +969,7 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
   const selectionReview=showBoard&&!boardRevision?task?.selectionReview:undefined
   return <>
     {draftRetry}
-    {task?.viewingNotesDegraded&&<p role="status" className="cm-caption">{t('视频观察笔记未完成，蓝图已用其余材料生成，请核对原片。')}</p>}
-    {task?.editUsage&&<p className="cm-caption">{t('剪辑调度 {turns} 次，模型用量事件 {usageEvents} 次，工具调用 {toolCalls} 次，失败 {toolFailures} 次，输入 {inputTokens}、输出 {outputTokens} tokens。',task.editUsage)}</p>}
+    {task?.viewingNotesDegraded&&<p role="status" className="cm-caption">{t('未能完整分析原片，请对照原片核对蓝图。')}</p>}
     {task?.retryOffer&&<button className="cm-button secondary" disabled={pending||slotsFull}
       onClick={()=>void action('retry_preview_review')}>{t('授权一次新复核')}</button>}
     {!task ? outputAudience?<p role="status" className="cm-panel">这个版本的制作状态暂时无法获取。</p>:intakeReady&&<>
@@ -1074,10 +1080,20 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
           <summary>查看原因</summary><p>{displayReviewCopy(reviewIssue?.message??stopMessage??'暂时不能继续，请联系维护人员。')}</p>
         </details>}
         <div className="cm-footer cm-action-bar">
-          <p>{slotsFull&&canConfirm?'同时制作已满 5 个，有空位后可以继续。'
+          {blockedGroups?.length ? <div className="cm-footer" style={{marginTop:0}}>
+            {blockedGroups.map(group=>{
+              const label=groups.find(item=>item.id===group.id)?.label
+              const reason=group.blockedReason==='duration'?t('口播偏长')
+                :group.blockedReason==='picture'?t('画面未完整显示'):t('讲解待核对')
+              return <button key={group.id} type="button" className="cm-button secondary" disabled={pending||editorDirty}
+                onClick={()=>openGroup(group.id)}>
+                {label} · {reason} · {t('去处理')}
+              </button>
+            })}
+          </div> : <p>{slotsFull&&canConfirm?'同时制作已满 5 个，有空位后可以继续。'
             :task.blueprintMessage?displayReviewCopy(task.blueprintMessage)
             :!canConfirm?displayReviewCopy(stopMessage??'蓝图还在核对，核对完才能开始制作。')
-            :hasOpinionDraft?`已填 ${filledGroups.length+Number(overallFilled)} 处意见`:'意见可不填'}</p>
+            :hasOpinionDraft?`已填 ${filledGroups.length+Number(overallFilled)} 处意见`:'意见可不填'}</p>}
           <div className="cm-task-actions">
           {!task.finalBlueprintReview&&<button type="submit" form={blueprintFormId} className="cm-button secondary"
             disabled={pending||editorDirty||!!pendingOpinion||!hasOpinionDraft||!currentBoard||task.canSubmitBlueprintOpinions===false}>提交意见</button>}

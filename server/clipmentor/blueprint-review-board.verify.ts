@@ -34,9 +34,17 @@ try{
   const rows=[{...row,line_ids:ids,lines:[line]}];
   const render=(d:ReturnType<typeof humanGroupReviewDisposition>)=>humanReviewBoardPage({...plan,rows},data,lint,[],[],true,undefined,[],{
    teachingGoals:new Map([[id,{decision:'登记里预期的做法',takeaway:''}]]),groupReview:()=>d});
-  const asked=humanReviewBoardPage({...plan,rows},data,lint,[],[],true,undefined,[],{
-   valueQuestions:['原片 2–5 秒，是否保留这处体验？<test>']});
-  assert.match(asked,/请核对商品信息取舍.*原片 2–5 秒.*&lt;test&gt;/u);
+  const priorReview={readOnly:false,valueQuestions:['原片 2–5 秒，候选说法为「PRIVATE_VALUE_QUESTION」']};
+  for(const embedded of [true,false]){
+   for(const level of ['red','yellow','green'] as const){
+    const html=humanReviewBoardPage({...plan,rows},data,lint,[],[],embedded,undefined,[],{
+     ...priorReview,groupReview:()=>({level,message:'PRIVATE_GROUP_STATUS'}),
+    });
+    assert.doesNotMatch(html,/请核对商品信息取舍|候选说法为|PRIVATE_VALUE_QUESTION/u);
+    assert.doesNotMatch(html,/PRIVATE_GROUP_STATUS|review-disposition|参考试读|代码校验|可确认本组/u);
+    assert.match(html,/第1组 · 教什么/u);
+   }
+  }
   const ready=humanGroupReviewDisposition(current);
   assert.doesNotMatch(render(ready),/请核对商品信息取舍/u);
   assert.equal(ready.level,'green');
@@ -1169,7 +1177,14 @@ try{
    assert.equal(missingReview.canConfirmBlueprint,false,'a current contract needs current group evidence before production');
    const currentBoard=await board(missingReview.boardIdentity);
    assert.equal(currentBoard.status,200);
-   assert.match(await currentBoard.text(),/data-review-level="red"/);
+   assert.match(await currentBoard.text(),/<section class="group" [^>]*data-review-level="red"/);
+   const blocked=(await status()).editorGroups.filter((g:{blockedReason?:string})=>g.blockedReason);
+   assert.ok(blocked.length>0);
+   for(const group of blocked){
+    assert.ok(['review','picture','duration'].includes(group.blockedReason));
+    assert.equal(group.canLock,false);
+    assert.ok(!('message' in group));
+   }
    const rejected=await action('produce_versions',missingReview.boardIdentity,undefined,{scope:'whole_blueprint'},missingReview.boardPresentation);
    assert.equal(rejected.status,409);
    const refusal=await rejected.text();
