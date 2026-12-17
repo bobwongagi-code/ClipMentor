@@ -511,7 +511,8 @@ try {
         return gapNotes;
       }
       assert.match(instruction,/只在 uses_scene 为真且场景改变购买判断/u);
-      assert.match(instruction,/事实只认同组原片帧拼图和转写原话.*接触部位.*退回直接可见.*corrected/u);
+      assert.match(instruction,/事实只认同组原片帧拼图和转写原话.*corrected/u);
+      assert.match(instruction,/稀疏帧.*接触部位或完整过程.*退回直接可见.*visible_action/u);
       assert.match(instruction,/本组中马旁白各摘.*最短连续短语.*evidence 和 evidence_ms.*勿凑引文/u);
       assert.deepEqual((input as {viewingNotes:typeof gapNotes}).viewingNotes.teaching_turns.map(t=>t.uses_scene),[true,false,false]);
       const plan = (input as {required_values:{ids:string[]}[]}).required_values;
@@ -791,7 +792,7 @@ try {
     await run(true,['r2','video/mp4'],[['r2'],['video/mp4'],['audio/mp3'],[],[]]);
     await run(true,['r2','video/mp4','audio/mp3'],[['r2'],['video/mp4'],['audio/mp3'],[],[]]);
     const expired = new AbortController();
-    AbortSignal.timeout = ms => ms === 120_000 ? expired.signal : originalTimeout(ms);
+    AbortSignal.timeout = ms => ms === 180_000 ? expired.signal : originalTimeout(ms);
     await run(true,[],[['r2'],[],[]],expired);
   } finally {
     AbortSignal.timeout = originalTimeout;
@@ -1069,6 +1070,8 @@ reportVoice.opening.hook = {ms:'Jom bedah rentak dia.',zh:'我们一起拆解原
 reportVoice.groups[1].narration_zh = '现在我们一起拆解她的表达节奏。';
 const peerVoice = await generateV2Blueprint({dossier,product:task.input.product,brief:task.input.brief,
   signal:AbortSignal.timeout(5000),request:async(instruction,input)=>{
+    assert.match(instruction,/稀疏帧.*接触部位或完整过程.*试用.*退回直接可见.*visible_action/u);
+    assert.match(instruction,/句式随拍法变化.*别多组套用.*删去泛泛.*画面反差.*动作结果.*收尾/u);
     assert.doesNotMatch(instruction,/14–34|直接动作提示.*一句/u);
     assert.match(instruction,/只讲商品证据与拍法/u);
     if(!('首稿代码校验问题' in (input as object))) {
@@ -1093,7 +1096,7 @@ const peerVoice = await generateV2Blueprint({dossier,product:task.input.product,
     }
     assert.doesNotMatch(instruction,/value_decisions/u);
     assert.match(instruction,/编辑四问.*同行少学.*删复述空评.*needsPicturePlan.*同组原帧原话/u);
-    assert.match(instruction,/物理动作退回.*灭灯组.*berhenti skrol/u);
+    assert.match(instruction,/中文同义、搭配自然.*动词错配.*句内重复.*灭灯组.*berhenti skrol/u);
     assert.match(instruction,/action_steps.*定格.*连播 起点–终点 秒.*连播 F起–F止.*回放窗内且≤6秒/u);
     assert.match(instruction,/callout_labels.*2–5.*36字符.*已合规.*保持不动/u);
     assert.doesNotMatch(instruction,/开场 hook 双语|画中画、贴图、截图|unmarked|required_values|retained/u);
@@ -1271,7 +1274,8 @@ for (const [audience, condition] of [
       if (!('首稿代码校验问题' in (input as object))) {
         assert.match(instruction,/分别进入两支独立成片/);
         assert.match(instruction,/existing_partner.*商品图和原片分镜/);
-        assert.match(instruction,/new_contact.*招募海报/);
+        assert.match(instruction,/new_contact.*一句简短自然的口语.*邀约.*招募海报联系我们.*不编造海报之外的政策或数字/u);
+        assert.doesNotMatch(instruction,/了解合作方式/u);
         return firstDraft;
       }
       const {首稿代码校验问题:issues} = input as {首稿代码校验问题:string[]};

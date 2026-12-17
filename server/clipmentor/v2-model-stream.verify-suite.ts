@@ -17,7 +17,7 @@ export function modelReply(url: Parameters<typeof fetch>[0], output: unknown) {
   return streamReply(output);
 }
 
-// The R2 header timeout leaves 30 seconds for the next route, even while bytes keep arriving.
+// The R2 header timeout leaves 90 seconds for the next route, even while bytes keep arriving.
 async function verifyNotesMediaBudget(signal: AbortSignal) {
   const originalTimeout = AbortSignal.timeout;
   const routes: string[] = [];
@@ -26,7 +26,7 @@ async function verifyNotesMediaBudget(signal: AbortSignal) {
   let body!: ReadableStreamDefaultController<Uint8Array>;
   try {
     AbortSignal.timeout = ms => {
-      assert.equal(ms,120_000);
+      assert.equal(ms,180_000);
       deadlines++;
       const deadline = new AbortController();
       setTimeout(() => deadline.abort(),ms);
@@ -54,7 +54,11 @@ async function verifyNotesMediaBudget(signal: AbortSignal) {
     mock.timers.tick(90_000);
     await settle();
     assert.deepEqual(routes,['r2','video/mp4']);
-    mock.timers.tick(29_999);
+    mock.timers.tick(45_000);
+    body.enqueue(Buffer.from(': ping\n\n'));
+    await settle();
+    assert.equal(cancelled,false);
+    mock.timers.tick(44_999);
     body.enqueue(Buffer.from(': ping\n\n'));
     await settle();
     mock.timers.tick(1);

@@ -20,7 +20,7 @@ export type V2ModelRequest = ((instruction: string, input: unknown, schema: unkn
   visualFrames: Buffer[] | undefined, phase: RequestPhase,
   stageDeadline?: AbortSignal) => Promise<unknown>) & {allowRetry?:boolean};
 
-const requestTimeoutMs = {notes: 120_000, draft: 240_000, review: 210_000} satisfies Record<RequestPhase, number>;
+const requestTimeoutMs = {notes: 180_000, draft: 240_000, review: 210_000} satisfies Record<RequestPhase, number>;
 
 // A transport retry spends only the time remaining in the original draft budget.
 export async function requestV2Draft(request: V2ModelRequest, instruction: string, input: unknown, schema: unknown,
