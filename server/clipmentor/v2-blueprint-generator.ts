@@ -138,7 +138,7 @@ const drafting = viewingBoundary + '引用填 S 句号。首句过长或并句�
   + '人审指定回放终点时，严格使用 reviewedQuotes 中截止该时刻的原话与时间，义译、讲解均不得带入后文。'
   + '写给马来西亚带货创作者。素材是证据。按源片顺序选 2–5 组，首组 hook 或 pain_or_hook。'
   + coreHighlights + visualTechnique + teachingPicture
-  + '最多一组 advanced_cta 且必须收尾，购买邀约之外还需核心卖点或痛点回扣、从众理由或组合价值。'
+  + 'closing_cta.kind 为 none 或 plain 不建 advanced_cta；crafted 单列为末组 advanced_cta，按 closing_cta_window 预算完整保留铺垫到购买入口，讲清怎样自然带出入口而非干喊。守住 limit，不猜关系或心理。'
   + peerVoice
   + '安心感用 rasa selesa 或 rasa yakin，避开 jaminan 和 dijamin。'
   + '每组保留 1–5 条相邻原话的 ID、中文大意和一张范围内的关键帧 ID。'
@@ -152,6 +152,7 @@ const critique = (hasCandidates:boolean) => '编辑四问。先按首稿顺序�
   + '③ copy_check：查马来语直译腔、分析腔、破折号，中文搭配、感官动词错配和字词重复，短标与口播语义重复。'
   + '④ 同栏查归因、价格、功效、回应及单帧持物偏差，删去看不清的材质（如玻璃、纯棉）。两问都无问题填 ok。'
   + '以上问题须在 blueprint 中实质改掉再返回 revise。核对片尾对象和 limit。按每秒2词对照 narration_words 和 safe_max_words，needsPicturePlan 为真优先精简，不扩窗凑时长。'
+  + '对照原帧原话独立核验末组 advanced_cta。none 或 plain 不建组；crafted 若只是干喊、缺购买入口或承接证据，直接删该组并在 note 说明，否则保留完整承接到入口，守住 limit，不猜关系或心理。'
   + phrasing + physicalAction
   + '仅笔记或商品图有的细节删去并标 corrected。灭灯组不扯形式人设，停滑用 berhenti skrol。'
   + '定格撑不起态度变化就收紧旁白或改连播。action_steps 的 detail 静态须以“定格”开头，动态须以“连播 起点–终点 秒”或“连播 F起–F止”开头，落在回放窗内且≤6秒。'
@@ -434,6 +435,7 @@ export async function generateV2Blueprint(input: {
   const omitted = revision ? undefined : unreadExchange(turns,dossier.sentences,words);
   const mainInput=frozenBlueprint?{storyboard_frames:storyboardFrames}
     :{source,examples,revision,reviewedQuotes,viewingNotes,unread_exchange:omitted,
+      ...(viewingNotes?.closing_cta.kind === 'crafted' ? {closing_cta_window:windowBudget(viewingNotes.closing_cta.window)} : {}),
       ...(turns.length ? {
         required_values:required_values.map(({ids,sentence_ids,uses_scene})=>({ids,sentence_ids,uses_scene})),
         candidate_windows:turns.map(({candidate_id,window})=>({candidate_id,...windowBudget(window)})),
@@ -482,7 +484,7 @@ export async function generateV2Blueprint(input: {
           + '重新核对修正句中的每个动作、物品与状态，确认全部可见且保留首张帧的重点后，记 corrected，replacement_ms 只填该句。replacement_ms ' + storyboardLength
           + '没有足够可见内容可写时记 unsupported，replacement_ms 留空。逐行原样返回 id 和 frame_ids。':'');
       const reviewed = initial.blueprint;
-      const observations = viewingNotes && reviewObservations(viewingNotes.format_hook,reviewedTurns);
+      const observations = viewingNotes && reviewObservations(viewingNotes,reviewedTurns);
       const reviewCopy = frozenBlueprint ? {} : {source,revision,reviewedQuotes,
         blueprint:reviewed,viewingNotes:observations && {...observations,
           teaching_turns:observations.teaching_turns.map((turn,i)=>({...turn,before:reviewedTurns[i].buyer_delta.before}))},

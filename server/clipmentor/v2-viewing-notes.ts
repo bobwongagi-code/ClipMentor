@@ -11,7 +11,10 @@ export const viewingBoundary = '按原片找买家判断的变化：感官反差
 const instruction = '先辨认商品。仅当场景或人物互动不可替代地外化商品难点或制造买家预期反差，才标 uses_scene=true。纯打趣、纯气氛或纯镜头动作一律 uses_scene=false。'
   + '首条不满足或没有贯穿全片的场景作用时，format_hook 留空，全片 uses_scene=false，单个夸张动作也属此类。'
   + '否则用一句写清这个场景或形式专门解决哪1–2个直拍讲不清的难点，不打包全片卖点；首条标 true，后续符合上述条件的最多再标一条。纯验货、报价、对比、参数、背书标 false。'
-  + '按时序记1–8条，优先记推进购买理由的证据：实物递交、感官反馈、使用或价格反差。observation 记原话与动作。'
+  + '先划定片尾 closing_cta：无购买入口或促单动作填 none；只喊点小黄车、快下单、看左下角等常规催单填 plain。两者其余字段填空串。'
+  + '仅有具体可复拍的设计自然引出购买入口才填 crafted，如双人接话调侃、使用或社交场景联想、痛点回扣、组合价值。'
+  + '各填单个 W/F。setup_anchor 从承接所需的最早铺垫起，接话须含被接的原话或场景联想，不能只截后一句。payoff_anchor 到完整说出或展示入口的末词或帧。technique 用一句大白话写承接拍法，limit 写事实边界，不凭同框猜情侣或吃醋。'
+  + 'teaching_turns 只记商品买点和核验证据，不拆出 closing_cta 的铺垫或收尾另记。按时序记1–8条，优先记推进购买理由的证据：实物递交、感官反馈、使用或价格反差。observation 记原话与动作。'
   + '双人同框时，除非口型或画面能唯一确认发话人，observation 和 essentials 均按话序中性记录，不写死角色，不预设是同一个人改口。'
   + 'buyer_delta 从 before 到 essentials 写1–3条必要事实，limit 写边界。区分属性 attribute、结果 outcome、体感 experience、他人印象或联想 social，联想不当属性。'
   + '首条 new，深化理解用 deepen。卖点不变，降低信任或选择门槛也要独立记：同条件留对照、用惯用款作参照为 proof；质疑者接手亲试即使没夸也属 proof 或 experience，亲试不等于认可。两类均 substantiate。'
@@ -31,6 +34,32 @@ const maxCandidates = 8;
 class ViewingNotesInvalid extends Error {}
 const sentencesInHook = new Intl.Segmenter('zh',{granularity:'sentence'});
 const text = {type:'STRING'};
+const ctaFields = {
+  kind:{type:'STRING',enum:['none','plain','crafted']}, setup_anchor:text, payoff_anchor:text, technique:text, limit:text,
+};
+// Keep the visual anchor, but do not suggest a replay cut inside a spoken word.
+function throughWord(anchor:string, end:number, words:ReturnType<typeof viewingWords>) {
+  return anchor.startsWith('F') ? words.find(word => word.window[0] <= end && end < word.window[1]) : undefined;
+}
+function readClosingCta(raw:unknown, anchors:ReadonlyMap<string,readonly [number,number]>, words:ReturnType<typeof viewingWords>) {
+  const invalid = new ViewingNotesInvalid('blueprint_viewing_cta_invalid');
+  if (!raw || typeof raw !== 'object' || !('kind' in raw)) throw invalid;
+  const {kind} = raw;
+  if (kind === 'none' || kind === 'plain') return {kind} as const;
+  if (kind !== 'crafted' || !('setup_anchor' in raw) || !('payoff_anchor' in raw)
+    || !('technique' in raw) || !('limit' in raw)) throw invalid;
+  const {setup_anchor,payoff_anchor,technique,limit} = raw;
+  if (typeof setup_anchor !== 'string' || !/^[WF][0-9]+$/.test(setup_anchor)
+    || typeof payoff_anchor !== 'string' || !/^[WF][0-9]+$/.test(payoff_anchor)
+    || typeof technique !== 'string' || !technique.trim() || hasEmptyResultClaim(technique)
+    || typeof limit !== 'string' || !limit.trim()) throw invalid;
+  const start = anchors.get(setup_anchor), end = anchors.get(payoff_anchor);
+  if (!start || !end || end[1] < start[0]) throw invalid;
+  const through = throughWord(payoff_anchor,end[1],words);
+  return {kind,setup_anchor,payoff_anchor,technique:technique.trim(),limit:limit.trim(),
+    window:[start[0],through?.window[1] ?? end[1]]} as const;
+}
+
 const contributions = ['attribute','outcome','experience','proof','social','decision','none'] as const;
 const losses = ['completion','distinction','verification','limit','detail','none'] as const;
 const deltaFields = {
@@ -76,7 +105,9 @@ export async function readViewingNotes(dossier:V2SourceDossier, request:V2ModelR
   };
   const items = {type:'OBJECT',properties,required:Object.keys(properties)};
   const candidates = {type:'ARRAY',minItems:1,maxItems:maxCandidates,items};
-  const schema = {type:'OBJECT',properties:{format_hook:text,teaching_turns:candidates},required:['format_hook','teaching_turns']};
+  const closing = {type:'OBJECT',properties:ctaFields,required:Object.keys(ctaFields)};
+  const fields = {format_hook:text,closing_cta:closing,teaching_turns:candidates};
+  const schema = {type:'OBJECT',properties:fields,required:Object.keys(fields),propertyOrdering:Object.keys(fields)};
   const source={sentences,words,frames:frames.map(({id,seconds})=>({id,seconds}))};
   const raw=await request(instruction,source,schema,undefined,'notes');
   if (!raw || typeof raw!=='object' || !('format_hook' in raw) || !('teaching_turns' in raw) ||
@@ -84,6 +115,7 @@ export async function readViewingNotes(dossier:V2SourceDossier, request:V2ModelR
       [...sentencesInHook.segment(raw.format_hook.trim())].length>1 ||
       !Array.isArray(raw.teaching_turns) || raw.teaching_turns.length<1 || raw.teaching_turns.length>maxCandidates)
     throw new ViewingNotesInvalid('blueprint_viewing_notes_invalid');
+  const closing_cta = readClosingCta('closing_cta' in raw ? raw.closing_cta : undefined,anchors,words);
   const teaching_turns=raw.teaching_turns.map((turn:unknown,index)=>{
     if (!turn || typeof turn!=='object' || !('setup_anchor' in turn) || !('turn_anchor' in turn) ||
         !('payoff_anchor' in turn) || typeof turn.payoff_anchor!=='string' ||
@@ -102,9 +134,7 @@ export async function readViewingNotes(dossier:V2SourceDossier, request:V2ModelR
       throw new ViewingNotesInvalid('blueprint_viewing_anchor_invalid');
     }
     const buyer_delta = readDelta(turn.buyer_delta);
-    // Keep the visual anchor, but do not suggest a replay cut inside a spoken word.
-    const through = turn.payoff_anchor.startsWith('F')
-      ? words.find(word => word.window[0] <= end[1] && end[1] < word.window[1]) : undefined;
+    const through = throughWord(turn.payoff_anchor,end[1],words);
     return {
       candidate_id:'T'+String(index+1).padStart(2,'0'), buyer_delta,
       priority:priorityFor(buyer_delta,turn.value_relation), value_relation:turn.value_relation,
@@ -133,12 +163,12 @@ export async function readViewingNotes(dossier:V2SourceDossier, request:V2ModelR
   if (format_hook ? !openingLit || litCount > 2 : litCount !== 0) {
     throw new ViewingNotesInvalid('blueprint_viewing_scene_invalid');
   }
-  return {format_hook,teaching_turns};
+  return {format_hook,teaching_turns,closing_cta};
 }
 
 // Preserve the hypothesis and its limits, not the planner's priorities or grouping decisions.
-export function reviewObservations(format_hook:string, turns:ValueCandidate[]) {
-  return {format_hook,teaching_turns:turns.map(({candidate_id,observation,uses_scene,window,
+export function reviewObservations({format_hook,closing_cta}:Awaited<ReturnType<typeof readViewingNotes>>, turns:ValueCandidate[]) {
+  return {format_hook,closing_cta,teaching_turns:turns.map(({candidate_id,observation,uses_scene,window,
     setup_anchor,turn_anchor,payoff_anchor,buyer_delta:{essentials,limit}}) => ({
     candidate_id,observation,essentials,limit,uses_scene,window,setup_anchor,turn_anchor,payoff_anchor,
   }))};
@@ -154,7 +184,7 @@ export async function optionalViewingNotes(dossier:V2SourceDossier, request:V2Mo
     const notes=await readViewingNotes(dossier,request,words);
     const candidates = notes.teaching_turns.map(({setup_anchor,turn_anchor,payoff_anchor,value_relation,uses_scene}) =>
       ({setup_anchor,turn_anchor,payoff_anchor,value_relation,uses_scene}));
-    logViewing({stage:'notes_result',outcome:'accepted',candidates});
+    logViewing({stage:'notes_result',outcome:'accepted',candidates,closingCta:notes.closing_cta.kind});
     return notes;
   } catch (error) {
     signal.throwIfAborted();

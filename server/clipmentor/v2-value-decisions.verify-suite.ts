@@ -188,7 +188,8 @@ export async function verifyActiveSelection(source:V2SourceDossier, plain:V2Blue
   combined.groups[0].narration_ms += ' Katanya rasa macam sutera.';
   const dossier = {...source,viewingMedia:{video:Buffer.from('fixture')},
     frames:[...source.frames,{id:'F004',seconds:1.2,frame:36}]};
-  const notes = {format_hook:'',teaching_turns:['F001','F004'].map((anchor,i)=>({
+  const notes = {format_hook:'',closing_cta:{kind:'none',setup_anchor:'',payoff_anchor:'',technique:'',limit:''},
+    teaching_turns:['F001','F004'].map((anchor,i)=>({
     setup_anchor:anchor,turn_anchor:anchor,payoff_anchor:anchor,uses_scene:false,
     observation:i?'她描述触感':'她举起杯子',value_relation:i?'deepen':'new',
     buyer_delta:{before:'不清楚触感',essentials:[i?'有丝绸般的联想':'看到杯身纹理'],

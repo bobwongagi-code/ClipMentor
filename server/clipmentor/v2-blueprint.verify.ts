@@ -600,11 +600,63 @@ try {
     }});
   assert.equal(authored.blueprint.groups[0].replay_window[1],3.5);
   const media = {video:Buffer.from('video'),audio:Buffer.from('audio')};
-  const notes = {format_hook:'',teaching_turns:[
+  const closing_cta = {kind:'none',setup_anchor:'',payoff_anchor:'',technique:'',limit:''};
+  const notes = {closing_cta,format_hook:'',teaching_turns:[
     {setup_anchor:'F001',turn_anchor:'F002',payoff_anchor:'F002',buyer_delta:delta('能单手打开'),value_relation:'new',observation:'先提问，另一人接话时改口。',uses_scene:false},
     {setup_anchor:'F002',turn_anchor:'F003',payoff_anchor:'F003',buyer_delta:delta('并排看清大小差异'),value_relation:'new',observation:'先摆在一起，再分开比较。',uses_scene:false},
   ]};
-  const gapNotes = {format_hook:'当面借用让单手开合的需要具体可见。',teaching_turns:[
+  const crafted = {kind:'crafted',setup_anchor:'F002',payoff_anchor:'F003',technique:'接过问话再指购物袋',limit:'不猜关系'};
+  const withCta = (closing_cta:unknown) => readViewingNotes(dossier,async()=>({...notes,closing_cta}));
+  for (const invalid of [undefined,{kind:'other'},{...crafted,setup_anchor:''},{...crafted,payoff_anchor:'F999'},
+    {...crafted,setup_anchor:'S01'},{...crafted,payoff_anchor:'F002-F003'},{...crafted,payoff_anchor:'F001'},
+    {...crafted,technique:' '},{...crafted,limit:''},{...crafted,technique:'制造强烈共鸣'}]) {
+    await assert.rejects(withCta(invalid),/blueprint_viewing_cta_invalid/);
+  }
+  assert.deepEqual((await withCta({...crafted,kind:'none'})).closing_cta,{kind:'none'});
+  const wordEnd = await readViewingNotes(listeningDossier,async()=>({...notes,
+    closing_cta:{...crafted,setup_anchor:'W1',payoff_anchor:'F001'}}));
+  assert.deepEqual(wordEnd.closing_cta,{...crafted,setup_anchor:'W1',payoff_anchor:'F001',window:[1,1.6]});
+  // A separate closing hypothesis never becomes a required product claim, even when review rejects it.
+  for (const kind of ['crafted','plain']) {
+    const initial = structuredClone(draft);
+    if (kind === 'crafted') initial.groups.push({...draft.groups[1],stage:'advanced_cta',frame_id:'F003'});
+    const expected = kind === 'crafted' ? {...crafted,window:[5,6]} : {kind};
+    const value_decisions = [{candidate_id:'T01',decision:'faithful',reason:'separate',target_group:1,
+      evidence:['举起杯子'],evidence_ms:['angkat gelas'],explanation:'看清杯身'}];
+    logs.length = 0;
+    console.info = (tag,line) => { if (tag === '[clipmentor-viewing]') logs.push(line); };
+    const result = await generateV2Blueprint({...base,dossier:{...dossier,viewingMedia:media},
+      request:async (instruction,input,schema,_frames,phase)=>{
+        if (phase === 'notes') {
+          const spec = schema as {propertyOrdering:string[];required:string[];properties:{closing_cta:{required:string[];properties:{kind:{enum:string[]}}}}};
+          assert.ok(spec.required.includes('closing_cta'));
+          assert.deepEqual(spec.propertyOrdering,['format_hook','closing_cta','teaching_turns']);
+          assert.deepEqual(spec.properties.closing_cta.required,Object.keys(crafted));
+          assert.deepEqual(spec.properties.closing_cta.properties.kind.enum,['none','plain','crafted']);
+          return {...notes,closing_cta:{...crafted,kind},teaching_turns:[{...notes.teaching_turns[0],
+            turn_anchor:'F001',payoff_anchor:'F001',observation:'举起杯子',buyer_delta:delta('看清杯身')}]};
+        }
+        if (phase === 'polish') return unchanged;
+        const data = input as {viewingNotes:{closing_cta:unknown};required_values:{ids:string[]}[];
+          closing_cta_window?:unknown;首稿代码校验问题?:string[]};
+        assert.deepEqual(data.viewingNotes.closing_cta,expected);
+        if (phase === 'draft') {
+          assert.deepEqual(data.required_values.flatMap(v=>v.ids),['T01']);
+          assert.equal('closing_cta_window' in data,kind === 'crafted');
+          if (kind === 'crafted') assert.deepEqual(data.closing_cta_window,{window_seconds:1,safe_max_words:safeMaxNarrationWords(1)});
+          return {...initial,value_decisions};
+        }
+        assert.deepEqual(data.首稿代码校验问题,[]);
+        assert.match(instruction,/独立核验.*干喊.*删该组.*note/u);
+        return {teaching_checks:teachingChecks(initial),verdict:'revise',note:'无购买入口，保留两组',blueprint:draft,value_decisions};
+      }}).finally(()=>{ console.info = info; });
+    assert.equal(events('notes_result')[0].closingCta,kind);
+    assert.equal(result.review.status,'revised');
+    assert.deepEqual(result.blueprint.groups.map(g=>g.stage),['hook','core_proof']);
+    assert.deepEqual(result.review.values?.map(v=>v.result),['accepted']);
+    assert.deepEqual(result.review.valueQuestions,[]);
+  }
+  const gapNotes = {closing_cta,format_hook:'当面借用让单手开合的需要具体可见。',teaching_turns:[
     {setup_anchor:'F001',turn_anchor:'W2',payoff_anchor:'W2',buyer_delta:delta('不用腾出双手'),value_relation:'new',observation:'同伴问她。',uses_scene:true},
     {setup_anchor:'F004',turn_anchor:'F004',payoff_anchor:'F004',buyer_delta:delta('接手验证开合'),value_relation:'substantiate',observation:'同伴接过实物查看开合处。',uses_scene:false},
     notes.teaching_turns[1],
@@ -748,7 +800,7 @@ try {
   const candidates = ['new','deepen','substantiate','repeat','new','deepen','new','repeat']
     .map(value_relation=>({...notes.teaching_turns[0],value_relation,
       buyer_delta:{...delta('能单手打开'),equivalent_to:value_relation==='repeat'?1:0}}));
-  const read = (teaching_turns:unknown[]) => readViewingNotes(dossier,async()=>({format_hook:'',teaching_turns}));
+  const read = (teaching_turns:unknown[]) => readViewingNotes(dossier,async()=>({closing_cta,format_hook:'',teaching_turns}));
   assert.equal((await read(candidates.slice(0,1))).teaching_turns.length,1);
   assert.deepEqual((await read(candidates)).teaching_turns.map(t=>t.value_relation),candidates.map(t=>t.value_relation));
   await assert.rejects(read([...candidates,candidates[0]]),/viewing_notes_invalid/);
@@ -785,18 +837,18 @@ try {
     {essentials:['甲','乙','丙','丁']},{essentials:[12]},{contribution:'wrong'},{limit:'  '},{loss:'vague'},{before:' '}]) {
     await assert.rejects(read([{...candidates[0],buyer_delta:{...delta('信息'),...invalid}}]),/viewing_value_invalid/);
   }
-  const frameInWord = await readViewingNotes(listeningDossier,async()=>({format_hook:'',teaching_turns:[
+  const frameInWord = await readViewingNotes(listeningDossier,async()=>({closing_cta,format_hook:'',teaching_turns:[
     {...notes.teaching_turns[0],setup_anchor:'F001',turn_anchor:'F001',payoff_anchor:'F001'},
   ]}),[{id:'W1',text:'abc',window:[0.9,1.2]}]);
   assert.equal(frameInWord.teaching_turns[0].through_word,'W1');
   assert.equal(frameInWord.teaching_turns[0].payoff_anchor,'F001');
   assert.equal(frameInWord.teaching_turns[0].window[1],1.2);
   const sceneNotes = (format_hook:string, lights:unknown[]) => readViewingNotes(dossier, async () => ({
-    format_hook, teaching_turns:lights.map((uses_scene,i) => ({...notes.teaching_turns[Math.min(i,1)],uses_scene})),
+    closing_cta,format_hook, teaching_turns:lights.map((uses_scene,i) => ({...notes.teaching_turns[Math.min(i,1)],uses_scene})),
   }));
   // A later lit demonstration listed first cannot stand in for the actual opening.
   await assert.rejects(readViewingNotes(dossier, async () => ({
-    format_hook:gapNotes.format_hook, teaching_turns:[
+    closing_cta,format_hook:gapNotes.format_hook, teaching_turns:[
       {...notes.teaching_turns[1],uses_scene:true},notes.teaching_turns[0],
     ],
   })),/viewing_scene_invalid/);
