@@ -95,7 +95,8 @@ export async function verifyV2PanelReview() {
   const storyboard_shots=storyboardPlan.map(({id,frames})=>({id,frame_ids:frames.map(frame=>frame.id),
     shot_ms:'Warna merah memenuhi bingkai.'}));
   const storyboard_checks=storyboard_shots.map(({id,frame_ids})=>({id,frame_ids,verdict:'visible',replacement_ms:[]}));
-  const validReview={verdict:'retain',note:'fixture',blueprint,storyboard_checks};
+  const teaching_checks=blueprint.groups.map((_,i)=>({group:i+1,filming_decision:'展示颜色',preserves_contrast:'保留对照',copy_check:'ok'}));
+  const validReview={teaching_checks,verdict:'retain',note:'fixture',blueprint,storyboard_checks};
   const baseGeneration={storyboardPlan,dossier,signal:AbortSignal.timeout(10000),
     product:{name:'Fixture',category:'fixture'},brief:'fixture'};
   await assert.rejects(generateV2Blueprint({...baseGeneration,request:async()=>({blueprint,storyboard_shots:[
@@ -112,8 +113,10 @@ export async function verifyV2PanelReview() {
     assert.deepEqual((input as {storyboard_shots:unknown}).storyboard_shots,storyboard_shots);
     return {...validReview,storyboard_checks:[{...storyboard_checks[0],verdict:'unsupported'},...storyboard_checks.slice(1)]};
   }}),/blueprint_storyboard_review_unverified:R1/);
+  const polish=(copy:V2Blueprint)=>({groups:copy.groups.map(({narration_zh,narration_ms,design_why_zh,callout_labels},i)=>
+    ({group:i+1,diagnosis:'ok',narration_zh,narration_ms,design_why_zh,callout_labels}))});
   const savedResult=await generateV2Blueprint({...baseGeneration,request:async(_instruction,input)=>
-    'storyboard_shots' in (input as object)?validReview:{blueprint,storyboard_shots}});
+    'groups' in (input as object)?polish(blueprint):'storyboard_shots' in (input as object)?validReview:{blueprint,storyboard_shots}});
   const journal=new Map<string,unknown>();
   const stage={
     hasEffect:(_kind:unknown,key:string)=>journal.has(key),
@@ -129,9 +132,11 @@ export async function verifyV2PanelReview() {
   assert.equal('sheets' in resumed.dossier,false);
   const previous:V2Generation={blueprint,review:savedResult.review,generationRetries:0};
   journal.set('blueprint-v2',previous);
+  const recoveryPhases:string[]=[];
   const recovered=await runV2StoryboardEffect(stage,source.sourceContentHash,async()=>dossier,async(_,frozen)=>{
     assert.deepEqual(frozen,previous);
-    return generateV2Blueprint({...baseGeneration,frozenBlueprint:frozen,request:async(_instruction,input,schema)=>{
+    return generateV2Blueprint({...baseGeneration,frozenBlueprint:frozen,request:async(_instruction,input,schema,_images,phase)=>{
+      recoveryPhases.push(phase);
       if('storyboard_shots' in (input as object)){
         assert.equal('blueprint' in (input as object),false,'the saved copy does not enter the storyboard-only review');
         assert.equal('blueprint' in (schema as {properties:object}).properties,false,'the reviewer has no copy field to rewrite');
@@ -141,6 +146,7 @@ export async function verifyV2PanelReview() {
       return {storyboard_shots};
     }});
   });
+  assert.deepEqual(recoveryPhases,['draft','review']);
   assert.deepEqual(recovered.generation.blueprint,blueprint);
   assert.deepEqual(await runV2StoryboardEffect(stage,source.sourceContentHash,noReplay,noReplay),recovered);
   let origin = '', pending: ProductionTask[] = [], requests = 0;
@@ -186,9 +192,10 @@ export async function verifyV2PanelReview() {
         storyboardPlan:planV2Storyboard(dossier),
         signal:stageSignal,request:async(_instruction,input)=>{
           requests++;
+          if ('groups' in (input as object)) return polish(draft);
           if('storyboard_shots' in (input as object)){
             const {storyboard_shots}=input as {storyboard_shots:Array<{id:string;frame_ids:string[]}>};
-            return {verdict:'retain',note:'fixture',blueprint:draft,
+            return {teaching_checks,verdict:'retain',note:'fixture',blueprint:draft,
               storyboard_checks:storyboard_shots.map(({id,frame_ids}) => id === 'R2'
                 ? {id,frame_ids,verdict:'corrected',replacement_ms:['Latar merah kelihatan pada skrin.']}
                 : {id,frame_ids,verdict:'visible',replacement_ms:[]})};
@@ -539,7 +546,7 @@ export async function verifyV2PanelReview() {
       assert.deepEqual(deliverySectionsFromDoc(child).map(section=>section.section_id),['performance_opening',audience]);
     }
     assert(confirmed.blueprintRequests?.final);
-    assert.equal(requests,4,'one production generation and one light review on each of two rounds');
+    assert.equal(requests,6,'one draft, review and polish on each of two rounds');
     assert.equal(pdf.sha256,createHash('sha256').update(pdf.bytes).digest('hex'));
     console.log('V2 panel: first opinions, scoped regeneration, human confirmation, both outputs and native storyboard PDF passed.');
   } finally {

@@ -1,0 +1,151 @@
+import type {V2Blueprint, V2Generation, V2Group} from './v2-blueprint-generator';
+import type {ValueRecord} from './v2-value-decisions';
+import type {V2SourceDossier} from './v2-source-dossier';
+import {requestV2Polish, V2JournalError, V2PayloadError, V2TransportError, type V2ModelRequest} from './v2-model-request';
+import {logViewing} from './v2-viewing-trace';
+import {checkCalloutEvidence} from './v2-callout-evidence';
+import {sentenceThrough} from './v2-replay-end';
+import {windowBudget} from './v2-viewing-evidence';
+import {narrationWordsPerSecond, needsPicturePlan} from '../../shared/clipmentor-picture-capacity';
+
+export const text = {type: 'STRING'} as const;
+export const object = (properties: Record<string, unknown>) => ({type: 'OBJECT', properties, required: Object.keys(properties)});
+export const list = (items: unknown, minItems: number, maxItems: number) => ({type: 'ARRAY', items, minItems, maxItems});
+
+export type Schema = {
+  type: string; enum?: readonly string[]; items?: Schema; minItems?: number; maxItems?: number;
+  properties?: Record<string, Schema>; required?: string[];
+};
+export function assertShape(value: unknown, schema: Schema, path = '$'): void {
+  if (schema.type === 'STRING' && typeof value === 'string' && value.trim() && (!schema.enum || schema.enum.includes(value))) return;
+  if (schema.type === 'INTEGER' && Number.isSafeInteger(value)) return;
+  if (schema.type === 'NUMBER' && typeof value === 'number' && Number.isFinite(value)) return;
+  if (schema.type === 'ARRAY' && Array.isArray(value) && value.length >= schema.minItems! && value.length <= schema.maxItems!) {
+    value.forEach((item, i) => assertShape(item, schema.items!, path + '[' + i + ']'));
+    return;
+  }
+  if (schema.type === 'OBJECT' && value && typeof value === 'object' && !Array.isArray(value)
+    && Object.keys(value).length === schema.required!.length) {
+    const row = value as Record<string, unknown>;
+    for (const [key, child] of Object.entries(schema.properties!)) assertShape(row[key], child, path + '.' + key);
+    return;
+  }
+  throw new V2PayloadError('blueprint_schema:' + path);
+}
+
+export const examples = [
+  {zh:'另一只手一直提着袋子，拍到伞撑开，就看得出单手能不能开。',
+    ms:'Rakam sampai payung terbuka, tangan satu lagi pegang beg. Baru nampak boleh buka dengan sebelah tangan ke tak.'},
+  {zh:'口红沾杯吗？喝之前先拍杯沿，喝完对准同一处找唇印。',
+    ms:'Gincu melekat tak? Rakam bibir cawan dulu. Lepas minum, tengok tempat yang sama, ada kesan tak?'},
+  {zh:'到底有几个盒子？拆开排成一行，一镜拍完就能自己数。',
+    ms:'Dapat berapa bekas sebenarnya? Rakam sekali jalan dari buka kotak sampai susun sebaris, senang nak kira sendiri.'},
+  {zh:'换了刨刀也用同一根胡萝卜。两把各拉一下，看哪把能一趟削到头。',
+    ms:'Tukar pengupas pun guna lobak yang sama. Tarik sekali je dulu dengan setiap pengupas, tengok yang mana boleh kupas sampai hujung.'},
+  {zh:'小风扇开到最大，旁边的人说话要提高嗓门吗？所以要保留开风扇前后的聊天原声。',
+    ms:'Bila kipas dipasang paling laju, kawan sebelah kena kuatkan suara tak? Sebab tu biar bunyi asal masa sembang sebelum dan lepas buka kipas.'},
+  {zh:'刚才你示范了怎么扣。把背带递给朋友，先别帮忙，看他自己能不能扣好。',
+    ms:'Tadi kita dah tunjuk cara pasang. Sekarang hulur tali beg tu pada kawan, tengok dia boleh pasang sendiri tak tanpa kita tolong.'},
+];
+
+const instruction = '你是马来西亚带货短视频编导主编。按组号顺序精修，diagnosis 用一句中文指出问题，无问题填 ok。examples 只参考语感。'
+  + '① 达人刚看过原片，删掉流水账。design_why_zh 点明下一条改哪一拍及买家多了什么判断依据，口播讲透关键前后变化。'
+  + '② 砍掉“更有说服力”“更放心”“lebih yakin”“更容易代入”等泛评，用具体动作、参照或可核验的细节收住。'
+  + '③ 只凭本组原话原帧，遵守 visible_action、claim_boundary、fact_notes，已剔除的不写回。中文人称须与绑定帧一致。'
+  + '接触涂抹、材质、素颜、说话人不明不猜，个人体验不外推。先用大马同行口语，中文自然等义。'
+  + '马来语按空格计词，safe_max_words 内讲清即止，优先精简或等长改写，不无故扩写，禁用破折号“—”。'
+  + '④ callout_labels 只标画面里要盯住的对象或状态变化，不重复口播与分页字幕。每组1–2条，每条2–5个马来语词、最多36字符，不写价格、折扣、功效或业绩数字。';
+
+const row = object({group:{type:'INTEGER'}, diagnosis:text, design_why_zh:text,
+  narration_ms:text, narration_zh:text, callout_labels:list(text,1,2)});
+type Copy = Pick<V2Group,'design_why_zh'|'narration_ms'|'narration_zh'|'callout_labels'>;
+type Output = Copy & {group:number; diagnosis:string};
+type Context = {
+  reviewed:V2Blueprint; status:V2Generation['review']['status']; frozen:boolean; locked:number[];
+  needsLabelReview:boolean; values:ValueRecord[]; dossier:V2SourceDossier;
+  request:V2ModelRequest; signal:AbortSignal; allowRetry?:boolean;
+  validate:(copy:V2Blueprint)=>{
+    errors:string[]; fieldErrors:{group:number;field:'callout_labels'|'visual_emphasis'}[]; needsLabelReview:boolean;
+  };
+  acceptsPicture?:(copy:V2Blueprint)=>Promise<boolean>;
+};
+
+function copyInput({reviewed,dossier,values}:Context) {
+  const groups = reviewed.groups.map((g,i)=>{
+    const {stage,replay_window,frame_id,visible_action,claim_boundary,visual_emphasis,
+      design_why_zh,narration_ms,narration_zh,callout_labels} = g;
+    const [from,to] = replay_window;
+    const sentences = dossier.sentences.filter(s=>g.sentence_ids.includes(s.id))
+      .flatMap(s=>sentenceThrough(s,to,dossier.transcription.words,from)?.text ?? []);
+    const fact_notes = values.flatMap(({choice})=>choice?.target_group===i+1 && choice.decision!=='dropped'
+      ? [{explanation:choice.explanation}] : []);
+    return {group:i+1,stage,replay_window,...windowBudget(replay_window),sentences,frame_id,visible_action,
+      claim_boundary,visual_emphasis,design_why_zh,narration_ms,narration_zh,callout_labels,fact_notes};
+  });
+  return {groups,examples};
+}
+
+export async function polishCopy(context:Context):Promise<V2Blueprint> {
+  const {reviewed,locked,signal} = context;
+  const originals = reviewed.groups;
+  const diagnoses:string[] = [];
+  function keep(outcome:'failed'|'kept_review'|'skipped',reason:string) {
+    logViewing({stage:'polish_result',outcome,reason,msEdits:[],zhEdits:[],diagnoses});
+    return reviewed;
+  }
+  if (context.frozen) return keep('skipped','frozen_blueprint');
+  if (context.status==='unavailable') return keep('skipped','review_unavailable');
+  if (originals.every((_,i)=>locked.includes(i))) return keep('skipped','all_locked');
+  const schema = object({groups:list({...row,propertyOrdering:row.required},originals.length,originals.length)});
+  let phase = 'request';
+  try {
+    const input = copyInput(context);
+    const raw = await requestV2Polish(context.request,instruction,input,schema,signal,context.allowRetry);
+    phase = 'shape';
+    assertShape(raw,schema as Schema);
+    const {groups} = raw as {groups:Output[]};
+    if (groups.some((g,i)=>g.group!==i+1)) return keep('kept_review','group_order');
+    diagnoses.push(...groups.map(g=>g.diagnosis));
+    // Revalidation may snap windows. Only publish the four fields on the original reviewed skeleton.
+    const merged = {...reviewed,groups:originals.map((original,i)=>{
+      if (locked.includes(i)) return original;
+      const {design_why_zh,narration_ms,narration_zh,callout_labels} = groups[i];
+      return {...original,design_why_zh,narration_ms,narration_zh,callout_labels};
+    })};
+    phase = 'validation';
+    let checked = context.validate(merged);
+    const restored:string[] = [];
+    const labelErrors = checked.fieldErrors.filter(e=>e.field==='callout_labels');
+    const newReview = !context.needsLabelReview && checked.needsLabelReview;
+    if (labelErrors.length===checked.errors.length && (labelErrors.length || newReview)) {
+      for (const [i,g] of merged.groups.entries()) {
+        if (locked.includes(i)) continue;
+        // The validator reports numeric frame review at blueprint level. Locate only the affected groups.
+        const needsFrame = newReview && g.callout_labels.some(label=>
+          checkCalloutEvidence(label.normalize('NFKC'),input.groups[i].sentences,g.visible_action).kind==='review_frame');
+        if (!needsFrame && !labelErrors.some(e=>e.group===i+1)) continue;
+        g.callout_labels = originals[i].callout_labels;
+        restored.push(`G${i+1}`);
+      }
+      if (restored.length) checked = context.validate(merged);
+    }
+    if (checked.errors.length) return keep('kept_review',checked.errors[0]);
+    if (!context.needsLabelReview && checked.needsLabelReview) return keep('kept_review','label_review_required');
+    for (const [i,g] of merged.groups.entries()) {
+      if (g.narration_ms.includes('—') || g.narration_zh.includes('—')) return keep('kept_review',`dash:G${i+1}`);
+      const seconds = g.narration_ms.trim().split(/\s+/u).length / narrationWordsPerSecond;
+      if (needsPicturePlan(seconds,g.replay_window[1]-g.replay_window[0])) return keep('kept_review',`duration:G${i+1}`);
+    }
+    phase = 'visual';
+    if (context.acceptsPicture && !await context.acceptsPicture(merged)) return keep('kept_review','visual_plan_rejected');
+    const edits = (key:'narration_ms'|'narration_zh')=>merged.groups.flatMap((g,i)=>g[key]===originals[i][key]?[]:[i+1]);
+    const reason = restored.length ? 'label_fallback:'+restored.join(',') : undefined;
+    logViewing({stage:'polish_result',outcome:'applied',reason,msEdits:edits('narration_ms'),zhEdits:edits('narration_zh'),diagnoses});
+    return merged;
+  } catch (error) {
+    signal.throwIfAborted();
+    if (error instanceof V2JournalError) throw error;
+    if (phase==='request') return keep('failed',error instanceof V2TransportError ? error.reason : 'request_failed');
+    return keep('kept_review',phase+'_failed');
+  }
+}

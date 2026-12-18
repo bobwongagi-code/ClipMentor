@@ -2,7 +2,7 @@ import {createProductionStageEffects} from './production-stage-effects';
 import type {ProductionTask} from './production-types';
 import {streamReply} from './v2-model-stream.verify-suite';
 import assert from 'node:assert/strict';
-import {requestV2Draft, requestV2Review, requestV2Structured} from './v2-model-request';
+import {requestV2Draft, requestV2Polish, requestV2Review, requestV2Structured} from './v2-model-request';
 
 export async function verifyDraftBudget() {
   const originalTimeout = AbortSignal.timeout;
@@ -34,11 +34,13 @@ export async function verifyDraftBudget() {
         if(allowRetry){
           await notes();
           assert.equal((await draft()).generationRetries,1);
-          return review();
+          await review();
+          return requestV2Polish(request,'',{}, {},signal);
         }
         await assert.rejects(notes(),/HTTP 415/);
         await assert.rejects(draft(),/HTTP 503/);
-        return review();
+        await assert.rejects(review(),/HTTP 503/);
+        return requestV2Polish(request,'',{}, {},signal);
       });
       if(allowRetry){
         assert.deepEqual(await run(),{ok:true});
@@ -47,11 +49,12 @@ export async function verifyDraftBudget() {
       assert.equal(task.attempts.model,1);
       assert.equal(Object.values(task.effects)[0].status,allowRetry?'completed':'failed');
       assert.deepEqual(rows().map(r=>r.requestId),sent);
-      assert.equal(new Set(sent).size,allowRetry?6:3);
+      assert.equal(new Set(sent).size,allowRetry?8:4);
       assert.deepEqual(rows().map(r=>[r.phase,r.route,r.attempt,r.status,r.outcome]),[
         ['notes','r2',1,415,'unsupported_media'],['notes','inline_video',2,200,'response_parsed'],
         ['draft','frames',1,503,'http_error'],['draft','frames',2,200,'response_parsed'],
         ['review','frames',1,503,'http_error'],['review','frames',2,200,'response_parsed'],
+        ['polish','frames',1,503,'http_error'],['polish','frames',2,200,'response_parsed'],
       ].filter(row=>allowRetry||row[2]===1));
     }
     // An early gateway rejection can keep streaming its body after sending headers.
@@ -121,20 +124,24 @@ export async function verifyDraftBudget() {
       assert.equal(sends,1,'a non-5xx review rejection must not retry');
     }
 
-    const reviewClock = new AbortController();
-    let reviewStarted = 0;
-    AbortSignal.timeout = ms => {
-      assert.equal(ms,210_000);
-      return reviewClock.signal;
-    };
-    globalThis.fetch = async (_url, init) => {
-      reviewStarted++;
-      reviewClock.abort();
-      init?.signal?.throwIfAborted();
-      assert.fail('review must be cancelled');
-    };
-    await assert.rejects(requestV2Review(requestV2Structured([],signal),'',{}, {},undefined,signal),/review request timed out/);
-    assert.equal(reviewStarted,1);
+    for (const phase of ['review','polish'] as const) {
+      const clock = new AbortController();
+      let started = 0;
+      AbortSignal.timeout = ms => {
+        assert.equal(ms,phase==='review'?210_000:120_000);
+        return clock.signal;
+      };
+      globalThis.fetch = async (_url, init) => {
+        started++;
+        clock.abort();
+        init?.signal?.throwIfAborted();
+        assert.fail(phase+' must be cancelled');
+      };
+      const request=requestV2Structured([],signal);
+      await assert.rejects(phase==='review'?requestV2Review(request,'',{}, {},undefined,signal)
+        :requestV2Polish(request,'',{}, {},signal),new RegExp(phase+' request timed out'));
+      assert.equal(started,1);
+    }
   } finally {
     globalThis.fetch = originalFetch;
     AbortSignal.timeout = originalTimeout;

@@ -54,7 +54,7 @@ export interface ProductionInput {
  budget:EffectCounts&{maxElapsedMs:number;maxRepairs:number;routine?:EffectCounts;firstPassOnly?:true};
 }
 export interface BlueprintRequest {
- phase:'notes'|'draft'|'review'; route:'r2'|'inline_video'|'inline_audio'|'frames';
+ phase:'notes'|'draft'|'review'|'polish'; route:'r2'|'inline_video'|'inline_audio'|'frames';
  requestId:string; attempt:number; startedAt:string; elapsedMs?:number; status?:number;
  outcome:'pending'|'cancelled'|'timeout'|'http_error'|'unsupported_media'|'invalid_payload'|'response_parsed'|'request_failed';
 }

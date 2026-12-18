@@ -1,5 +1,5 @@
 import {modelReply, streamReply, verifyModelStream} from './v2-model-stream.verify-suite';
-import {verifyActiveSelection,verifyValueDecisions} from './v2-value-decisions.verify-suite';
+import {teachingChecks,verifyActiveSelection,verifyValueDecisions} from './v2-value-decisions.verify-suite';
 import {assertProductionEditAudio} from './stage-audio-edit-export';
 import {createPanelMediaStore} from './production-panel-media';
 import {verifyDraftBudget} from './v2-draft-budget.verify-suite';
@@ -87,6 +87,7 @@ const draft: V2Blueprint = {
       narration_ms:'Dia minum dan biar penonton nampak tepi gelas dengan jelas.', narration_zh:'她喝水，让观众看清杯缘。'},
   ],
 };
+const teaching_checks = teachingChecks(draft);
 verifyValueDecisions(draft);
 await verifyActiveSelection(dossier,draft);
 // A timed-out review must never reinstate an explicitly overlong continuous demonstration.
@@ -125,12 +126,12 @@ await verifyActiveSelection(dossier,draft);
   for (const g of three.groups) g.visual_emphasis={technique:'action_steps',
     detail:g===three.groups[0]?'连播 0–1 秒：手的动作。':'连播 5–6 秒：手的动作。'};
   await assert.rejects(generateV2Blueprint({dossier,product:{name:'',category:''},brief:'',signal:new AbortController().signal,
-    request:async (_i,_s,_schema,_frames,phase)=>phase==='draft'?three:{verdict:'retain',note:'保留',blueprint:three}}),/最多两组/u);
+    request:async (_i,_s,_schema,_frames,phase)=>phase==='draft'?three:{teaching_checks:teachingChecks(three),verdict:'retain',note:'保留',blueprint:three}}),/最多两组/u);
   const existing = structuredClone(three);
   for (const g of existing.groups) g.visual_emphasis.detail='沿用已审画面说明';
   const revise = (locked:number[]) => generateV2Blueprint({dossier,product:{name:'',category:''},brief:'',
     signal:new AbortController().signal,revision:{current:existing,feedback:'仅调整未锁定组',locked},
-    request:async (_i,_s,_schema,_frames,phase)=>phase==='draft'?three:{verdict:'retain',note:'保留',blueprint:three}});
+    request:async (_i,_s,_schema,_frames,phase)=>phase==='draft'?three:{teaching_checks:teachingChecks(three),verdict:'retain',note:'保留',blueprint:three}});
   assert.deepEqual((await revise([0,1,2])).blueprint.groups.map(g=>g.visual_emphasis),
     existing.groups.map(g=>g.visual_emphasis));
   await assert.rejects(revise([0,1]),/最多两组/u);
@@ -149,7 +150,7 @@ bad.groups[1].narration_ms = 'Dia terus buktikan semua penggunaan akan menjamin 
       const errors=(input as {首稿代码校验问题:string[]}).首稿代码校验问题;
       assert(errors.some(error=>error.includes('已审回放窗')));
       assert(errors.some(error=>error.includes('短标签须彼此区分')));
-      return {verdict:'revise',note:'把画面和短标签留在本组。',blueprint:draft};
+      return {teaching_checks,verdict:'revise',note:'把画面和短标签留在本组。',blueprint:draft};
     },
   });
   assert.equal(repaired.review.status,'revised');
@@ -165,7 +166,7 @@ bad.groups[1].narration_ms = 'Dia terus buktikan semua penggunaan akan menjamin 
       request:async (_instruction,_input,_schema,_images,phase) => {
         if (phase === 'draft') return blueprint;
         if (!reviewed) throw Error('review unavailable');
-        return {verdict:'retain',note:'checked',blueprint};
+        return {teaching_checks,verdict:'retain',note:'checked',blueprint};
       }});
   };
   for (const id of ['Kod 01','Shade 03','3 warna','2 lapisan','Model X02']) {
@@ -213,12 +214,103 @@ const requestTimeouts: number[] = [];
 const storyboardShots = [{id:'R1', frame_ids:['F001'], shot_ms:'Dia mengangkat gelas.'}];
 const storyboardPlan = [{id:'R1', range:[0, dossier.transcription.duration_seconds] as [number, number],
   frames:[{...dossier.frames[0], sample:{pts:30, seconds:1, sha256:'a'.repeat(64)}}], sentences:[], uncertain:false}];
-const retained = {verdict:'retain', note:'Retained.', blueprint:draft};
+const retained = {teaching_checks,verdict:'retain', note:'Retained.', blueprint:draft};
+const unchanged = {groups:draft.groups.map(({design_why_zh,narration_ms,narration_zh,callout_labels},i)=>
+  ({group:i+1,diagnosis:'ok',design_why_zh,narration_ms,narration_zh,callout_labels}))};
+const polishReply = {groups:draft.groups.map((_,i)=>({group:i+1,diagnosis:'改成可照拍的一步',
+  narration_ms:'Rakam tepi gelas sebelum dan selepas dia minum.',narration_zh:'喝前喝后拍同一处杯沿。',
+  design_why_zh:'镜头对准同一处，方便对照痕迹。',callout_labels:['Bibir gelas']}))};
+{
+  const identified=structuredClone(draft);
+  identified.groups[0].visible_action='手拿着标有 Kod 01 的透明杯。';
+  const run = async (reply:unknown,locked=[1],accept=true,unavailable=false)=>{
+    const phases:string[]=[];
+    const events:string[]=[];
+    const info=console.info;
+    console.info=(tag,line)=>{if(tag==='[clipmentor-viewing]')events.push(line);};
+    try {
+      const result=await generateV2Blueprint({dossier,brief:'',product:{name:'',category:''},signal:AbortSignal.timeout(5000),
+        revision:{current:draft,feedback:'调整讲解',locked},
+        visualReview:async()=>({stages:[],images:[],planDigest:'ok',accepts:async()=>accept}),
+        request:async(_prompt,_input,_schema,_frames,phase)=>{
+          phases.push(phase);
+          if(phase==='draft')return identified;
+          if(phase==='review'){
+            if(unavailable)throw Error('unavailable');
+            return {...retained,visual_checks:[]};
+          }
+          if(reply instanceof Error)throw reply;
+          return reply;
+        }});
+      const logs=events.map(line=>JSON.parse(line)).filter(e=>e.stage==='polish_result');
+      assert.equal(logs.length,1);
+      return {result,phases,log:logs[0]};
+    } finally {console.info=info;}
+  };
+  const original=await run(Error('polish unavailable'));
+  assert.equal(original.log.outcome,'failed');
+  const applied=await run(polishReply);
+  const expected=structuredClone(original.result);
+  const {group,diagnosis,...fields}=polishReply.groups[0];
+  Object.assign(expected.blueprint.groups[0],fields);
+  assert.deepEqual(applied.result,expected,'only four copy fields on the unlocked group may change');
+  assert.deepEqual(applied.log,{stage:'polish_result',outcome:'applied',msEdits:[group],zhEdits:[group],diagnoses:[diagnosis,diagnosis]});
+  for(const [change,reason] of [
+    [{narration_ms:draft.groups[0].narration_ms},/duration:G1/], [{narration_zh:'喝前—喝后。'},/dash:G1/],
+    [{narration_ms:'Rakam tepi gelas — sebelum dan selepas minum.'},/dash:G1/],
+    [{frame_id:'F003'},/shape/], [{group:2},/group_order/],
+  ] as const){
+    const broken=structuredClone(polishReply);
+    Object.assign(broken.groups[0],change);
+    const fallback=await run(broken);
+    assert.equal(fallback.log.outcome,'kept_review');
+    assert.match(fallback.log.reason,reason);
+    assert.deepEqual(fallback.result,original.result);
+  }
+  for (const label of ['Kod 01','Harga RM19']) {
+    const flawed=structuredClone(polishReply);
+    flawed.groups[0].callout_labels=[label];
+    const fixed=await run(flawed,[]);
+    const target=structuredClone((await run(polishReply,[])).result);
+    target.blueprint.groups[0].callout_labels=draft.groups[0].callout_labels;
+    assert.deepEqual(fixed.result,target,'only G1 labels are restored, keeping both edits and G2 labels');
+    assert.equal(fixed.log.outcome,'applied');
+    assert.equal(fixed.log.reason,'label_fallback:G1');
+    assert.deepEqual(fixed.log.msEdits,[1,2]);
+    assert.deepEqual(fixed.phases,['draft','review','polish']);
+  }
+  const both=structuredClone(polishReply);
+  both.groups[0].callout_labels=['Kod 01'];
+  both.groups[1].callout_labels=['Harga RM19'];
+  const repaired=await run(both,[]);
+  assert.equal(repaired.log.reason,'label_fallback:G1,G2');
+  assert.deepEqual(repaired.result.blueprint.groups.map(g=>g.callout_labels),draft.groups.map(g=>g.callout_labels));
+  const lockedRepair=await run(both);
+  assert.equal(lockedRepair.log.reason,'label_fallback:G1');
+  assert.deepEqual(lockedRepair.result.blueprint.groups[1],draft.groups[1]);
+  assert.deepEqual((await run(both,[1],false)).result,original.result);
+  const collision=structuredClone(both);
+  collision.groups[0].narration_ms='Rakam sebelum dan selepas minum. Fokus tepi gelas.';
+  const rejected=await run(collision);
+  assert.equal(rejected.log.outcome,'kept_review');
+  assert.match(rejected.log.reason,/分页字幕/);
+  assert.deepEqual(rejected.result,original.result);
+  const invalidTail=structuredClone(polishReply);
+  invalidTail.groups[1].narration_zh+='—';
+  assert.deepEqual((await run(invalidTail,[])).result,(await run(Error('offline'),[])).result,
+    'a broken second group discards even valid edits to the first');
+  const veto=await run(polishReply,[1],false);
+  assert.equal(veto.log.reason,'visual_plan_rejected');
+  assert.deepEqual(veto.result,original.result);
+  for (const skipped of [await run(polishReply,[0,1]),await run(polishReply,[],true,true)]) {
+    assert.equal(skipped.log.outcome,'skipped');
+    assert.deepEqual(skipped.phases,['draft','review']);
+  }
+}
 const modelResponses = [
   {blueprint:draft, storyboard_shots:storyboardShots},
   {...retained, storyboard_checks:[{id:'R1', frame_ids:['F001'], verdict:'visible', replacement_ms:[]}]},
-  draft,
-  retained,
+  polishReply, draft, retained, polishReply,
 ];
 try {
   seedKeystore({ROOTIFY_GATEWAY_API_KEY:'storyboard-routing-test'});
@@ -229,7 +321,9 @@ try {
     requestedModels.push(model);
     const body = JSON.parse(String(request?.body));
     assert.equal(body.generationConfig.thinkingConfig.thinkingLevel, 'LOW');
-    assert.equal(body.generationConfig.maxOutputTokens, 12288);
+    const polish=requestedModels.length%3===0;
+    assert.equal(body.generationConfig.temperature,polish?0.40:0.25);
+    assert.equal(body.generationConfig.maxOutputTokens, polish?4096:12288);
     modelInputs.push(JSON.parse(body.contents[0].parts[0].text));
     const output = modelResponses.shift();
     assert.ok(output);
@@ -242,8 +336,8 @@ try {
   };
   assert.deepEqual((await generateV2Blueprint({...input, storyboardPlan})).storyboard?.shots, storyboardShots);
   await generateV2Blueprint(input);
-  assert.deepEqual(requestedModels, Array(4).fill('gemini-3.8-flash'));
-  assert.deepEqual(requestTimeouts,[240_000,210_000,240_000,210_000]);
+  assert.deepEqual(requestedModels, Array(6).fill('gemini-3.8-flash'));
+  assert.deepEqual(requestTimeouts,[240_000,210_000,120_000,240_000,210_000,120_000]);
   const scriptedFailure = async (statuses: number[]) => {
     const initial = statuses.length;
     globalThis.fetch = async () => {
@@ -314,7 +408,7 @@ try {
       const candidate = structuredClone(scopedDraft);
       candidate.groups[0].replay_window[1] = end;
       const generated = await generateV2Blueprint({...base,request:async (_p,_i,_s,_f,phase)=>phase==='draft'?candidate:
-        {verdict:'revise',note:'checked',blueprint:candidate}});
+        {teaching_checks,verdict:'revise',note:'checked',blueprint:candidate}});
       assert.equal(generated.blueprint.groups[0].replay_window[1],stop);
       const cuts = events('replay_end');
       assert.deepEqual(cuts.map(e=>e.phase),outcome==='excluded'?[]:['draft','review']);
@@ -326,7 +420,7 @@ try {
     const acrossFrame = structuredClone(listeningDossier);
     acrossFrame.transcription.words[2].end_seconds = 2.003;
     const aligned = await generateV2Blueprint({...base,dossier:acrossFrame,
-      request:async (_p,_i,_s,_f,phase)=>phase==='draft'?scopedDraft:{verdict:'retain',note:'checked',blueprint:scopedDraft}});
+      request:async (_p,_i,_s,_f,phase)=>phase==='draft'?scopedDraft:{teaching_checks,verdict:'retain',note:'checked',blueprint:scopedDraft}});
     const stop = aligned.blueprint.groups[0].replay_window[1];
     assert.equal(stop,61/30);
     assert.match(sentenceThrough(acrossFrame.sentences[0],stop,acrossFrame.transcription.words)!.text,/ke$/u);
@@ -344,12 +438,18 @@ try {
       assert.deepEqual(events('review_result').map(e=>[e.verdict,e.outcome,e.reason]),
         [['unknown','kept_initial',reason]]);
     }
+    for (const checks of [undefined,teaching_checks.slice(1),teaching_checks.toReversed(),
+      [teaching_checks[0],{...teaching_checks[1],copy_check:''}]]) {
+      const malformed = await generateV2Blueprint({...base,request:async (_p,_i,_s,_f,phase)=>phase==='draft'?scopedDraft:
+        {teaching_checks:checks,verdict:'retain',note:'checked',blueprint:scopedDraft}});
+      assert.equal(malformed.review.issue,'invalid_response');
+    }
     const cutReview = async (first:V2Blueprint,reply:V2Blueprint,visual=false) => {
       logs.length = 0;
       return generateV2Blueprint({...base,
         visualReview:visual?async()=>({images:[],planDigest:'test',stages:[],accepts:async()=>false}):undefined,
         request:async (_p,_i,_s,_f,phase)=>phase==='draft'?first:
-          {verdict:'revise',blueprint:reply,note:'checked',...(visual?{visual_checks:[]}:{})}});
+          {teaching_checks,verdict:'revise',blueprint:reply,note:'checked',...(visual?{visual_checks:[]}:{})}});
     };
     const checkReview = (outcome:string,reason:string) => assert.deepEqual(
       events('review_result').map(e=>[e.verdict,e.outcome,e.reason]),[['revise',outcome,reason]]);
@@ -372,13 +472,13 @@ try {
     checkReview('failed','validation_errors');
     logs.length = 0;
     await generateV2Blueprint({...base,dossier:{...listeningDossier,transcription:{...speech,chunks:[]}},
-      request:async (_p,_i,_s,_f,phase)=>phase==='draft'?scopedDraft:{verdict:'retain',note:'checked',blueprint:scopedDraft}});
+      request:async (_p,_i,_s,_f,phase)=>phase==='draft'?scopedDraft:{teaching_checks,verdict:'retain',note:'checked',blueprint:scopedDraft}});
     assert.deepEqual(events('replay_end').map(e=>e.outcome),['no_word_anchor']);
     logs.length = 0;
     const bounded = structuredClone(scopedDraft);
     bounded.groups[1].replay_window[1]=6.2;
     await generateV2Blueprint({...base,revision:{current:bounded,feedback:'测试',locked:[1],replayEnds:[{group:0,seconds:2}]},
-      request:async (_p,_i,_s,_f,phase)=>phase==='draft'?bounded:{verdict:'retain',note:'checked',blueprint:bounded}});
+      request:async (_p,_i,_s,_f,phase)=>phase==='draft'?bounded:{teaching_checks,verdict:'retain',note:'checked',blueprint:bounded}});
     assert.deepEqual(events('replay_end'),[]);
   } finally {console.info = info;}
   const value = {setup_anchor:'F001',value_relation:'deepen'} as const;
@@ -466,13 +566,14 @@ try {
   assert.equal(unreadExchange([{window:[0,4]},{window:[3,6]}],listeningDossier.sentences,viewingWords(speech)),undefined);
   const authored = await generateV2Blueprint({dossier:listeningDossier,product:{name:'Test',category:'fixture'},
     signal:new AbortController().signal,brief:'测试',request:async(_instruction,input,_schema,_frames,phase)=>{
+      if (phase==='polish') return unchanged;
       if (phase==='draft') return scopedDraft;
       const review = input as {replay_context:{cuts:{following_words:{text:string}[]}[];longest_estimated_seconds:number}};
       assert.equal(review.replay_context.cuts[0].following_words[0].text,'Ya.');
       assert.ok(review.replay_context.longest_estimated_seconds > 6);
       const repaired=structuredClone(scopedDraft);
       repaired.groups[0].replay_window[1]=3.5;
-      return {verdict:'revise',note:'保留回答。',blueprint:repaired};
+      return {teaching_checks,verdict:'revise',note:'保留回答。',blueprint:repaired};
     }});
   assert.equal(authored.blueprint.groups[0].replay_window[1],3.5);
   const media = {video:Buffer.from('video'),audio:Buffer.from('audio')};
@@ -487,10 +588,11 @@ try {
   ]};
   type Anchors = Record<'setup_anchor'|'turn_anchor'|'payoff_anchor',{pattern:string}>;
   type NotesSchema = {properties:{teaching_turns:{items:{properties:Anchors & {uses_scene:unknown};required:string[]}}}};
-  const reviewGap = () => generateV2Blueprint({
+  const reviewGap = (secondary=false) => generateV2Blueprint({
     dossier:{...listeningDossier,viewingMedia:media,frames:[...listeningDossier.frames,{id:'F004',seconds:3.8,frame:114}]},product:{name:'Test',category:'fixture'},
     signal:AbortSignal.timeout(5000),brief:'测试',storyboardPlan,
     request:async (instruction,input,schema,_frames,phase)=>{
+      if (phase==='polish') return unchanged;
       if (phase==='notes') {
         const {items} = (schema as NotesSchema).properties.teaching_turns;
         assert.deepEqual(items.properties.uses_scene,{type:'BOOLEAN'});
@@ -510,7 +612,10 @@ try {
         }
         assert.match(instruction,/同条件.*惯用款.*proof.*质疑者.*亲试.*substantiate/u);
         assert.match(instruction,/decision.*deepen.*同立场重复自试.*none/u);
-        return gapNotes;
+        if (!secondary) return gapNotes;
+        const optional = structuredClone(gapNotes);
+        optional.teaching_turns[1].buyer_delta.loss='detail';
+        return optional;
       }
       assert.match(instruction,/只在 uses_scene 为真且场景改变购买判断/u);
       assert.match(instruction,/faithful\/corrected\/restored.*merge\/compact\/separate.*corrected 也不能用 unsupported 或 irrelevant/u);
@@ -522,6 +627,8 @@ try {
       const plan = (input as {required_values:{ids:string[]}[]}).required_values;
       if (phase==='draft') {
         assert.ok(plan.flatMap(span=>span.ids).includes('T01'));
+        if (secondary) assert.ok(plan.flatMap(span=>span.ids).includes('T02'));
+        assert.match(instruction,/非核心补充项.*dropped \+ secondary/u);
         assert.deepEqual(Object.keys(plan[0]).sort(),['ids','sentence_ids','uses_scene']);
         const data = input as {candidate_windows:unknown[];viewingNotes:{teaching_turns:{window:number[]}[]}};
         const [start,end] = data.viewingNotes.teaching_turns[0].window;
@@ -536,6 +643,15 @@ try {
       assert.equal(plan,undefined);
       assert.match(instruction,/value_gaps.*拉齐起止.*corrected.*restored.*faithful/u);
       assert.doesNotMatch(instruction,/unmarked|required_values|retained/u);
+      const review = schema as {propertyOrdering:string[];required:string[];properties:{teaching_checks:{
+        minItems:number;maxItems:number;items:{properties:{group:{type:string}};required:string[]}}}};
+      assert.deepEqual(review.propertyOrdering,review.required);
+      assert.equal(review.propertyOrdering[0],'teaching_checks');
+      assert.ok(review.propertyOrdering.indexOf('blueprint')>0);
+      const checks = review.properties.teaching_checks;
+      assert.deepEqual([checks.minItems,checks.maxItems],[2,2]);
+      assert.equal(checks.items.properties.group.type,'INTEGER');
+      assert.deepEqual(checks.items.required,['group','filming_decision','preserves_contrast','copy_check']);
       const decisions = (schema as {properties:{value_decisions:{minItems:number;maxItems:number;items:{properties:{decision:{enum:string[]}}}}}}).properties.value_decisions;
       assert.deepEqual(decisions.items.properties.decision.enum,['faithful','corrected','restored','dropped']);
       assert.deepEqual([decisions.minItems,decisions.maxItems],[3,3]);
@@ -557,6 +673,7 @@ try {
       assert.equal(checked.source.frames.find(frame=>frame.id==='F004')?.seconds,3.8);
       const fact = checked.viewingNotes.teaching_turns[1];
       assert.ok(!('priority' in fact) && !('buyer_delta' in fact));
+      assert.ok('before' in fact && fact.before===gapNotes.teaching_turns[1].buyer_delta.before);
       assert.ok('essentials' in fact);
       assert.deepEqual(fact.essentials,gapNotes.teaching_turns[1].buyer_delta.essentials);
       assert.ok('limit' in fact && fact.limit===gapNotes.teaching_turns[1].buyer_delta.limit);
@@ -566,10 +683,10 @@ try {
         value_relation:'substantiate',coverage:'missing',complete_groups:[],partial_groups:[],reply_groups:[],missing_quote_groups:[]});
       const changed=structuredClone(scopedDraft);
       changed.groups[0].replay_window=[0,3.5];
-      return {verdict:'revise',note:'补回原声回答',blueprint:changed,
+      return {teaching_checks,verdict:'revise',note:'补回原声回答',blueprint:changed,
         value_decisions:gapNotes.teaching_turns.map((turn,i)=>({
           candidate_id:'T0'+(i+1),decision:i===0?'faithful':'dropped',target_group:i===0?1:0,
-          reason:i===0?'separate':'unsupported',evidence:[i===0?changed.groups[0].narration_zh:turn.payoff_anchor],
+          reason:i===0?'separate':secondary?'secondary':'unsupported',evidence:[i===0?changed.groups[0].narration_zh:turn.payoff_anchor],
           evidence_ms:i===0?[changed.groups[0].narration_ms]:[],
           explanation:'请确认手部操作。',
         })),
@@ -588,6 +705,10 @@ try {
   assert.deepEqual(repairedGap.review.values?.map(v=>v.result),['accepted','disputed_loss','disputed_loss']);
   assert.ok(!('value_decisions' in repairedGap.blueprint));
   assert.equal(repairedGap.review.valueQuestions?.length,2);
+  assert.deepEqual(events('value_coverage')[0].teaching_checks,teaching_checks);
+  assert.ok(!JSON.stringify(repairedGap).includes('teaching_checks'));
+  const optional = await reviewGap(true);
+  assert.deepEqual(optional.review.values?.map(v=>[v.priority,v.result]),[['A','accepted'],['B','accepted'],['A','disputed_loss']]);
   const logged = events('value_coverage')[1].decisions;
   assert.equal(logged[1].result,'disputed_loss');
   assert.ok(!('evidence' in logged[1]) && !('explanation' in logged[1]));
@@ -694,6 +815,7 @@ try {
       if (mediaTypes.some((type:string)=>rejected.includes(type))) return new Response('cannot read media',{status:415});
       const fields=body.generationConfig.responseSchema.properties;
       const data=JSON.parse(parts[0].text);
+      if (fields.groups) return modelReply(_url,polishReply);
       if (!fields.format_hook) {
         assert.match(body.systemInstruction.parts[0].text,/只讲商品证据与拍法/u);
         if (expire || rejected.includes('audio/mp3')) assert.equal(data.viewingNotes,undefined);
@@ -709,16 +831,18 @@ try {
       brief:'测试',signal,storyboardPlan});
     assert.deepEqual(result.storyboard?.shots,storyboardShots);
     assert.equal(result.viewingNotesDegraded,expire || rejected.includes('audio/mp3') ? true : undefined);
-    assert.deepEqual(requests,expected);
+    assert.deepEqual(requests,[...expected,[]]);
   };
   try {
     seedKeystore({ROOTIFY_GATEWAY_API_KEY:'media-routing-test'});
     type SentPart = {text?:string; inlineData?:{mimeType:string;data:string}; fileData?:{fileUri:string};
       videoMetadata?:{startOffset:string;endOffset:string}};
     const sentParts:SentPart[][]=[];
+    const temperatures:number[]=[];
     let systemInstruction = '';
     globalThis.fetch=async (_url,init)=>{
       const body = JSON.parse(String(init?.body));
+      temperatures.push(body.generationConfig.temperature);
       sentParts.push(body.contents[0].parts);
       systemInstruction = body.systemInstruction.parts[0].text;
       return modelReply(_url,{});
@@ -733,14 +857,16 @@ try {
     assert.ok(sentParts[2].every(p=>!p.fileData && !p.videoMetadata));
     const reference = Buffer.from('recognition-only');
     const withProduct = requestV2Structured([Buffer.from('frame')],signal,media,reference);
-    for (const phase of ['notes','draft','review'] as const) {
+    for (const phase of ['notes','draft','review','polish'] as const) {
       await withProduct('instruction',{}, {},undefined,phase);
+      assert.equal(temperatures.at(-1),phase==='polish'?0.40:0.25);
       const parts=sentParts.at(-1)!;
       const matches=parts.filter(p=>p.inlineData?.data===reference.toString('base64'));
-      assert.equal(matches.length,phase==='review'?0:1);
-      if (phase==='review') assert.deepEqual(parts.filter(p=>p.inlineData).map(p=>p.inlineData!.data),
+      const referenceAllowed=phase==='notes'||phase==='draft';
+      assert.equal(matches.length,referenceAllowed?1:0);
+      if (!referenceAllowed) assert.deepEqual(parts.filter(p=>p.inlineData).map(p=>p.inlineData!.data),
         [Buffer.from('frame').toString('base64')]);
-      if (phase!=='review') {
+      if (referenceAllowed) {
         assert.match(parts[0].text!,/非原片帧/u);
         assert.equal(parts[1],matches[0]);
         assert.match(systemInstruction,/不可用作原片卖点、原话、帧证据或口播承诺/u);
@@ -812,7 +938,8 @@ const storyboardReviewInput = {
 };
 const reviewStoryboard = (check: unknown, changes: Partial<typeof storyboardReviewInput> = {}) => {
   let requests = 0;
-  return generateV2Blueprint({...storyboardReviewInput, ...changes, request:async (_instruction, input) => {
+  return generateV2Blueprint({...storyboardReviewInput, ...changes, request:async (_instruction, input,_schema,_frames,phase) => {
+    if(phase==='polish')return polishReply;
     if ('storyboard_shots' in (input as object)) {
       assert.ok(_instruction.includes(`replacement_ms 建议不超过 140 字符，硬上限 ${storyboardShotMaxLength} 字符（含空格）`));
     }
@@ -874,12 +1001,13 @@ const audit: unknown[] = [];
 let call = 0;
 const result = await generateV2Blueprint({dossier, product:{name:'Test',category:'fixture'}, brief:'测试',
   signal: new AbortController().signal, request: async(_instruction, input) => {
+    if ('groups' in (input as object)) return unchanged;
     audit.push(input);
     call++;
     if (call === 1) throw new V2TransportError('timeout','fixture deadline');
     if (call === 2) return bad;
     assert.ok((input as {首稿代码校验问题:string[]}).首稿代码校验问题[0].includes('未经证实'));
-    return {verdict:'revise',note:'归因已核对。',blueprint:draft};
+    return {teaching_checks,verdict:'revise',note:'归因已核对。',blueprint:draft};
   }});
 assert.equal(call,3);
 assert.equal(result.generationRetries,1);
@@ -900,6 +1028,7 @@ for (const failure of [new V2TransportError('http_5xx','503'), new V2PayloadErro
   const recovered = await generateV2Blueprint({...storyboardReviewInput,
     request:async (_instruction, _input, _schema, _frames, phase) => {
       if (phase === 'draft') { draftCalls++; return {blueprint:draft, storyboard_shots:storyboardShots}; }
+      if(phase==='polish')return polishReply;
       reviewCalls++;
       if (reviewCalls === 1) throw new V2TransportError('http_5xx', 'Blueprint review HTTP 503');
       return {...retained, storyboard_checks:[retainedShot]};
@@ -923,7 +1052,7 @@ amended.groups[0].narration_ms = 'Dia angkat gelas supaya pembeli terus nampak a
 const revised = await generateV2Blueprint({dossier, product:{name:'Test',category:'fixture'}, brief:'测试',
   signal:new AbortController().signal, revision:{current:draft,feedback:'保留第一组',locked:[0]},
   request:async(_prompt,input)=>'首稿代码校验问题' in (input as object)
-    ?{verdict:'retain', note:'原稿可读。', blueprint:amended}:amended});
+    ?{teaching_checks,verdict:'retain', note:'原稿可读。', blueprint:amended}:amended});
 assert.equal(revised.blueprint.groups[0].narration_ms,draft.groups[0].narration_ms);
 
 const source = {id:'source', kind:'video' as const, name:'Fixture', src:'/media/uploads/source.mp4', durationInFrames:210,
@@ -956,6 +1085,7 @@ const task = {taskId:'fixture',input:{brief:'测试', product:{name:'Test',categ
   const revision = {feedback:'延至 1.8 秒',current:draft,locked:[1],replayEnds:[{group:0,seconds}]};
   const clipped = await generateV2Blueprint({...storyboardReviewInput,dossier:timed,storyboardPlan:undefined,
     reviewedStoryboard:reviewed,revision,request:async (_prompt,input,schema,_pictures,phase)=>{
+      if(phase==='polish')return unchanged;
       const properties = (schema as {properties:object}).properties;
       assert(!('storyboard_frames' in (input as object)));
       assert(!('storyboard_checks' in properties || 'storyboard_shots' in properties));
@@ -987,7 +1117,7 @@ assert.equal(bound.gate.allowed,true);
   assert.equal(stopped.unreviewedDraft?.groups[0].narration_ms,draft.groups[0].narration_ms);
   const rejected = await generateV2Blueprint({...storyboardReviewInput, signal:new AbortController().signal,
     request:async (_i,_p,_s,_f,phase)=>phase==='draft'?{blueprint:draft,storyboard_shots:storyboardShots}
-      :{verdict:'revise',note:'需修订',blueprint:bad,storyboard_checks:[retainedShot]}});
+      :{teaching_checks,verdict:'revise',note:'需修订',blueprint:bad,storyboard_checks:[retainedShot]}});
   const interrupted = await generateV2Blueprint({...storyboardReviewInput,storyboardPlan:undefined,
     signal:new AbortController().signal,request:async (_i,_p,_s,_f,phase)=>{
       if(phase==='draft')return draft;
@@ -1065,7 +1195,7 @@ const checks = await generateV2Blueprint({dossier, product:task.input.product, b
     const issues = (input as {首稿代码校验问题:string[]}).首稿代码校验问题;
     for (const field of ['opening','existing_partner','new_contact']) assert(issues.some(issue => issue.startsWith(field)));
     assert(!issues.some(issue => issue.includes('7–45')));
-    return {verdict:'revise', note:'仅修正片头和片尾。', blueprint:draft};
+    return {teaching_checks,verdict:'revise', note:'仅修正片头和片尾。', blueprint:draft};
   }});
 assert.equal(checks.review.status,'revised');
 
@@ -1074,15 +1204,16 @@ reportVoice.opening.hook = {ms:'Jom bedah rentak dia.',zh:'我们一起拆解原
 reportVoice.groups[1].narration_zh = '现在我们一起拆解她的表达节奏。';
 const peerVoice = await generateV2Blueprint({dossier,product:task.input.product,brief:task.input.brief,
   signal:AbortSignal.timeout(5000),request:async(instruction,input)=>{
+    if ('groups' in (input as object)) return unchanged;
     assert.match(instruction,/稀疏帧.*接触部位或完整过程.*试用.*退回直接可见.*visible_action/u);
     assert.match(instruction,/visible_action 只写 frame_id 单张绑定帧.*不串写跨帧动作链/u);
-    assert.match(instruction,/句式随拍法变化.*别多组套用.*删去泛泛.*画面反差.*动作结果.*收尾/u);
+    assert.match(instruction,/句式随拍法自然变化.*流水账.*空洞效果标签.*旁白与片尾禁用破折号.*断句/u);
     assert.match(instruction,/大马口语.*垫高预期.*一下就立住了.*biar satu pihak/u);
-    assert.doesNotMatch(instruction,/14–34|直接动作提示.*一句/u);
+    assert.doesNotMatch(instruction,/14–34|直接动作提示.*一句|体验、价差、实物结构或使用场景|外化无形体验|用画面反差、动作结果/u);
     assert.match(instruction,/只讲商品证据与拍法/u);
     if(!('首稿代码校验问题' in (input as object))) {
-      assert.match(instruction,/design_why_zh.*15–30 字.*具体可复拍手法.*本品解决的买家判断问题.*不只讲互动气氛或构图/u);
-      assert.match(instruction,/每组口播.*买家判断本品.*拿掉本品买点.*任意对话或切镜就重写/u);
+      assert.match(instruction,/design_why_zh.*15–30 字.*具体拍摄决定.*判断依据.*抽象标签/u);
+      assert.match(instruction,/刚看完原片.*别按时间轴复述.*buyer_delta.*前后变化.*换人上手.*具体顾虑.*地道大马同行口语/u);
       assert.match(instruction,/同行少学什么.*每秒2词.*candidate_windows.*safe_max_words/);
       assert.match(instruction,/不把回话或夸奖归给画面焦点人物/u);
       assert.match(instruction,/选 action_steps 连续动态回看/u);
@@ -1100,23 +1231,26 @@ const peerVoice = await generateV2Blueprint({dossier,product:task.input.product,
       assert.match(instruction,/禁止把图当成真实性、普遍效果或因果的实证/u);
       const {examples} = input as {examples:{avoid:string;zh:string;ms:string}[]};
       assert.equal(examples.length,6);
-      assert.doesNotMatch(JSON.stringify(examples),/才不突兀|tak rasa mengejut/u);
-      assert.ok(examples.some(e=>e.zh.includes('小风扇') && e.ms.includes('kawan sebelah') && e.ms.includes('terus jawab')));
-      for (const {ms} of examples) assert.ok(ms.split(/\s+/u).length>=15 && ms.split(/\s+/u).length<=22);
-      assert.ok(examples.some(e=>e.avoid.includes('跟着听对话') && e.zh.includes('单手打开') && e.ms.includes('sebelah tangan')));
+      assert.doesNotMatch(JSON.stringify(examples),/才不突兀|tak rasa mengejut|—|terus terasa bezanya/u);
+      assert.ok(examples.some(e=>e.zh.includes('小风扇') && e.ms.includes('kawan sebelah') && e.ms.includes('kuatkan suara')));
+      examples.forEach(({ms},i)=>{
+        const count=ms.split(/\s+/u).length;
+        assert.ok(i<3 ? count>=16 && count<=19 : count>=21 && count<=26);
+      });
+      assert.ok(examples.some(e=>e.zh.includes('单手') && e.ms.includes('sebelah tangan')));
       return reportVoice;
     }
     assert.doesNotMatch(instruction,/value_decisions/u);
-    assert.match(instruction,/本品的买家判断.*拍戏或报幕.*跨组重复句式/u);
-    assert.match(instruction,/编辑四问.*同行少学.*删复述空评.*needsPicturePlan.*同组原帧原话/u);
-    assert.match(instruction,/中文同义、搭配自然.*动词错配.*句内重复.*灭灯组.*berhenti skrol/u);
+    assert.match(instruction,/teaching_checks.*filming_decision.*报幕.*preserves_contrast.*before.*essentials.*copy_check.*持物偏差.*材质.*blueprint.*revise/u);
+    assert.match(instruction,/编辑四问.*达人下一条少学.*同组原帧原话.*needsPicturePlan/u);
+    assert.match(instruction,/中文搭配.*动词错配.*字词重复.*灭灯组.*berhenti skrol/u);
     assert.match(instruction,/action_steps.*定格.*连播 起点–终点 秒.*连播 F起–F止.*回放窗内且≤6秒/u);
     assert.match(instruction,/callout_labels.*2–5.*36字符.*已合规.*保持不动/u);
     assert.doesNotMatch(instruction,/开场 hook 双语|画中画、贴图、截图|unmarked|required_values|retained/u);
     const {首稿代码校验问题:issues}=input as {首稿代码校验问题:string[]};
     assert(issues.some(issue=>issue.startsWith('opening:')&&issue.includes('元分析')));
     assert(issues.some(issue=>issue.startsWith('第 2 组')&&issue.includes('元分析')));
-    return {verdict:'revise',note:'改成指着画面讲。',blueprint:draft};
+    return {teaching_checks,verdict:'revise',note:'改成指着画面讲。',blueprint:draft};
   }});
 assert.equal(peerVoice.review.status,'revised');
 assert.deepEqual(peerVoice.blueprint.opening.hook,{
@@ -1133,8 +1267,9 @@ const openingProduct={name:'An excessively long listing title',category:'待核�
   const generate = async (opening:typeof hook,metrics:V2SourceDossier['metrics']=null) => {
     const result = await generateV2Blueprint({dossier:{...dossier,metrics},product:openingProduct,brief:'',
       signal:AbortSignal.timeout(5000),request:async (_prompt,input,_schema,_frames,phase)=>{
+        if (phase==='polish') return unchanged;
         if (phase==='draft') return {...draft,opening:{hook:opening}};
-        return {verdict:'revise',note:'核对片头',blueprint:(input as {blueprint:V2Blueprint}).blueprint};
+        return {teaching_checks,verdict:'revise',note:'核对片头',blueprint:(input as {blueprint:V2Blueprint}).blueprint};
       }});
     assert.equal(result.review.status,'revised');
     return result.blueprint.opening.hook;
@@ -1210,7 +1345,7 @@ const reviewedVisualCopy = await generateV2Blueprint({dossier,product:task.input
     for(const expected of [/接续填充/u,/教学要点.*复述/u,/使用状态/u]) {
       assert.ok(issues.some(issue=>expected.test(issue)),JSON.stringify(issues));
     }
-    return {verdict:'revise',note:'改为教学要点与画面可见信息。',blueprint:fixedVisualCopy};
+    return {teaching_checks,verdict:'revise',note:'改为教学要点与画面可见信息。',blueprint:fixedVisualCopy};
   }});
 assert.equal(reviewedVisualCopy.review.status,'revised');
 const framed = structuredClone(reviewedVisualCopy);
@@ -1267,6 +1402,7 @@ assert.ok((edgeGallery.replayFrames ?? edgeGallery.frames).some(sample => sample
     candidate.groups[1].callout_labels = [label];
     return generateV2Blueprint({dossier:inputDossier,product:task.input.product,brief:task.input.brief,
       signal:AbortSignal.timeout(5000),request:async (_instruction,input,_schema,_frames,phase)=>{
+        if (phase==='polish') return unchanged;
         if (phase==='draft') return candidate;
         const {blueprint} = input as {blueprint:V2Blueprint};
         assert.equal(blueprint.groups[1].replay_window[0],expected);
@@ -1301,7 +1437,7 @@ const numericSpoiler = structuredClone(draft);
 numericSpoiler.opening.hook = {ms:'Kenapa dia angkat gelas sebelum catat RM999?',zh:'为什么她先举杯才有 RM999 营收？'};
 await assert.rejects(generateV2Blueprint({dossier,product:task.input.product,brief:task.input.brief,
   signal:AbortSignal.timeout(5000),request:async (_instruction,input)=>'首稿代码校验问题' in (input as object)
-    ? {verdict:'retain',note:'测试非法业绩仍被拒绝。',blueprint:numericSpoiler} : numericSpoiler}),/开场钩子不可自行填业绩数字/);
+    ? {teaching_checks,verdict:'retain',note:'测试非法业绩仍被拒绝。',blueprint:numericSpoiler} : numericSpoiler}),/开场钩子不可自行填业绩数字/);
 
 const directPartnerEnding = {
   ms:'Lihat gambar produk dan storyboard untuk mula rakam. Kalau nak cuba dulu, ikut rentak video asal.',
@@ -1319,6 +1455,7 @@ for (const [audience, condition] of [
   const directed = await generateV2Blueprint({dossier, product:task.input.product, brief:task.input.brief,
     signal:AbortSignal.timeout(5000), request:async(instruction,input)=>{
       requests++;
+      if ('groups' in (input as object)) return polishReply;
       if (!('首稿代码校验问题' in (input as object))) {
         assert.match(instruction,/分别进入两支独立成片/);
         assert.match(instruction,/existing_partner.*商品图和原片分镜/);
@@ -1332,9 +1469,9 @@ for (const [audience, condition] of [
       assert.equal(issues.length,1);
       assert.match(issues[0],new RegExp('^'+audience+':.*条件句'));
       assert.match(instruction,/核对片尾对象.*修好首稿代码校验问题.*改动返回 revise/);
-      return {verdict:'revise', note:'直接对定向受众开口。', blueprint:{...firstDraft,endings}};
+      return {teaching_checks,verdict:'revise', note:'直接对定向受众开口。', blueprint:{...firstDraft,endings}};
     }});
-  assert.equal(requests,2);
+  assert.equal(requests,3);
   assert.equal(directed.review.status,'revised');
   assert.deepEqual(directed.blueprint.endings,endings);
 }
@@ -1499,7 +1636,7 @@ try {
     attempt.endings = unsafeBookends.endings;
     const repaired = await generateV2Blueprint({dossier,product:task.input.product,brief:task.input.brief,revision,
       signal:AbortSignal.timeout(5000),request:async (_prompt,input) => '首稿代码校验问题' in (input as object)
-        ? {verdict:'retain',note:'已按范围修订。',blueprint:attempt} : attempt});
+        ? {teaching_checks,verdict:'retain',note:'已按范围修订。',blueprint:attempt} : attempt});
     const revisedVersion = await adaptV2Blueprint({doc:version,task:preview,source,dossier,result:repaired,revision});
     assertLocalFeedbackPreservation(version,revisedVersion,final);
     const revisedPacket = await copyTeachingPacketFromDoc(revisedVersion);
@@ -1517,7 +1654,7 @@ try {
     assert.deepEqual(wholeRevision?.locked,[]);
     const wholeResult = await generateV2Blueprint({dossier,product:task.input.product,brief:task.input.brief,
       revision:wholeRevision,signal:AbortSignal.timeout(5000),request:async (_prompt,input) => '首稿代码校验问题' in (input as object)
-        ? {verdict:'retain',note:'按整片范围修订。',blueprint:attempt} : attempt});
+        ? {teaching_checks,verdict:'retain',note:'按整片范围修订。',blueprint:attempt} : attempt});
     const wholeVersion = await adaptV2Blueprint({doc:version,task:whole,source,dossier,result:wholeResult,revision:wholeRevision});
     const wholePacket = await copyTeachingPacketFromDoc(wholeVersion);
     assert.equal(wholePacket.units[0].lines[0].narration_ms,attempt.groups[0].narration_ms);

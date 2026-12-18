@@ -15,12 +15,12 @@ export class V2TransportError extends Error {
 }
 export type V2RequestPolicy = {allowRetry:boolean; record?:(entry:BlueprintRequest)=>Promise<void>};
 export class V2JournalError extends Error {}
-type RequestPhase = 'notes' | 'draft' | 'review';
+type RequestPhase = BlueprintRequest['phase'];
 export type V2ModelRequest = ((instruction: string, input: unknown, schema: unknown,
   visualFrames: Buffer[] | undefined, phase: RequestPhase,
   stageDeadline?: AbortSignal) => Promise<unknown>) & {allowRetry?:boolean};
 
-const requestTimeoutMs = {notes: 180_000, draft: 240_000, review: 210_000} satisfies Record<RequestPhase, number>;
+const requestTimeoutMs = {notes: 180_000, draft: 240_000, review: 210_000, polish: 120_000} satisfies Record<RequestPhase, number>;
 
 // A transport retry spends only the time remaining in the original draft budget.
 export async function requestV2Draft(request: V2ModelRequest, instruction: string, input: unknown, schema: unknown,
@@ -39,8 +39,18 @@ export async function requestV2Draft(request: V2ModelRequest, instruction: strin
 // A transport retry spends only the time remaining in the original review budget.
 export async function requestV2Review(request: V2ModelRequest, instruction: string, input: unknown, schema: unknown,
   visualFrames: Buffer[] | undefined, signal: AbortSignal, allowRetry=true) {
-  const deadline = AbortSignal.timeout(requestTimeoutMs.review);
-  const send = () => request(instruction, input, schema, visualFrames, 'review', deadline);
+  return requestFrames('review',request,instruction,input,schema,visualFrames,signal,allowRetry);
+}
+
+export function requestV2Polish(request: V2ModelRequest, instruction: string, input: unknown, schema: unknown,
+  signal: AbortSignal, allowRetry=true) {
+  return requestFrames('polish',request,instruction,input,schema,undefined,signal,allowRetry);
+}
+
+async function requestFrames(phase:'review'|'polish', request: V2ModelRequest, instruction:string, input:unknown,
+  schema:unknown, visualFrames:Buffer[]|undefined, signal:AbortSignal, allowRetry:boolean) {
+  const deadline = AbortSignal.timeout(requestTimeoutMs[phase]);
+  const send = () => request(instruction, input, schema, visualFrames, phase, deadline);
   try {
     return await send();
   } catch (error) {
@@ -57,7 +67,7 @@ export function requestV2Structured(sheets: Buffer[], signal: AbortSignal, media
   const endpoint = 'https://rootifyaiapi.rootifyglobal.com/v1beta/models/gemini-3.8-flash:streamGenerateContent?alt=sse';
   const images = sheets.map(sheet => ({inlineData: {mimeType: 'image/jpeg', data: sheet.toString('base64')}}));
   type MediaPart = {fileData:{mimeType:string;fileUri:string}} | {inlineData:{mimeType:string;data:string}};
-  const attempts = {notes:0,draft:0,review:0};
+  const attempts = {notes:0,draft:0,review:0,polish:0};
   function* viewingInputs(value:ViewingMedia): Generator<MediaPart> {
     if (value.videoUrl) yield {fileData:{mimeType:'video/mp4',fileUri:value.videoUrl}};
     if (value.video) yield {inlineData:{mimeType:'video/mp4',data:value.video.toString('base64')}};
@@ -68,7 +78,7 @@ export function requestV2Structured(sheets: Buffer[], signal: AbortSignal, media
     const hasVideo = part && ('fileData' in part || part.inlineData.mimeType === 'video/mp4');
     signal.throwIfAborted();
     const includeSheets = phase !== 'notes' || !hasVideo;
-    const reference = phase !== 'review' ? productReference : undefined;
+    const reference = phase === 'draft' || phase === 'notes' ? productReference : undefined;
     const referenceParts = reference ? [
       {text:'商品识别参考图（非原片帧）'},
       {inlineData:{mimeType:'image/jpeg',data:reference.toString('base64')}},
@@ -81,7 +91,8 @@ export function requestV2Structured(sheets: Buffer[], signal: AbortSignal, media
         ...(part ? [part] : []),
         ...visualFrames.map(image => ({inlineData: {mimeType: 'image/jpeg', data: image.toString('base64')}}))]}],
       generationConfig: {responseMimeType: 'application/json', responseSchema: schema,
-        temperature: 0.25, maxOutputTokens: phase === 'notes' ? 4096 : 12288, thinkingConfig: {thinkingLevel: 'LOW'}}});
+        temperature: phase === 'polish' ? 0.40 : 0.25,
+        maxOutputTokens: phase === 'notes' || phase === 'polish' ? 4096 : 12288, thinkingConfig: {thinkingLevel: 'LOW'}}});
     const start = performance.now();
     const trace = {
       stage:phase, attempt:++attempts[phase], requestId:randomUUID(), startedAt:new Date().toISOString(),

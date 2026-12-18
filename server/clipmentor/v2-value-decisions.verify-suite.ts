@@ -7,6 +7,10 @@ import {selectValues} from './v2-value-selection';
 import {adjudicateValues, missingValues, protectsDraft, decisionSchema, splitValueDecisions, valueQuestions} from './v2-value-decisions';
 import type {ValueCandidate} from './v2-viewing-notes';
 
+export function teachingChecks(copy:V2Blueprint) {
+  return copy.groups.map((_,i)=>({group:i+1,filming_decision:'对照杯缘',preserves_contrast:'保留前后变化',copy_check:'ok'}));
+}
+
 export function verifyValueDecisions({groups}:V2Blueprint) {
   const first:ValueCandidate = {
     candidate_id:'T01', value_relation:'new', observation:'举起杯子', priority:'A',
@@ -194,12 +198,21 @@ export async function verifyActiveSelection(source:V2SourceDossier, plain:V2Blue
     evidence:['举起杯子'],evidence_ms:['angkat gelas'],explanation:'看清杯身'};
   const run = async (initial:V2Blueprint, revised:V2Blueprint, reason='secondary')=>{
     const phases:string[]=[];
+    let clean:{groups:{fact_notes:unknown[]}[]}|undefined;
     const result=await generateV2Blueprint({dossier,brief:'',product:{name:'',category:''},
       signal:new AbortController().signal, request:async (_prompt,input,_schema,_frames,phase)=>{
         phases.push(phase);
+        if(phase==='polish'){
+          clean=input as {groups:{fact_notes:unknown[]}[]};
+          return {groups:initial.groups.map(({narration_zh,narration_ms,design_why_zh,callout_labels},i)=>
+            ({group:i+1,diagnosis:'ok',narration_zh,narration_ms,design_why_zh,callout_labels}))};
+        }
         if (phase==='notes') return notes;
         const plan = input as {required_values:{ids:string[]}[]};
-        if (phase==='draft') assert.deepEqual(plan.required_values[0].ids,['T01','T02']);
+        if (phase==='draft') {
+          assert.deepEqual(plan.required_values.flatMap(span=>span.ids),['T01','T02']);
+          if (notes.teaching_turns[1].buyer_delta.loss==='detail') assert.equal(plan.required_values.length,1);
+        }
         const blueprint=phase==='draft'?initial:revised;
         const item=blueprint===combined
           ? {...retain,decision:phase==='review' && initial!==combined?'restored':'faithful',evidence:['像丝绸'],evidence_ms:['macam sutera']}
@@ -212,20 +225,33 @@ export async function verifyActiveSelection(source:V2SourceDossier, plain:V2Blue
           notes.teaching_turns.map(t=>[t.buyer_delta.essentials,t.buyer_delta.limit]));
         assert.ok(facts.teaching_turns.every(t=>!('priority' in t) && !('loss' in t)));
         assert.match(_prompt,/保留关键参照、购买依据与必要回应.*不用复述.*丢失关键证据才 restored/u);
-        return {verdict:'revise',note:'核对',blueprint,value_decisions:rows};
+        return {teaching_checks:teachingChecks(initial),verdict:'revise',note:'核对',blueprint,value_decisions:rows};
       }});
-    assert.deepEqual(phases,['notes','draft','review']);
+    assert.deepEqual(phases,['notes','draft','review','polish']);
+    assert.ok(clean);
+    assert.doesNotMatch(JSON.stringify(clean),/viewingNotes|essentials|before|不清楚触感|"limit"|手感不能证明材质|storyboard|value_decisions/u);
+    assert.deepEqual(clean.groups.map(g=>g.fact_notes),[result.review.values!.flatMap(v=>v.choice?.decision==='dropped'
+      ? [] : [{explanation:v.choice!.explanation}]),[]]);
     assert.ok(!('value_decisions' in result.blueprint));
     return result;
   };
+  const optional = await run(combined,plain);
+  assert.equal(optional.review.status,'revised');
+  assert.deepEqual(optional.review.values?.map(v=>[v.planned,v.result]),[[true,'accepted'],[false,'accepted']]);
+  assert.deepEqual(optional.review.valueQuestions,[]);
+  assert.equal(optional.blueprint.groups[0].narration_ms,plain.groups[0].narration_ms);
+  // A core fact still protects the full draft when the same removal loses it.
+  notes.teaching_turns[1].buyer_delta.loss='distinction';
   const kept = await run(combined,plain);
   assert.equal(kept.review.status,'retained');
   assert.equal(kept.blueprint.groups[0].narration_ms,combined.groups[0].narration_ms);
+  assert.equal((await run(plain,plain)).review.valueQuestions?.length,1);
+  notes.teaching_turns[1].buyer_delta.loss='detail';
   const fixed = await run(plain,combined);
   assert.equal(fixed.review.status,'revised');
   assert.equal(fixed.review.values?.[1].choice?.decision,'restored');
   assert.deepEqual(fixed.review.valueQuestions,[]);
-  assert.equal((await run(plain,plain)).review.valueQuestions?.length,1);
+  assert.deepEqual((await run(plain,plain)).review.valueQuestions,[]);
   assert.equal((await run(combined,plain,'unsupported')).review.status,'revised');
 
   // A mistaken attribution in the notes must not bind the revised narration to that speaker.
@@ -234,6 +260,8 @@ export async function verifyActiveSelection(source:V2SourceDossier, plain:V2Blue
   neutral.groups[0].narration_ms = 'Dia angkat gelas, kemudian kedengaran komen bahawa rasanya macam sutera.';
   const correction = await generateV2Blueprint({dossier,brief:'',product:{name:'',category:''},
     signal:new AbortController().signal,request:async (prompt,input,_schema,_frames,phase)=>{
+      if(phase==='polish')return {groups:neutral.groups.map(({narration_zh,narration_ms,design_why_zh,callout_labels},i)=>
+        ({group:i+1,diagnosis:'ok',narration_zh,narration_ms,design_why_zh,callout_labels}))};
       const quote = {...retain,candidate_id:'T02',evidence:['她形容触感像丝绸'],evidence_ms:['Katanya rasa macam sutera']};
       if (phase==='notes') {
         const mistaken = structuredClone(notes);
@@ -244,7 +272,7 @@ export async function verifyActiveSelection(source:V2SourceDossier, plain:V2Blue
       assert.match(prompt,/corrected.*revise.*不明说话人.*中性话序.*过度归因.*corrected/u);
       assert.deepEqual((input as {viewingNotes:{teaching_turns:{essentials:string[]}[]}})
         .viewingNotes.teaching_turns[1].essentials,quote.evidence);
-      return {verdict:'revise',note:'说话人未确认',blueprint:neutral,value_decisions:[retain,
+      return {teaching_checks:teachingChecks(combined),verdict:'revise',note:'说话人未确认',blueprint:neutral,value_decisions:[retain,
         {...quote,decision:'corrected',explanation:'不推断说话者',
           evidence:['随后有人形容触感像丝绸'],evidence_ms:['kedengaran komen bahawa rasanya macam sutera']}]};
     }});
@@ -260,7 +288,7 @@ async function verifyFieldRecovery(dossier:V2SourceDossier, plain:V2Blueprint) {
     dossier,product:{name:'',category:''},brief:'',signal:new AbortController().signal,
     visualReview:veto ? async()=>({images:[],planDigest:'check',stages:[],accepts:async()=>false}) : undefined,
     request:async (_p,_i,_s,_f,phase)=>phase==='draft' ? draft :
-      {verdict:'revise',blueprint,note:'修订',...(veto?{visual_checks:[]}:{})},
+      {teaching_checks:teachingChecks(draft),verdict:'revise',blueprint,note:'修订',...(veto?{visual_checks:[]}:{})},
   });
   const revised = structuredClone(plain);
   const [one,two] = revised.groups;
