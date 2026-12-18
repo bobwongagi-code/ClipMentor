@@ -216,8 +216,8 @@ const storyboardPlan = [{id:'R1', range:[0, dossier.transcription.duration_secon
   frames:[{...dossier.frames[0], sample:{pts:30, seconds:1, sha256:'a'.repeat(64)}}], sentences:[], uncertain:false}];
 const retained = {teaching_checks,verdict:'retain', note:'Retained.', blueprint:draft};
 const unchanged = {groups:draft.groups.map(({design_why_zh,narration_ms,narration_zh,callout_labels},i)=>
-  ({group:i+1,diagnosis:'ok',design_why_zh,narration_ms,narration_zh,callout_labels}))};
-const polishReply = {groups:draft.groups.map((_,i)=>({group:i+1,diagnosis:'改成可照拍的一步',
+  ({group:i+1,diagnosis:'ok',angle:i%2?'result_lead':'question_first',design_why_zh,narration_ms,narration_zh,callout_labels}))};
+const polishReply = {groups:draft.groups.map((_,i)=>({group:i+1,diagnosis:'改成可照拍的一步',angle:i?'contrast_first':'pain_first',
   narration_ms:'Rakam tepi gelas sebelum dan selepas dia minum.',narration_zh:'喝前喝后拍同一处杯沿。',
   design_why_zh:'镜头对准同一处，方便对照痕迹。',callout_labels:['Bibir gelas']}))};
 {
@@ -251,14 +251,16 @@ const polishReply = {groups:draft.groups.map((_,i)=>({group:i+1,diagnosis:'改�
   assert.equal(original.log.outcome,'failed');
   const applied=await run(polishReply);
   const expected=structuredClone(original.result);
-  const {group,diagnosis,...fields}=polishReply.groups[0];
+  const {group,diagnosis,angle,...fields}=polishReply.groups[0];
   Object.assign(expected.blueprint.groups[0],fields);
   assert.deepEqual(applied.result,expected,'only four copy fields on the unlocked group may change');
-  assert.deepEqual(applied.log,{stage:'polish_result',outcome:'applied',msEdits:[group],zhEdits:[group],diagnoses:[diagnosis,diagnosis]});
+  assert.deepEqual(applied.log,{stage:'polish_result',outcome:'applied',msEdits:[group],zhEdits:[group],
+    diagnoses:[diagnosis,diagnosis],angles:[angle,'contrast_first']});
+  assert.ok(applied.result.blueprint.groups.every(g=>!('angle' in g)));
   for(const [change,reason] of [
     [{narration_ms:draft.groups[0].narration_ms},/duration:G1/], [{narration_zh:'喝前—喝后。'},/dash:G1/],
     [{narration_ms:'Rakam tepi gelas — sebelum dan selepas minum.'},/dash:G1/],
-    [{frame_id:'F003'},/shape/], [{group:2},/group_order/],
+    [{angle:'unknown'},/^shape_failed$/], [{frame_id:'F003'},/shape/], [{group:2},/group_order/],
   ] as const){
     const broken=structuredClone(polishReply);
     Object.assign(broken.groups[0],change);
@@ -325,10 +327,24 @@ try {
     assert.equal(body.generationConfig.temperature,polish?0.40:0.25);
     if (polish) {
       const instruction = body.systemInstruction.parts[0].text;
-      assert.ok(instruction.length <= 470);
-      assert.match(instruction, /口播本身.*改哪一拍.*买家/);
-      assert.match(instruction, /泛评须换成.*不能只留动作/);
-      assert.match(instruction, /相邻组不连用.*Jangan.*别/);
+      assert.ok(instruction.length <= 480);
+      assert.match(instruction, /先选 angle 再写口播.*相邻不得相同.*dont_do 全片最多一组/);
+      assert.match(instruction, /口播.*改哪一拍.*买家/);
+      assert.match(instruction, /泛评换成.*不能只留动作/);
+      const row = body.generationConfig.responseSchema.properties.groups.items;
+      assert.deepEqual(row.propertyOrdering, ['group','diagnosis','angle','design_why_zh','narration_ms','narration_zh','callout_labels']);
+      assert.deepEqual(row.required, row.propertyOrdering);
+      const angles = ['pain_first','question_first','contrast_first','dont_do','result_lead'];
+      assert.deepEqual(row.properties.angle.enum, angles);
+      const {examples}: {examples:{angle:string; ms:string}[]} = JSON.parse(body.contents[0].parts[0].text);
+      assert.equal(examples.length,6);
+      assert.deepEqual(new Set(examples.map(e=>e.angle)),new Set(angles));
+      assert.equal(examples.filter(e=>e.angle==='dont_do').length,1);
+      assert.ok((examples.map(e=>e.ms).join(' ').match(/Baru nampak/gi)??[]).length<=1);
+      for (const {ms} of examples) {
+        const count=ms.split(/\s+/u).length;
+        assert.ok(count>=16 && count<=23);
+      }
     }
     assert.equal(body.generationConfig.maxOutputTokens, polish?4096:12288);
     modelInputs.push(JSON.parse(body.contents[0].parts[0].text));

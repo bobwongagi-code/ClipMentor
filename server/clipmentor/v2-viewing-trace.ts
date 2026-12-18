@@ -28,7 +28,7 @@ type TraceEvent =
   | {stage:'notes_result'; outcome:'accepted'; candidates:CandidateAnchors[]}
   | {stage:'notes_result'; outcome:'no_media'|'validation_rejected'|'request_failed'; reason?:string}
   | {stage:'polish_result'; outcome:'applied'|'kept_review'|'skipped'|'failed'; reason?:string;
-      msEdits:number[]; zhEdits:number[]; diagnoses:string[]}
+      msEdits:number[]; zhEdits:number[]; diagnoses:string[]; angles?:string[]}
   | {stage:'notes'|'draft'|'review'|'polish'; requestId:string; attempt:number; route:'r2'|'inline_video'|'inline_audio'|'frames';
       jpegBytes:number; requestBytes:number; startedAt:string;
       payload?:{code:string;finishReason?:string;packetCode?:number}; headersMs?:number; firstTextMs?:number; elapsedMs:number; status?:number; responseIds?:ReturnType<typeof responseTraceIds>; outcome:string};

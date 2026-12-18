@@ -33,33 +33,36 @@ export function assertShape(value: unknown, schema: Schema, path = '$'): void {
   throw new V2PayloadError('blueprint_schema:' + path);
 }
 
-export const examples = [
-  {zh:'另一只手一直提着袋子，拍到伞撑开，就看得出单手能不能开。',
-    ms:'Rakam sampai payung terbuka, tangan satu lagi pegang beg. Baru nampak boleh buka dengan sebelah tangan ke tak.'},
-  {zh:'口红沾杯吗？喝之前先拍杯沿，喝完对准同一处找唇印。',
+const angles = ['pain_first','question_first','contrast_first','dont_do','result_lead'] as const;
+type Angle = typeof angles[number];
+const polishExamples: {angle:Angle; zh:string; ms:string}[] = [
+  {angle:'pain_first',zh:'两手都空着，看不出能不能单手开伞。让另一只手一直提着袋子，拍到伞撑开。',
+    ms:'Tangan kosong, susah nak tahu boleh buka payung sebelah tangan tak. Rakam sambil pegang beg sampai payung terbuka.'},
+  {angle:'question_first',zh:'口红沾杯吗？喝之前先拍杯沿，喝完对准同一处找唇印。',
     ms:'Gincu melekat tak? Rakam bibir cawan dulu. Lepas minum, tengok tempat yang sama, ada kesan tak?'},
-  {zh:'到底有几个盒子？拆开排成一行，一镜拍完就能自己数。',
-    ms:'Dapat berapa bekas sebenarnya? Rakam sekali jalan dari buka kotak sampai susun sebaris, senang nak kira sendiri.'},
-  {zh:'换了刨刀也用同一根胡萝卜。两把各拉一下，看哪把能一趟削到头。',
-    ms:'Tukar pengupas pun guna lobak yang sama. Tarik sekali je dulu dengan setiap pengupas, tengok yang mana boleh kupas sampai hujung.'},
-  {zh:'小风扇开到最大，旁边的人说话要提高嗓门吗？所以要保留开风扇前后的聊天原声。',
+  {angle:'result_lead',zh:'一排盒子，几个一数就知道。拆箱到排好，一镜拍完。',
+    ms:'Bila bekas dah berderet, senang nak kira berapa yang dapat. Rakam sekali jalan dari buka kotak sampai habis susun.'},
+  {angle:'contrast_first',zh:'两把刨刀，同一根胡萝卜。两把各拉一下，看哪把能一趟削到头。',
+    ms:'Dua pengupas, sebatang lobak yang sama. Rakam satu tarikan untuk setiap pengupas, tengok yang mana boleh kupas sampai hujung tanpa berhenti.'},
+  {angle:'question_first',zh:'小风扇开到最大，旁边的人说话要提高嗓门吗？所以要保留开风扇前后的聊天原声。',
     ms:'Bila kipas dipasang paling laju, kawan sebelah kena kuatkan suara tak? Sebab tu biar bunyi asal masa sembang sebelum dan lepas buka kipas.'},
-  {zh:'刚才你示范了怎么扣。把背带递给朋友，先别帮忙，看他自己能不能扣好。',
-    ms:'Tadi kita dah tunjuk cara pasang. Sekarang hulur tali beg tu pada kawan, tengok dia boleh pasang sendiri tak tanpa kita tolong.'},
+  {angle:'dont_do',zh:'别光拍自己扣背带，你已经熟手了。递给朋友，拍他能不能自己扣好。',
+    ms:'Jangan tunjuk kita pasang tali beg je, kita dah biasa. Hulur pada kawan dan rakam sama ada dia boleh pasang sendiri.'},
 ];
+export const examples = polishExamples.map(({zh,ms})=>({zh,ms}));
 
-const instruction = '你是大马带货主编。按组号精修，diagnosis 一句中文指出问题或填 ok。examples 参考语感与“拍法+买家判断”结构。'
-  + '①口播本身与 design_why_zh 都讲清改哪一拍、买家从前后变化看清本品什么。禁只讲机位、动作或剧情，像通用拍戏教程就补回本品判断。'
-  + '②“更有说服力/更放心/觉得划算/lebih yakin”等泛评须换成本组有据的具体判断或对照，不能只留动作。'
-  + '③仅据本组原话原帧，遵守 visible_action、claim_boundary、fact_notes，已剔除的不写回。中文人称须与绑定帧一致。'
-  + '接触涂抹、材质、素颜、说话人不明不猜，个人体验不外推。先用大马同行口语，中文自然等义。相邻组不连用 Jangan/“别”起手，句式随拍法变。'
-  + '马来语按空格计词，safe_max_words 内讲清即止，优先精简或等长改写，不无故扩写，禁用破折号“—”。'
-  + '④callout_labels 只标画面对象或状态变化，不重复口播与分页字幕。每组1–2条，每条2–5个马来语词、最多36字符，禁价格、折扣、功效或业绩数字。';
+const instruction = '你是大马带货主编。按组精修，diagnosis 一句中文或 ok。每组先选 angle 再写口播，尽量错开，相邻不得相同，dont_do 全片最多一组。'
+  + '口播和 design_why_zh 都讲清改哪一拍、买家从前后变化看清本品什么。“更放心/lebih yakin”等泛评换成有据的具体判断，不能只留动作。'
+  + '把判断融进提问、痛点或结果句，别反复用 Baru (pembeli) nampak/ingat 或“这样买家就……”收尾，不必每组挂“买家/pembeli”。'
+  + '仅据本组原话原帧，遵守 visible_action、claim_boundary、fact_notes，已剔除的不写回。中文人称与绑定帧一致。'
+  + '接触涂抹、材质、素颜、说话人不明不猜，个人体验不外推。先用大马同行口语，中文自然等义。'
+  + '马来语按空格计词，safe_max_words 内优先精简或等长改写，不无故扩写，禁用破折号“—”。'
+  + 'callout_labels 只标画面对象或状态变化，不重复口播与分页字幕。每组1–2条，每条2–5个马来语词、最多36字符，禁价格、折扣、功效或业绩数字。';
 
-const row = object({group:{type:'INTEGER'}, diagnosis:text, design_why_zh:text,
+const row = object({group:{type:'INTEGER'}, diagnosis:text, angle:{...text,enum:angles}, design_why_zh:text,
   narration_ms:text, narration_zh:text, callout_labels:list(text,1,2)});
 type Copy = Pick<V2Group,'design_why_zh'|'narration_ms'|'narration_zh'|'callout_labels'>;
-type Output = Copy & {group:number; diagnosis:string};
+type Output = Copy & {group:number; diagnosis:string; angle:Angle};
 type Context = {
   reviewed:V2Blueprint; status:V2Generation['review']['status']; frozen:boolean; locked:number[];
   needsLabelReview:boolean; values:ValueRecord[]; dossier:V2SourceDossier;
@@ -82,15 +85,16 @@ function copyInput({reviewed,dossier,values}:Context) {
     return {group:i+1,stage,replay_window,...windowBudget(replay_window),sentences,frame_id,visible_action,
       claim_boundary,visual_emphasis,design_why_zh,narration_ms,narration_zh,callout_labels,fact_notes};
   });
-  return {groups,examples};
+  return {groups,examples:polishExamples};
 }
 
 export async function polishCopy(context:Context):Promise<V2Blueprint> {
   const {reviewed,locked,signal} = context;
   const originals = reviewed.groups;
   const diagnoses:string[] = [];
+  const selectedAngles:Angle[] = [];
   function keep(outcome:'failed'|'kept_review'|'skipped',reason:string) {
-    logViewing({stage:'polish_result',outcome,reason,msEdits:[],zhEdits:[],diagnoses});
+    logViewing({stage:'polish_result',outcome,reason,msEdits:[],zhEdits:[],diagnoses,angles:selectedAngles});
     return reviewed;
   }
   if (context.frozen) return keep('skipped','frozen_blueprint');
@@ -106,6 +110,7 @@ export async function polishCopy(context:Context):Promise<V2Blueprint> {
     const {groups} = raw as {groups:Output[]};
     if (groups.some((g,i)=>g.group!==i+1)) return keep('kept_review','group_order');
     diagnoses.push(...groups.map(g=>g.diagnosis));
+    selectedAngles.push(...groups.map(g=>g.angle));
     // Revalidation may snap windows. Only publish the four fields on the original reviewed skeleton.
     const merged = {...reviewed,groups:originals.map((original,i)=>{
       if (locked.includes(i)) return original;
@@ -140,7 +145,8 @@ export async function polishCopy(context:Context):Promise<V2Blueprint> {
     if (context.acceptsPicture && !await context.acceptsPicture(merged)) return keep('kept_review','visual_plan_rejected');
     const edits = (key:'narration_ms'|'narration_zh')=>merged.groups.flatMap((g,i)=>g[key]===originals[i][key]?[]:[i+1]);
     const reason = restored.length ? 'label_fallback:'+restored.join(',') : undefined;
-    logViewing({stage:'polish_result',outcome:'applied',reason,msEdits:edits('narration_ms'),zhEdits:edits('narration_zh'),diagnoses});
+    logViewing({stage:'polish_result',outcome:'applied',reason,msEdits:edits('narration_ms'),zhEdits:edits('narration_zh'),
+      diagnoses,angles:selectedAngles});
     return merged;
   } catch (error) {
     signal.throwIfAborted();

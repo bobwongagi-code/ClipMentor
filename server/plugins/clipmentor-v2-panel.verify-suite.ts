@@ -114,7 +114,7 @@ export async function verifyV2PanelReview() {
     return {...validReview,storyboard_checks:[{...storyboard_checks[0],verdict:'unsupported'},...storyboard_checks.slice(1)]};
   }}),/blueprint_storyboard_review_unverified:R1/);
   const polish=(copy:V2Blueprint)=>({groups:copy.groups.map(({narration_zh,narration_ms,design_why_zh,callout_labels},i)=>
-    ({group:i+1,diagnosis:'ok',narration_zh,narration_ms,design_why_zh,callout_labels}))});
+    ({group:i+1,diagnosis:'ok',angle:i%2?'result_lead':'question_first',narration_zh,narration_ms,design_why_zh,callout_labels}))});
   const savedResult=await generateV2Blueprint({...baseGeneration,request:async(_instruction,input)=>
     'groups' in (input as object)?polish(blueprint):'storyboard_shots' in (input as object)?validReview:{blueprint,storyboard_shots}});
   const journal=new Map<string,unknown>();

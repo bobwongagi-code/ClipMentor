@@ -205,7 +205,7 @@ export async function verifyActiveSelection(source:V2SourceDossier, plain:V2Blue
         if(phase==='polish'){
           clean=input as {groups:{fact_notes:unknown[]}[]};
           return {groups:initial.groups.map(({narration_zh,narration_ms,design_why_zh,callout_labels},i)=>
-            ({group:i+1,diagnosis:'ok',narration_zh,narration_ms,design_why_zh,callout_labels}))};
+            ({group:i+1,diagnosis:'ok',angle:i%2?'result_lead':'question_first',narration_zh,narration_ms,design_why_zh,callout_labels}))};
         }
         if (phase==='notes') return notes;
         const plan = input as {required_values:{ids:string[]}[]};
@@ -261,7 +261,7 @@ export async function verifyActiveSelection(source:V2SourceDossier, plain:V2Blue
   const correction = await generateV2Blueprint({dossier,brief:'',product:{name:'',category:''},
     signal:new AbortController().signal,request:async (prompt,input,_schema,_frames,phase)=>{
       if(phase==='polish')return {groups:neutral.groups.map(({narration_zh,narration_ms,design_why_zh,callout_labels},i)=>
-        ({group:i+1,diagnosis:'ok',narration_zh,narration_ms,design_why_zh,callout_labels}))};
+        ({group:i+1,diagnosis:'ok',angle:i%2?'result_lead':'question_first',narration_zh,narration_ms,design_why_zh,callout_labels}))};
       const quote = {...retain,candidate_id:'T02',evidence:['她形容触感像丝绸'],evidence_ms:['Katanya rasa macam sutera']};
       if (phase==='notes') {
         const mistaken = structuredClone(notes);
