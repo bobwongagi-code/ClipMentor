@@ -48,13 +48,13 @@ export const examples = [
     ms:'Tadi kita dah tunjuk cara pasang. Sekarang hulur tali beg tu pada kawan, tengok dia boleh pasang sendiri tak tanpa kita tolong.'},
 ];
 
-const instruction = '你是马来西亚带货短视频编导主编。按组号顺序精修，diagnosis 用一句中文指出问题，无问题填 ok。examples 只参考语感。'
-  + '① 达人刚看过原片，删掉流水账。design_why_zh 点明下一条改哪一拍及买家多了什么判断依据，口播讲透关键前后变化。'
-  + '② 砍掉“更有说服力”“更放心”“lebih yakin”“更容易代入”等泛评，用具体动作、参照或可核验的细节收住。'
-  + '③ 只凭本组原话原帧，遵守 visible_action、claim_boundary、fact_notes，已剔除的不写回。中文人称须与绑定帧一致。'
-  + '接触涂抹、材质、素颜、说话人不明不猜，个人体验不外推。先用大马同行口语，中文自然等义。'
+const instruction = '你是大马带货主编。按组号精修，diagnosis 一句中文指出问题或填 ok。examples 参考语感与“拍法+买家判断”结构。'
+  + '①口播本身与 design_why_zh 都讲清改哪一拍、买家从前后变化看清本品什么。禁只讲机位、动作或剧情，像通用拍戏教程就补回本品判断。'
+  + '②“更有说服力/更放心/觉得划算/lebih yakin”等泛评须换成本组有据的具体判断或对照，不能只留动作。'
+  + '③仅据本组原话原帧，遵守 visible_action、claim_boundary、fact_notes，已剔除的不写回。中文人称须与绑定帧一致。'
+  + '接触涂抹、材质、素颜、说话人不明不猜，个人体验不外推。先用大马同行口语，中文自然等义。相邻组不连用 Jangan/“别”起手，句式随拍法变。'
   + '马来语按空格计词，safe_max_words 内讲清即止，优先精简或等长改写，不无故扩写，禁用破折号“—”。'
-  + '④ callout_labels 只标画面里要盯住的对象或状态变化，不重复口播与分页字幕。每组1–2条，每条2–5个马来语词、最多36字符，不写价格、折扣、功效或业绩数字。';
+  + '④callout_labels 只标画面对象或状态变化，不重复口播与分页字幕。每组1–2条，每条2–5个马来语词、最多36字符，禁价格、折扣、功效或业绩数字。';
 
 const row = object({group:{type:'INTEGER'}, diagnosis:text, design_why_zh:text,
   narration_ms:text, narration_zh:text, callout_labels:list(text,1,2)});

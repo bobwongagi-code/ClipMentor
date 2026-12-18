@@ -323,6 +323,13 @@ try {
     assert.equal(body.generationConfig.thinkingConfig.thinkingLevel, 'LOW');
     const polish=requestedModels.length%3===0;
     assert.equal(body.generationConfig.temperature,polish?0.40:0.25);
+    if (polish) {
+      const instruction = body.systemInstruction.parts[0].text;
+      assert.ok(instruction.length <= 470);
+      assert.match(instruction, /口播本身.*改哪一拍.*买家/);
+      assert.match(instruction, /泛评须换成.*不能只留动作/);
+      assert.match(instruction, /相邻组不连用.*Jangan.*别/);
+    }
     assert.equal(body.generationConfig.maxOutputTokens, polish?4096:12288);
     modelInputs.push(JSON.parse(body.contents[0].parts[0].text));
     const output = modelResponses.shift();
