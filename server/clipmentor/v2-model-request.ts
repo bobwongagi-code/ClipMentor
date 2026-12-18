@@ -141,6 +141,17 @@ export function requestV2Structured(sheets: Buffer[], signal: AbortSignal, media
       else if (error instanceof UnsupportedMedia) outcome = 'unsupported_media';
       else if (response && !response.ok) outcome = 'http_error';
       signal.throwIfAborted();
+      if (payload?.finishReason === 'ERROR_PACKET') {
+        const {packetCode} = payload;
+        if (packetCode !== undefined && packetCode >= 500 && packetCode <= 599) {
+          outcome = 'http_error';
+          throw new V2TransportError('http_5xx', `Blueprint ${phase} SSE ${packetCode}`);
+        }
+        if (packetCode === 408) {
+          outcome = 'timeout';
+          throw new V2TransportError('timeout', `Blueprint ${phase} SSE 408`);
+        }
+      }
       const cause = error instanceof Error ? error.cause as {code?: string} | undefined : undefined;
       if (deadline.aborted || live.signal.aborted || ['UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT', 'ETIMEDOUT'].includes(cause?.code ?? '')) {
         outcome = 'timeout';

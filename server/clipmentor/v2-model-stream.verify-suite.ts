@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {mock} from 'node:test';
 import {setImmediate as settle} from 'node:timers/promises';
-import {requestV2Draft, requestV2Review, requestV2Structured, V2PayloadError} from './v2-model-request';
+import {requestV2Draft, requestV2Polish, requestV2Review, requestV2Structured, V2PayloadError, V2TransportError} from './v2-model-request';
 
 function event(parts: unknown[], finishReason?: string) {
   return 'data: ' + JSON.stringify({candidates:[{content:{parts}, finishReason}]}) + '\r\n\r\n';
@@ -77,7 +77,7 @@ export async function verifyModelStream() {
   const originalTimeout = AbortSignal.timeout;
   const signal = new AbortController().signal;
   const logs: {stage:string; outcome:string; attempt:number; headersMs?:number; firstTextMs?:number;
-    status?:number; responseIds?:{'x-oneapi-request-id'?:string}}[] = [];
+    payload?:V2PayloadError['diagnostic']; status?:number; responseIds?:{'x-oneapi-request-id'?:string}}[] = [];
   console.info = (_tag, message) => logs.push(JSON.parse(message));
   const headers = {'x-oneapi-request-id':'test-stream-42'};
   const draft = () => requestV2Draft(requestV2Structured([],signal),'',{}, {},signal);
@@ -105,6 +105,44 @@ export async function verifyModelStream() {
         e instanceof V2PayloadError && e.message === 'blueprint_response_' + code);
       assert.equal(logs.at(-1)?.attempt,1);
       assert.equal(logs.at(-1)?.responseIds?.['x-oneapi-request-id'],'test-stream-42');
+    }
+
+    const packet = (code?:number) => new Response(event([{text:'unfinished'}])
+      + 'data: ' + JSON.stringify({error:{code}}) + '\n\n', {headers});
+    const media = {videoUrl:'https://media.invalid/test',video:Buffer.from('video')};
+    for (const run of [
+      () => requestV2Structured([],signal,media)('',{}, {},undefined,'notes'),
+      async () => (await draft()).raw,
+      review,
+      () => requestV2Polish(requestV2Structured([],signal),'',{}, {},signal),
+    ]) {
+      let calls = 0;
+      const deadlines:number[] = [];
+      AbortSignal.timeout = ms => { deadlines.push(ms); return originalTimeout(ms); };
+      globalThis.fetch = async () => ++calls === 1 ? packet(502) : streamReply('recovered');
+      assert.equal(await run(),'recovered');
+      assert.equal(calls,2);
+      assert.equal(deadlines.length,1,'both attempts share one stage deadline');
+      assert.deepEqual(logs.slice(-2).map(e=>[e.attempt,e.status,e.outcome]),
+        [[1,200,'http_error'],[2,200,'response_parsed']]);
+      assert.deepEqual(logs.at(-2)?.payload,{code:'blueprint_response_incomplete',finishReason:'ERROR_PACKET',packetCode:502});
+    }
+    AbortSignal.timeout = originalTimeout;
+    for (const code of [408,500,599]) {
+      globalThis.fetch = async () => packet(code);
+      const request = requestV2Structured([],signal,undefined,undefined,{allowRetry:false});
+      await assert.rejects(requestV2Draft(request,'',{}, {},signal), (error:unknown) =>
+        error instanceof V2TransportError && error.reason === (code===408?'timeout':'http_5xx')
+        && error.message === `Blueprint draft SSE ${code}`);
+      assert.equal(logs.at(-1)?.outcome,code===408?'timeout':'http_error');
+      assert.equal(logs.at(-1)?.attempt,1);
+    }
+    for (const code of [400,429,499,600,undefined]) {
+      globalThis.fetch = async () => packet(code);
+      await assert.rejects(draft(), (error:unknown) => error instanceof V2PayloadError
+        && error.diagnostic.finishReason === 'ERROR_PACKET' && error.diagnostic.packetCode === code);
+      assert.equal(logs.at(-1)?.outcome,'invalid_payload');
+      assert.equal(logs.at(-1)?.attempt,1);
     }
 
     for (const tool of ['functionCall','functionResponse','executableCode','codeExecutionResult']) {
