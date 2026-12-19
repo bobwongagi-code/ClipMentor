@@ -16,11 +16,11 @@ const previousData=process.env.OPENCHATCUT_DATA_DIR;process.env.OPENCHATCUT_DATA
 const {resetSharedKvMemory}=await import('../../src/persist/sharedKv');
 const {resetAgentRuntimeStoreMemory,patchAgentRun}=await import('../../src/persist/agentRuntimeStore');
 const {activateOfflineAgentRuntimeBackend}=await import('../external-agent/agent-runtime-persistence');
-const {createProductionTask}=await import('./production-task');
-const {productionTaskStore}=await import('./production-task-store');
+const {createProductionTask,advanceProductionTask}=await import('./production-task');
+const {productionTaskStore,saveProductionCheckpoint}=await import('./production-task-store');
 const {recoverServerRun,setRunStatus,flushServerRunPersistence,resetServerRunStoreForTest}=await import('../agent-runs/store');
-const {getStoredEntry,setStoredEntry,readStore}=await import('../plugins/project-store');
-const {agentSessionRuntimeKey}=await import('../../shared/agent-session-generation');
+const {getStoredEntry,setStoredEntry,readStore,withSerializedProjectStore}=await import('../plugins/project-store');
+const {agentSessionRuntimeKey,agentSessionGenerationKey}=await import('../../shared/agent-session-generation');
 const {currentAgentSessionGeneration}=await import('../../src/persist/agentSessionGeneration');
 const {loadOfflineStoredProject}=await import('../external-agent/offline-project-store');
 const {feedbackProjectDigest}=await import('./production-feedback');
@@ -28,7 +28,7 @@ const {digestValue}=await import('../agent-runs/store-values');
 const {clipMentorProductionPlugin}=await import('../plugins/clipmentor-production');
 const {projectStorePlugin}=await import('../plugins/project-store-plugin');
 const {continuationBrief}=await import('./production-continuation');
-const {selectProductionAudience}=await import('./production-output-authority');
+const {selectProductionAudience,productionParentControlGuards}=await import('./production-output-authority');
 const {copyReviewSubject}=await import('../../src/clipmentor/production-gate');
 const {deliverySectionsFromDoc}=await import('../../src/clipmentor/delivery-bindings');
 const {default:board}=await import('./fixtures/blueprint-review-board-20261031.json');
@@ -48,7 +48,7 @@ async function terminal(task:ProductionTask){const run=await recoverServerRun(ta
 const rawSave=productionTaskStore.save,rawLoad=productionTaskStore.load;
 const evidence:any[]=[],failures:string[]=[];
 async function state(projectId:string){const generation=await currentAgentSessionGeneration(projectId),runtime=await getStoredEntry(agentSessionRuntimeKey(projectId,generation));const entries=(await readStore()).entries;return {generation,runtime,artifacts:Object.keys(entries).filter(k=>k.includes(projectId)&&k.includes('artifact')),project:await loadOfflineStoredProject(projectId)};}
-async function fixture(label:string,activeParent:boolean){
+async function fixture(label:string,activeParent:boolean,activeProducer=false){
  const ids=['parent','producer','follower'].map(s=>label+'-'+s);for(const id of ids)assert.equal((await rotate(id)).status,200);
  const [parent,producer,follower]=await Promise.all(ids.map(id=>createProductionTask(input(id))));
  const full=structuredClone(board.cases.newBinding) as unknown as ProjectDoc,partner=structuredClone(board.cases.existingBinding) as unknown as ProjectDoc;
@@ -77,11 +77,78 @@ async function fixture(label:string,activeParent:boolean){
   task.status=task===producer?'awaiting_review':'queued';task.stage='copy_review';task.projectRevision=saved.revision;task.completed.blueprint={at:1,artifact:{revision:saved.revision}};
   if(task===producer){task.attempts.model=3;task.attempts.review=2;task.completed.self_check={at:1,artifact:{fixtureOnly:true}};task.completed.export={at:1,artifact:{revision:saved.revision,renderId:'synthetic-export',facts_digest:'c'.repeat(64),feedback_project_digest:feedbackProjectDigest(saved.doc)}};}
   else task.sharedProduction={projectId:producer.projectId,taskId:producer.taskId};
+  if(task===producer&&activeProducer){
+   task.status='running';
+   task.stage='export';
+   delete task.completed.self_check;
+  }
   await rawSave(task);
  }
  parent.status='awaiting_blueprint';parent.stage='copy_review';parent.attempts.model=4;parent.productionChildren=[producer,follower].map(t=>({projectId:t.projectId,taskId:t.taskId,audience:t.input.panelDelivery!.audience!}));await rawSave(parent);
- await terminal(producer);if(!activeParent)await terminal(parent);
+ if(!activeProducer)await terminal(producer);
+ if(!activeParent)await terminal(parent);
  return {parent,producer,follower};
+}
+async function verifySiblingProgress(){
+ const {parent,producer,follower}=await fixture('sibling-progress',false,true);
+ const projects=await getStoredEntry('projects');
+ const initial=producer.sequence;
+ let reads=0;
+ // Interleave the producer's first self-check checkpoint with the second binding read.
+ productionTaskStore.load=async(project,id)=>{
+  if(id===producer.taskId&&++reads===2){
+   producer.stage='self_check';
+   await rawSave(producer);
+  }
+  return rawLoad(project,id);
+ };
+ try{
+  const guards=await productionParentControlGuards(follower);
+  assert.equal(producer.sequence,initial+1);
+  assert.deepEqual(new Set(guards.map(g=>g.key)),new Set([
+   'projects',...[parent,producer,follower].map(t=>agentSessionGenerationKey(t.projectId)),
+   agentSessionRuntimeKey(parent.projectId,await currentAgentSessionGeneration(parent.projectId)),
+   agentSessionRuntimeKey(follower.projectId,await currentAgentSessionGeneration(follower.projectId)),
+  ]));
+ }finally{productionTaskStore.load=rawLoad;}
+ // Finish the producer's self-check after publishStage captured the follower's guards.
+ productionTaskStore.save=async(task,guards)=>{
+  if(task.taskId===follower.taskId&&task.stage==='copy_review'&&task.completed.copy_review){
+   assert(guards?.length);
+   producer.completed.self_check={at:Date.now(),artifact:{fixtureOnly:true}};
+   await rawSave(producer);
+  }
+  await rawSave(task,guards);
+ };
+ try{
+  await advanceProductionTask(follower,async task=>({artifact:{revision:task.projectRevision,
+   blueprint_digest:task.blueprintApproval!.digest,requirementsDigest:task.blueprintApproval!.requirementsDigest,
+   authorSelfCheck:'passed',gate:{allowed:true},panelDeliveryVerified:true,fixtureOnly:true}}));
+ }finally{productionTaskStore.save=rawSave;}
+ const saved=await rawLoad(follower.projectId,follower.taskId);
+ assert.equal(saved.status,'awaiting_review',saved.error);
+ assert(saved.completed.copy_review);
+ assert.equal((await rawLoad(producer.projectId,producer.taskId)).sequence,initial+2);
+ assert.deepEqual(await getStoredEntry('projects'),projects,'stage checkpoints leave the project index intact');
+}
+async function verifyStaleStage(drift:'manifest'|'parent-session'|'sibling-session'|'deleted'){
+ const {parent,producer,follower}=await fixture('stage-'+drift,false);
+ const guards=await productionParentControlGuards(follower);
+ if(drift==='manifest'){
+  parent.productionChildren![0].taskId='replacement';
+  await rawSave(parent);
+ }
+ else if(drift==='deleted'){
+  await withSerializedProjectStore(store=>store.writeEntry('projects',[{id:follower.projectId,deletedAt:Date.now()}]));
+  await assert.rejects(productionParentControlGuards(follower),/production_output_project_deleted/);
+ }
+ else{
+  const target=drift==='parent-session'?parent:producer;
+  assert.equal((await rotate(target.projectId)).status,200);
+ }
+ await assert.rejects(saveProductionCheckpoint(productionTaskStore,structuredClone(follower),guards),
+  /agent_runtime_precondition_changed/);
+ assert.equal((await rawLoad(follower.projectId,follower.taskId)).sequence,follower.sequence);
 }
 async function runCase(boundary:'before-commit'|'after-readback',drift:'none'|'parent'|'child'|'active-parent'){
  const label=boundary+'-'+drift,{parent,producer,follower}=await fixture(label,drift==='active-parent');
@@ -121,6 +188,9 @@ async function runCase(boundary:'before-commit'|'after-readback',drift:'none'|'p
  }finally{release();productionTaskStore.save=rawSave;productionTaskStore.load=rawLoad;watcher.close();}
 }
 try{
+ await verifySiblingProgress();
+ for(const drift of ['manifest','parent-session','sibling-session','deleted'] as const)await verifyStaleStage(drift);
+ console.log('Sibling progress passed at both publication boundaries. Stale manifest, sessions and deletion rejected.');
  for(const boundary of ['before-commit','after-readback'] as const)for(const drift of ['none','parent','child','active-parent'] as const)await runCase(boundary,drift);
  console.log(JSON.stringify({suite:'production-shared-session',cases:evidence.map(({label,classification,rotation,commits,postBoundaryCommits,workers,after})=>({label,classification,rotate:rotation?.status,commits,postBoundaryCommits,workers,parentRuntime:after.parent.runtime.found,childRuntime:after.child.runtime.found})),failures},null,2));
  assert.deepEqual(failures,[],'terminal rotation must stop old shared preparation');

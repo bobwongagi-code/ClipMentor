@@ -136,21 +136,41 @@ function confirmedDeliveryMatches(before:ProjectDoc,after:ProjectDoc,
   &&digestValue(current.map(section=>section===to?{...section,picture:from.picture}:section))===digestValue(expected);
 }
 
-/** Bind a child control to the same parent publication and session at commit. */
-export async function productionParentControlGuards(task:ProductionTask):Promise<NonNullable<EntryPreconditions>>{
+/** Stage publication and shared preparation tolerate independent sibling progress. */
+export function productionParentControlGuards(task:ProductionTask){
+ return outputGuards(task,'stage');
+}
+
+/** A control must also detect a sibling detaching before commit. Its writer retries valid progress. */
+export function productionIntentGuards(task:ProductionTask){
+ return outputGuards(task,'control');
+}
+
+async function outputGuards(task:ProductionTask,scope:'stage'|'control'):Promise<NonNullable<EntryPreconditions>>{
  const approval=task.blueprintApproval;
  if(!approval)return [];
  const source=approval.sourceProjectId;
  const parent=await publishedProductionParent(task);
  const projects=new Set([source,...(parent?.productionChildren??(parent?.productionChild?[parent.productionChild]:[])).map(child=>child.projectId)]);
  const keys=['projects'];
- for(const project of projects)keys.push(agentSessionGenerationKey(project),agentRuntimeKey(project,await currentAgentSessionGeneration(project)));
- const guards=await Promise.all(keys.map(async key=>{const entry=await getStoredEntry(key);return {key,digest:entry.found?digestValue(entry.value):null};}));
+ const controlOnly:string[]=[];
+ for(const project of projects){
+  keys.push(agentSessionGenerationKey(project));
+  if(project===source||project===task.projectId)
+   keys.push(agentRuntimeKey(project,await currentAgentSessionGeneration(project)));
+  else if(scope==='control')controlOnly.push(agentRuntimeKey(project,await currentAgentSessionGeneration(project)));
+ }
+ const readGuard=async(key:string)=>{
+  const entry=await getStoredEntry(key);
+  return {key,digest:entry.found?digestValue(entry.value):null};
+ };
+ const guards=await Promise.all(keys.map(readGuard));
+ // Check sibling runtime only at control commit, where a conflict can revalidate the binding and retry.
+ const commitGuards=await Promise.all(controlOnly.map(readGuard));
  const verified=await publishedProductionParent(task);
  if(digestValue([parent?.taskId,parent?.productionChildren,parent?.productionChild])!==digestValue([verified?.taskId,verified?.productionChildren,verified?.productionChild]))throw Error('production_outputs_binding_invalid');
  for(const guard of guards){
-  const entry=await getStoredEntry(guard.key);
-  if((entry.found?digestValue(entry.value):null)!==guard.digest)throw Error('production_outputs_binding_invalid');
+  if((await readGuard(guard.key)).digest!==guard.digest)throw Error('production_outputs_binding_invalid');
  }
- return guards;
+ return [...guards,...commitGuards];
 }

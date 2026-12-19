@@ -174,9 +174,9 @@ export async function queueDraftBlueprintFeedback(task:ProductionTask,revision:s
  * concurrently published immutable shared-body marker. Never overwrite another
  * worker's effects, counters, feedback or acceptance with an old control clone. */
 export async function saveProductionControl(base:ProductionTask,next:ProductionTask,store:TaskStore,guards?:EntryPreconditions,expectedDoc?:ProjectDoc,expectedSequence?:number){
- const {productionParentControlGuards}=await import('./production-output-authority');
+ const {productionIntentGuards}=await import('./production-output-authority');
  const bindParent=!!base.input.panelDelivery?.audience&&next.status!=='cancelled';
- let parentGuards=bindParent?await productionParentControlGuards(base):[];
+ let parentGuards=bindParent?await productionIntentGuards(base):[];
  const subject=(task:ProductionTask)=>{
   const {updatedAt:_at,sequence:_sequence,sharedProduction:_shared,...rest}=task;
   return digestValue(rest);
@@ -222,7 +222,7 @@ export async function saveProductionControl(base:ProductionTask,next:ProductionT
      if(!doc||feedbackProjectDigest(doc)!==feedbackProjectDigest(expectedDoc!))throw error;
     }
    }
-   const refreshed=bindParent?await productionParentControlGuards(base):[];
+   const refreshed=bindParent?await productionIntentGuards(base):[];
    const sessions=parentGuards.filter(guard=>guard.key.startsWith('agent-session-generation:'));
    if(sessions.some(session=>refreshed.find(guard=>guard.key===session.key)?.digest!==session.digest))throw error;
    parentGuards=refreshed;
