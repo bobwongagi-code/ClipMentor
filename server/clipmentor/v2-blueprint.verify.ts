@@ -669,6 +669,10 @@ try {
         }
         assert.deepEqual(data.首稿代码校验问题,[]);
         assert.match(instruction,/独立核验.*干喊.*删该组.*note/u);
+        assert.match(instruction,/notes 听过完整原声.*review 只看原帧与转写/u);
+        assert.match(instruction,/crafted 且片尾 ASR 空白或截断.*payoff_anchor 为帧或靠近片尾未转写区间.*不得仅因转写缺词删组/u);
+        assert.match(instruction,/只查.*明显干喊.*编造未拍画面.*其余 crafted.*确无购买入口或承接证据才删组/u);
+        assert.match(instruction,/仅适用于 teaching_turns 的卖点裁决.*事实只认同组原片帧拼图和转写原话/u);
         return {teaching_checks:teachingChecks(initial),verdict:'revise',note:'无购买入口，保留两组',blueprint:draft,value_decisions};
       }}).finally(()=>{ console.info = info; });
     assert.equal(events('notes_result')[0].closingCta,kind);

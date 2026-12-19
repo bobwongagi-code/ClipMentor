@@ -145,14 +145,17 @@ const drafting = viewingBoundary + '引用填 S 句号。首句过长或并句�
   + '每组保留 1–5 条相邻原话的 ID、中文大意和一张范围内的关键帧 ID。'
   + cardTitle + openingVoice + endingVoice
   + '有人工意见时优先落实。保持锁定组的顺序与内容。preserveDelivery 时可改选中组的口播、画面和回放证据，保持组数、片头和片尾。' + boundary;
-const valueReview = '不明说话人用中性话序。保留关键参照、购买依据与必要回应，已拍清的过程不用复述。确实丢失关键证据才 restored，修复回放与双语。准确才 faithful。' + valueDirection;
+const valueReview = '以下仅适用于 teaching_turns 的卖点裁决。不明说话人用中性话序。保留关键参照、购买依据与必要回应，已拍清的过程不用复述。确实丢失关键证据才 restored，修复回放与双语。准确才 faithful。' + valueDirection;
 const critique = (hasCandidates:boolean) => '编辑四问。先按首稿顺序逐组填 teaching_checks，group 从1计，各栏只写短句。'
   + '① filming_decision：删掉讲解，达人下一条少学哪个具体拍摄决定？答不出就查是否只在报幕、应并组或舍弃。'
   + '② preserves_contrast：对照同组原帧原话，有笔记时参考从 buyer_delta 提取的 before 与 essentials，保住了哪处关键前后变化？点明丢失或重复、该补或删什么。'
   + '③ copy_check：查马来语直译腔、分析腔、破折号，中文搭配、感官动词错配和字词重复，短标与口播语义重复。'
   + '④ 同栏查归因、价格、功效、回应及单帧持物偏差，删去看不清的材质（如玻璃、纯棉）。两问都无问题填 ok。'
   + '以上问题须在 blueprint 中实质改掉再返回 revise。核对片尾对象和 limit。按每秒2词对照 narration_words 和 safe_max_words，needsPicturePlan 为真优先精简，不扩窗凑时长。'
-  + '对照原帧原话独立核验末组 advanced_cta。none 或 plain 不建组；crafted 若只是干喊、缺购买入口或承接证据，直接删该组并在 note 说明，否则保留完整承接到入口，守住 limit，不猜关系或心理。'
+  + '独立核验末组 advanced_cta。closing_cta.kind 为 none 或 plain 不建组。notes 听过完整原声，review 只看原帧与转写。'
+  + '若为 crafted 且片尾 ASR 空白或截断（payoff_anchor 为帧或靠近片尾未转写区间），以 notes 记录的口播承接为据，不得仅因转写缺词删组。'
+  + '此时只查是否把明显干喊误判为承接、是否编造未拍画面。明显干喊删该组并在 note 说明，虚构画面改正。'
+  + '其余 crafted 对照原帧原话，确无购买入口或承接证据才删组并在 note 说明。保留组完整覆盖铺垫到入口，守住 limit，不猜关系或心理。'
   + cardTitle + phrasing + physicalAction
   + '仅笔记或商品图有的细节删去并标 corrected。灭灯组不扯形式人设，停滑用 berhenti skrol。'
   + '定格撑不起态度变化就收紧旁白或改连播。action_steps 的 detail 静态须以“定格”开头，动态须以“连播 起点–终点 秒”或“连播 F起–F止”开头，落在回放窗内且≤6秒。'
