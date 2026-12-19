@@ -8,6 +8,7 @@ import { toolFrameMetadata } from '../../src/agent/tool-result-output';
 import {
   CODEX_DISABLED_FEATURES,
   CodexAppServerClient,
+  CodexProcessError,
   CodexRpcError,
   CodexTimeoutError,
   type CodexNotification,
@@ -36,6 +37,7 @@ interface TurnSession {
   readonly completion: Promise<void>;
   readonly finish: (event: Extract<CodexTurnStreamEvent, { type: 'done' | 'error' }>) => boolean;
   readonly pendingTools: Map<string, PendingToolCall>;
+  threadStartSent: boolean;
   threadId: string | null;
   turnId: string | null;
   clientAlive: boolean;
@@ -84,7 +86,8 @@ function contextUsageEvent(
   };
 }
 
-function sessionError(error: unknown): string {
+function sessionError(error: unknown, threadStartSent: boolean): string {
+  if (!threadStartSent && error instanceof CodexProcessError) return 'Codex app-server failed to initialize.';
   if (error instanceof CodexTimeoutError) return 'Codex took too long to start the turn. Try again.';
   if (error instanceof CodexRpcError) return 'Codex could not start this turn. Sign in or choose another model.';
   return 'Codex app-server stopped before the turn completed.';
@@ -252,6 +255,7 @@ function createSession(request: CodexTurnRequest, client: CodexAppServerClient, 
     onFinalAnswer,
     completion,
     pendingTools: new Map<string, PendingToolCall>(),
+    threadStartSent: false,
     threadId: null,
     turnId: null,
     clientAlive: true,
@@ -287,12 +291,13 @@ export class CodexTurnManager {
     this.sessions.set(request.requestId, session);
     const subscriptions = this.subscribe(session);
     const onAbort = () => session.finish({ type: 'error', message: 'Codex turn cancelled.' });
-    signal.addEventListener('abort', onAbort, { once: true });
+    if (signal.aborted) onAbort();
+    else signal.addEventListener('abort', onAbort, { once: true });
     try {
       await this.startTurn(session, request, signal);
       await session.completion;
     } catch (error) {
-      session.finish({ type: 'error', message: sessionError(error) });
+      session.finish({ type: 'error', message: sessionError(error, session.threadStartSent) });
     } finally {
       signal.removeEventListener('abort', onAbort);
       await this.cleanup(session, signal.aborted);
@@ -331,13 +336,16 @@ export class CodexTurnManager {
   }
 
   private async startTurn(session: TurnSession, request: CodexTurnRequest, signal: AbortSignal): Promise<void> {
+    if (session.terminal || signal.aborted) return;
     const threadResponse = object(await session.client.request(
       'thread/start',
       threadStartParams(request, session.client.directTools),
-      { timeoutMs: THREAD_START_TIMEOUT_MS, restartOnTimeout: true, signal },
+      { timeoutMs: THREAD_START_TIMEOUT_MS, restartOnTimeout: true, signal,
+        onSent: () => { session.threadStartSent = true; } },
     ));
     session.threadId = identifier(object(threadResponse?.thread)?.id);
     if (!session.threadId) throw new Error('Codex did not return a thread id.');
+    if (session.terminal || signal.aborted) return;
     const turnResponse = object(await session.client.request(
       'turn/start',
       turnStartParams(session.threadId, request),
@@ -426,7 +434,7 @@ export class CodexTurnManager {
 
   private async cleanup(session: TurnSession, aborted: boolean): Promise<void> {
     this.abortPendingTools(session);
-    if (!session.clientAlive) return;
+    if (!session.clientAlive || !session.threadStartSent) return;
     if (!session.threadId) {
       session.client.restart('Codex turn ended before thread cleanup was possible.');
       return;

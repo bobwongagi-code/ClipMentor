@@ -74,6 +74,7 @@ interface RpcOptions {
   readonly timeoutMs?: number;
   readonly restartOnTimeout?: boolean;
   readonly signal?: AbortSignal;
+  readonly onSent?: () => void;
 }
 
 interface PendingRpc {
@@ -182,14 +183,13 @@ export class CodexAppServerClient {
   }
 
   async request(method: string, params: unknown, options: RpcOptions = {}): Promise<unknown> {
-    await this.ensureStarted();
+    await this.waitForStartup(options.signal);
     if (this.directTools && method === 'thread/start') this.assertDirectModel(record(params)?.model);
     return this.rawRequest(method, params, options);
   }
 
   async prepareDirectTools(model: string, signal: AbortSignal): Promise<void> {
-    signal.throwIfAborted();
-    await this.ensureStarted();
+    await this.waitForStartup(signal);
     signal.throwIfAborted();
     this.assertDirectModel(model);
   }
@@ -235,6 +235,20 @@ export class CodexAppServerClient {
 
   stop(): void {
     this.restart('Codex app-server stopped.');
+  }
+
+  // Cancelling one waiter must not stop the shared startup or its compatibility retry.
+  private async waitForStartup(signal?: AbortSignal): Promise<void> {
+    signal?.throwIfAborted();
+    if (!signal || this.initialized) return this.ensureStarted();
+    const cancelled = Promise.withResolvers<never>();
+    const abort = () => cancelled.reject(signal.reason);
+    signal.addEventListener('abort', abort, { once: true });
+    try {
+      await Promise.race([this.ensureStarted(), cancelled.promise]);
+    } finally {
+      signal.removeEventListener('abort', abort);
+    }
   }
 
   private async ensureStarted(): Promise<void> {
@@ -472,6 +486,8 @@ export class CodexAppServerClient {
     }
     if (!this.pending.has(id) || !this.writeMessage({ id, method, params })) {
       this.rejectPending(id, new CodexProcessError());
+    } else {
+      options.onSent?.();
     }
     return promise;
   }
@@ -511,6 +527,7 @@ export class CodexAppServerClient {
 
   private resetProcess(child: ChildProcessWithoutNullStreams, error: Error): void {
     if (this.child !== child) return;
+    const wasInitialized = this.initialized;
     this.child = null;
     this.initialized = false;
     this.directImageModels.clear();
@@ -526,6 +543,7 @@ export class CodexAppServerClient {
     const runtimeCwd = this.runtimeCwd;
     this.runtimeCwd = null;
     if (runtimeCwd) void rm(runtimeCwd, { recursive: true, force: true }).catch(() => {});
+    if (!wasInitialized) return;
     for (const handler of this.exits) {
       try { handler(error); } catch { /* isolate subscribers */ }
     }

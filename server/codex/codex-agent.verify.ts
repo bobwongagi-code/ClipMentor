@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { access, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import type { CodexTurnStreamEvent } from '../../shared/codex-agent.ts';
+import type { CodexTurnRequest, CodexTurnStreamEvent } from '../../shared/codex-agent.ts';
 import { CODEX_DISABLED_FEATURES, CodexAppServerClient } from './app-server.ts';
 import { codexCommand } from './command.ts';
 import { CodexTurnManager, codexModelInputSchema } from './turn-manager.ts';
@@ -59,7 +59,7 @@ const FAKE_APP_SERVER = String.raw`
 import { createInterface } from 'node:readline';
 import assert from 'node:assert/strict';
 import { runInNewContext } from 'node:vm';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 
 if (process.argv.slice(-3).join(' ') === 'debug models --bundled') {
@@ -129,9 +129,13 @@ function connectorRequest() {
   });
 }
 
-lines.on('line', (line) => {
+const initGate = process.argv.find(arg => arg.startsWith('--init-gate='))?.slice('--init-gate='.length);
+lines.on('line', async (line) => {
   const message = JSON.parse(line);
+  if (initGate) appendFileSync(initGate, message.method + '\n');
   if (message.method === 'initialize') {
+    if (process.argv.includes('--fail-init')) process.exit(73);
+    while (initGate && !existsSync(initGate + '.release')) await delay(10);
     if (process.env.OPENAI_API_KEY || process.env.CODEX_ACCESS_TOKEN) process.exit(72);
     send({ id: message.id, result: { serverInfo: { name: 'fake-codex' } } });
     return;
@@ -213,6 +217,7 @@ lines.on('line', (line) => {
   }
   if (message.id === 'approval-1') {
     if (message.result?.decision !== 'decline') process.exit(73);
+    if (process.argv.includes('--crash-turn')) return process.kill(process.pid, 'SIGKILL');
     connectorRequest();
     return;
   }
@@ -310,6 +315,23 @@ await writeFile(scriptPath, FAKE_APP_SERVER, 'utf8');
 
 const client = new CodexAppServerClient(process.execPath, [scriptPath]);
 const directClient = new CodexAppServerClient(process.execPath, [scriptPath], true);
+const coldClient = new CodexAppServerClient(process.execPath, [scriptPath, '--new-cli']);
+const turnRequest: CodexTurnRequest = {
+  requestId: 'request-1',
+  system: 'Use OpenChatCut tools.',
+  prompt: 'Read the current project.',
+  promptParts:[{type:'text',text:'Read the current project.'},{type:'image',jpeg:'/9j/2Q=='},
+    {type:'text',text:'Then use the context.'}],
+  projectId: 'project-1',
+  model: 'gpt-5.4',
+  reasoningEffort: 'high',
+  askOnly: true,
+  tools: [{
+    name: 'read_project',
+    description: 'Read project state',
+    inputSchema: { type: 'object', properties: { section: { type: 'string' } } },
+  }, { name: observeSchema.name, description: observeSchema.description, inputSchema: observeSchema.input_schema }],
+};
 const gate = join(directory, 'catalog');
 const startingClient = new CodexAppServerClient(process.execPath, [scriptPath, '--catalog-gate=' + gate], true);
 assert.deepEqual(mapCodexModels({
@@ -379,26 +401,11 @@ try {
   controller.abort(new Error('cancelled by test'));
   await assert.rejects(hanging, /cancelled by test/);
 
-  for (const turnClient of [client, directClient]) {
+  for (const turnClient of [client, directClient, coldClient]) {
     const manager = new CodexTurnManager();
     const events: CodexTurnStreamEvent[] = [];
     const finalAnswers: string[] = [];
-    await manager.run(turnClient, {
-      requestId: 'request-1',
-      system: 'Use OpenChatCut tools.',
-      prompt: 'Read the current project.',
-      promptParts:[{type:'text',text:'Read the current project.'},{type:'image',jpeg:'/9j/2Q=='},
-        {type:'text',text:'Then use the context.'}],
-      projectId: 'project-1',
-      model: 'gpt-5.4',
-      reasoningEffort: 'high',
-      askOnly: true,
-      tools: [{
-        name: 'read_project',
-        description: 'Read project state',
-        inputSchema: { type: 'object', properties: { section: { type: 'string' } } },
-      }, { name: observeSchema.name, description: observeSchema.description, inputSchema: observeSchema.input_schema }],
-    }, (event) => {
+    await manager.run(turnClient, turnRequest, (event) => {
       events.push(event);
       if (event.type === 'tool-start') {
         assert.equal(manager.settleToolResult({
@@ -435,7 +442,50 @@ try {
       noCacheInputTokens: 121,
     });
   }
+
+  for (const mode of ['--fail-init', '--crash-turn']) {
+    const failing = new CodexAppServerClient(process.execPath, [scriptPath, mode]);
+    const manager = new CodexTurnManager();
+    const events: CodexTurnStreamEvent[] = [];
+    let exits = 0;
+    failing.onExit(() => { exits++; });
+    try {
+      await manager.run(failing, turnRequest, event => events.push(event), AbortSignal.timeout(5000));
+      assert.equal(manager.hasRequest(turnRequest.requestId), false);
+      assert.equal(exits, mode === '--fail-init' ? 0 : 1);
+      assert.deepEqual(events, [{ type: 'error', message: mode === '--fail-init'
+        ? 'Codex app-server failed to initialize.' : 'Codex app-server stopped before the turn completed.' }]);
+    } finally {
+      failing.stop();
+    }
+  }
+
+  const initGate = join(directory, 'initialize');
+  const shared = new CodexAppServerClient(process.execPath, [scriptPath, '--init-gate=' + initGate]);
+  const manager = new CodexTurnManager();
+  const events: CodexTurnStreamEvent[] = [];
+  const cancel = new AbortController();
+  const waiting = manager.run(shared, turnRequest, event => events.push(event), cancel.signal);
+  const concurrent = shared.request('account/read', { refreshToken: false });
+  try {
+    for (let tries = 0; tries < 300; tries++) {
+      if (await access(initGate).then(() => true, () => false)) break;
+      await delay(10);
+    }
+    await access(initGate);
+    cancel.abort();
+    assert.equal(await Promise.race([waiting.then(() => 'cancelled'), delay(1000, 'timeout', {ref:false})]), 'cancelled');
+    assert.deepEqual(events, [{ type: 'error', message: 'Codex turn cancelled.' }]);
+    assert.equal(manager.hasRequest(turnRequest.requestId), false);
+    await writeFile(initGate + '.release', '');
+    assert.deepEqual(await concurrent, account);
+    assert.deepEqual((await readFile(initGate, 'utf8')).trim().split('\n'), ['initialize', 'initialized', 'account/read']);
+  } finally {
+    shared.stop();
+    await Promise.allSettled([waiting, concurrent]);
+  }
 } finally {
+  coldClient.stop();
   startingClient.stop();
   directClient.stop();
   client.stop();
