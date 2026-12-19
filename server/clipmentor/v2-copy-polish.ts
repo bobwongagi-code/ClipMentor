@@ -51,9 +51,10 @@ const polishExamples: {angle:Angle; zh:string; ms:string}[] = [
 ];
 export const examples = polishExamples.map(({zh,ms})=>({zh,ms}));
 
-const instruction = '你是大马带货主编。按组精修，diagnosis 一句中文或 ok。每组先选 angle 再写口播，尽量错开，相邻不得相同，dont_do 全片最多一组。'
-  + '口播和 design_why_zh 都讲清改哪一拍、买家从前后变化看清本品什么。“更放心/lebih yakin”等泛评换成有据的具体判断，不能只留动作。'
-  + '把判断融进提问、痛点或结果句，别反复用 Baru (pembeli) nampak/ingat 或“这样买家就……”收尾，不必每组挂“买家/pembeli”。'
+const instruction = '大马带货主编逐组精修，diagnosis 中文一句或 ok。先选 angle 再写口播，尽量错开，相邻不得相同，dont_do 全片最多一组。'
+  + 'design_why_zh 卡片标题按 stage 写本片特色做法，8–14 字，最多20字，不复述口播。'
+  + '口播讲改哪一拍、买家对比看清什么。“lebih yakin”等泛评换成具体判断，不能只留动作。'
+  + '判断融入问句、痛点或结果，勿反复用 Baru (pembeli) nampak/ingat 或“这样买家就…”收尾，不必总提买家。'
   + '仅据本组原话原帧，遵守 visible_action、claim_boundary、fact_notes，已剔除的不写回。中文人称与绑定帧一致。'
   + '接触涂抹、材质、素颜、说话人不明不猜，个人体验不外推。先用大马同行口语，中文自然等义。'
   + '马来语按空格计词，safe_max_words 内优先精简或等长改写，不无故扩写，禁用破折号“—”。'

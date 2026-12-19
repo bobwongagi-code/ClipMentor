@@ -64,19 +64,32 @@ export function modelReplayStartCut(words:readonly V2Sentence[], sentence:readon
 }
 
 export function modelReplayCut(words:readonly V2Sentence[], sentence:readonly [number,number], end:number, fps:number) {
-  let nearest:number | undefined;
+  const inSentence = words.filter(({window:[start,stop]}) => start >= sentence[0] && stop <= sentence[1])
+    .sort((a,b) => a.window[0] - b.window[0]);
+  if (!inSentence.length) return {outcome:'no_word_anchor' as const, stop:sentence[1]};
+  const deltaMs = (tail:number) => Math.round((end - tail) * 1e6) / 1000;
+  let nearest = inSentence[0].window[1];
   let match:number | undefined;
-  for (const {window:[wordStart, wordEnd]} of words) {
-    if (wordStart < sentence[0] || wordEnd > sentence[1]) continue;
+  let insideWord = false;
+  for (const {window:[wordStart, wordEnd]} of inSentence) {
+    if (wordStart < end && end < wordEnd - earlyRoundingSeconds) insideWord = true;
     const distance = Math.abs(end - wordEnd);
-    if (nearest === undefined || distance < Math.abs(end - nearest)) nearest = wordEnd;
-    if (end >= wordEnd - earlyRoundingSeconds && end - wordEnd < 1 / fps
+    if (distance < Math.abs(end - nearest)) nearest = wordEnd;
+    if (end >= wordEnd - earlyRoundingSeconds && end < wordEnd + 1 / fps
       && (match === undefined || distance < Math.abs(end - match))) match = wordEnd;
   }
-  if (nearest === undefined) return {outcome:'no_word_anchor' as const, stop:sentence[1]};
-  const deltaMs = Math.round((end - (match ?? nearest)) * 1e6) / 1000;
-  if (match === undefined) return {outcome:'word_miss' as const, stop:sentence[1], deltaMs};
-  return {outcome:'word_hit' as const, stop:Math.max(end, match), deltaMs};
+  // A reviewed cut may already be the frame immediately after a word ends.
+  // Only extend that tolerance to longer gaps when no word contains the cut.
+  if (!insideWord) {
+    const next = inSentence.findIndex(({window:[start]},i) => i > 0 && inSentence[i-1].window[1] <= end && end <= start);
+    if (next > 0) {
+      const prevEnd = inSentence[next-1].window[1], nextStart = inSentence[next].window[0];
+      const stop = Math.ceil(end * fps) / fps <= nextStart ? end : Math.max(prevEnd, Math.floor(nextStart * fps) / fps);
+      return {outcome:'word_hit' as const, stop, deltaMs:deltaMs(prevEnd)};
+    }
+  }
+  if (match === undefined) return {outcome:'word_miss' as const, stop:sentence[1], deltaMs:deltaMs(nearest)};
+  return {outcome:'word_hit' as const, stop:Math.max(end, match), deltaMs:deltaMs(match)};
 }
 
 type ReplayGroup = {replay_window:[number,number]; narration_ms:string; sentence_ids:readonly string[]};

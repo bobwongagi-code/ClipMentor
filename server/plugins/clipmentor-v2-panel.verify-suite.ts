@@ -340,7 +340,9 @@ export async function verifyV2PanelReview() {
     assert.equal(initial.boardIdentity,beforeBoard.boardIdentity);
     for (const [index, group] of blueprint.groups.entries()) {
       const section = html.split(`data-card="group-${index+1}"`)[1].split('</section>')[0];
-      const heading = section.match(/教什么<\/span>(.*?)<\/h2>/u)?.[1];
+      const card = section.match(/<h2><span>(.*?)<\/span>(.*?)<\/h2>/u);
+      assert.equal(card?.[1],`第${index+1}组 · ${index===0?'钩子':'产品/效果展示'}`);
+      const heading = card?.[2];
       assert.equal(heading,group.design_why_zh);
       assert.notEqual(heading,group.narration_zh);
       assert.ok(section.includes(group.narration_zh));

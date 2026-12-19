@@ -8,6 +8,10 @@ import type {maintenanceReviewBoardPage} from './blueprint-review-board-maintena
 import type {ReviewBoardRow} from './blueprint-review-board';
 import {humanBoardDocumentStart} from './blueprint-review-board-artifacts';
 
+const stageLabels = new Map([
+ ['hook','钩子'], ['pain_or_hook','痛点钩子'], ['core_proof','产品/效果展示'],
+ ['reassurance','信任背书'], ['advanced_cta','特色促单'],
+]);
 const esc=(value:string)=>value.replace(/[&<>"']/gu,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]!));
 const stamp=(seconds:number)=>`原片 ${Number(seconds.toFixed(2))} 秒`;
 
@@ -152,7 +156,10 @@ export const humanReviewBoardPage:typeof maintenanceReviewBoardPage=(board,data,
   const goal=generation?.teachingGoals?.get(id);
   const labels=reviewPositionLabels(body,groups,id);
   const lesson=displayCopy(goal?.takeaway??selection?.first_glance,labels);
-  const decision=displayCopy(goal?.decision??selection?.decision,labels)||displayCopy(data.selectedPlans.find(item=>item.unit.unit_id===id)?.unit.intent_zh,labels);
+  const unit=data.selectedPlans.find(item=>item.unit.unit_id===id)?.unit;
+  const stage=(unit?.v2 as {stage?:string}|undefined)?.stage;
+  const stageLabel=stageLabels.get(stage??'')??'教什么';
+  const decision=displayCopy(goal?.decision??selection?.decision,labels)||displayCopy(unit?.intent_zh,labels);
   const rows=body.filter(row=>row.unit_id===id);
   const lines=new Map(rows.filter(row=>row.stage==='explanation').flatMap(row=>row.lines.map(line=>[line.id,line] as const)));
   const picturesVisible=rows.every(row=>!row.replayIncomplete&&row.frames.length&&row.frames.every(frame=>frame.jpeg))
@@ -170,7 +177,7 @@ export const humanReviewBoardPage:typeof maintenanceReviewBoardPage=(board,data,
   const level=disposition?.level;
   const target=registered&&teachingCopyKey(registered)!==teachingCopyKey(summary)
     ?`<details class="subtitles"><summary>原定教学目标</summary><p>${esc(registered)}</p></details>`:'';
-  return `<section class="group" data-card="group-${index+1}"${level?` data-review-level="${level}"`:''}><h2><span>第${index+1}组 · 教什么</span>${esc(summary||'请结合本组画面看片')}</h2>${target}${id===excerpt?excerptHtml:''}${playback(rows)}${generation?.readOnly?'':groupOpinionField(id,index,embedded)}</section>`;
+  return `<section class="group" data-card="group-${index+1}"${level?` data-review-level="${level}"`:''}><h2><span>第${index+1}组 · ${stageLabel}</span>${esc(summary||'请结合本组画面看片')}</h2>${target}${id===excerpt?excerptHtml:''}${playback(rows)}${generation?.readOnly?'':groupOpinionField(id,index,embedded)}</section>`;
  }).join('');
  const frames=(row:ReviewBoardRow,label:string)=>`<div class="provided">${row.frames.map((frame,index)=>{
   const name=row.stage==='opening'&&row.deliveryLayout?displayCopy(frame.label)||label:label;

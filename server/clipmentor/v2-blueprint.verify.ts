@@ -33,7 +33,7 @@ import {StoryboardReviewError, storyboardShotMaxLength} from './v2-storyboard-re
 import {createProductionStageEffects} from './production-stage-effects';
 import {matchReviewedStoryboard} from './v2-storyboard-effect';
 import {reviewedReplayEnd, sentenceThrough} from './v2-replay-end';
-import {locateExchangePayoff, reviewReplayContext, valueCoverage, valueGaps, unreadExchange, viewingWords} from './v2-viewing-evidence';
+import {locateExchangePayoff, modelReplayCut, reviewReplayContext, valueCoverage, valueGaps, unreadExchange, viewingWords} from './v2-viewing-evidence';
 import {optionalViewingNotes, readViewingNotes} from './v2-viewing-notes';
 import {prepareViewingMedia} from './v2-viewing-media';
 import {v2SourceSentences} from './v2-source-sentences';
@@ -250,6 +250,9 @@ const polishReply = {groups:draft.groups.map((_,i)=>({group:i+1,diagnosis:'改�
   const original=await run(Error('polish unavailable'));
   assert.equal(original.log.outcome,'failed');
   const applied=await run(polishReply);
+  const maxTitle=structuredClone(polishReply);
+  maxTitle.groups[0].design_why_zh=` ${'𠮷'.repeat(20)} `;
+  assert.equal((await run(maxTitle)).log.outcome,'applied');
   const expected=structuredClone(original.result);
   const {group,diagnosis,angle,...fields}=polishReply.groups[0];
   Object.assign(expected.blueprint.groups[0],fields);
@@ -260,6 +263,7 @@ const polishReply = {groups:draft.groups.map((_,i)=>({group:i+1,diagnosis:'改�
   for(const [change,reason] of [
     [{narration_ms:draft.groups[0].narration_ms},/duration:G1/], [{narration_zh:'喝前—喝后。'},/dash:G1/],
     [{narration_ms:'Rakam tepi gelas — sebelum dan selepas minum.'},/dash:G1/],
+    [{design_why_zh:'拍'.repeat(21)},/design_why_zh.*20 字/],
     [{angle:'unknown'},/^shape_failed$/], [{frame_id:'F003'},/shape/], [{group:2},/group_order/],
   ] as const){
     const broken=structuredClone(polishReply);
@@ -329,6 +333,7 @@ try {
       const instruction = body.systemInstruction.parts[0].text;
       assert.ok(instruction.length <= 480);
       assert.match(instruction, /先选 angle 再写口播.*相邻不得相同.*dont_do 全片最多一组/);
+      assert.match(instruction, /design_why_zh.*卡片标题.*stage.*特色做法.*8–14 字.*20字.*不复述口播/);
       assert.match(instruction, /口播.*改哪一拍.*买家/);
       assert.match(instruction, /泛评换成.*不能只留动作/);
       const row = body.generationConfig.responseSchema.properties.groups.items;
@@ -410,6 +415,21 @@ try {
     ['Betul',[1,1.6]],['ke?',[1.7,2]],['Ya.',[3,3.5]],
   ]);
   assert.deepEqual(viewingWords({...speech,conflicts:[{range_seconds:[1,4],chunk_ids:['a','b']}]}),[]);
+  const gapWords = [{id:'W100',text:'ada.',window:[59.66,60.02]},
+    {id:'W101',text:'kuning',window:[60.7,61.38]}] satisfies V2SourceDossier['sentences'];
+  assert.deepEqual(modelReplayCut(gapWords,[44.4,69.18],60.2,30),{outcome:'word_hit',stop:60.2,deltaMs:180});
+  const continuous = [{id:'W1',text:'galuk',window:[57.662,58.181]},
+    {id:'W2',text:'ni',window:[58.181,58.381]}] satisfies V2SourceDossier['sentences'];
+  assert.deepEqual(modelReplayCut(continuous,[43,59.34],58.2,30),{outcome:'word_hit',stop:58.2,deltaMs:19});
+  const anchors = viewingWords(speech).reverse();
+  anchors[0].window[0] = 3.012;
+  for (const end of [3.011,3.012]) {
+    const cut = modelReplayCut(anchors,[1,3.5],end,30);
+    assert.deepEqual(cut,{outcome:'word_hit',stop:3,deltaMs:Math.round((end-2)*1000)});
+    assert.ok(Math.ceil(cut.stop*30)/30 <= 3.012);
+  }
+  assert.equal(modelReplayCut(anchors,[1,3.5],3.013,30).outcome,'word_miss');
+  assert.equal(modelReplayCut(anchors,[1,2.9],2.62,30).outcome,'word_miss');
   const scopedDraft = structuredClone(draft);
   scopedDraft.groups[0].replay_window = [0,2];
   const listeningDossier = {...dossier,transcription:speech, sentences:[
@@ -424,7 +444,8 @@ try {
   try {
     for (const [end,outcome,delta,stop] of [
       [1.999,'word_hit',-1,2], [1.997,'word_hit',-3,2], [1.995,'word_hit',-5,2],
-      [1.994,'word_miss',-6,3.5], [2.05,'word_miss',50,3.5], [2.62,'word_miss',620,3.5],
+      [1.4,'word_miss',-200,3.5], [1.994,'word_miss',-6,3.5], [3.2,'word_miss',-300,3.5],
+      [2.05,'word_hit',50,62/30], [2.62,'word_hit',620,79/30],
       [2.01,'word_hit',10,61/30], [3.5,'excluded',0,3.5],
     ] as const) {
       logs.length = 0;
@@ -1287,7 +1308,7 @@ const peerVoice = await generateV2Blueprint({dossier,product:task.input.product,
     assert.doesNotMatch(instruction,/14–34|直接动作提示.*一句|体验、价差、实物结构或使用场景|外化无形体验|用画面反差、动作结果/u);
     assert.match(instruction,/只讲商品证据与拍法/u);
     if(!('首稿代码校验问题' in (input as object))) {
-      assert.match(instruction,/design_why_zh.*15–30 字.*具体拍摄决定.*判断依据.*抽象标签/u);
+      assert.match(instruction,/design_why_zh.*审稿卡片标题.*stage.*8–14 字.*本片的特色做法.*具体拍法.*不复述口播.*泛空标签.*套壳长句/u);
       assert.match(instruction,/刚看完原片.*别按时间轴复述.*buyer_delta.*前后变化.*换人上手.*具体顾虑.*地道大马同行口语/u);
       assert.match(instruction,/同行少学什么.*每秒2词.*candidate_windows.*safe_max_words/);
       assert.match(instruction,/不把回话或夸奖归给画面焦点人物/u);

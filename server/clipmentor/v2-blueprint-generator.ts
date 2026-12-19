@@ -134,6 +134,7 @@ const exchangeListening = '核对 unread_exchange，先填 exchange_read，再�
   + 'closing_quote 摘换题前能在词表中唯一定位的最后一句相关原话。立场没变也摘，歌曲或无关话题填 none。'
   + '若回话补出新用途、印象或购买依据，reading 填 reframes；只改变聊天气氛填 same_meaning，话意不明填 unclear。observation 写出前后原话的差别。'
   + '选用这条购买理由时，同组保留发问、关键回应和可见反应，收在相关词尾；两人观点不同也能成立。说话人有疑义时只讲问答顺序。';
+const cardTitle = 'design_why_zh 是审稿卡片标题，配合本组 stage 用 8–14 字凝练本片的特色做法，写具体拍法，不复述口播。禁用“车内场景/近景展示”等泛空标签和“把…改成…/从…到…/让人看清…”套壳长句。';
 const drafting = viewingBoundary + '引用填 S 句号。首句过长或并句时，回放和译文可从完整 W 词起点切入，末句可在完整 W 词尾收住。'
   + '人审指定回放终点时，严格使用 reviewedQuotes 中截止该时刻的原话与时间，义译、讲解均不得带入后文。'
   + '写给马来西亚带货创作者。素材是证据。按源片顺序选 2–5 组，首组 hook 或 pain_or_hook。'
@@ -142,8 +143,7 @@ const drafting = viewingBoundary + '引用填 S 句号。首句过长或并句�
   + peerVoice
   + '安心感用 rasa selesa 或 rasa yakin，避开 jaminan 和 dijamin。'
   + '每组保留 1–5 条相邻原话的 ID、中文大意和一张范围内的关键帧 ID。'
-  + 'design_why_zh 用 15–30 字大白话写清达人下一条改哪个具体拍摄决定，买家因此多了什么判断依据。别写“瓶身结构”“预期差”“代入画面”等抽象标签，不复述口播。'
-  + openingVoice + endingVoice
+  + cardTitle + openingVoice + endingVoice
   + '有人工意见时优先落实。保持锁定组的顺序与内容。preserveDelivery 时可改选中组的口播、画面和回放证据，保持组数、片头和片尾。' + boundary;
 const valueReview = '不明说话人用中性话序。保留关键参照、购买依据与必要回应，已拍清的过程不用复述。确实丢失关键证据才 restored，修复回放与双语。准确才 faithful。' + valueDirection;
 const critique = (hasCandidates:boolean) => '编辑四问。先按首稿顺序逐组填 teaching_checks，group 从1计，各栏只写短句。'
@@ -153,7 +153,7 @@ const critique = (hasCandidates:boolean) => '编辑四问。先按首稿顺序�
   + '④ 同栏查归因、价格、功效、回应及单帧持物偏差，删去看不清的材质（如玻璃、纯棉）。两问都无问题填 ok。'
   + '以上问题须在 blueprint 中实质改掉再返回 revise。核对片尾对象和 limit。按每秒2词对照 narration_words 和 safe_max_words，needsPicturePlan 为真优先精简，不扩窗凑时长。'
   + '对照原帧原话独立核验末组 advanced_cta。none 或 plain 不建组；crafted 若只是干喊、缺购买入口或承接证据，直接删该组并在 note 说明，否则保留完整承接到入口，守住 limit，不猜关系或心理。'
-  + phrasing + physicalAction
+  + cardTitle + phrasing + physicalAction
   + '仅笔记或商品图有的细节删去并标 corrected。灭灯组不扯形式人设，停滑用 berhenti skrol。'
   + '定格撑不起态度变化就收紧旁白或改连播。action_steps 的 detail 静态须以“定格”开头，动态须以“连播 起点–终点 秒”或“连播 F起–F止”开头，落在回放窗内且≤6秒。'
   + 'callout_labels 每条2–5个马来语词、≤36字符，无中文换行或商业词，编号须有对象和依据。'
@@ -190,6 +190,7 @@ function v2TeachingErrors(group: V2Group, quotes: string[]) {
     if(captionCopy.has(key)||seenLabels.has(key))labelErrors.push('画面短标签须彼此区分，并与分页字幕区分');
     seenLabels.add(key);
   }
+  if (Array.from(group.design_why_zh.trim()).length > 20) errors.push('审稿卡片标题 design_why_zh 不得超过 20 字');
   if (teachingCopyKey(group.design_why_zh) === teachingCopyKey(group.narration_zh)) {
     errors.push('教学要点不可复述整句中文口播，请写可复用的拍法');
   }
