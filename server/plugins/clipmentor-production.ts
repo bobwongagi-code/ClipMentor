@@ -261,6 +261,8 @@ export function clipMentorProductionPlugin(worker:StageWorker=productionStageWor
    }catch(error){
     if(error instanceof Error&&error.message==='invalid_workspace_project'){send(400,{error:'请核对任务名称。'});return;}
     if(req.method==='GET')taskList=undefined;
+    // JSON.parse errors can quote the request body.
+    console.error('ClipMentor task-workspace request failed',req.method,error instanceof SyntaxError?error.name:error);
     send(409,{error:req.method==='GET'?'暂时无法读取任务。':'暂时无法新建任务，请重试。'});
    }
   });
@@ -268,19 +270,29 @@ export function clipMentorProductionPlugin(worker:StageWorker=productionStageWor
    // The mounted path is not necessarily a valid standalone URL. Parse only
    // its query here; malformed paths must still reach the original auth/catch.
    const query=(req.url??'').split('?').slice(1).join('?');
-   if(req.method==='GET'&&new URLSearchParams(query).get('view')==='review_board'){await reviewBoard(req,res);return;}
-   if(req.method==='GET'&&new URLSearchParams(query).get('view')==='storyboard'){await storyboard(req,res);return;}
+   // Some views return a conflict directly without throwing to the route's catch.
+   const params=new URLSearchParams(query);
+   const view=params.get('view')??'';
+   const logViewConflict=()=>{
+    if(res.statusCode===409)console.warn('ClipMentor production-task 409',req.method,view);
+   };
+   if(req.method==='GET'&&(view==='review_board'||view==='storyboard')){
+    await (view==='review_board'?reviewBoard:storyboard)(req,res);
+    logViewConflict();
+    return;
+   }
    const send=(status:number,body:unknown)=>{res.statusCode=status;res.setHeader('Content-Type','application/json');res.setHeader('Cache-Control','no-store');res.end(JSON.stringify(body));};
    if(!editorCredentialAuthorized(req,true)){send(403,{error:'Editor origin required'});return;}
    let controlId:string|undefined,panelRequest=false,releaseSlot:(()=>void)|undefined;
    try{
     const address=server.httpServer?.address();const port=address&&typeof address==='object'?address.port:server.config.server.port;
     const origin=`http://127.0.0.1:${port}`;
-    const params=new URLSearchParams(query);
     await startup;
-    if(/^panel(?:_board|_line_audio|_video|_poster|_download|_draft_download|_reference|_attachment|_material)?$/.test(params.get('view')??'')){
+    if(/^panel(?:_board|_line_audio|_video|_poster|_download|_draft_download|_reference|_attachment|_material)?$/.test(view)){
      panelRequest=true;
-     await panel(params.get('projectId')??'',origin,params,req,res,()=>json(req));return;
+     await panel(params.get('projectId')??'',origin,params,req,res,()=>json(req));
+     logViewConflict();
+     return;
     }
     if(req.method==='GET'){
      const url=new URL(req.url??'/',origin),projectId=url.searchParams.get('projectId'),id=url.searchParams.get('taskId');
@@ -349,8 +361,13 @@ export function clipMentorProductionPlugin(worker:StageWorker=productionStageWor
       {digest:body.visualCriteriaDigest,confirmed:body.confirmedVisualCriteria,renderId:body.renderId,watched:body.previewWatched}));return;}
     throw new Error('Unknown production action');
    }catch(error){
-    if(isProductionCapacityFull(error)){send(409,{reason:'capacity',error:error.message});return;}
-    if(panelRequest)console.error('ClipMentor panel request failed',error);
+    if(isProductionCapacityFull(error)){
+     console.warn('ClipMentor production-task 409 capacity',req.method,error.message);
+     send(409,{reason:'capacity',error:error.message});
+     return;
+    }
+    if(panelRequest)console.error('ClipMentor panel request failed',error instanceof SyntaxError?error.name:error);
+    else console.warn('ClipMentor production-task 409',req.method,error instanceof Error?error.name:'unknown');
     const code=error instanceof Error?error.message:'';
     const issue=panelRequest?panelReviewIssue(error):undefined;
     send(409,{error:issue?.message??(panelRequest?panelServiceUnavailable:code||'Production request failed'),...(issue?{issue}:{}),production_approved:false});

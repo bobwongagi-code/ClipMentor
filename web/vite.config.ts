@@ -62,6 +62,10 @@ export default defineConfig(({ mode, command, isPreview }) => {
           if ((!reading && req.method !== 'POST') || !localHost
             || (!reading && req.headers.origin !== `http://${host}`) || req.headers['sec-fetch-site'] !== 'same-origin'
             || !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '')) {
+            console.warn('ClipMentor local proxy 403', {
+              method: req.method, pathname: url.pathname, host, origin: req.headers.origin,
+              secFetchSite: req.headers['sec-fetch-site'], remoteAddress: req.socket.remoteAddress,
+            })
             res.writeHead(403).end()
             return
           }
