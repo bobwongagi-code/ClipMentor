@@ -1,20 +1,15 @@
 import {createParser} from 'eventsource-parser';
 
+type ParseLocation = 'sse_packet' | 'model_text';
+
 export class V2PayloadError extends Error {
-  readonly diagnostic: {code:string;finishReason?:string;packetCode?:number};
+  readonly diagnostic: {code:string;finishReason?:string;packetCode?:number;
+    parseLocation?:ParseLocation;sseEventCount?:number;textBytes?:number};
   constructor(message:string,reason?:unknown,code?:unknown){
     super(message);
     this.diagnostic={code:message,
       ...(typeof reason==='string'&&/^[A-Z_]{1,48}$/.test(reason)?{finishReason:reason}:{}),
       ...(typeof code==='number'&&Number.isSafeInteger(code)?{packetCode:code}:{})};
-  }
-}
-
-function parseJson(text: string) {
-  try {
-    return JSON.parse(text);
-  } catch {
-    throw new V2PayloadError('blueprint_response_invalid_json');
   }
 }
 
@@ -28,11 +23,6 @@ function checkParts(parts: Part[]) {
   if (parts.some(p => 'functionCall' in p || 'functionResponse' in p || 'executableCode' in p || 'codeExecutionResult' in p)) {
     throw Error('blueprint_unexpected_model_tool');
   }
-}
-
-function finish(reason: string | undefined, text: string) {
-  if (reason !== 'STOP') throw new V2PayloadError('blueprint_response_incomplete',reason??'MISSING');
-  return parseJson(text);
 }
 
 export function streamLiveness() {
@@ -54,9 +44,26 @@ export async function readStreamResponse(response: Response, signal: AbortSignal
   if (!response.body) throw new V2PayloadError('blueprint_response_incomplete');
   const text: string[] = [];
   let reason: string | undefined;
+  let sseEventCount = 0;
+  function parseJson(raw: string, parseLocation: ParseLocation) {
+    try {
+      return JSON.parse(raw);
+    } catch {
+      const error = new V2PayloadError('blueprint_response_invalid_json', reason ?? 'MISSING');
+      error.diagnostic.parseLocation = parseLocation;
+      error.diagnostic.sseEventCount = sseEventCount;
+      error.diagnostic.textBytes = Buffer.byteLength(text.join(''));
+      throw error;
+    }
+  }
+  function finish() {
+    if (reason !== 'STOP') throw new V2PayloadError('blueprint_response_incomplete',reason??'MISSING');
+    return parseJson(text.join(''), 'model_text');
+  }
   const parser = createParser({onEvent({data}) {
     if (!data.trim() || data.trim() === '[DONE]') return;
-    const packet = parseJson(data);
+    sseEventCount++;
+    const packet = parseJson(data, 'sse_packet');
     if (typeof packet?.modelVersion === 'string') onModelVersion?.(packet.modelVersion);
     if (packet?.error) throw new V2PayloadError('blueprint_response_incomplete','ERROR_PACKET',packet.error.code);
     const candidates: Candidate[] = packet?.candidates ?? [];
@@ -88,7 +95,7 @@ export async function readStreamResponse(response: Response, signal: AbortSignal
       }
     }
     parser.feed(decoder.decode() + '\n\n');
-    return finish(reason, text.join(''));
+    return finish();
   } catch (error) {
     cancel();
     throw error;

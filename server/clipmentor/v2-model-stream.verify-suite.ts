@@ -127,6 +127,23 @@ export async function verifyModelStream() {
       assert.equal(logs.at(-1)?.responseIds?.['x-oneapi-request-id'],'test-stream-42');
     }
 
+    const partial = event([{thought:true,text:'hidden'}, {text:'汉🙂'}]);
+    for (const [wire, parseLocation, sseEventCount, textBytes, finishReason] of [
+      ['data: {private\n\n', 'sse_packet', 1, 0, 'MISSING'],
+      [': ping\n\n' + partial + 'data: {private\n\n', 'sse_packet', 2, 7, 'MISSING'],
+      [partial + event([{text:'!'}], 'STOP') + 'data: [DONE]\n\n', 'model_text', 2, 8, 'STOP'],
+      [event([], 'STOP'), 'model_text', 1, 0, 'STOP'],
+    ] as const) {
+      const before = logs.length;
+      globalThis.fetch = async () => new Response(wire);
+      await assert.rejects(review(), {message:'blueprint_response_invalid_json'});
+      assert.equal(logs.length, before + 1);
+      const failed = logs.at(-1)!;
+      assert.equal(failed.outcome, 'invalid_payload');
+      assert.deepEqual(failed.payload, {code:'blueprint_response_invalid_json',parseLocation,sseEventCount,textBytes,finishReason});
+      assert.doesNotMatch(JSON.stringify(failed), /private|hidden|汉|media-routing-test/u);
+    }
+
     const packet = (code?:number) => new Response(metadata('gemini-3.8-flash') + event([{text:'unfinished'}])
       + 'data: ' + JSON.stringify({error:{code}}) + '\n\n', {headers});
     const media = {videoUrl:'https://media.invalid/test',video:Buffer.from('video')};

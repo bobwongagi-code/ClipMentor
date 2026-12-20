@@ -1,3 +1,4 @@
+import type {V2PayloadError} from './v2-model-response';
 import type {BlueprintRequest} from './production-types';
 import type {ValueDecision, ValueRecord} from './v2-value-decisions';
 import type {CandidateAnchors, valueCoverage} from './v2-viewing-evidence';
@@ -33,7 +34,7 @@ type TraceEvent =
   | {stage:BlueprintRequest['phase']; phase:BlueprintRequest['phase']; modelVersion:string|null;
       requestId:string; attempt:number; route:BlueprintRequest['route'];
       jpegBytes:number; requestBytes:number; startedAt:string;
-      payload?:{code:string;finishReason?:string;packetCode?:number}; headersMs?:number; firstTextMs?:number; elapsedMs:number; status?:number; responseIds?:ReturnType<typeof responseTraceIds>; outcome:string};
+      payload?:V2PayloadError['diagnostic']; headersMs?:number; firstTextMs?:number; elapsedMs:number; status?:number; responseIds?:ReturnType<typeof responseTraceIds>; outcome:string};
 
 export function logViewing(event:TraceEvent) {
   console.info('[clipmentor-viewing]',JSON.stringify({...scope.getStore(),...event}));
