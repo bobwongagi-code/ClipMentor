@@ -228,11 +228,11 @@ export async function verifyActiveSelection(source:V2SourceDossier, plain:V2Blue
         assert.match(_prompt,/保留关键参照、购买依据与必要回应.*不用复述.*丢失关键证据才 restored/u);
         return {teaching_checks:teachingChecks(initial),verdict:'revise',note:'核对',blueprint,value_decisions:rows};
       }});
-    assert.deepEqual(phases,['notes','draft','review','polish']);
+    assert.deepEqual(phases,['notes','draft','polish','review']);
     assert.ok(clean);
     assert.doesNotMatch(JSON.stringify(clean),/viewingNotes|essentials|before|不清楚触感|"limit"|手感不能证明材质|storyboard|value_decisions/u);
-    assert.deepEqual(clean.groups.map(g=>g.fact_notes),[result.review.values!.flatMap(v=>v.choice?.decision==='dropped'
-      ? [] : [{explanation:v.choice!.explanation}]),[]]);
+    assert.deepEqual(clean.groups.map(g=>g.fact_notes),[
+      Array.from({length:initial===combined?2:1},()=>({explanation:retain.explanation})),[]]);
     assert.ok(!('value_decisions' in result.blueprint));
     return result;
   };

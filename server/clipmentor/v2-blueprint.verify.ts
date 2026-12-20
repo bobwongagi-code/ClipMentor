@@ -261,7 +261,7 @@ const polishReply = {groups:draft.groups.map((_,i)=>({group:i+1,diagnosis:'改�
     diagnoses:[diagnosis,diagnosis],angles:[angle,'contrast_first']});
   assert.ok(applied.result.blueprint.groups.every(g=>!('angle' in g)));
   for(const [change,reason] of [
-    [{narration_ms:draft.groups[0].narration_ms},/duration:G1/], [{narration_zh:'喝前—喝后。'},/dash:G1/],
+    [{narration_ms:draft.groups[0].narration_ms},/words:G1/], [{narration_zh:'喝前—喝后。'},/dash:G1/],
     [{narration_ms:'Rakam tepi gelas — sebelum dan selepas minum.'},/dash:G1/],
     [{design_why_zh:'拍'.repeat(21)},/design_why_zh.*20 字/],
     [{angle:'unknown'},/^shape_failed$/], [{frame_id:'F003'},/shape/], [{group:2},/group_order/],
@@ -273,7 +273,7 @@ const polishReply = {groups:draft.groups.map((_,i)=>({group:i+1,diagnosis:'改�
     assert.match(fallback.log.reason,reason);
     assert.deepEqual(fallback.result,original.result);
   }
-  for (const label of ['Kod 01','Harga RM19']) {
+  for (const label of ['Kod 01','Code 01']) {
     const flawed=structuredClone(polishReply);
     flawed.groups[0].callout_labels=[label];
     const fixed=await run(flawed,[]);
@@ -283,13 +283,15 @@ const polishReply = {groups:draft.groups.map((_,i)=>({group:i+1,diagnosis:'改�
     assert.equal(fixed.log.outcome,'applied');
     assert.equal(fixed.log.reason,'label_fallback:G1');
     assert.deepEqual(fixed.log.msEdits,[1,2]);
-    assert.deepEqual(fixed.phases,['draft','review','polish']);
+    assert.deepEqual(fixed.phases,['draft','polish','review']);
   }
   const both=structuredClone(polishReply);
   both.groups[0].callout_labels=['Kod 01'];
   both.groups[1].callout_labels=['Harga RM19'];
   const repaired=await run(both,[]);
-  assert.equal(repaired.log.reason,'label_fallback:G1,G2');
+  assert.equal(repaired.log.outcome,'kept_review');
+  assert.match(repaired.log.reason,/第 2 组.*价格/);
+  assert.deepEqual(repaired.result,(await run(Error('offline'),[])).result);
   assert.deepEqual(repaired.result.blueprint.groups.map(g=>g.callout_labels),draft.groups.map(g=>g.callout_labels));
   const lockedRepair=await run(both);
   assert.equal(lockedRepair.log.reason,'label_fallback:G1');
@@ -308,15 +310,64 @@ const polishReply = {groups:draft.groups.map((_,i)=>({group:i+1,diagnosis:'改�
   const veto=await run(polishReply,[1],false);
   assert.equal(veto.log.reason,'visual_plan_rejected');
   assert.deepEqual(veto.result,original.result);
-  for (const skipped of [await run(polishReply,[0,1]),await run(polishReply,[],true,true)]) {
-    assert.equal(skipped.log.outcome,'skipped');
-    assert.deepEqual(skipped.phases,['draft','review']);
+  const unavailable=await run(polishReply,[],true,true);
+  assert.equal(unavailable.log.outcome,'applied');
+  assert.deepEqual(unavailable.phases,['draft','polish','review']);
+  assert.equal(unavailable.result.review.status,'unavailable');
+  assert.deepEqual(unavailable.result.blueprint,(await run(Error('offline'),[])).result.blueprint);
+  const skipped=await run(polishReply,[0,1]);
+  assert.equal(skipped.log.outcome,'skipped');
+  assert.deepEqual(skipped.phases,['draft','review']);
+}
+{
+  // Only a pre-existing label error may accompany valid copy into the last review.
+  const initial = structuredClone(draft);
+  initial.groups[0].callout_labels = ['Kod 12'];
+  initial.groups[1].visible_action = '杯身标有 Kod 01。';
+  const fresh = structuredClone(polishReply);
+  fresh.groups[0].callout_labels = ['Lihat kod 12'];
+  fresh.groups[1].callout_labels = ['Kod 01'];
+  const run = async (copy:typeof fresh, accept:boolean) => {
+    let sent:V2Blueprint | undefined;
+    const result = await generateV2Blueprint({dossier,brief:'',product:{name:'',category:''},signal:AbortSignal.timeout(5000),
+      request:async (_p,input,_s,_f,phase)=>{
+        if (phase==='draft') return initial;
+        if (phase==='polish') return copy;
+        const check = input as {blueprint:V2Blueprint;首稿代码校验问题:string[]};
+        sent = check.blueprint;
+        assert.equal(check.首稿代码校验问题.length,1);
+        assert.match(check.首稿代码校验问题[0],/第 1 组.*客观标识/);
+        if (!accept) return {...retained,blueprint:sent};
+        const corrected = structuredClone(sent);
+        corrected.groups[0].callout_labels = ['Tepi cawan'];
+        return {...retained,verdict:'revise',blueprint:corrected};
+      }});
+    assert.ok(sent);
+    assert.deepEqual(sent.groups.map(g=>g.callout_labels),initial.groups.map(g=>g.callout_labels));
+    assert.equal(result.review.status,'revised');
+    assert.deepEqual(result.blueprint.groups[0].callout_labels,['Tepi cawan']);
+    return sent.groups.map(g=>g.narration_zh);
+  };
+  assert.deepEqual(await run(fresh,true),fresh.groups.map(g=>g.narration_zh));
+  await assert.rejects(run(fresh,false),/blueprint_v2_validation:第 1 组.*客观标识/);
+  for (const change of [{callout_labels:['RM 19']},{design_why_zh:'拍'.repeat(21)},
+    {narration_ms:'Rakam tepi gelas — sebelum dan selepas dia minum.'},{narration_ms:'Rakam '.repeat(40)}]) {
+    const broken=structuredClone(fresh);
+    Object.assign(broken.groups[1],change);
+    assert.deepEqual(await run(broken,true),initial.groups.map(g=>g.narration_zh));
   }
+  initial.groups[0].visible_action='杯身标有 Kod 01。';
+  initial.groups[0].callout_labels=['Kod 01'];
+  fresh.groups[0].callout_labels=['Kod 01'];
+  const reviewed = await generateV2Blueprint({dossier,brief:'',product:{name:'',category:''},signal:AbortSignal.timeout(5000),
+    request:async (_p,_i,_s,_f,phase)=>phase==='draft'?initial:phase==='polish'?fresh:retained});
+  assert.deepEqual(reviewed.blueprint.groups.map(g=>g.callout_labels),initial.groups.map(g=>g.callout_labels));
+  assert.deepEqual(reviewed.blueprint.groups.map(g=>g.narration_zh),fresh.groups.map(g=>g.narration_zh));
 }
 const modelResponses = [
   {blueprint:draft, storyboard_shots:storyboardShots},
-  {...retained, storyboard_checks:[{id:'R1', frame_ids:['F001'], verdict:'visible', replacement_ms:[]}]},
-  polishReply, draft, retained, polishReply,
+  polishReply, {...retained, storyboard_checks:[{id:'R1', frame_ids:['F001'], verdict:'visible', replacement_ms:[]}]},
+  draft, polishReply, retained,
 ];
 try {
   seedKeystore({ROOTIFY_GATEWAY_API_KEY:'storyboard-routing-test'});
@@ -327,7 +378,7 @@ try {
     requestedModels.push(model);
     const body = JSON.parse(String(request?.body));
     assert.equal(body.generationConfig.thinkingConfig.thinkingLevel, 'LOW');
-    const polish=requestedModels.length%3===0;
+    const polish=requestedModels.length%3===2;
     assert.equal(body.generationConfig.temperature,polish?0.40:0.25);
     if (polish) {
       const instruction = body.systemInstruction.parts[0].text;
@@ -365,7 +416,7 @@ try {
   assert.deepEqual((await generateV2Blueprint({...input, storyboardPlan})).storyboard?.shots, storyboardShots);
   await generateV2Blueprint(input);
   assert.deepEqual(requestedModels, Array(6).fill('gemini-3.8-flash'));
-  assert.deepEqual(requestTimeouts,[240_000,210_000,120_000,240_000,210_000,120_000]);
+  assert.deepEqual(requestTimeouts,[240_000,120_000,210_000,240_000,120_000,210_000]);
   const scriptedFailure = async (statuses: number[]) => {
     const initial = statuses.length;
     globalThis.fetch = async () => {
@@ -381,8 +432,8 @@ try {
   const modelResponsesForTest = {blueprint:draft, storyboard_shots:storyboardShots};
   await scriptedFailure([408,503]);
   await scriptedFailure([401]);
-  await scriptedFailure([200,503,503]);
-  await scriptedFailure([200,401]);
+  await scriptedFailure([200,200,503,503]);
+  await scriptedFailure([200,200,401]);
   let sends = 0;
   const controller = new AbortController();
   globalThis.fetch = async () => {
@@ -394,7 +445,7 @@ try {
   assert.equal(sends, 1, 'cancellation never consumes the retry');
 
   const binding = [{id:'R1', source_range_seconds:storyboardPlan[0].range, frame_ids:['F001']}];
-  for (const modelInput of modelInputs.slice(0, 2)) {
+  for (const modelInput of [modelInputs[0],modelInputs[2]]) {
     assert.deepEqual((modelInput as {storyboard_frames:unknown}).storyboard_frames, binding);
   }
 } finally {
@@ -971,7 +1022,7 @@ try {
     assert.ok(sentParts[2].every(p=>!p.fileData && !p.videoMetadata));
     const reference = Buffer.from('recognition-only');
     const withProduct = requestV2Structured([Buffer.from('frame')],signal,media,reference);
-    for (const phase of ['notes','draft','review','polish'] as const) {
+    for (const phase of ['notes','draft','polish','review'] as const) {
       await withProduct('instruction',{}, {},undefined,phase);
       assert.equal(temperatures.at(-1),phase==='polish'?0.40:0.25);
       const parts=sentParts.at(-1)!;
@@ -1155,6 +1206,7 @@ for (const failure of [new V2TransportError('http_5xx','503'), new V2PayloadErro
   await assert.rejects(generateV2Blueprint({...storyboardReviewInput,
     request:async (_instruction, _input, _schema, _frames, phase) => {
       if (phase === 'draft') return {blueprint:draft, storyboard_shots:storyboardShots};
+      if (phase==='polish') return polishReply;
       payloadReviewCalls++;
       throw new V2PayloadError('blueprint_response_incomplete');
     },
@@ -1321,11 +1373,11 @@ const peerVoice = await generateV2Blueprint({dossier,product:task.input.product,
     if ('groups' in (input as object)) return unchanged;
     assert.match(instruction,/稀疏帧.*接触部位或完整过程.*试用.*退回直接可见.*visible_action/u);
     assert.match(instruction,/visible_action 只写 frame_id 单张绑定帧.*不串写跨帧动作链/u);
-    assert.match(instruction,/句式随拍法自然变化.*流水账.*空洞效果标签.*旁白与片尾禁用破折号.*断句/u);
-    assert.match(instruction,/大马口语.*垫高预期.*一下就立住了.*biar satu pihak/u);
     assert.doesNotMatch(instruction,/14–34|直接动作提示.*一句|体验、价差、实物结构或使用场景|外化无形体验|用画面反差、动作结果/u);
     assert.match(instruction,/只讲商品证据与拍法/u);
     if(!('首稿代码校验问题' in (input as object))) {
+      assert.match(instruction,/句式随拍法自然变化.*流水账.*空洞效果标签.*旁白与片尾禁用破折号.*断句/u);
+      assert.match(instruction,/大马口语.*垫高预期.*一下就立住了.*biar satu pihak/u);
       assert.match(instruction,/design_why_zh.*审稿卡片标题.*stage.*8–14 字.*本片的特色做法.*具体拍法.*不复述口播.*泛空标签.*套壳长句/u);
       assert.match(instruction,/刚看完原片.*别按时间轴复述.*buyer_delta.*前后变化.*换人上手.*具体顾虑.*地道大马同行口语/u);
       assert.match(instruction,/同行少学什么.*每秒2词.*candidate_windows.*safe_max_words/);
@@ -1355,9 +1407,10 @@ const peerVoice = await generateV2Blueprint({dossier,product:task.input.product,
       return reportVoice;
     }
     assert.doesNotMatch(instruction,/value_decisions/u);
-    assert.match(instruction,/teaching_checks.*filming_decision.*报幕.*preserves_contrast.*before.*essentials.*copy_check.*持物偏差.*材质.*blueprint.*revise/u);
-    assert.match(instruction,/编辑四问.*达人下一条少学.*同组原帧原话.*needsPicturePlan/u);
-    assert.match(instruction,/中文搭配.*动词错配.*字词重复.*灭灯组.*berhenti skrol/u);
+    assert.match(instruction,/teaching_checks.*filming_decision.*报幕.*preserves_contrast.*before.*essentials.*copy_check.*单帧画面位置、持物和事实边界偏差.*材质.*blueprint.*revise/u);
+    assert.doesNotMatch(instruction,/句式随拍法自然变化|垫高预期|一下就立住了/u);
+    assert.match(instruction,/终审.*保留自然大马口语.*达人下一条少学.*同组原帧原话.*needsPicturePlan/u);
+    assert.match(instruction,/双语原意偏差.*明显直译腔.*字词重复.*泛评.*无据人群外推.*局部修正.*保留原句式角度.*灭灯组/u);
     assert.match(instruction,/action_steps.*定格.*连播 起点–终点 秒.*连播 F起–F止.*回放窗内且≤6秒/u);
     assert.match(instruction,/callout_labels.*2–5.*36字符.*已合规.*保持不动/u);
     assert.doesNotMatch(instruction,/开场 hook 双语|画中画、贴图、截图|unmarked|required_values|retained/u);

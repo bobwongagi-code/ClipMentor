@@ -3,7 +3,7 @@ import {selectValues} from './v2-value-selection';
 import {adjudicateValues, decisionSchema, valueReasonGuide, protectsDraft, splitValueDecisions, valueQuestions,
   type ValueDecision, type ValueRecord} from './v2-value-decisions';
 import {teachingMotionPlan} from './v2-teaching-motion';
-import {modelReplayCut, modelReplayStartCut, replayFrameStart, locateExchangePayoff, reviewReplayContext, windowBudget,
+import {estimateLongestCut, modelReplayCut, modelReplayStartCut, replayFrameStart, locateExchangePayoff, reviewReplayContext, windowBudget,
   valueGaps, unreadExchange, viewingWords} from './v2-viewing-evidence';
 import {logViewing, logValueDecisions, observeCopyReview} from './v2-viewing-trace';
 import {optionalViewingNotes, reviewObservations, viewingBoundary, hasEmptyResultClaim} from './v2-viewing-notes';
@@ -146,18 +146,19 @@ const drafting = viewingBoundary + '引用填 S 句号。首句过长或并句�
   + cardTitle + openingVoice + endingVoice
   + '有人工意见时优先落实。保持锁定组的顺序与内容。preserveDelivery 时可改选中组的口播、画面和回放证据，保持组数、片头和片尾。' + boundary;
 const valueReview = '以下仅适用于 teaching_turns 的卖点裁决。不明说话人用中性话序。保留关键参照、购买依据与必要回应，已拍清的过程不用复述。确实丢失关键证据才 restored，修复回放与双语。准确才 faithful。' + valueDirection;
-const critique = (hasCandidates:boolean) => '编辑四问。先按首稿顺序逐组填 teaching_checks，group 从1计，各栏只写短句。'
+const critique = (hasCandidates:boolean) => '终审只修事实偏差、声画与原话边界、卖点遗漏、硬校验错误及下列文案问题。保留自然大马口语、句式角度和节奏，勿改回分析腔或泛评。按送审稿顺序逐组填 teaching_checks，group 从1计，写短句。'
   + '① filming_decision：删掉讲解，达人下一条少学哪个具体拍摄决定？答不出就查是否只在报幕、应并组或舍弃。'
   + '② preserves_contrast：对照同组原帧原话，有笔记时参考从 buyer_delta 提取的 before 与 essentials，保住了哪处关键前后变化？点明丢失或重复、该补或删什么。'
-  + '③ copy_check：查马来语直译腔、分析腔、破折号，中文搭配、感官动词错配和字词重复，短标与口播语义重复。'
-  + '④ 同栏查归因、价格、功效、回应及单帧持物偏差，删去看不清的材质（如玻璃、纯棉）。两问都无问题填 ok。'
+  + '③ copy_check：查双语原意偏差、明显直译腔、中马语病与字词重复、泛评（如 lebih yakin 或更放心）、无据人群外推、破折号及短标违规。只局部修正问题词句，保留原句式角度，不整句推翻。'
+  + '④ 同栏查归因、价格、功效、回应及单帧画面位置、持物和事实边界偏差，删去看不清的材质（如玻璃、纯棉）。'
+  + '若无法从绑定帧可靠确认同框对象的左右或方位归属，只保留同框可见的色差或对比，不强填左右。两问都无问题填 ok。'
   + '以上问题须在 blueprint 中实质改掉再返回 revise。核对片尾对象和 limit。按每秒2词对照 narration_words 和 safe_max_words，needsPicturePlan 为真优先精简，不扩窗凑时长。'
   + '独立核验末组 advanced_cta。closing_cta.kind 为 none 或 plain 不建组。notes 听过完整原声，review 只看原帧与转写。'
   + '若为 crafted 且片尾 ASR 空白或截断（payoff_anchor 为帧或靠近片尾未转写区间），以 notes 记录的口播承接为据，不得仅因转写缺词删组。'
   + '此时只查是否把明显干喊误判为承接、是否编造未拍画面。明显干喊删该组并在 note 说明，虚构画面改正。'
   + '其余 crafted 对照原帧原话，确无购买入口或承接证据才删组并在 note 说明。保留组完整覆盖铺垫到入口，守住 limit，不猜关系或心理。'
-  + cardTitle + phrasing + physicalAction
-  + '仅笔记或商品图有的细节删去并标 corrected。灭灯组不扯形式人设，停滑用 berhenti skrol。'
+  + '卡片标题8–14字，最多20字。' + physicalAction
+  + '仅笔记或商品图有的细节删去并标 corrected。灭灯组不扯形式人设。'
   + '定格撑不起态度变化就收紧旁白或改连播。action_steps 的 detail 静态须以“定格”开头，动态须以“连播 起点–终点 秒”或“连播 F起–F止”开头，落在回放窗内且≤6秒。'
   + 'callout_labels 每条2–5个马来语词、≤36字符，无中文换行或商业词，编号须有对象和依据。'
   + '已合规且事实节奏无误的剪法、短标和回放窗保持不动。value_gaps 非空逐项查首尾，保留项若截掉证据，拉齐起止并包含结果帧，不可只标 corrected。'
@@ -197,10 +198,6 @@ function v2TeachingErrors(group: V2Group, quotes: string[]) {
   if (teachingCopyKey(group.design_why_zh) === teachingCopyKey(group.narration_zh)) {
     errors.push('教学要点不可复述整句中文口播，请写可复用的拍法');
   }
-  const observable = group.visible_action.replace(/(?:写着|标注|标明|印着)\s*[“「"][^”」"]*[”」"]/gu, '');
-  if (/从未(?:使用|用过)|未曾使用|(?:未|没(?:有)?)使用过|未使用的/u.test(observable)) {
-    errors.push('画面描述不可凭外观断定使用状态，请写可见的物品、动作或原图文字');
-  }
   return {errors, labelErrors, needsLabelReview};
 }
 
@@ -228,6 +225,7 @@ function validate(phase:'draft'|'review', raw: unknown, dossier: V2SourceDossier
   const blueprint = structuredClone(raw) as V2Blueprint;
   const errors: string[] = [];
   const fieldErrors:FieldError[] = [];
+  const copyErrors:string[] = [];
   if (revision) {
     if ((revision.locked.length || revision.preserveDelivery) && blueprint.groups.length !== revision.current.groups.length) {
       errors.push('范围返修须保持组数');
@@ -269,12 +267,18 @@ function validate(phase:'draft'|'review', raw: unknown, dossier: V2SourceDossier
   let motionCount = 0;
   let hasNewMotion = false;
   let prior = -1;
-  let needsLabelReview = false;
+  const labelReviewGroups = new Set<number>();
+  const labelErrors = new Map<number,string>();
   for (const [i, current] of blueprint.groups.entries()) {
     const fail = (message: string) => errors.push('第 ' + (i + 1) + ' 组 ' + message);
+    const failCopy = (message:string) => {
+      fail(message);
+      copyErrors.push(errors.at(-1)!);
+    };
     const failField = (field:SecondaryField, message:string) => {
       fieldErrors.push({group:i+1,field});
       fail(message);
+      if (field === 'callout_labels') labelErrors.set(i+1,errors.at(-1)!);
     };
     const indexes = current.sentence_ids.map(id => dossier.sentences.findIndex(sentence => sentence.id === id));
     const [start, proposedEnd] = current.replay_window;
@@ -315,7 +319,7 @@ function validate(phase:'draft'|'review', raw: unknown, dossier: V2SourceDossier
     if (!frame || frame.seconds < from || frame.seconds >= stop) fail('关键帧不在回放窗内');
     prior = from;
     if (!revision?.locked.includes(i) && [current.design_why_zh,current.narration_zh,current.narration_ms].some(hasEmptyResultClaim))
-      fail('用可复拍的动作、语气和信息顺序替换无依据的传播或成交评语');
+      failCopy('用可复拍的动作、语气和信息顺序替换无依据的传播或成交评语');
     const motion = teachingMotionPlan(current,dossier.frames);
     if (motion) {
       motionCount++;
@@ -326,16 +330,20 @@ function validate(phase:'draft'|'review', raw: unknown, dossier: V2SourceDossier
         if (motion.error) failField('visual_emphasis',motion.error);
       }
     }
-    v2GroupErrors(current).forEach(fail);
+    v2GroupErrors(current).forEach(failCopy);
     if (!revision?.locked.includes(i)) {
       const quotes = dossier.sentences.filter(sentence => current.sentence_ids.includes(sentence.id))
         .flatMap(sentence => sentenceThrough(sentence, stop, dossier.transcription.words, from) ?? []);
       if (quotes.length !== current.sentence_ids.length) fail('所引句在回放窗内没有完整词');
       const teaching = v2TeachingErrors(current, quotes.map(sentence => sentence.text));
-      teaching.errors.forEach(fail);
+      teaching.errors.forEach(failCopy);
+      const observable = current.visible_action.replace(/(?:写着|标注|标明|印着)\s*[“「"][^”」"]*[”」"]/gu, '');
+      if (/从未(?:使用|用过)|未曾使用|(?:未|没(?:有)?)使用过|未使用的/u.test(observable)) {
+        fail('画面描述不可凭外观断定使用状态，请写可见的物品、动作或原图文字');
+      }
       teaching.labelErrors.forEach(error => failField('callout_labels',error));
       if (Array.from(current.visual_emphasis.detail).length > 240) failField('visual_emphasis','教学剪法说明须简短');
-      needsLabelReview ||= teaching.needsLabelReview;
+      if (teaching.needsLabelReview) labelReviewGroups.add(i+1);
       const namedFrames=current.visual_emphasis.detail.match(/\bF\d{2,4}\b/gu)??[];
       if(namedFrames.some(id=>!dossier.frames.some(candidate=>candidate.id===id&&candidate.seconds>=from&&candidate.seconds<stop)))
         failField('visual_emphasis','教学剪法引用的关键帧必须来自该组已审回放窗');
@@ -345,7 +353,7 @@ function validate(phase:'draft'|'review', raw: unknown, dossier: V2SourceDossier
   if (!revision?.preserveDelivery && !errors.length) {
     blueprint.opening.hook = resolved;
   }
-  return {blueprint, errors, fieldErrors, needsLabelReview};
+  return {blueprint, errors, copyErrors, fieldErrors, labelErrors, labelReviewGroups, needsLabelReview:labelReviewGroups.size>0};
 }
 
 // Retry validation on the raw revision so window snapping and evidence checks use its own source choices.
@@ -447,7 +455,9 @@ export async function generateV2Blueprint(input: {
   const draft = await requestDraft(request,mainInput,signal,scene,turns.length,!!omitted,!!frozenBlueprint,storyboardPlan,input.policy?.allowRetry);
   const {raw,hearing,generationRetries} = draft;
   let storyboard = draft.storyboard ?? input.reviewedStoryboard;
-  const initial=frozenBlueprint?{blueprint:frozenBlueprint.blueprint,errors:[],fieldErrors:[],needsLabelReview:false}:validate('draft',raw,dossier,product,revision,words);
+  const original = frozenBlueprint ? {blueprint:frozenBlueprint.blueprint,errors:[],copyErrors:[],fieldErrors:[],
+    labelErrors:new Map<number,string>(),labelReviewGroups:new Set<number>(),needsLabelReview:false}
+    : validate('draft',raw,dossier,product,revision,words);
   const payoff = hearing && omitted && locateExchangePayoff(omitted.words,hearing.closing_quote);
   const reviewedTurns = turns.map(turn =>
     hearing?.reading === 'reframes' && payoff && omitted && turn.window === omitted.previous
@@ -455,11 +465,21 @@ export async function generateV2Blueprint(input: {
       : turn);
   const assess = (copy:V2Blueprint, choices:ValueDecision[], prior?:V2Group[]) => adjudicateValues(
     reviewedTurns,choices,copy.groups,words,dossier.sentences,required,prior);
-  const draftValues = assess(initial.blueprint,draft.decisions);
+  const draftValues = assess(original.blueprint,draft.decisions);
+  const visual = await input.visualReview?.({blueprint:original.blueprint,storyboard});
+  let checkedDraft = original;
+  const polished = await polishCopy({reviewed:original.blueprint, draftLabels:original, values:draftValues,
+    frozen:!!frozenBlueprint, locked:revision?.locked ?? [], dossier, request, signal, allowRetry:input.policy?.allowRetry,
+    validate:copy=>{
+      // Polish owns only the title, bilingual lines and labels. Review still receives all unresolved errors.
+      checkedDraft = validate('draft',copy,dossier,product,revision,words);
+      return checkedDraft;
+    },
+    acceptsPicture:visual ? copy=>visual.accepts({blueprint:copy,storyboard}) : undefined});
+  const initial = polished === original.blueprint ? original : {...checkedDraft,blueprint:polished};
   const endings = Object.values(initial.blueprint.endings).map(e=>e.ms);
   const replay = frozenBlueprint ? undefined : reviewReplayContext(initial.blueprint.groups,words,dossier.sentences,
     opening,endings,reviewedTurns);
-  const visual = await input.visualReview?.({blueprint:initial.blueprint,storyboard});
   const checkSchema = object({
     id: text, picture_stage: text, answer: {type: 'STRING', enum: ['yes', 'no', 'unknown']}, observation: text,
   });
@@ -534,11 +554,12 @@ export async function generateV2Blueprint(input: {
       };
       if (proposed && !proposed.errors.length && await acceptsPicture(proposed.blueprint)) {
         const revised = assess(proposed.blueprint,choices,initial.blueprint.groups);
-        const keep = !initial.errors.length && !initial.needsLabelReview
+        const keep = !original.errors.length && !original.needsLabelReview
           && protectsDraft(draftValues,revised)
-          && replay && replay.longest_estimated_seconds <= 180
-          && await acceptsPicture(initial.blueprint);
+          && estimateLongestCut(original.blueprint.groups,opening,endings) <= 180
+          && await acceptsPicture(original.blueprint);
         if (keep) {
+          final = original;
           review = {status:'retained',note:'修订稿遗漏首稿已核对的商品价值，保留完整首稿。'};
         } else {
           final = proposed;
@@ -586,6 +607,7 @@ export async function generateV2Blueprint(input: {
         logViewing(trace);
       }
     }
+    if (review.status === 'unavailable') final = original;
     if (final.errors.length) throw new V2PayloadError('blueprint_v2_validation:' + final.errors.join('，'));
     if (final.needsLabelReview && review.status === 'unavailable') {
       throw new V2PayloadError('blueprint_numeric_callout_visual_review_required');
@@ -594,10 +616,7 @@ export async function generateV2Blueprint(input: {
       review = {...review,values,valueQuestions:valueQuestions(values)};
       logValueDecisions(values);
     }
-    const blueprint = await polishCopy({reviewed:final.blueprint, needsLabelReview:final.needsLabelReview, values,
-      frozen:!!frozenBlueprint, status:review.status, locked:revision?.locked ?? [], dossier, request, signal,
-      allowRetry:input.policy?.allowRetry, validate:copy=>validate('review',copy,dossier,product,revision,words),
-      acceptsPicture:visual ? copy=>visual.accepts({blueprint:copy,storyboard}) : undefined});
+    const blueprint = final.blueprint;
     return {blueprint,review,generationRetries,
       ...((frozenBlueprint?frozenBlueprint.viewingNotesDegraded:!viewingNotes)?{viewingNotesDegraded:true as const}:{}),...(storyboard?{storyboard}:{}),...(visualReview?{visualReview}:{})};
   });

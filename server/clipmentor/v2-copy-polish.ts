@@ -1,9 +1,8 @@
-import type {V2Blueprint, V2Generation, V2Group} from './v2-blueprint-generator';
+import type {V2Blueprint, V2Group} from './v2-blueprint-generator';
 import type {ValueRecord} from './v2-value-decisions';
 import type {V2SourceDossier} from './v2-source-dossier';
 import {requestV2Polish, V2JournalError, V2PayloadError, V2TransportError, type V2ModelRequest} from './v2-model-request';
 import {logViewing} from './v2-viewing-trace';
-import {checkCalloutEvidence} from './v2-callout-evidence';
 import {sentenceThrough} from './v2-replay-end';
 import {windowBudget} from './v2-viewing-evidence';
 import {narrationWordsPerSecond, needsPicturePlan} from '../../shared/clipmentor-picture-capacity';
@@ -64,13 +63,12 @@ const row = object({group:{type:'INTEGER'}, diagnosis:text, angle:{...text,enum:
   narration_ms:text, narration_zh:text, callout_labels:list(text,1,2)});
 type Copy = Pick<V2Group,'design_why_zh'|'narration_ms'|'narration_zh'|'callout_labels'>;
 type Output = Copy & {group:number; diagnosis:string; angle:Angle};
+type LabelChecks = {labelErrors:ReadonlyMap<number,string>; labelReviewGroups:ReadonlySet<number>};
 type Context = {
-  reviewed:V2Blueprint; status:V2Generation['review']['status']; frozen:boolean; locked:number[];
-  needsLabelReview:boolean; values:ValueRecord[]; dossier:V2SourceDossier;
+  reviewed:V2Blueprint; frozen:boolean; locked:number[];
+  draftLabels:LabelChecks; values:ValueRecord[]; dossier:V2SourceDossier;
   request:V2ModelRequest; signal:AbortSignal; allowRetry?:boolean;
-  validate:(copy:V2Blueprint)=>{
-    errors:string[]; fieldErrors:{group:number;field:'callout_labels'|'visual_emphasis'}[]; needsLabelReview:boolean;
-  };
+  validate:(copy:V2Blueprint)=>LabelChecks & {copyErrors:string[]};
   acceptsPicture?:(copy:V2Blueprint)=>Promise<boolean>;
 };
 
@@ -99,7 +97,6 @@ export async function polishCopy(context:Context):Promise<V2Blueprint> {
     return reviewed;
   }
   if (context.frozen) return keep('skipped','frozen_blueprint');
-  if (context.status==='unavailable') return keep('skipped','review_unavailable');
   if (originals.every((_,i)=>locked.includes(i))) return keep('skipped','all_locked');
   const schema = object({groups:list({...row,propertyOrdering:row.required},originals.length,originals.length)});
   let phase = 'request';
@@ -112,7 +109,7 @@ export async function polishCopy(context:Context):Promise<V2Blueprint> {
     if (groups.some((g,i)=>g.group!==i+1)) return keep('kept_review','group_order');
     diagnoses.push(...groups.map(g=>g.diagnosis));
     selectedAngles.push(...groups.map(g=>g.angle));
-    // Revalidation may snap windows. Only publish the four fields on the original reviewed skeleton.
+    // Revalidation may snap windows. Only publish the four fields on the original draft skeleton.
     const merged = {...reviewed,groups:originals.map((original,i)=>{
       if (locked.includes(i)) return original;
       const {design_why_zh,narration_ms,narration_zh,callout_labels} = groups[i];
@@ -121,25 +118,26 @@ export async function polishCopy(context:Context):Promise<V2Blueprint> {
     phase = 'validation';
     let checked = context.validate(merged);
     const restored:string[] = [];
-    const labelErrors = checked.fieldErrors.filter(e=>e.field==='callout_labels');
-    const newReview = !context.needsLabelReview && checked.needsLabelReview;
-    if (labelErrors.length===checked.errors.length && (labelErrors.length || newReview)) {
-      for (const [i,g] of merged.groups.entries()) {
-        if (locked.includes(i)) continue;
-        // The validator reports numeric frame review at blueprint level. Locate only the affected groups.
-        const needsFrame = newReview && g.callout_labels.some(label=>
-          checkCalloutEvidence(label.normalize('NFKC'),input.groups[i].sentences,g.visible_action).kind==='review_frame');
-        if (!needsFrame && !labelErrors.some(e=>e.group===i+1)) continue;
-        g.callout_labels = originals[i].callout_labels;
-        restored.push(`G${i+1}`);
-      }
-      if (restored.length) checked = context.validate(merged);
+    const {draftLabels} = context;
+    const newError = (checks:LabelChecks) => [...checks.labelErrors].find(([n])=>!draftLabels.labelErrors.has(n));
+    const newReview = (checks:LabelChecks) => [...checks.labelReviewGroups].filter(n=>!draftLabels.labelReviewGroups.has(n));
+    const introduced = newError(checked);
+    const restore = new Set([...checked.labelErrors.keys(), ...newReview(checked)]);
+    for (const n of restore) {
+      merged.groups[n-1].callout_labels = originals[n-1].callout_labels;
+      restored.push(`G${n}`);
     }
-    if (checked.errors.length) return keep('kept_review',checked.errors[0]);
-    if (!context.needsLabelReview && checked.needsLabelReview) return keep('kept_review','label_review_required');
+    if (restore.size) checked = context.validate(merged);
+    // Only the draft's own invalid labels can wait for review. Never waive a new hard error.
+    const invalid = introduced ?? newError(checked);
+    if (invalid) return keep('kept_review',invalid[1]);
+    if (checked.copyErrors.length) return keep('kept_review',checked.copyErrors[0]);
+    if (newReview(checked).length) return keep('kept_review','label_review_required');
     for (const [i,g] of merged.groups.entries()) {
       if (g.narration_ms.includes('—') || g.narration_zh.includes('—')) return keep('kept_review',`dash:G${i+1}`);
-      const seconds = g.narration_ms.trim().split(/\s+/u).length / narrationWordsPerSecond;
+      const words = g.narration_ms.trim().split(/\s+/u).length;
+      if (words > input.groups[i].safe_max_words) return keep('kept_review',`words:G${i+1}`);
+      const seconds = words / narrationWordsPerSecond;
       if (needsPicturePlan(seconds,g.replay_window[1]-g.replay_window[0])) return keep('kept_review',`duration:G${i+1}`);
     }
     phase = 'visual';
