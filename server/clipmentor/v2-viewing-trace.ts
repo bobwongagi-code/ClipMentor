@@ -1,3 +1,4 @@
+import type {BlueprintRequest} from './production-types';
 import type {ValueDecision, ValueRecord} from './v2-value-decisions';
 import type {CandidateAnchors, valueCoverage} from './v2-viewing-evidence';
 import {AsyncLocalStorage} from 'node:async_hooks';
@@ -29,7 +30,8 @@ type TraceEvent =
   | {stage:'notes_result'; outcome:'no_media'|'validation_rejected'|'request_failed'; reason?:string}
   | {stage:'polish_result'; outcome:'applied'|'kept_review'|'skipped'|'failed'; reason?:string;
       msEdits:number[]; zhEdits:number[]; diagnoses:string[]; angles?:string[]}
-  | {stage:'notes'|'draft'|'review'|'polish'; requestId:string; attempt:number; route:'r2'|'inline_video'|'inline_audio'|'frames';
+  | {stage:BlueprintRequest['phase']; phase:BlueprintRequest['phase']; modelVersion:string|null;
+      requestId:string; attempt:number; route:BlueprintRequest['route'];
       jpegBytes:number; requestBytes:number; startedAt:string;
       payload?:{code:string;finishReason?:string;packetCode?:number}; headersMs?:number; firstTextMs?:number; elapsedMs:number; status?:number; responseIds?:ReturnType<typeof responseTraceIds>; outcome:string};
 
@@ -44,13 +46,17 @@ export function logValueDecisions(values:ValueRecord[]) {
   logViewing({stage:'value_coverage',phase:'final',candidates:values.map(item=>item.coverage),decisions});
 }
 
+export function safeResponseId(id:string, key:string) {
+  return /^[a-zA-Z0-9._:-]{1,160}$/.test(id) && !id.includes(key)
+    && !/^(?:Bearer|Basic|sk-|AIza|__OPENCHATCUT_URI__)/i.test(id);
+}
+
 export function responseTraceIds(headers:Headers, key:string) {
   const names = ['x-request-id','x-oneapi-request-id','cf-ray'] as const;
   const ids:Partial<Record<typeof names[number],string>> = {};
   for (const name of names) {
     const id = headers.get(name);
-    if (id && /^[a-zA-Z0-9._:-]{1,160}$/.test(id) && !id.includes(key)
-      && !/^(?:Bearer|Basic|sk-|__OPENCHATCUT_URI__)/i.test(id)) ids[name] = id;
+    if (id && safeResponseId(id,key)) ids[name] = id;
   }
   return ids;
 }

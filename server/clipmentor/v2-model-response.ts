@@ -49,13 +49,15 @@ export function streamLiveness() {
   };
 }
 
-export async function readStreamResponse(response: Response, signal: AbortSignal, onBytes: () => void, onFirstText: () => void) {
+export async function readStreamResponse(response: Response, signal: AbortSignal, onBytes: () => void,
+  onFirstText: () => void, onModelVersion?: (value:string) => void) {
   if (!response.body) throw new V2PayloadError('blueprint_response_incomplete');
   const text: string[] = [];
   let reason: string | undefined;
   const parser = createParser({onEvent({data}) {
     if (!data.trim() || data.trim() === '[DONE]') return;
     const packet = parseJson(data);
+    if (typeof packet?.modelVersion === 'string') onModelVersion?.(packet.modelVersion);
     if (packet?.error) throw new V2PayloadError('blueprint_response_incomplete','ERROR_PACKET',packet.error.code);
     const candidates: Candidate[] = packet?.candidates ?? [];
     for (const [i, candidate] of candidates.entries()) {

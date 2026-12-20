@@ -1,6 +1,6 @@
 import type {BlueprintRequest} from './production-types';
 import {randomUUID} from 'node:crypto';
-import {logViewing, responseTraceIds} from './v2-viewing-trace';
+import {logViewing, responseTraceIds, safeResponseId} from './v2-viewing-trace';
 import type {ViewingMedia} from './v2-viewing-media';
 import {getKey} from '../keystore';
 import {readStreamResponse, streamLiveness, V2PayloadError} from './v2-model-response';
@@ -103,6 +103,7 @@ export function requestV2Structured(sheets: Buffer[], signal: AbortSignal, media
     let payload:V2PayloadError['diagnostic']|undefined;
     let headersMs:number | undefined;
     let firstTextMs: number | undefined;
+    let modelVersion:string|null = null;
     let outcome:BlueprintRequest['outcome'] = 'request_failed';
     const route = !part ? 'frames' : 'fileData' in part ? 'r2' : hasVideo ? 'inline_video' : 'inline_audio';
     const journal=async(state:BlueprintRequest['outcome'])=>{
@@ -132,6 +133,8 @@ export function requestV2Structured(sheets: Buffer[], signal: AbortSignal, media
       if (!response.ok) throw Error(failure);
       const result = await readStreamResponse(response, requestSignal, live.onActivity, () => {
         firstTextMs = Math.round(performance.now() - start);
+      }, version => {
+        if (safeResponseId(version,key)) modelVersion = version;
       });
       outcome = 'response_parsed';
       return result;
@@ -166,7 +169,7 @@ export function requestV2Structured(sheets: Buffer[], signal: AbortSignal, media
         void response.body?.cancel().catch(() => {});
       }
       if(policy?.record)await journal(outcome);
-      logViewing({...trace,route,outcome,payload,elapsedMs:Math.round(performance.now()-start),headersMs,firstTextMs,
+      logViewing({...trace,phase,modelVersion,route,outcome,payload,elapsedMs:Math.round(performance.now()-start),headersMs,firstTextMs,
         status:response?.status,responseIds:response && responseTraceIds(response.headers,key)});
     }
   };

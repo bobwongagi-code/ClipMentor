@@ -76,7 +76,8 @@ export async function verifyModelStream() {
   const originalInfo = console.info;
   const originalTimeout = AbortSignal.timeout;
   const signal = new AbortController().signal;
-  const logs: {stage:string; outcome:string; attempt:number; headersMs?:number; firstTextMs?:number;
+  const logs: {stage:string; phase:string; requestId:string; modelVersion:string|null; outcome:string;
+    attempt:number; headersMs?:number; firstTextMs?:number;
     payload?:V2PayloadError['diagnostic']; status?:number; responseIds?:{'x-oneapi-request-id'?:string}}[] = [];
   console.info = (_tag, message) => logs.push(JSON.parse(message));
   const headers = {'x-oneapi-request-id':'test-stream-42'};
@@ -93,6 +94,25 @@ export async function verifyModelStream() {
     }), {headers});
     assert.deepEqual(await draft(), {raw:{title:'汉🙂'}, generationRetries:0});
     assert.equal(typeof logs.at(-1)?.firstTextMs, 'number');
+    assert.equal(logs.at(-1)?.modelVersion,null);
+
+    const metadata = (modelVersion:unknown) => 'data: ' + JSON.stringify({modelVersion}) + '\n\n';
+    let requestId:string | null = null;
+    globalThis.fetch = async (_url,init) => {
+      requestId = new Headers(init?.headers).get('x-request-id');
+      return new Response(event([{text:'{"ok":true}'}],'STOP') + metadata('gemini-4-neon'));
+    };
+    assert.deepEqual(await review(),{ok:true});
+    const observed = logs.at(-1)!;
+    assert.ok(requestId);
+    assert.equal(observed.requestId,requestId);
+    assert.equal(observed.phase,'review');
+    assert.equal(observed.modelVersion,'gemini-4-neon');
+    for (const value of ['gemini-media-routing-test','sk-private','gemini-key?token=secret','a'.repeat(200),{text:'private'}]) {
+      globalThis.fetch = async () => new Response(metadata(value) + event([{text:'{}'}],'STOP'));
+      assert.deepEqual(await review(),{});
+      assert.equal(logs.at(-1)?.modelVersion,null);
+    }
 
     for (const [wire, code] of [
       [event([{text:'{}'}],'MAX_TOKENS'), 'incomplete'],
@@ -107,7 +127,7 @@ export async function verifyModelStream() {
       assert.equal(logs.at(-1)?.responseIds?.['x-oneapi-request-id'],'test-stream-42');
     }
 
-    const packet = (code?:number) => new Response(event([{text:'unfinished'}])
+    const packet = (code?:number) => new Response(metadata('gemini-3.8-flash') + event([{text:'unfinished'}])
       + 'data: ' + JSON.stringify({error:{code}}) + '\n\n', {headers});
     const media = {videoUrl:'https://media.invalid/test',video:Buffer.from('video')};
     for (const run of [
@@ -125,6 +145,7 @@ export async function verifyModelStream() {
       assert.equal(deadlines.length,1,'both attempts share one stage deadline');
       assert.deepEqual(logs.slice(-2).map(e=>[e.attempt,e.status,e.outcome]),
         [[1,200,'http_error'],[2,200,'response_parsed']]);
+      assert.deepEqual(logs.slice(-2).map(e=>e.modelVersion),['gemini-3.8-flash',null]);
       assert.deepEqual(logs.at(-2)?.payload,{code:'blueprint_response_incomplete',finishReason:'ERROR_PACKET',packetCode:502});
     }
     AbortSignal.timeout = originalTimeout;
