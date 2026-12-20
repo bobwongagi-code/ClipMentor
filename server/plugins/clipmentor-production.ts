@@ -1,3 +1,4 @@
+import {createAstraSettingsHandler} from './clipmentor-astra-settings';
 import {productionTaskRecord} from '../clipmentor/production-task-history';
 import {panelReviewIssue} from '../clipmentor/production-panel-review';
 import {blueprintRepairNotice} from '../clipmentor/production-decisions';
@@ -236,6 +237,7 @@ export function clipMentorProductionPlugin(worker:StageWorker=productionStageWor
   };
   if(server.httpServer?.listening)recoverOnListen();
   else server.httpServer?.once('listening',recoverOnListen);
+  server.middlewares.use('/api/clipmentor/astra-settings',createAstraSettingsHandler());
   server.middlewares.use('/api/clipmentor/material-intake',createMaterialIntakeHandler());
   let taskList: { until:number; result:ReturnType<typeof readTaskWorkspace> }|undefined;
   server.middlewares.use('/api/clipmentor/task-workspace',async(req:IncomingMessage,res:ServerResponse)=>{

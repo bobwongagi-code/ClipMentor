@@ -38,6 +38,7 @@ test('the local dev proxy preserves the board identity in both directions', asyn
   await new Promise<void>((resolve,reject)=>upstream.once('error',reject).listen(15399,'127.0.0.1',resolve))
   try {
     await page.goto('/')
+    expect(await page.evaluate(async ()=>(await fetch('/api/clipmentor/astra-settings')).status)).toBe(404)
     await expect(page.frameLocator('iframe').getByText('Current board')).toBeVisible()
     await expect(page.getByRole('button',{name:'确认蓝图，开始制作'})).toBeEnabled()
     const stale=await page.evaluate(async ()=>(await fetch('/api/clipmentor/production?view=panel_board&revision=r1&boardIdentity=stale')).status)
@@ -57,10 +58,24 @@ test('the local dev proxy preserves the board identity in both directions', asyn
 test('workspace dev proxy routes only the selected task to its saved inputs',async({page})=>{
   const id='workspace-project'
   const calls:string[]=[]
+  const changes:unknown[]=[]
+  let keySaved=false
   const upstream=createServer(async(req,res)=>{
     const url=new URL(req.url!, 'http://localhost')
     calls.push(`${url.pathname}:${url.searchParams.get('projectId')??''}`)
     expect(req.headers['sec-fetch-site']).toBe('same-origin')
+    if(url.pathname==='/api/clipmentor/astra-settings'){
+      expect(req.url).toBe(url.pathname)
+      if(req.method==='POST'){
+        let text=''
+        for await(const chunk of req)text+=chunk
+        const change=JSON.parse(text)
+        changes.push(change)
+        keySaved=!!change.apiKey
+      }
+      res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({state:keySaved?'saved':'empty'}))
+      return
+    }
     if(req.method==='POST'&&url.pathname.endsWith('/task-workspace')){
       let body=''
       for await (const chunk of req)body+=chunk
@@ -96,6 +111,26 @@ test('workspace dev proxy routes only the selected task to its saved inputs',asy
     const origin=vite.resolvedUrls?.local[0]
     if(!origin)throw Error('Workspace development server unavailable')
     await page.goto(origin)
+    const openSettings=page.getByRole('button',{name:'模型设置'})
+    await openSettings.click()
+    const dialog=page.getByRole('dialog',{name:'模型设置'})
+    const key=dialog.locator('input[type=password]')
+    await key.fill('fixture-only')
+    await dialog.getByRole('button',{name:'加密保存'}).click()
+    await expect(dialog.getByText('已加密保存至本机钥匙串')).toBeVisible()
+    await expect(key).toHaveValue('')
+    await key.fill('unsaved')
+    await page.keyboard.press('Escape')
+    await openSettings.click()
+    await expect(key).toHaveValue('')
+    await key.fill('replacement')
+    await dialog.getByRole('button',{name:'替换密钥'}).click()
+    await dialog.getByRole('button',{name:'移除密钥'}).click()
+    await dialog.getByRole('button',{name:'确认移除'}).click()
+    await expect(dialog.getByText('未配置备用密钥')).toBeVisible()
+    expect(changes).toEqual([{apiKey:'fixture-only'},{apiKey:'replacement'},{remove:true}])
+    await dialog.getByRole('button',{name:'关闭'}).click()
+    expect(await page.evaluate(async ()=>(await fetch('/api/clipmentor/astra-settings?projectId=x')).status)).toBe(404)
     await page.getByRole('link',{name:'查看素材',exact:true}).click()
     await expect(page.getByRole('listitem').filter({hasText:'source.mp4'})).toBeVisible()
     expect(calls).toContain('/api/clipmentor/task-workspace:')

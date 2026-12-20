@@ -12,6 +12,12 @@ Open `http://127.0.0.1:5174/` for the task workspace. The backend must already b
 
 The Vite development proxy serves ClipMentor's business API only on loopback. The app installs no editor, model, or media runtime. The workspace admits up to five running tasks per backend process and data profile. The two versions of a task share one slot. Waiting for human review releases it. The list polls lightweight metadata every five seconds and the server reuses matching list reads for 2.5 seconds. The download page reads each version's eligibility and requests a small JPEG from the saved preview. The backend creates one thumbnail at a time and reuses it while the render is unchanged.
 
+## Local Astra standby
+
+On macOS, open **全部任务 → 模型设置** to save, replace or remove an independent ClipMentor API key. The backend stores it in macOS Keychain for the current profile and data directory. Changing either requires separate setup. Saving verifies storage locally and makes no billable model call. The local key is bound to `https://rootifyaiapi.rootifyglobal.com/v1/responses` and `gpt-6.3-astra`. Keep `/api/clipmentor/astra-settings` private to the local workspace.
+
+By default Gemini handles all four stages. Only draft, polish and review can switch to Astra. For managed deployments, inject `CLIPMENTOR_ASTRA_API_KEY` and `CLIPMENTOR_ASTRA_BASE_URL` together from a server secret manager. Supplying either setting takes precedence over local Keychain and disables editing in the workspace. Keep keys out of frontend variables, settings files and source control.
+
 ## Production API
 
 Build the frontend with the same-origin path exposed by the authenticated ClipMentor gateway:

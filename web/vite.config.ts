@@ -32,7 +32,8 @@ export default defineConfig(({ mode, command, isPreview }) => {
         if (!localApiEnabled) return
         server.middlewares.use('/api/clipmentor', (req, res) => {
           const url = new URL(req.url ?? '/', 'http://localhost')
-          const workspace = url.pathname === '/tasks' && localWorkspace
+          const settings = localWorkspace && url.pathname === '/astra-settings' && !url.search
+          const workspace = localWorkspace && (url.pathname === '/tasks' || settings)
           if (!workspace && url.pathname !== '/intake' && url.pathname !== '/production') {
             res.writeHead(404).end()
             return
@@ -71,7 +72,7 @@ export default defineConfig(({ mode, command, isPreview }) => {
           }
           const upstream = request({
             hostname: '127.0.0.1', port: backendPort, method: req.method,
-            path: `/api/clipmentor/${workspace?'task-workspace':intake?'material-intake':'production-task'}?${params}`,
+            path: settings ? '/api/clipmentor/astra-settings' : `/api/clipmentor/${workspace?'task-workspace':intake?'material-intake':'production-task'}?${params}`,
             headers: {
               origin: `http://127.0.0.1:${backendPort}`, 'sec-fetch-site': 'same-origin',
               'content-type': req.headers['content-type'] ?? '',
@@ -96,6 +97,7 @@ export default defineConfig(({ mode, command, isPreview }) => {
     }],
     define: {
       __CLIPMENTOR_API_BASE_PATH__: JSON.stringify(apiBasePath),
+      __CLIPMENTOR_LOCAL_SETTINGS__: JSON.stringify(localWorkspace),
       __CLIPMENTOR_WORKSPACE__: JSON.stringify(localWorkspace || !!publicApiPath && CLIPMENTOR_PUBLIC_WORKSPACE==='1'),
     },
     resolve: { dedupe: ['react','react-dom'], alias: { '@': path.resolve(__dirname, './src') } },

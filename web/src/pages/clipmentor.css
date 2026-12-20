@@ -447,3 +447,16 @@
 .cm-group-editor button+button{margin-inline-start:.45rem}
 .cm-line-audio,.cm-group-editor footer{margin-top:.7rem}
 .cm-line-audio audio{max-width:100%}
+
+.cm-astra-settings { margin: auto; width: min(440px, 94vw); padding: 24px; border: none; border-radius: 18px; color: var(--cm-brown); box-shadow: 0 16px 48px #2f261a24; }
+.cm-astra-settings::backdrop { background: #271e1659; }
+.cm-astra-settings header, .cm-astra-settings footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.cm-astra-settings header button { display: grid; padding: 8px; background: transparent; color: inherit; }
+.cm-astra-settings h2 { font-size: 20px; }
+.cm-astra-settings p { margin: 8px 0; font-size: 14px; line-height: 1.6; color: var(--cm-mute); overflow-wrap: anywhere; }
+.cm-astra-settings [role=status] { color: var(--cm-brown); }
+.cm-astra-settings [role=alert] { color: #922c19; }
+.cm-astra-settings section { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--cm-line); }
+.cm-astra-settings label { display: block; margin-top: 16px; font-weight: 600; }
+.cm-astra-settings input { width: 100%; margin-top: 6px; padding: 10px; border: 1px solid #bfb5a8; border-radius: 8px; }
+.cm-astra-settings footer { justify-content: flex-end; flex-wrap: wrap; margin-top: 20px; }

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, Check, Plus } from 'lucide-react'
 import type { ClipMentorTaskStatus, ClipMentorTaskSummary, ClipMentorWorkspace } from '../../../shared/clipmentor-tasks'
+import AstraSettings from './AstraSettings'
 import ClipMentorPage from './ClipMentorPage'
 import { audienceTitleFor, type Audience, type Task } from './ProductionPanel'
 import { previewActions } from './productionPanelState'
@@ -95,7 +96,7 @@ function WorkspaceHome({ workspace, error }: { workspace?: ClipMentorWorkspace;e
     <main className="cm-task-main">
       <div className="cm-task-title">
         <div><h1>任务</h1><p className="cm-home-intro">待你处理的排在最前，点一下直接进入。</p></div>
-        <div className="cm-task-actions"><Slots workspace={workspace}/><NewTask workspace={workspace}/></div>
+        <div className="cm-task-actions"><Slots workspace={workspace}/>{__CLIPMENTOR_LOCAL_SETTINGS__ && <AstraSettings/>}<NewTask workspace={workspace}/></div>
       </div>
       {full&&<p className="cm-capacity-notice" role="status">同时制作已满 {workspace.limit} 个。可以<a href={taskPage(undefined,'new')}>先选素材</a>，有空位后再开始制作。</p>}
       {!workspace?(!error&&<p role="status">正在获取任务…</p>):tasks.length===0
