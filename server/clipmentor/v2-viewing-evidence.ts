@@ -1,4 +1,4 @@
-import {narrationWordsPerSecond, needsPicturePlan, safeMaxNarrationWords} from '../../shared/clipmentor-picture-capacity';
+import {narrationWordsPerSecond, safeMaxNarrationWords} from '../../shared/clipmentor-picture-capacity';
 import type {SourceTranscription, SourceWord} from '../../shared/clipmentor-asr';
 import {speechOverlaps, type V2Sentence} from './v2-source-sentences';
 
@@ -188,17 +188,20 @@ export function valueGaps(turns:readonly (ReviewTurn & {candidate_id:string})[],
   });
 }
 
+export const narrationWordLimit=45;
 export function windowBudget([start,end]:readonly [number,number]) {
   const window_seconds = end - start;
-  return {window_seconds, safe_max_words:safeMaxNarrationWords(window_seconds)};
+  const min_words = window_seconds < 3.5 ? Math.min(7,Math.max(4,Math.floor(window_seconds*1.8))) : 7;
+  const safe_max_words = Math.max(min_words,Math.min(narrationWordLimit,safeMaxNarrationWords(window_seconds)));
+  return {window_seconds,min_words,safe_max_words};
 }
 
-const count = (text:string) => text.trim().split(/\s+/u).filter(Boolean).length;
+export const narrationWords = (text:string) => text.match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu)?.length ?? 0;
 
 export function estimateLongestCut(groups:readonly ReplayGroup[], opening:string, endings:string[]) {
   const replay = groups.reduce((n,g) => n + g.replay_window[1] - g.replay_window[0],0);
-  const narration = count(opening) + groups.reduce((n,g) => n + count(g.narration_ms),0);
-  return replay + (narration + Math.max(...endings.map(count))) / narrationWordsPerSecond;
+  const narration = narrationWords(opening) + groups.reduce((n,g) => n + narrationWords(g.narration_ms),0);
+  return replay + (narration + Math.max(...endings.map(narrationWords))) / narrationWordsPerSecond;
 }
 
 export function reviewReplayContext(groups:readonly ReplayGroup[], words:V2Sentence[], sentences:V2Sentence[],
@@ -208,13 +211,14 @@ export function reviewReplayContext(groups:readonly ReplayGroup[], words:V2Sente
     turn_coverage:valueCoverage(groups,words,sentences,turns),
     cuts:groups.map(({replay_window,sentence_ids,narration_ms},i) => {
       const [start,end] = replay_window;
-      const narration_words = count(narration_ms);
+      const narration_words = narrationWords(narration_ms);
+      const budget=windowBudget(replay_window);
       const nextSentence = sentences.find(s => s.window[0] >= end - 0.05);
       const through = nextSentence?.window[1] ?? sentences.at(-1)?.window[1] ?? end;
       const previousEnd = i ? groups[i-1].replay_window[1] : start;
       return {
-        ...windowBudget(replay_window), narration_words,
-        needsPicturePlan:needsPicturePlan(narration_words / narrationWordsPerSecond,end - start),
+        ...budget, narration_words,
+        needsPicturePlan:narration_words>budget.safe_max_words,
         shared_sentence_ids:i ? sentence_ids.filter(id => groups[i-1].sentence_ids.includes(id)) : [],
         previous_overlap_seconds:Math.max(0,Math.min(previousEnd,end)-start),
         last_words:words.filter(w => w.window[0] >= start && w.window[1] <= end).slice(-8),
@@ -260,4 +264,27 @@ export function locateExchangePayoff(words:V2Sentence[], quote:string) {
     }
   }
   return match;
+}
+
+// A same-meaning aside cannot extend the preceding candidate. A merged next value keeps its own window.
+export function exchangeBoundary(gap:NonNullable<ReturnType<typeof unreadExchange>>, words:V2Sentence[],
+  turns:readonly {window:readonly [number,number]}[], quote:string) {
+  const [start,end]=gap.previous;
+  const candidates=words.filter(w=>w.window[0]>=start && w.window[1]<=end);
+  const last=candidates.at(-1);
+  if (!last) return;
+  const excerpt=locateExchangePayoff(candidates,quote);
+  const stop=last.window[1];
+  const next=Math.min(...turns.map(t=>t.window[0]).filter(from=>from>end));
+  const closing_quote=excerpt?.window[1]===stop ? excerpt.text : last.text;
+  return {start,stop,next,closing_quote,candidates};
+}
+
+export function sameMeaningEnd(edge:ReturnType<typeof exchangeBoundary>, [from,to]:readonly [number,number],fps:number) {
+  if (!edge || from>=edge.stop || to<=edge.start || to>edge.next+1/fps) return;
+  // Honour an intentionally earlier cut, snapping a mid-word timestamp to that word's end.
+  if (to>=edge.stop-earlyRoundingSeconds) return edge.stop;
+  const word=edge.candidates.find(w=>w.window[0]<to && w.window[1]>=to-earlyRoundingSeconds)
+    ?? edge.candidates.findLast(w=>w.window[1]<=to);
+  return word?.window[1];
 }

@@ -154,7 +154,7 @@ export const runV2BlueprintStage: StageWorker = (task, stage) => withViewingTrac
       authorSelfCheck: 'passed', panelDeliveryVerified: true, modelToolCalls: 0,
       author_self_check_source_digest: digest, teaching_baseline_digest: blueprintDigest,
       sourceCriteriaDigest: digestValue(task.input.doneCriteria ?? []),
-      ...(generation ? {viewingNotesDegraded:generation.viewingNotesDegraded,lightReview: generation.review, generation_timeout_retries: generation.generationRetries} : {}),
+      ...(generation ? {stage_trace:generation.stage_trace,viewingNotesDegraded:generation.viewingNotesDegraded,lightReview: generation.review, generation_timeout_retries: generation.generationRetries} : {}),
     });
     let candidate = doc;
     let generation: Awaited<ReturnType<typeof generateV2Blueprint>> | undefined;

@@ -194,6 +194,14 @@ export const KEY_NAMES = [
   "UI_SCALE",
   "OPENCHATCUT_SKILLS_DIR",
 ] as const;
+// Server startup only. The browser must never be able to redirect a stored bearer key.
+const stageSettings = [
+  "CLIPMENTOR_ASTRA_API_KEY", "CLIPMENTOR_ASTRA_BASE_URL", "CLIPMENTOR_ASTRA_MODEL",
+  "CLIPMENTOR_STAGE_MODEL_NOTES", "CLIPMENTOR_STAGE_MODEL_DRAFT", "CLIPMENTOR_STAGE_FALLBACK_DRAFT",
+  "CLIPMENTOR_STAGE_MODEL_POLISH", "CLIPMENTOR_STAGE_FALLBACK_POLISH",
+  "CLIPMENTOR_STAGE_MODEL_REVIEW", "CLIPMENTOR_STAGE_FALLBACK_REVIEW",
+] as const;
+
 export type KeyName = (typeof KEY_NAMES)[number];
 const SETTABLE = new Set<string>(KEY_NAMES);
 
@@ -299,6 +307,9 @@ function seedLegacyModelCapabilities(env: Record<string, string>): void {
 
 /** Seed the store from Vite's loaded env (+ process.env fallback). Call once at startup. */
 export function seedKeystore(env: Record<string, string>): void {
+  for (const name of stageSettings) {
+    store.set(name, (env[name] ?? process.env[name] ?? "").trim());
+  }
   for (const name of KEY_NAMES) {
     const raw = env[name] ?? process.env[name] ?? "";
     try {
@@ -358,7 +369,7 @@ export function planLegacyLlmMigration(
 }
 
 /** Live value for a key (runtime override wins over the .env.local seed). '' if unset. */
-export function getKey(name: KeyName): string {
+export function getKey(name: KeyName | (typeof stageSettings)[number]): string {
   return store.get(name) ?? "";
 }
 

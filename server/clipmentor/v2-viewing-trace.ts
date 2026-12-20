@@ -17,6 +17,8 @@ type ReviewReason = 'timeout' | 'http_5xx' | 'request_failed' | 'invalid_respons
 type ReviewObservation = {verdict:ReviewVerdict; reason:ReviewReason};
 
 type TraceEvent =
+  | {stage:'stage_trace';entry:import('./v2-model-request').StageTrace[number]}
+  | {stage:'review_rejection';candidate:string[];draft:string[]}
   | {stage:'review_result'; verdict:ReviewVerdict; outcome:'retained'|'revised'|'kept_initial'|'failed'; reason?:ReviewReason}
   | {stage:'replay_start'; phase:'draft'|'review'; group:number; proposedStart:number; sentenceStart:number;
       outcome:'word_hit'|'word_miss'|'no_word_anchor'; deltaMs?:number}

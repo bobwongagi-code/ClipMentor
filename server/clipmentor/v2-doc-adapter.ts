@@ -12,7 +12,8 @@ import type {MediaAsset, ProjectDoc} from '../../src/editor/types';
 import {panelEndingEvidence, panelPartnerPicture, panelSalesEvidence, partnerStoryboardRequired} from './production-panel-delivery';
 import {currentTeachingGroup, teachingCaptionLines} from './production-teaching-edits';
 import type {ProductionTask} from './production-types';
-import {v2GroupErrors, type V2Bilingual, type V2Blueprint, type V2Generation, type V2Group, type V2Revision} from './v2-blueprint-generator';
+import {v2GroupErrors} from './v2-copy-validation';
+import type {V2Bilingual, V2Blueprint, V2Generation, V2Group, V2Revision} from './v2-blueprint-generator';
 import {v2UploadPath, type V2DossierFacts} from './v2-source-dossier';
 import type {V2Window} from './v2-source-sentences';
 import {bindV2VisualPlan, type V2VisualPlanBinding} from './v2-visual-plan';
@@ -316,8 +317,9 @@ export async function checkedV2CopySubject(doc: ProjectDoc) {
   if (analysis?.import_origin !== 'blueprint_v2') throw Error('blueprint_v2_document_missing');
   const subject = await copyReviewSubject(doc);
   for (const unit of subject.units) {
+    const replay_window=analysis.source_breakdown!.units.find(row=>row.unit_id===unit.unit_id)!.original_source_ranges![0];
     for (const line of unit.lines) {
-      const errors = v2GroupErrors({narration_ms: line.narration_ms, narration_zh: line.meaning_zh});
+      const errors = v2GroupErrors({replay_window,narration_ms: line.narration_ms, narration_zh: line.meaning_zh});
       if (errors.length) throw Error('blueprint_v2_copy_validation:' + unit.unit_id + ':' + errors.join(','));
     }
   }
