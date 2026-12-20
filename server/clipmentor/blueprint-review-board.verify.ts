@@ -17,12 +17,12 @@ const test=async(name:string,fn:()=>Promise<void>)=>{try{await fn();tests.push({
 const c=fixture.cases;
 const input=(value:unknown,bindings?:ProjectDoc[]):BoardInput=>({value,sha256:hash(JSON.stringify(value)),hashMode:'file',assertUnchanged:async()=>{},bindings});
 try{
- const {loadReviewBoardInput,planReviewBoards,renderReviewBoards,requiredReviewViewIssues,REVIEW_BOARD_FRAME_LIMIT}=await import('./blueprint-review-board');
+ const {loadReviewBoardInput,planReviewBoards,renderReviewBoards,renderHumanReviewBoard,requiredReviewViewIssues,REVIEW_BOARD_FRAME_LIMIT}=await import('./blueprint-review-board');
  assert.equal((await import('../runtime-profile')).runtimeProfile().rootDir,root,'all server imports must bind to temporary storage');
  await test('Group readiness follows the heard decision and current pictures; a repeated hard failure never becomes an editor choice',async()=>{
   const {humanGroupReviewDisposition,groupProductionHold}=await import('./blueprint-review-board-disposition');
   const {humanReviewBoardPage}=await import('./blueprint-review-board-human');
-  const {plans,data,lint}=planReviewBoards(input(clone(c.newBinding)));
+  const {plans,data}=planReviewBoards(input(clone(c.newBinding)));
   const plan=plans[0];
   const row=plan.rows.find(row=>row.stage==='explanation')!;
   const id=row.unit_id, line=row.lines[0], ids=[line.id];
@@ -32,12 +32,12 @@ try{
   const verdict={units:[{unit_id:id,status:'ok',takeaway:'让粉丝自己看杯缘是否留下印子。'}],creator_checks:{groups:[group]}};
   const current={unitId:id,lineIds:ids,review:verdict,frameEvidence:[{unit:id,lineIds:ids,seconds:50.133}]};
   const rows=[{...row,line_ids:ids,lines:[line]}];
-  const render=(d:ReturnType<typeof humanGroupReviewDisposition>)=>humanReviewBoardPage({...plan,rows},data,lint,[],[],true,undefined,[],{
+  const render=(d:ReturnType<typeof humanGroupReviewDisposition>)=>humanReviewBoardPage({...plan,rows},data,{embedded:true,
    teachingGoals:new Map([[id,{decision:'登记里预期的做法',takeaway:''}]]),groupReview:()=>d});
   const priorReview={readOnly:false,valueQuestions:['原片 2–5 秒，候选说法为「PRIVATE_VALUE_QUESTION」']};
   for(const embedded of [true,false]){
    for(const level of ['red','yellow','green'] as const){
-    const html=humanReviewBoardPage({...plan,rows},data,lint,[],[],embedded,undefined,[],{
+    const html=humanReviewBoardPage({...plan,rows},data,{embedded,
      ...priorReview,groupReview:()=>({level,message:'PRIVATE_GROUP_STATUS'}),
     });
     assert.doesNotMatch(html,/请核对商品信息取舍|候选说法为|PRIVATE_VALUE_QUESTION/u);
@@ -51,7 +51,7 @@ try{
   assert.match(render(ready),/data-review-level="green"/);
   assert.match(render(ready),/教什么<\/span>让粉丝自己看杯缘是否留下印子。<\/h2>/);
   assert.doesNotMatch(render(ready),/教什么<\/span>登记里预期的做法/);
-  const duplicate=humanReviewBoardPage({...plan,rows},data,lint,[],[],true,undefined,[],{
+  const duplicate=humanReviewBoardPage({...plan,rows},data,{embedded:true,
    teachingGoals:new Map([[id,{decision:line.zh.replace(/[。.!！?？]+$/u,''),takeaway:''}]]),
   });
   assert.match(duplicate,/教什么<\/span>请结合本组画面看片<\/h2>/u);
@@ -73,7 +73,7 @@ try{
   assert.equal(humanGroupReviewDisposition({...still,frameEvidence:[{unit:'other',lineIds:[],seconds:50.133}]}).level,'red');
   assert.equal(humanGroupReviewDisposition({...still,visualOnly:false}).level,'red');
   const changed={...line,zh:'本句中文大意待核对。',ms:'Pastikan tepi gelas boleh nampak.'};
-  const awaiting=humanReviewBoardPage({...plan,rows:[{...row,lines:[changed]}]},data,lint,[],[],true);
+  const awaiting=humanReviewBoardPage({...plan,rows:[{...row,lines:[changed]}]},data,{embedded:true});
   assert.match(awaiting,/教什么<\/span>口播已改，请对照画面确认本组教法。<\/h2>/);
   assert.match(awaiting,/Pastikan tepi gelas boleh nampak\./);
   assert.doesNotMatch(awaiting,/教什么<\/span>本句中文大意待核对/);
@@ -93,7 +93,7 @@ try{
   assert.equal(humanGroupReviewDisposition({...current,selfCheckIssues:[{status:'fix',text_locations:[{owner:'other'}]}]}).level,'green');
  });
  await test('Human replay gallery uses named source selections, preserves the draft and falls back on conflicts',async()=>{
-  const {humanReviewBoardPage}=await import('./blueprint-review-board-human');
+  const {humanBoardGroupVisibility,humanReviewBoardPage}=await import('./blueprint-review-board-human');
   const {maintenanceReviewBoardPage}=await import('./blueprint-review-board-maintenance');
   const {inspectReviewReplay}=await import('./blueprint-review-board-human-context');
   const reviewReplayViews=(...args:Parameters<typeof inspectReviewReplay>)=>inspectReviewReplay(...args).views;
@@ -122,14 +122,14 @@ try{
   const still={...named[0],seconds:2,selection:{...named[0].selection,end:2}};
   const partial={...projected,rows:[{...unit,frames:[still,...named.slice(1)],replayFrames:[still,...named.slice(1)]}]};
   assert.deepEqual(requiredReviewViewIssues([partial],requirements).missing,['外颊'],'a still cannot take the place of the agreed moving evidence');
-  assert.match(humanReviewBoardPage(partial,data,lint,[],[],true),/原片 2 秒（定格）/u);
-  const structure=humanReviewBoardPage(projected,data,lint,[],[],true,undefined,[],{
-   qualityRules:'v1'});
+  assert.match(humanReviewBoardPage(partial,data,{embedded:true}),/原片 2 秒（定格）/u);
+  const policy={embedded:true,qualityRules:'v1'};
+  const structure=humanReviewBoardPage(projected,data,policy);
   for(const area of parts)assert.match(structure,new RegExp('data-show="[0-3]" aria-pressed="(?:false|true)">'+area));
   assert.doesNotMatch(structure,/蓝图规则|启动提交|未提交改动/u);
   const compactUnit={...unit,unit_id:'U03',line_ids:['L03']};
   const humanGoal={decision:'U03 的 L03 讲杯缘和唇面。',takeaway:'观察两处的变化。'};
-  const humanPage=humanReviewBoardPage({...board,rows:[compactUnit]},data,lint,[],[],true,undefined,[],{
+  const humanPage=humanReviewBoardPage({...board,rows:[compactUnit]},data,{embedded:true,
    teachingGoals:new Map([['U03',humanGoal]])});
   assert.match(humanPage,/第 1 组 的 第 1 句 讲杯缘和唇面/);
   assert.match(humanPage,/观察两处的变化/);
@@ -142,7 +142,7 @@ try{
   assert.equal(displayCopy('请复核 .narration_ms，再保留原画面。'),'请复核 马来语口播，再保留原画面。');
   assert.equal(displayCopy('调整第 3 组 U03 的画面，复核 L03。',new Map([['U03','第 3 组'],['L03','第 1 句']])),
     '调整第 3 组 的画面，复核 第 1 句。');
-  const missingPurpose=humanReviewBoardPage({...board,rows:[compactUnit]},data,lint,[],[],true,undefined,[],{
+  const missingPurpose=humanReviewBoardPage({...board,rows:[compactUnit]},data,{embedded:true,
    teachingGoals:new Map([['U03',{...humanGoal,takeaway:''}]])});
   assert.doesNotMatch(missingPurpose,/<p class="gain">/u,'missing buyer purpose cannot be inferred from the picture or status');
   const review={units:[{unit_id:unit.unit_id,status:'ok',takeaway:'看清工具落在哪一带。'}],
@@ -274,15 +274,16 @@ try{
   const conflict={...samples[1],selection:{...samples[1].selection,shortLabel:{zh:'错位',ms:'wrong place'}}};
   assert.deepEqual(reviewReplayViews([...rows,{...unit,frames:[conflict]}]),[],'same frame with conflicting labels cannot receive a guessed name');
   const conflictingBoard={...board,rows:[{...unit,frames:[...samples,conflict],replayFrames:[...samples,conflict]}]};
+  assert.deepEqual(humanBoardGroupVisibility(conflictingBoard).unreadableGroups,new Set([unit.unit_id]));
   for(const embedded of [false,true]){
-   const html=humanReviewBoardPage(conflictingBoard,data,lint,[],[],embedded);
+   const html=humanReviewBoardPage(conflictingBoard,data,{embedded});
    assert.doesNotMatch(html,/画面短标待核|同一画面有不同的标注|短标冲突|segment-0/u);
    assert.doesNotMatch(html,/data-recap-frame=/);
   }
   assert.deepEqual(reviewReplayViews(rows.map(row=>({...row,frames:row.frames.map(frame=>({...frame,selection:{...frame.selection,shortLabel:undefined}}))}))),[],'registration order does not supply names');
   board.rows=board.rows.map(row=>row===unit?rows[0]:row);
   const before=JSON.stringify(board);
-  const html=humanReviewBoardPage(board,data,lint,[],[],true);
+  const html=humanReviewBoardPage(board,data,{embedded:true});
   const gallery=html.match(/<div class="replay-gallery">.*?<\/div><\/div>/s)?.[0];
   assert(gallery,'fixture must render the real human board gallery');
   assert.equal((html.match(/ data-recap-frame/g)??[]).length,4);
@@ -291,7 +292,7 @@ try{
   const alternate={...samples[1],key:'step-0-alternate',frame:30,seconds:6,
    selection:{...samples[1].selection,segmentId:'alternate-segment',start:6}};
   const alternateBoard={...board,rows:board.rows.map(row=>row===rows[0]?{...row,frames:[...samples,alternate],replayFrames:[...samples,alternate]}:row)};
-  const alternateHtml=humanReviewBoardPage(alternateBoard,data,lint,[],[],true);
+  const alternateHtml=humanReviewBoardPage(alternateBoard,data,{embedded:true});
   assert.equal((alternateHtml.match(/data-recap-frame="0"/g)??[]).length,2,'two views of the same area share a recap slot');
   assert.match(alternateHtml,/一 · 原片 2 秒/);
   assert.match(alternateHtml,/一 · 原片 6 秒/);
@@ -332,11 +333,11 @@ try{
    {segment_id:'GM-S02',source_range_seconds:[20,23.5],purpose:labels[1]},
   ];
   const html=[false,true].map(embedded=>{
-   const {plans,data,lint}=planReviewBoards({...input(doc),embedded});
+   const {plans,data}=planReviewBoards({...input(doc),embedded});
    const board=plans[0],row=board.rows.find(r=>r.line_ids.includes(line.id))!;
    assert.deepEqual(row.replayFrames?.map(f=>f.selection?.shortLabel?.ms),labels);
    row.frames=row.replayFrames!.map(frame=>({...frame,jpeg:'eA=='}));
-   return humanReviewBoardPage(board,data,lint,[],[],embedded);
+   return humanReviewBoardPage(board,data,{embedded});
   });
   for(const board of html){
    assert.match(board,/data-show="0" aria-pressed="true">翻开/u);
@@ -546,7 +547,8 @@ try{
   const group=lint.groups.find(g=>g.line_ids.includes('GM-L02'))!;
   const report={...lint,groups:[{...group,complete:true,estimated_seconds:13.73,picture_seconds:2.9,empirical_lower_seconds:12.1}],
    findings:[...lint.findings,{rule_id:'DELIVERY_BINDING',level:'warn' as const,location:'delivery_sections.fixture',excerpt:'fixture',message:'existing_partner_pdf_binding'}]};
-  const html=humanReviewBoardPage(plans[0],data,report);
+  const internal={embedded:false,lint:report};
+  const html=humanReviewBoardPage(plans[0],data,internal);
   assert.doesNotMatch(html,/估算可能偏长|是否偏紧|缺独立 Storyboard PDF 交付绑定|画面说明相同，是否/);
   assert.doesNotMatch(html,/模型听写|未经人工听审/);
   const explanation=plans[0].rows.find(row=>row.stage==='explanation')!;
@@ -554,11 +556,12 @@ try{
   explanation.stage_text='未登记阶段标识';
   const answers=[{unit_id:explanation.unit_id,line_id:explanation.line_ids[0],status:'ok' as const,
    decision:'PRIVATE_REVIEW_DECISION',viewer_basis:'PRIVATE_REVIEW_REASON',quote:'PRIVATE_REVIEW_QUOTE'}];
-  assert.doesNotMatch(humanReviewBoardPage(plans[0],data,report,[],[],false,undefined,answers),/PRIVATE_REVIEW_/);
+  const privateOptions={...internal,narrationDecisions:answers};
+  assert.doesNotMatch(humanReviewBoardPage(plans[0],data,privateOptions),/PRIVATE_REVIEW_/);
   const legacyData=clone(data);
   legacyData.analysis.product={name:'Green Makes Lip & Cheek'};
   for(const embedded of [false,true]){
-   const html=humanReviewBoardPage(plans[0],legacyData,report,[],[],embedded);
+   const html=humanReviewBoardPage(plans[0],legacyData,{...internal,embedded});
    assert.match(html,/<title>Green Makes Lip &amp; Cheek · 剪辑蓝图<\/title>/);
    assert.match(html,/<h1>Green Makes Lip &amp; Cheek · 剪辑蓝图<\/h1>/);
   }
@@ -568,7 +571,7 @@ try{
   speech.text='PRIVATE_ASR_NOTE 原片识别模型的内部记录';
   appendix.find(item=>item.kind==='original_claim'&&item.text.includes('Transferproof'))!.meaning_zh='PRIVATE_TRANSLATION 译文审核回执';
   appendix.filter(item=>item.kind==='visible_action').forEach(item=>{item.text='PRIVATE_OBSERVATION 内部观察摘要';});
-  const embedded=humanReviewBoardPage(plans[0],legacyData,report,[],[],true,undefined,answers);
+  const embedded=humanReviewBoardPage(plans[0],legacyData,{...privateOptions,embedded:true});
   assert.match(embedded,/<h1>剪辑蓝图<\/h1>/);
   assert.doesNotMatch(embedded,/内部名称待核|PRIVATE_REVIEW_|PRIVATE_PICTURE_PLAN|PRIVATE_ASR_NOTE|PRIVATE_TRANSLATION|PRIVATE_OBSERVATION|existing_partner_pdf_binding|证据边界与未知|未登记阶段标识|短标译文未登记|const identity=/);
 
@@ -777,6 +780,7 @@ try{
   const {humanBoardQuestions}=await import('./blueprint-review-board-maintenance');const prepared=planReviewBoards(input(green,bindings)),questions=humanBoardQuestions(prepared.plans[0]);
   assert(![...questions.get('GM-G1')??[]].some(q=>q.includes('指定画面')));assert(![...questions.get('GM-G5')??[]].some(q=>q.includes('画面说明相同')));for(const id of ['GM-G2','GM-G3','GM-G4'])assert(!questions.has(id));
   const result=await renderReviewBoards(await generateInput(),join(root,'human'),undefined,'human');assert.equal(result.artifacts.length,1);assert.equal(result.artifacts[0].frame_count,38);const page=await readFile(result.artifacts[0].path,'utf8');
+  assert.deepEqual(Object.keys(result).sort(),['artifacts','internal_review_only','network_calls','provider_calls','total_elapsed_ms']);
   assert.equal((page.match(/data-card="group-/g)??[]).length,5);assert.equal((page.match(/class="narration" lang="ms"/g)??[]).length,prepared.data.lines.length-1);assert.equal((page.match(/class="ending"/g)??[]).length,2);assert(page.includes('<h2>片头</h2>'));assert(!page.includes('版式示意，非渲染'));assert(!page.includes('text-shadow'));
   const visible=page.split('<footer>')[0].replace(/<style>[\s\S]*?<\/style>/g,'').replace(/<details[\s\S]*?<\/details>/g,'').replace(/<[^>]+>/g,'');assert(!/[a-f0-9]{64}|#[a-f0-9]{6}|\bf\d+\b|Reference only|tool_crop_px|asset_id|B05/iu.test(visible));assert(!/画面已匹配|审核通过|验收通过/.test(visible));assert(!/data-verdict=/.test(page));assert(!page.includes('<details id="technical"')&&!page.includes('候选业务登记'));
   const escaped=(t:string)=>t.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
@@ -814,7 +818,9 @@ try{
   first.unit_id='unclassified';
   assert(!page().includes('请核对佣金等合作数字是否正确。'));
   assert(!page().includes('产品图＋Storyboard'));
-  const output=await renderReviewBoards(await generateInput(),join(root,'ending-source-proof'),undefined,'human');
+  const output=await renderHumanReviewBoard(await generateInput(),join(root,'ending-source-proof'));
+  assert.deepEqual([...output.shown],['GM-G1','GM-G2','GM-G3','GM-G4','GM-G5']);
+  assert.equal(output.unreadableGroups.size,0,'visibility follows extracted frames even without a groupReview callback');
   const html=await readFile(output.artifacts[0].path,'utf8');
   assert.doesNotMatch(html,/核对未裁原图|请核对佣金等合作数字是否正确/);
   assert.equal(networks,0);
@@ -835,7 +841,7 @@ try{
   const {humanBoardQuestions}=await import('./blueprint-review-board-maintenance');
   const {humanReviewBoardPage}=await import('./blueprint-review-board-human');const p=planReviewBoards(input(green,bindings)),board=clone(p.plans[0]);
   for(const stage of ['opening','closing']){const row=board.rows.find(r=>r.stage===stage)!;row.lint.push({rule_id:'B04',level:'warn',location:row.line_ids[0],excerpt:'RM20,000',message:'Visible quantity absent'});const questions=humanBoardQuestions(board);assert([...questions.get(row.key)??[]].some(q=>q.includes('RM20,000')),stage+' must retain its warning');}
-  const page=humanReviewBoardPage(board,p.data,p.lint);const opening=page.slice(page.indexOf('data-card="opening"'),page.indexOf('data-card="group-1"')),ending=page.slice(page.indexOf('data-card="endings"'),page.indexOf('<footer>'));assert(!opening.includes('计划上屏有RM20,000'));assert(!ending.includes('计划上屏有RM20,000'));
+  const page=humanReviewBoardPage(board,p.data);const opening=page.slice(page.indexOf('data-card="opening"'),page.indexOf('data-card="group-1"')),ending=page.slice(page.indexOf('data-card="endings"'),page.indexOf('<footer>'));assert(!opening.includes('计划上屏有RM20,000'));assert(!ending.includes('计划上屏有RM20,000'));
   const first=board.rows.find(r=>r.stage==='closing')!,second=clone(p.plans[1].rows.find(r=>r.stage==='closing')!);first.unit_id=second.unit_id='shared-closing-section';first.key='closing/new';second.key='closing/existing';second.lint=[];board.rows.push(second);const scoped=humanBoardQuestions(board);assert([...scoped.get(first.key)??[]].some(q=>q.includes('RM20,000')));assert(![...scoped.get(second.key)??[]].some(q=>q.includes('RM20,000')),'one ending warning must not leak into the other with same section ID');
  });
  await test('A short label on another sentence cannot move that window into the first sentence',async()=>{
@@ -850,7 +856,7 @@ try{
    return {...row,lines:[{...row.lines[0],id,ms}],line_ids:[id],frames:[frame],replayFrames:[frame]};
   });
   for(const embedded of [true,false]){
-   const html=humanReviewBoardPage(board,prepared.data,prepared.lint,[],[],embedded);
+   const html=humanReviewBoardPage(board,prepared.data,{embedded});
    const positions=board.rows.flatMap((row,i)=>[html.indexOf('src="data:image/jpeg;base64,'+row.frames[0].jpeg),html.indexOf(words[i])]);
    assert(positions.every(position=>position>=0),'show both saved windows and both spoken sentences');
    assert.deepEqual(positions,[...positions].sort((a,b)=>a-b),'keep each narration beside the actual window that supports it');
@@ -863,14 +869,14 @@ try{
   const [first,second]=rows.filter(row=>row.unit_id===lastUnit);
   first.lines.push(...second.lines);first.line_ids.push(...second.line_ids);
   first.frames=first.frames.map(f=>({...f,jpeg:'Z3JvdXAtZml2ZQ=='}));board.rows=board.rows.filter(r=>r!==second);
-  const page=humanReviewBoardPage(board,p.data,p.lint);
+  const page=humanReviewBoardPage(board,p.data);
   const group=page.slice(page.indexOf('data-card="group-5"'),page.indexOf('data-card="endings"'));
   assert(group.includes('src="data:image/jpeg;base64,Z3JvdXAtZml2ZQ=="'));
   for(const line of first.lines)assert.equal(group.split(line.ms.replaceAll("'",'&#39;')).length,2,'display both saved lines once');
   assert(!/data-zoom="-1"/.test(page));
  });
  await test('Private source observations cannot replace the source pictures or change their times',async()=>{
-  const {humanReviewBoardPage}=await import('./blueprint-review-board-human');const p=planReviewBoards(input(green,bindings)),before=JSON.stringify(p.data),page=humanReviewBoardPage(p.plans[0],p.data,p.lint),card=(s:string,id:string)=>s.split('data-card="'+id+'"')[1].split('</section>')[0];
+  const {humanReviewBoardPage}=await import('./blueprint-review-board-human');const p=planReviewBoards(input(green,bindings)),before=JSON.stringify(p.data),page=humanReviewBoardPage(p.plans[0],p.data),card=(s:string,id:string)=>s.split('data-card="'+id+'"')[1].split('</section>')[0];
   const evidence=(p.data.analysis.evidence as any[]).find(e=>e.evidence_id==='GM-E09-V');
   assert(!card(page,'group-4').includes(evidence.text));
   assert.equal(JSON.stringify(p.data),before);
@@ -882,7 +888,7 @@ try{
    if(frame.selection)frame.selection.shortLabel={zh:'维护日志 {"raw":1}',ms:'author_evidence'};
   }
   for(const embedded of [true,false]){
-   const html=humanReviewBoardPage(legacy,p.data,p.lint,[],[],embedded);
+   const html=humanReviewBoardPage(legacy,p.data,{embedded});
    assert.match(html,/Video asal<\/span>/);
    assert.match(html,/<summary>画面字幕<\/summary><p lang="ms">Macam mana nak guna palet ni\?<\/p>/);
    assert.doesNotMatch(html,/维护日志|author_evidence/);
@@ -891,13 +897,13 @@ try{
    const copy=clone(p.data),item=(copy.analysis.evidence as any[]).find(e=>e.evidence_id==='GM-E09-V');
    item.text='PRIVATE_SOURCE_OBSERVATION';
    item.source_range_seconds=range;
-   const section=card(humanReviewBoardPage(p.plans[0],copy,p.lint),'group-4');
+   const section=card(humanReviewBoardPage(p.plans[0],copy),'group-4');
    assert.doesNotMatch(section,/原片观察摘录|只描述其中|PRIVATE_SOURCE_OBSERVATION/);
    assert.match(section,/Video asal/);
   }
  });
  await test('Human source observations without valid evidence timestamps stay hidden',async()=>{
-  const {humanReviewBoardPage}=await import('./blueprint-review-board-human');const p=planReviewBoards(input(green,bindings));for(const time of [undefined,null,[-1,3],[48,41],[41,'48.5'],[NaN,48.5],[41]]){const data=clone(p.data),e=(data.analysis.evidence as any[]).find(e=>e.evidence_id==='GM-E09-V');e.text='NO_TIME_OBSERVATION_SENTINEL';if(time===undefined)delete e.source_range_seconds;else e.source_range_seconds=time;const original=p.plans[0].rows.find(row=>row.stage==='original'&&row.unit_id==='GM-G4')!;original.frames.forEach(frame=>{frame.jpeg='c291cmNlLWZyYW1l';});const page=humanReviewBoardPage(p.plans[0],data,p.lint),group=page.split('data-card="group-4"')[1].split('</section>')[0];assert(!group.includes('NO_TIME_OBSERVATION_SENTINEL'));assert(!group.includes('原片观察摘录'));assert(group.includes('src="data:image/jpeg;base64,c291cmNlLWZyYW1l"'),'the raw pictures must remain');}
+  const {humanReviewBoardPage}=await import('./blueprint-review-board-human');const p=planReviewBoards(input(green,bindings));for(const time of [undefined,null,[-1,3],[48,41],[41,'48.5'],[NaN,48.5],[41]]){const data=clone(p.data),e=(data.analysis.evidence as any[]).find(e=>e.evidence_id==='GM-E09-V');e.text='NO_TIME_OBSERVATION_SENTINEL';if(time===undefined)delete e.source_range_seconds;else e.source_range_seconds=time;const original=p.plans[0].rows.find(row=>row.stage==='original'&&row.unit_id==='GM-G4')!;original.frames.forEach(frame=>{frame.jpeg='c291cmNlLWZyYW1l';});const page=humanReviewBoardPage(p.plans[0],data),group=page.split('data-card="group-4"')[1].split('</section>')[0];assert(!group.includes('NO_TIME_OBSERVATION_SENTINEL'));assert(!group.includes('原片观察摘录'));assert(group.includes('src="data:image/jpeg;base64,c291cmNlLWZyYW1l"'),'the raw pictures must remain');}
  });
  await test('H8 planner HTML is byte-identical apart from the authorized board name',async()=>{
   const {transformSync}=await import('esbuild'),{blueprintReviewBoardPage}=await import('./blueprint-review-board-page');const original=await readFile(join(process.cwd(),'server/clipmentor/fixtures/planner-page-before-human-20261102.txt'),'utf8');const module={exports:{}};runInNewContext(transformSync(original,{loader:'ts',format:'cjs'}).code,{module,exports:module.exports});const render=(module.exports as any).blueprintReviewBoardPage;for(const board of planReviewBoards(input(green,bindings)).plans){board.generated_at='2026-11-02T00:00:00Z';assert.equal(blueprintReviewBoardPage(board),render(board).replaceAll('蓝图审片板','策划自查板'));}
@@ -910,7 +916,7 @@ try{
   const prepared=planReviewBoards(input(green,bindings));
   for(const embedded of [false,true]){
    const plan=prepared.plans[0];
-   const page=humanReviewBoardPage(plan,prepared.data,prepared.lint,[],[],embedded);
+   const page=humanReviewBoardPage(plan,prepared.data,{embedded});
    assert(!page.includes(plan.candidate_sha256));
    assert.doesNotMatch(page,/candidate-file|核对现行稿件|未核对现行版本|type="file"/);
   }

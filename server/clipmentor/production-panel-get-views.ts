@@ -9,7 +9,7 @@ import { loadOfflineStoredProject } from '../external-agent/offline-project-stor
 import { serveDiskFile } from '../media-dir';
 import { blueprintTimingFindings, withPictureTiming, type TimingFinding } from './blueprint-picture-timing';
 import { exclusiveLineWindow } from './blueprint-line-audio';
-import { loadReviewBoardInput, renderReviewBoards } from './blueprint-review-board';
+import { loadReviewBoardInput, renderHumanReviewBoard } from './blueprint-review-board';
 import { reviewBoardArtifactRoot } from './blueprint-review-board-artifacts';
 import { currentGroupReviewDisposition, requiresPictureChecks } from './blueprint-review-board-disposition';
 import { publicEndingSpeechFor } from './blueprint-review-board-ending';
@@ -240,21 +240,21 @@ export async function handlePanelGetView(ctx: PanelGetViewContext): Promise<bool
         if (checkPictures) {
           for (const group of blueprintReviewGroups(saved.doc)) unreadableGroups.add(group.id);
           for (const [id, issue] of await blueprintTimingFindings(saved.doc, auditionLine, task.input.voice)) timing.set(id, issue);
+          input.groupReview = (unitId, lines, picturesVisible) => {
+            if (!picturesVisible) return { level: 'red', message: '本组的画面暂时无法完整显示。' };
+            const teaching = retainedEditorDisposition(task, saved.doc, revision, unitId)
+              ?? currentGroupReviewDisposition(task, revision, unitId, lines, subject.independentReview, saved.doc);
+            return withPictureTiming(teaching, timing.get(unitId));
+          };
         }
-        if (checkPictures) input.groupReview = (unitId, lines, picturesVisible) => {
-          if (!picturesVisible) {
-            unreadableGroups.add(unitId);
-            return { level: 'red', message: '本组的画面暂时无法完整显示。' };
-          }
-          unreadableGroups.delete(unitId);
-          const teaching = retainedEditorDisposition(task, saved.doc, revision, unitId)
-            ?? currentGroupReviewDisposition(task, revision, unitId, lines, subject.independentReview, saved.doc);
-          return withPictureTiming(teaching, timing.get(unitId));
-        };
-        input.qualityRules = task.input.panelDelivery?.blueprintQuality;
         if (isPanelBlueprintDraft(task)) input.teachingExcerptUnit = representativeTeachingExcerpt(saved.doc)?.unitId;
-        const result = await renderReviewBoards(input, join(reviewBoardArtifactRoot(projectId), boardPresentationVersion, artifactIdentity), undefined, 'human');
+        const result = await renderHumanReviewBoard(input, join(reviewBoardArtifactRoot(projectId), boardPresentationVersion, artifactIdentity));
         if ((await snapshot()).revision !== revision || (await boardSubject(revision, task, await readRequirements(), access.notice)).identity !== identity || !result.artifacts[0]) throw new Error('审片板生成后蓝图已变化');
+        if (checkPictures) {
+          // Keep expected groups that never appeared blocked in the shared board cache.
+          for (const id of result.shown) unreadableGroups.delete(id);
+          for (const id of result.unreadableGroups) unreadableGroups.add(id);
+        }
         return result.artifacts[0].path;
       })();
       board = {

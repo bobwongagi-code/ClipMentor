@@ -53,6 +53,15 @@ function quoteEvidence(group: V2Group, dossier: V2DossierFacts, source: Source, 
   });
 }
 
+// Project V2 titles into the legacy fields required by source-breakdown.ts and analysis.ts.
+function legacyPointFields(title: string) {
+  return {
+    source: {buying_concern: title, teaching_question: title},
+    importance: 'must_explain' as const,
+    analysis: {buying_reason_or_function: title},
+  };
+}
+
 function mapGroup(group: V2Group, index: number, dossier: V2DossierFacts, source: Source) {
   const unitId = 'U' + String(index + 1).padStart(2, '0');
   const segmentId = unitId + '-source';
@@ -72,17 +81,17 @@ function mapGroup(group: V2Group, index: number, dossier: V2DossierFacts, source
     segment_id: segmentId, source_range_seconds: window, visible_evidence_ids: [visible.evidence_id],
     claim_evidence_ids: quote.map(entry => entry.evidence_id), interpretation_evidence_ids: [], unknowns: [group.claim_boundary],
   };
+  const legacy = legacyPointFields(group.design_why_zh);
   const point: SourceBreakdown['points'][number] = {
-    point_id: pointId, segment_ids: [segmentId], buying_concern: group.design_why_zh,
-    teaching_question: group.design_why_zh, filming_conditions: [group.visible_action], role: 'primary',
-    importance: 'must_explain',
+    point_id: pointId, segment_ids: [segmentId], ...legacy.source,
+    filming_conditions: [group.visible_action], role: 'primary', importance: legacy.importance,
   };
   const sourceUnit: SourceBreakdown['units'][number] = {
     unit_id: unitId, original_segment_ids: [segmentId], original_source_ranges: [window], explanation_segment_ids: [segmentId],
     coverage: [{point_id: pointId, treatment: 'explain'}], revisits: [], revisit_purpose: '回看该组原片，说明动作如何承接原声。',
   };
   const analysisPoint: ClipMentorAnalysis['points'][number] = {
-    point_id: pointId, unit_id: unitId, source_range_seconds: window, buying_reason_or_function: group.design_why_zh,
+    point_id: pointId, unit_id: unitId, source_range_seconds: window, ...legacy.analysis,
     filming_conditions: [group.visible_action], evidence_ids: evidence.map(entry => entry.evidence_id),
     uncertainties: [group.claim_boundary], required: true, explanation_priority: 'primary', status: 'planned',
     review_status: 'pending', provenance: 'blueprint_v2',
@@ -256,11 +265,13 @@ export async function adaptV2Blueprint(input: {
   const groups = result.blueprint.groups.map((group, index) => {
     if (!input.revision?.locked.includes(index)) return mapGroup(group, index, dossier, analysis.source);
     const unit = previous?.blueprint[index] as V2Unit | undefined;
-    const sourceUnit = previous?.source_breakdown?.units.find(row => row.unit_id === unit?.unit_id);
-    const segment = previous?.source_breakdown?.segments.find(row => row.segment_id === unit?.unit_id + '-source');
-    const point = previous?.source_breakdown?.points.find(row => row.point_id === unit?.point_ids[0]);
-    const analysisPoint = previous?.points.find(row => row.point_id === point?.point_id);
-    if (!unit?.v2 || !sourceUnit || !point || !segment || !analysisPoint || !previous) throw Error('blueprint_locked_group_missing');
+    if (!previous?.source_breakdown || !unit?.v2) throw Error('blueprint_locked_group_missing');
+    const {units, segments, points} = previous.source_breakdown;
+    const sourceUnit = units.find(row => row.unit_id === unit.unit_id);
+    const segment = segments.find(row => row.segment_id === unit.unit_id + '-source');
+    const point = points.find(row => row.point_id === unit.point_ids[0]);
+    const analysisPoint = previous.points.find(row => row.point_id === point?.point_id);
+    if (!sourceUnit || !point || !segment || !analysisPoint) throw Error('blueprint_locked_group_missing');
     return {unit: structuredClone(unit), sourceUnit, point, segment, analysisPoint,
       evidence: previous.evidence.filter(item => analysisPoint.evidence_ids.includes(item.evidence_id))};
   });

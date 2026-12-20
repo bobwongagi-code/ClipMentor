@@ -11,7 +11,7 @@ import {blueprintEditorLines,assertEditorLocks} from './production-editor-locks'
 import {assertTeachingRepairScope,currentGroupMaterial} from './production-teaching-repair-scope';
 import {candidateTeachingReview,currentGroupReviewDisposition,groupProductionHold} from './blueprint-review-board-disposition';
 import {blueprintReviewEndings,panelSelectionReviewScope,panelSelectionReviewSummary} from './production-panel-review';
-import {loadReviewBoardInput,renderReviewBoards} from './blueprint-review-board';
+import {loadReviewBoardInput,renderHumanReviewBoard} from './blueprint-review-board';
 import {canServeHumanBoard,reviewBoardArtifactRoot} from './blueprint-review-board-artifacts';
 import {blueprintTimingFindings,withPictureTiming} from './blueprint-picture-timing';
 import {createLineAudition} from './blueprint-line-audio';
@@ -147,17 +147,13 @@ export async function offerSavedBlueprintDirections(projectId:string,taskId:stri
   if(groupProductionHold(dispositions))throw Error('蓝图片段尚不能确认。');
   const digest=digestValue(doc);
   const board=await loadReviewBoardInput(projectId);
-  const shown=new Set<string>(),unreadable=new Set<string>();
   board.value=doc;board.sha256=digest;board.readOnly=true;
   board.publicEndingSpeech=publicEndingSpeechFor(doc,task.input);
   board.teachingGoals=spokenTeachingView(doc,checkpoint).reviewGoals;
-  board.groupReview=(id,_lines,picturesVisible)=>{
-   shown.add(id);if(!picturesVisible)unreadable.add(id);
-   return {level:'green',message:'可确认本组'};
-  };
-  const rendered=await renderReviewBoards(board,join(reviewBoardArtifactRoot(projectId),'direction-check',digest),undefined,'human');
-  const preview=rendered.artifacts[0];
-  if(!preview||unreadable.size||units.some(unit=>!shown.has(unit.unit_id)))throw Error('方案有画面无法读取。');
+  board.groupReview=()=>({level:'green',message:'可确认本组'});
+  const {artifacts,shown,unreadableGroups}=await renderHumanReviewBoard(board,join(reviewBoardArtifactRoot(projectId),'direction-check',digest));
+  const preview=artifacts[0];
+  if(!preview||unreadableGroups.size||units.some(unit=>!shown.has(unit.unit_id)))throw Error('方案有画面无法读取。');
   const bytes=await readFile(preview.path);
   if(!canServeHumanBoard(bytes))throw Error('方案预览无法打开。');
   options.push({id:String(options.length+1),label,changes,decisions,revision,digest,checkpoint:index,

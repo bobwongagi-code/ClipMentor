@@ -21,7 +21,7 @@ import {tileContactSheet,formatFrameLabel} from '../frame-grid';
 import {loadOfflineStoredProject} from '../external-agent/offline-project-store';
 import {revisionOf} from '../../src/agent/external-edit-session';
 import {blueprintReviewBoardPage} from './blueprint-review-board-page';
-import {humanReviewBoardPage} from './blueprint-review-board-human';
+import {humanBoardGroupVisibility,humanReviewBoardPage,type HumanReviewBoardOptions} from './blueprint-review-board-human';
 import {contextReviewFrame,frameFloor,matchingContextLabel,inspectReviewReplay,matchesRequiredReviewView,
  movingWindowFrameBounds,translatedLabels,v2TeachingFrame} from './blueprint-review-board-human-context';
 import {deliveryLayoutStages,renderDeliveryLayoutFrames} from './delivery-layout-frames';
@@ -144,22 +144,15 @@ export interface ReviewBoardPlan {
  reuse:Array<{id:string;range:[number,number];row_keys:string[]}>;generated_at:string;
  frame_count:number;unique_frame_count:number;elapsed_ms:number;binding_sha256:string|null;
 }
-export interface BoardInput {
+export interface BoardInput extends HumanReviewBoardOptions {
  value:unknown;sha256:string;hashMode:'file'|'project';assertUnchanged:()=>Promise<void>;
  projectId?:string; projectRevision?:string;
  bindings?:ProjectDoc[];bindingSha256?:string;mediaDir?:string;
  visualReferences?:VisualReferenceFrame[];
  deliveryFindings?:ReturnType<typeof lintBlueprint>['findings'];
- embedded?:boolean;
- readOnly?:boolean;
  claimReview?:'source-claims-v1';
- teachingExcerptUnit?:string;
- groupReview?:(unitId:string,lineIds:readonly string[],picturesVisible:boolean)=>
-  Pick<import('./blueprint-review-board-disposition').GroupReviewDisposition,'level'|'takeaway'>;
- teachingGoals?:ReadonlyMap<string,import('./source-viewer-lesson').ReviewTeachingGoal>;
  narrationDecisions?:readonly PublishedNarrationDecision[];
  qualityRules?:'v1';
- publicEndingSpeech?:readonly string[];
  independentReview?:{notice?:string;judgment?:unknown;frames?:readonly unknown[];pendingPictures?:readonly unknown[];firstReadings?:ReadonlyMap<string,string>};
 }
 export async function loadReviewBoardInput(input:string,options:{bindings?:string[];mediaDir?:string}={}):Promise<BoardInput>{
@@ -351,7 +344,7 @@ export function planReviewBoards(input:BoardInput,variant?:string):{plans:Review
 }
 function humanBoardRows(plans:ReviewBoardPlan[]){
  const common=plans[0].rows.filter(row=>row.stage!=='closing');
- for(const plan of plans)if(JSON.stringify(plan.rows.filter(row=>row.stage!=='closing'))!==JSON.stringify(common))
+ for(const plan of plans.slice(1))if(JSON.stringify(plan.rows.filter(row=>row.stage!=='closing'))!==JSON.stringify(common))
   fail('不同版本主体不一致，不能合并');
  const endings=plans.flatMap(plan=>plan.rows.filter(row=>row.stage==='closing').map((row):ReviewBoardRow=>({
   ...row,key:row.key+'/'+plan.variant,ending_variant:plan.variant,
@@ -476,6 +469,16 @@ export async function blueprintReviewPictures(doc:ProjectDoc,signal?:AbortSignal
 }
 
 export async function renderReviewBoards(input:BoardInput,outDir:string,variant?:string,view:ReviewBoardView='planner'){
+ return (await renderBoards(input,outDir,variant,view)).result;
+}
+
+export async function renderHumanReviewBoard(input:BoardInput,outDir:string){
+ const {result,visibility}=await renderBoards(input,outDir,undefined,'human');
+ const {shown,unreadableGroups}=visibility!;
+ return {...result,shown,unreadableGroups};
+}
+
+async function renderBoards(input:BoardInput,outDir:string,variant:string|undefined,view:ReviewBoardView){
  if(view!=='human'&&view!=='planner'&&view!=='maintenance')fail('未知审片板视图');
  if(view!=='planner'&&variant&&variant!=='all')fail('人审版合并全部结尾，不单选variant');
  const start=performance.now(),prepared=planReviewBoards(input,variant),{assets,data,lint}=prepared;let plans=prepared.plans;
@@ -558,12 +561,13 @@ export async function renderReviewBoards(input:BoardInput,outDir:string,variant?
   }plan.elapsed_ms=performance.now()-begun;}
   await input.assertUnchanged();for(const [file,expected]of checked)if(await sha256File(file)!==expected)fail('生成中素材已变化');
   await publishSourceFrames(batch);
+  const visibility=view==='human'?humanBoardGroupVisibility(plans[0]):undefined;
   const artifacts=plans.map(plan=>{
    const began=performance.now();
    let html:string;
-   if(view==='human'){
-    html=humanReviewBoardPage(plan,data,lint,undefined,undefined,input.embedded,input.teachingExcerptUnit,undefined,{
-     teachingGoals:input.teachingGoals,publicEndingSpeech:input.publicEndingSpeech,groupReview:input.groupReview,readOnly:input.readOnly});
+   if(visibility){
+    const {embedded,readOnly,teachingExcerptUnit,teachingGoals,groupReview,publicEndingSpeech}=input;
+    html=humanReviewBoardPage(plan,data,{embedded,readOnly,teachingExcerptUnit,teachingGoals,groupReview,publicEndingSpeech},visibility);
    }else if(view==='maintenance'){
     html=maintenanceReviewBoardPage(plan,data,lint,input.bindings??[prepared.doc],input.visualReferences,
      input.embedded,input.teachingExcerptUnit,input.narrationDecisions,input);
@@ -575,6 +579,7 @@ export async function renderReviewBoards(input:BoardInput,outDir:string,variant?
   });
   if(new Set(artifacts.map(a=>a.path)).size!==artifacts.length)fail('输出文件名冲突');
   await mkdir(outDir,{recursive:true});const staged:string[]=[];try{for(const a of artifacts){const began=performance.now();const path=a.path+'.'+hash(String(Math.random())).slice(0,12)+'.tmp';staged.push(path);await writeFile(path,a.html,{flag:'wx'});a.plan.elapsed_ms+=performance.now()-began;}await input.assertUnchanged();for(const [i,a]of artifacts.entries())await rename(staged[i],a.path);}finally{for(const path of staged)await rm(path,{force:true});}
-  return{artifacts:artifacts.map(({plan,path})=>({path,candidate_id:plan.candidate_id,candidate_revision:plan.candidate_revision,variant:plan.variant,candidate_sha256:plan.candidate_sha256,frame_count:plan.frame_count,unique_frame_count:plan.unique_frame_count,elapsed_ms:Math.round(plan.elapsed_ms)})),total_elapsed_ms:Math.round(performance.now()-start),provider_calls:0,network_calls:0,internal_review_only:true};
+  const result={artifacts:artifacts.map(({plan,path})=>({path,candidate_id:plan.candidate_id,candidate_revision:plan.candidate_revision,variant:plan.variant,candidate_sha256:plan.candidate_sha256,frame_count:plan.frame_count,unique_frame_count:plan.unique_frame_count,elapsed_ms:Math.round(plan.elapsed_ms)})),total_elapsed_ms:Math.round(performance.now()-start),provider_calls:0,network_calls:0,internal_review_only:true};
+  return {result,visibility};
  }finally{await rm(temp,{recursive:true,force:true});}
 }

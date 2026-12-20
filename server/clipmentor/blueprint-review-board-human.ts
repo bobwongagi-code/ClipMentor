@@ -1,12 +1,38 @@
 import {publicEndingSpeechPending} from './blueprint-review-board-ending';
 import {stageCuePalette,originalPhaseLabel} from '../../src/clipmentor/blueprint-picture-notices';
 import {teachingCopyKey} from '../../src/clipmentor/teaching-selection';
-import {inspectReviewReplay} from './blueprint-review-board-human-context';
+import {inspectReviewReplay,reviewFrameLabelConflicts} from './blueprint-review-board-human-context';
 import {reviewPositionLabels,displayCopy,endingLabel,replayScript,embeddedOpinionsScript,excerptHtml,excerptScript} from './blueprint-review-board-controls';
 import {groupOpinionField,standaloneOpinionsFooter,standaloneOpinionsScript} from './blueprint-review-board-opinions';
-import type {maintenanceReviewBoardPage} from './blueprint-review-board-maintenance';
-import type {ReviewBoardRow} from './blueprint-review-board';
+import type {readBlueprint} from '../../src/clipmentor/blueprint-lint';
+import type {GroupReviewDisposition} from './blueprint-review-board-disposition';
+import type {ReviewTeachingGoal} from './source-viewer-lesson';
+import type {ReviewBoardPlan,ReviewBoardRow} from './blueprint-review-board';
 import {humanBoardDocumentStart} from './blueprint-review-board-artifacts';
+
+type HumanBoardData=Pick<ReturnType<typeof readBlueprint>,'analysis'|'selectedPlans'>;
+export interface HumanReviewBoardOptions {
+ embedded?:boolean;
+ readOnly?:boolean;
+ teachingExcerptUnit?:string;
+ teachingGoals?:ReadonlyMap<string,ReviewTeachingGoal>;
+ groupReview?:(unitId:string,lineIds:readonly string[],picturesVisible:boolean)=>Pick<GroupReviewDisposition,'level'|'takeaway'>;
+ publicEndingSpeech?:readonly string[];
+}
+
+export function humanBoardGroupVisibility(plan:ReviewBoardPlan){
+ const body=plan.rows.filter(row=>row.stage==='original'||row.stage==='explanation');
+ const grouped=Map.groupBy(body,row=>row.unit_id);
+ const groups=Array.from(grouped,([id,rows])=>{
+  const explanations=rows.filter(row=>row.stage==='explanation');
+  const hasConflicts=reviewFrameLabelConflicts(explanations.flatMap(row=>row.replayFrames??row.frames)).length>0;
+  const picturesVisible=!hasConflicts&&rows.every(row=>!row.replayIncomplete&&row.frames.length&&row.frames.every(frame=>frame.jpeg));
+  return {id,rows,explanations,hasConflicts,picturesVisible};
+ });
+ const shown=new Set(grouped.keys());
+ const unreadableGroups=new Set(groups.filter(group=>!group.picturesVisible).map(group=>group.id));
+ return {groups,shown,unreadableGroups};
+}
 
 const stageLabels = new Map([
  ['hook','钩子'], ['pain_or_hook','痛点钩子'], ['core_proof','产品/效果展示'],
@@ -53,23 +79,22 @@ function narration(rows:ReviewBoardRow[]){
  }).join('');
 }
 
-function playback(rows:ReviewBoardRow[]){
+function playback(rows:ReviewBoardRow[],hasConflicts:boolean){
  const runs:ReviewBoardRow[][]=[];
  for(const row of rows){
   const run=runs.at(-1);
   if(run?.[0].stage===row.stage)run.push(row);
   else runs.push([row]);
  }
- const conflicts=inspectReviewReplay(rows.filter(row=>row.stage==='explanation'),false).conflicts;
  return runs.map(run=>{
   const original=run[0].stage==='original';
   const phase=original?'原片':'讲解';
   const palette=stageCuePalette(run[0].colors.join(' '),original?'original':'explanation');
-  const views=original||conflicts.length?[]:inspectReviewReplay(run).views;
+  const views=original||hasConflicts?[]:inspectReviewReplay(run).views;
   const strip=(items:ReviewBoardRow[])=>{
    const images=items.flatMap(row=>row.frames.filter(frame=>frame.jpeg).map(frame=>{
     const name=phase+'画面 · '+stamp(frame.seconds);
-    const label=conflicts.length?undefined:publicFrameLabel(frame);
+    const label=hasConflicts?undefined:publicFrameLabel(frame);
     const still=frame.selection?.end!==undefined&&frame.selection.start===frame.selection.end;
     return `<figure>${picture(frame,label?.zh||name)}<figcaption>${label?`<strong>${esc(label.zh||label.ms)}</strong> · `:''}原片 ${Number(frame.seconds.toFixed(2))}秒${still?'（定格）':''}</figcaption></figure>`;
    })).join('');
@@ -81,7 +106,7 @@ function playback(rows:ReviewBoardRow[]){
    if(previous&&previous[0].stage_text===row.stage_text&&JSON.stringify(previous[0].line_ids)===JSON.stringify(row.line_ids))previous.push(row);
    else paired.push([row]);
   }
-  const bindings=paired.map(items=>({items,views:original||conflicts.length?[]:inspectReviewReplay(items).views}));
+  const bindings=paired.map(items=>({items,views:original||hasConflicts?[]:inspectReviewReplay(items).views}));
   const labelCount=(list:typeof views)=>new Set(list.map(({frame})=>publicFrameLabel(frame)).filter(Boolean).map(label=>JSON.stringify(label))).size;
   const allAreas=labelCount(views);
   const combinedOverview=allAreas>1 && !bindings.some(binding=>labelCount(binding.views)===allAreas);
@@ -140,9 +165,10 @@ zoom.querySelector('button').onclick=()=>zoom.close();
 zoom.addEventListener('close',()=>large.removeAttribute('src'));
 }</script>`;
 
-export const humanReviewBoardPage:typeof maintenanceReviewBoardPage=(board,data,_lint,_materials,_references,embedded=false,teachingExcerptUnit,_narrationDecisions,generation)=>{
- const body=board.rows.filter(row=>row.stage==='original'||row.stage==='explanation');
- const groups=[...new Set(body.map(row=>row.unit_id))];
+export function humanReviewBoardPage(board:ReviewBoardPlan,data:HumanBoardData,options:HumanReviewBoardOptions={},
+ visibility=humanBoardGroupVisibility(board)){
+ const {embedded=false,teachingExcerptUnit,teachingGoals,groupReview,publicEndingSpeech,readOnly}=options;
+ const groups=[...visibility.shown];
  const saved=data.analysis.source_breakdown as {units?:{unit_id:string;teaching_selection?:{decision?:string;first_glance?:string}}[]}|undefined;
  const product=data.analysis.product;
  const name=displayCopy(product && typeof product==='object' && 'name' in product ? product.name : '');
@@ -151,22 +177,20 @@ export const humanReviewBoardPage:typeof maintenanceReviewBoardPage=(board,data,
  const header=`<header><h1>${esc(title)}</h1><p class="overview">${groups.length}组教学</p></header>`;
  const embeddedHeader=productName?'header{padding:0 0 12px}header h1{font-size:22px}header .overview{display:none}':'header{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);padding:0}';
  const excerpt=embedded&&groups.includes(teachingExcerptUnit??'')?teachingExcerptUnit:undefined;
- const sections=groups.map((id,index)=>{
+ const sections=visibility.groups.map(({id,rows,explanations,picturesVisible,hasConflicts},index)=>{
   const selection=saved?.units?.find(unit=>unit.unit_id===id)?.teaching_selection;
-  const goal=generation?.teachingGoals?.get(id);
-  const labels=reviewPositionLabels(body,groups,id);
+  const goal=teachingGoals?.get(id);
+  const labels=reviewPositionLabels(rows,groups,id);
   const lesson=displayCopy(goal?.takeaway??selection?.first_glance,labels);
   const unit=data.selectedPlans.find(item=>item.unit.unit_id===id)?.unit;
   const stage=(unit?.v2 as {stage?:string}|undefined)?.stage;
   const stageLabel=stageLabels.get(stage??'')??'教什么';
   const decision=displayCopy(goal?.decision??selection?.decision,labels)||displayCopy(unit?.intent_zh,labels);
-  const rows=body.filter(row=>row.unit_id===id);
-  const lines=new Map(rows.filter(row=>row.stage==='explanation').flatMap(row=>row.lines.map(line=>[line.id,line] as const)));
-  const picturesVisible=rows.every(row=>!row.replayIncomplete&&row.frames.length&&row.frames.every(frame=>frame.jpeg))
-    &&!inspectReviewReplay(rows.filter(row=>row.stage==='explanation'),false).conflicts.length;
-  const disposition=generation?.groupReview?.(id,[...lines.keys()],picturesVisible);
-  const changedMeaning=[...lines.values()].some(line=>line.zh==='本句中文大意待核对。');
-  const spoken=[...lines.values()].map(line=>displayCopy(line.zh||line.ms,labels)).filter(Boolean);
+  const lines=new Map(explanations.flatMap(row=>row.lines.map(line=>[line.id,line] as const)));
+  const disposition=groupReview?.(id,[...lines.keys()],picturesVisible);
+  const spokenLines=[...lines.values()];
+  const changedMeaning=spokenLines.some(line=>line.zh==='本句中文大意待核对。');
+  const spoken=spokenLines.map(line=>displayCopy(line.zh||line.ms,labels)).filter(Boolean);
   const spokenKeys=new Set([...spoken,spoken.join(' ')].map(teachingCopyKey));
   const isTeachingCopy=(copy:string)=>!!copy&&!spokenKeys.has(teachingCopyKey(copy));
   const takeaway=displayCopy(disposition?.takeaway,labels);
@@ -177,7 +201,7 @@ export const humanReviewBoardPage:typeof maintenanceReviewBoardPage=(board,data,
   const level=disposition?.level;
   const target=registered&&teachingCopyKey(registered)!==teachingCopyKey(summary)
     ?`<details class="subtitles"><summary>原定教学目标</summary><p>${esc(registered)}</p></details>`:'';
-  return `<section class="group" data-card="group-${index+1}"${level?` data-review-level="${level}"`:''}><h2><span>第${index+1}组 · ${stageLabel}</span>${esc(summary||'请结合本组画面看片')}</h2>${target}${id===excerpt?excerptHtml:''}${playback(rows)}${generation?.readOnly?'':groupOpinionField(id,index,embedded)}</section>`;
+  return `<section class="group" data-card="group-${index+1}"${level?` data-review-level="${level}"`:''}><h2><span>第${index+1}组 · ${stageLabel}</span>${esc(summary||'请结合本组画面看片')}</h2>${target}${id===excerpt?excerptHtml:''}${playback(rows,hasConflicts)}${readOnly?'':groupOpinionField(id,index,embedded)}</section>`;
  }).join('');
  const frames=(row:ReviewBoardRow,label:string)=>`<div class="provided">${row.frames.map((frame,index)=>{
   const name=row.stage==='opening'&&row.deliveryLayout?displayCopy(frame.label)||label:label;
@@ -190,7 +214,7 @@ export const humanReviewBoardPage:typeof maintenanceReviewBoardPage=(board,data,
   const kind=row.deliveryLayout?.layout?.kind;
   const audience=kind==='product_storyboard'?'existing_partner':kind==='recruitment_card'||kind==='product_commission'?'new_contact':row.unit_id;
   const label=endingLabel(audience,index);
-  return `<article class="ending"><h3>${label}</h3>${frames(row,label)}${publicEndingSpeechPending(row,generation?.publicEndingSpeech)?'<p>这段片尾口播需要修改。</p>':narration([row])}</article>`;
+  return `<article class="ending"><h3>${label}</h3>${frames(row,label)}${publicEndingSpeechPending(row,publicEndingSpeech)?'<p>这段片尾口播需要修改。</p>':narration([row])}</article>`;
  }).join('');
- return `${humanBoardDocumentStart}<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; media-src blob:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><title>${esc(title)}</title><style>${styles}${embedded?embeddedHeader+'main{padding:0}dialog{position:absolute;inset:auto 0;margin:0 auto;max-height:var(--review-viewport,600px)}dialog img{max-height:calc(var(--review-viewport,600px) - 80px)}':''}</style></head><body>${embedded?'':header}<main>${embedded?header:''}${openingHtml}${sections}${endingHtml?`<section class="delivery" data-card="endings"><h2>片尾</h2><div class="ending-grid">${endingHtml}</div></section>`:''}${embedded||generation?.readOnly?'':standaloneOpinionsFooter()}</main><dialog id="zoom"><button type="button">关闭</button><img alt=""></dialog>${zoomScript}${replayScript}${excerpt?excerptScript:''}${generation?.readOnly?'':embedded?embeddedOpinionsScript:standaloneOpinionsScript(board.candidate_sha256)}</body></html>`;
-};
+ return `${humanBoardDocumentStart}<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; media-src blob:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><title>${esc(title)}</title><style>${styles}${embedded?embeddedHeader+'main{padding:0}dialog{position:absolute;inset:auto 0;margin:0 auto;max-height:var(--review-viewport,600px)}dialog img{max-height:calc(var(--review-viewport,600px) - 80px)}':''}</style></head><body>${embedded?'':header}<main>${embedded?header:''}${openingHtml}${sections}${endingHtml?`<section class="delivery" data-card="endings"><h2>片尾</h2><div class="ending-grid">${endingHtml}</div></section>`:''}${embedded||readOnly?'':standaloneOpinionsFooter()}</main><dialog id="zoom"><button type="button">关闭</button><img alt=""></dialog>${zoomScript}${replayScript}${excerpt?excerptScript:''}${readOnly?'':embedded?embeddedOpinionsScript:standaloneOpinionsScript(board.candidate_sha256)}</body></html>`;
+}
