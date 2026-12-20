@@ -2,13 +2,27 @@ import {createParser} from 'eventsource-parser';
 
 type ParseLocation = 'sse_packet' | 'model_text';
 
+export type StreamMetrics = {
+  sseEventCount:number; textBytes:number; startsWithBrace:boolean|null;
+  finishReason:string; parseLocation:ParseLocation|null;
+};
+
+export function streamMetrics(): StreamMetrics {
+  return {sseEventCount:0, textBytes:0, startsWithBrace:null, finishReason:'MISSING', parseLocation:null};
+}
+
+function isReason(value:unknown): value is string {
+  return typeof value === 'string' && /^[A-Z_]{1,48}$/.test(value);
+}
+
 export class V2PayloadError extends Error {
   readonly diagnostic: {code:string;finishReason?:string;packetCode?:number;
-    parseLocation?:ParseLocation;sseEventCount?:number;textBytes?:number};
+    parseLocation?:ParseLocation;sseEventCount?:number;textBytes?:number;startsWithBrace?:boolean|null;
+    contractViolation?:'missing_required'};
   constructor(message:string,reason?:unknown,code?:unknown){
     super(message);
     this.diagnostic={code:message,
-      ...(typeof reason==='string'&&/^[A-Z_]{1,48}$/.test(reason)?{finishReason:reason}:{}),
+      ...(isReason(reason)?{finishReason:reason}:{}),
       ...(typeof code==='number'&&Number.isSafeInteger(code)?{packetCode:code}:{})};
   }
 }
@@ -40,30 +54,38 @@ export function streamLiveness() {
 }
 
 export async function readStreamResponse(response: Response, signal: AbortSignal, onBytes: () => void,
-  onFirstText: () => void, onModelVersion?: (value:string) => void) {
+  onFirstText: () => void, onModelVersion?: (value:string) => void, schema?:unknown, metrics=streamMetrics()) {
   if (!response.body) throw new V2PayloadError('blueprint_response_incomplete');
   const text: string[] = [];
-  let reason: string | undefined;
-  let sseEventCount = 0;
-  function parseJson(raw: string, parseLocation: ParseLocation) {
+  function invalid(location: ParseLocation, violation?:'missing_required'): never {
+    metrics.parseLocation = location;
+    const error = new V2PayloadError('blueprint_response_invalid_json');
+    Object.assign(error.diagnostic, metrics);
+    if (violation) error.diagnostic.contractViolation = violation;
+    throw error;
+  }
+  function parseJson(raw: string, location: ParseLocation): unknown {
     try {
       return JSON.parse(raw);
     } catch {
-      const error = new V2PayloadError('blueprint_response_invalid_json', reason ?? 'MISSING');
-      error.diagnostic.parseLocation = parseLocation;
-      error.diagnostic.sseEventCount = sseEventCount;
-      error.diagnostic.textBytes = Buffer.byteLength(text.join(''));
-      throw error;
+      invalid(location);
     }
   }
   function finish() {
-    if (reason !== 'STOP') throw new V2PayloadError('blueprint_response_incomplete',reason??'MISSING');
-    return parseJson(text.join(''), 'model_text');
+    if (metrics.finishReason !== 'STOP') throw new V2PayloadError('blueprint_response_incomplete',metrics.finishReason);
+    const value = parseJson(text.join(''), 'model_text');
+    if (schema && typeof schema === 'object' && 'type' in schema && schema.type === 'OBJECT'
+        && 'required' in schema && Array.isArray(schema.required)
+        && (!value || typeof value !== 'object' || Array.isArray(value)
+          || schema.required.some(key => !Object.hasOwn(value,key)))) invalid('model_text','missing_required');
+    return value;
   }
   const parser = createParser({onEvent({data}) {
     if (!data.trim() || data.trim() === '[DONE]') return;
-    sseEventCount++;
-    const packet = parseJson(data, 'sse_packet');
+    metrics.sseEventCount++;
+    const packet = parseJson(data, 'sse_packet') as {
+      modelVersion?:string; error?:{code?:number}; candidates?:Candidate[];
+    };
     if (typeof packet?.modelVersion === 'string') onModelVersion?.(packet.modelVersion);
     if (packet?.error) throw new V2PayloadError('blueprint_response_incomplete','ERROR_PACKET',packet.error.code);
     const candidates: Candidate[] = packet?.candidates ?? [];
@@ -71,12 +93,22 @@ export async function readStreamResponse(response: Response, signal: AbortSignal
       const parts = candidate.content?.parts ?? [];
       checkParts(parts);
       if ((candidate.index ?? i) !== 0) continue;
+      if (candidate.finishReason) {
+        metrics.finishReason = isReason(candidate.finishReason) ? candidate.finishReason : 'UNKNOWN';
+      }
       for (const part of parts) {
         if (part.thought || !part.text) continue;
+        if (typeof part.text !== 'string') invalid('model_text');
         if (!text.length) onFirstText();
         text.push(part.text);
+        metrics.textBytes += Buffer.byteLength(part.text);
+        if (metrics.startsWithBrace === null) {
+          const first = /[^ \t\r\n]/.exec(part.text);
+          if (!first) continue;
+          metrics.startsWithBrace = first[0] === '{';
+          if (!metrics.startsWithBrace) invalid('model_text');
+        }
       }
-      if (candidate.finishReason) reason = candidate.finishReason;
     }
   }});
   const decoder = new TextDecoder();

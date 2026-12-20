@@ -419,11 +419,11 @@ try {
   assert.deepEqual(requestTimeouts,[240_000,120_000,210_000,240_000,120_000,210_000]);
   const scriptedFailure = async (statuses: number[]) => {
     const initial = statuses.length;
-    globalThis.fetch = async () => {
+    globalThis.fetch = async (_url,init) => {
       const status = statuses.shift();
       assert.ok(status, 'transport retried beyond its budget');
       return status === 200
-        ? streamReply(modelResponsesForTest)
+        ? streamReply(JSON.parse(String(init?.body)).generationConfig.responseSchema.properties.groups ? polishReply : modelResponsesForTest)
         : new Response(null,{status});
     };
     await assert.rejects(generateV2Blueprint({...input, storyboardPlan}), new RegExp('Blueprint (?:draft|review) HTTP'));
@@ -990,7 +990,12 @@ try {
         {...retained,storyboard_checks:[{id:'R1',frame_ids:['F001'],verdict:'visible',replacement_ms:[]}]};
       assert.equal(new Headers(init?.headers).get('accept'), 'text/event-stream');
       assert.equal(body.generationConfig.maxOutputTokens, fields.format_hook ? 4096 : 12288);
-      return modelReply(_url,output);
+      if (!fields.value_decisions) return modelReply(_url,output);
+      const value_decisions = draft.groups.map((group,i)=>({
+        candidate_id:`T0${i+1}`,decision:'faithful',reason:'separate',target_group:i+1,
+        evidence:[group.narration_zh],evidence_ms:[group.narration_ms],explanation:'核对原声与画面',
+      }));
+      return modelReply(_url,{...output,value_decisions});
     };
     const result=await generateV2Blueprint({dossier:{...dossier,viewingMedia:{...media,videoUrl:url?'https://media.invalid/example':undefined}},product:{name:'Test',category:'fixture'},
       brief:'测试',signal,storyboardPlan});

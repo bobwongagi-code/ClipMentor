@@ -1,4 +1,4 @@
-import type {V2PayloadError} from './v2-model-response';
+import type {StreamMetrics, V2PayloadError} from './v2-model-response';
 import type {BlueprintRequest} from './production-types';
 import type {ValueDecision, ValueRecord} from './v2-value-decisions';
 import type {CandidateAnchors, valueCoverage} from './v2-viewing-evidence';
@@ -31,7 +31,7 @@ type TraceEvent =
   | {stage:'notes_result'; outcome:'no_media'|'validation_rejected'|'request_failed'; reason?:string}
   | {stage:'polish_result'; outcome:'applied'|'kept_review'|'skipped'|'failed'; reason?:string;
       msEdits:number[]; zhEdits:number[]; diagnoses:string[]; angles?:string[]}
-  | {stage:BlueprintRequest['phase']; phase:BlueprintRequest['phase']; modelVersion:string|null;
+  | StreamMetrics & {stage:BlueprintRequest['phase']; phase:BlueprintRequest['phase']; modelVersion:string|null;
       requestId:string; attempt:number; route:BlueprintRequest['route'];
       jpegBytes:number; requestBytes:number; startedAt:string;
       payload?:V2PayloadError['diagnostic']; headersMs?:number; firstTextMs?:number; elapsedMs:number; status?:number; responseIds?:ReturnType<typeof responseTraceIds>; outcome:string};
