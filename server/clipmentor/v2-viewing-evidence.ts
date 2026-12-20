@@ -163,7 +163,8 @@ function mergeOption(index:number, turn:ReviewTurn, coverage:ReturnType<typeof v
 // Present the actual passage next to each uncovered claim, not just a pointer into the full word list.
 export function valueGaps(turns:readonly (ReviewTurn & {candidate_id:string})[],
   coverage:ReturnType<typeof valueCoverage>, words:V2Sentence[], sentences:V2Sentence[],
-  groups:readonly ReplayGroup[], locked:readonly number[]) {
+  groups:readonly ReplayGroup[], locked:readonly number[],
+  video?:{frames:readonly {id:string;seconds:number}[]; fps:number}) {
   return turns.flatMap((turn,index) => {
     const {coverage:state,value_relation,reply_groups} = coverage[index];
     if (value_relation === 'repeat' || state === 'complete' || state === 'duplicate') return [];
@@ -171,7 +172,17 @@ export function valueGaps(turns:readonly (ReviewTurn & {candidate_id:string})[],
     const passage = words.filter(w => w.window[0] >= start && w.window[1] <= end);
     const sentence_ids = sentences.filter(s => s.window[0] < end && s.window[1] > start).map(s => s.id);
     const merge = mergeOption(index,turn,coverage,groups,sentences,locked);
+    // A frame anchor can precede the end of its enclosing word. Use the frame's own timestamp.
+    const frame = video?.frames.find(f=>f.id===turn.payoff_anchor);
+    const boundary = frame && video && !groups.some(({replay_window:[a,b]})=>a<=frame.seconds && frame.seconds<b)
+      ? coverage[index].partial_groups.find(n=>{
+        const stop = groups[n-1].replay_window[1];
+        return !locked.includes(n-1) && stop<=frame.seconds && frame.seconds<=stop+1/video.fps;
+      }) : undefined;
+    const hint = boundary && frame && `未覆盖边界帧 ${frame.id} (${frame.seconds.toFixed(3)}s)，`
+      + `G${boundary} 止于 ${groups[boundary-1].replay_window[1].toFixed(3)}s（右开不包含）。保留此卖点时终点须越过该帧，勿截断原话。`;
     return [{candidate_id:turn.candidate_id,value_relation,window:turn.window,reply_groups,
+      ...(hint ? {boundary_frame:hint} : {}),
       ...(merge ? {merge_into_existing_group:merge} : {}),
       payoff_anchor:turn.payoff_anchor,sentence_ids,quote:passage.map(w=>w.text).join(' ')}];
   });

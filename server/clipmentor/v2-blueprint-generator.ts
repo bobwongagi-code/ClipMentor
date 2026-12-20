@@ -495,7 +495,7 @@ export async function generateV2Blueprint(input: {
         ...(hearing && omitted ? {exchange_read:{closing_quote:hearing.closing_quote, payoff, previous:omitted.previous}} : {}),
         replay_context:replay,
         value_gaps:replay && valueGaps(reviewedTurns,replay.turn_coverage,words,dossier.sentences,
-          reviewed.groups,[...(revision?.locked ?? []),...fixedEnds]),
+          reviewed.groups,[...(revision?.locked ?? []),...fixedEnds],{frames:dossier.frames,fps:dossier.transcription.fps}),
       };
       const responseSchema = object({...schema.properties,...decisionSchema(reviewedTurns.length)});
       const ordered = frozenBlueprint ? responseSchema : {...responseSchema,propertyOrdering:responseSchema.required};

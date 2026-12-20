@@ -568,6 +568,20 @@ try {
   assert.deepEqual(valueCoverage([joined],[],[],samples).map(c=>c.coverage),['complete','complete','missing']);
   const cutAtFrame = {...joined,replay_window:[0,2] as [number,number]};
   assert.equal(valueCoverage([cutAtFrame],[],[],samples)[1].coverage,'partial');
+  const frameGap = (stop:number, seconds=2, locked:number[]=[], next=false, id='F003', fps=30) => {
+    const turns = [{...samples[1],candidate_id:'T01',window:[1,seconds] as const}];
+    const groups = [{...joined,replay_window:[0,stop] as [number,number]}];
+    if (next) groups.push({...joined,replay_window:[stop,3]});
+    return valueGaps(turns,valueCoverage(groups,[],[],turns),[],[],groups,locked,{frames:[{id,seconds}],fps});
+  };
+  assert.match(frameGap(2)[0].boundary_frame!,/F003 .*2.000s.*G1 .*2.000s.*右开不包含/u);
+  assert.ok(frameGap(2,2+1/30)[0].boundary_frame);
+  assert.deepEqual(frameGap(2+1/30),[]);
+  assert.equal(frameGap(2,2.04)[0].boundary_frame,undefined);
+  assert.ok(frameGap(2,2.04,[],false,'F003',25)[0].boundary_frame);
+  assert.equal(frameGap(2,2,[0])[0].boundary_frame,undefined);
+  assert.equal(frameGap(2,2,[],true)[0].boundary_frame,undefined);
+  assert.equal(frameGap(2,2,[],false,'F004')[0].boundary_frame,undefined);
   const duplicate = valueCoverage([joined,joined],[],[],samples)[0];
   assert.equal(duplicate.coverage,'duplicate');
   assert.deepEqual(duplicate.complete_groups,[1,2]);
