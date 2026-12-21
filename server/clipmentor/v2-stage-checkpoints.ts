@@ -13,7 +13,7 @@ type Results = {
   review?: V2Generation;
 };
 export type BlueprintCheckpoint = Results & {
-  schemaVersion:number; source_sha256:string; scope:string; operationId:string; requestCount:number; trace:StageTrace;
+  schemaVersion:number; source_sha256:string; scope?:string; operationId:string; requestCount:number; trace:StageTrace;
 };
 
 export function blueprintRetries(input:ProductionTask['input']) {
@@ -30,21 +30,28 @@ export function resumableBlueprint(task:ProductionTask, effect:ProductionTask['e
 }
 
 export function stageCheckpoints(task:ProductionTask, persist:StageContext['saveBlueprintCheckpoint'],
-  operationId:string|undefined, source_sha256:string, binding:unknown) {
+  operationId:string|undefined, source_sha256:string, binding:()=>unknown) {
   if (!persist || !operationId) return;
   const prior = task.blueprintCheckpoint;
-  const scope = digestValue({binding,repairs:task.repairs,feedback:task.feedbackUsed});
   const source = prior?.schemaVersion === schemaVersion && prior.source_sha256 === source_sha256 ? prior : undefined;
-  const same = source?.scope === scope;
-  if (prior?.operationId === operationId && !same) throw Error('blueprint_checkpoint_binding_changed');
-  // Repairs invalidate all authored copy, but observations belong to the source itself.
-  const saved:BlueprintCheckpoint = same ? structuredClone(source) : {
-    schemaVersion, source_sha256, scope, operationId, requestCount:0, notes:structuredClone(source?.notes),
+  if (prior?.operationId===operationId && !source) throw Error('blueprint_checkpoint_binding_changed');
+  // Observations are valid before the storyboard exists. No authored fields can leak into this snapshot.
+  const saved:BlueprintCheckpoint = {
+    schemaVersion, source_sha256, operationId, requestCount:0, notes:structuredClone(source?.notes),
     trace:source?.trace.filter(entry=>entry.stage==='notes') ?? [],
   };
   return {
     saved,
+    bindCopy(){
+      const scope=digestValue({binding:binding(),repairs:task.repairs,feedback:task.feedbackUsed});
+      if (source?.scope===scope) Object.assign(saved,structuredClone(source),{operationId});
+      else if (prior?.operationId===operationId && (prior.draft || prior.polish || prior.review)) {
+        throw Error('blueprint_checkpoint_binding_changed');
+      }
+      saved.scope=scope;
+    },
     async save<K extends keyof Results>(phase:K, result:Required<Results>[K], trace?:StageTrace) {
+      if (phase!=='notes' && !saved.scope) throw Error('blueprint_checkpoint_scope_required');
       await persist({...saved,operationId,[phase]:result,trace:trace ?? saved.trace});
       Object.assign(saved,{[phase]:result,...(trace ? {trace} : {})});
     },

@@ -398,14 +398,33 @@ export async function generateV2Blueprint(input: {
   frozenBlueprint?: V2Generation;
   visualReview?: (candidate: Pick<V2Generation,'blueprint'|'storyboard'>) => Promise<V2VisualReview | undefined>;
 }): Promise<V2Generation> {
-  const {dossier, product, brief, revision, signal, storyboardPlan, frozenBlueprint} = input;
-  const {checkpoints} = input;
+  const {dossier, product, brief, revision, signal, frozenBlueprint, checkpoints} = input;
+  const {background}=dossier;
   const saved = checkpoints?.saved;
   signal.throwIfAborted();
-  if (saved?.review) return saved.review;
-  const request = input.request ?? requestV2Structured(dossier.sheets, signal, frozenBlueprint ? undefined : dossier.viewingMedia,
-    frozenBlueprint ? undefined : dossier.productReference, input.policy, await productAstra());
   const words = frozenBlueprint ? [] : viewingWords(dossier.transcription);
+  const makeRequest=async()=>input.request ?? requestV2Structured(background ? async()=>{
+    await background.join();
+    return dossier.sheets;
+  } : dossier.sheets, signal, frozenBlueprint ? undefined : dossier.viewingMedia,
+    frozenBlueprint ? undefined : dossier.productReference, input.policy, await productAstra());
+  let viewingNotes = frozenBlueprint ? undefined : saved?.notes;
+  let live:V2ModelRequest|undefined;
+  if (!viewingNotes && !frozenBlueprint && !input.copyOnly) {
+    live=await makeRequest();
+    background?.start();
+    viewingNotes = await runStageStructuredCall('notes',live,signal,
+      scoped=>requireViewingNotes(dossier,scoped,signal,words,input.policy?.allowRetry));
+    await checkpoints?.save('notes',viewingNotes,live.routing?.trace);
+  }
+  await background?.join();
+  signal.throwIfAborted();
+  checkpoints?.bindCopy();
+  if (saved?.review) return saved.review;
+  const request = live ?? await makeRequest();
+  const trace = request.routing?.trace;
+  if (!live && saved) trace?.push(...saved.trace);
+  const storyboardPlan=input.reviewedStoryboard ? undefined : input.storyboardPlan ?? dossier.storyboardPlan;
   const source = {product, brief, words, sentences:dossier.sentences,frames:dossier.frames.map(({id,seconds,frame})=>({id,seconds,frame})),
     duration: dossier.transcription.duration_seconds, metrics: dossier.metrics satisfies V2Metrics | null};
   const storyboardFrames = storyboardPlan?.map(({id, range, frames}) => ({
@@ -417,14 +436,6 @@ export async function generateV2Blueprint(input: {
     sentence: dossier.sentences.filter(s => s.window[0] < seconds && seconds < s.window[1])
       .map(s => sentenceThrough(s,seconds,dossier.transcription.words)),
   }));
-  const trace = request.routing?.trace;
-  if (saved) trace?.push(...saved.trace);
-  let viewingNotes = frozenBlueprint ? undefined : saved?.notes;
-  if (!viewingNotes && !frozenBlueprint && !input.copyOnly) {
-    viewingNotes = await runStageStructuredCall('notes',request,signal,
-      scoped=>requireViewingNotes(dossier,scoped,signal,words,input.policy?.allowRetry));
-    await checkpoints?.save('notes',viewingNotes,trace);
-  }
   const opening = v2OpeningQuestion(product,dossier.metrics).ms;
   const turns = viewingNotes?.teaching_turns ?? [];
   const required_values = turns.length && !revision

@@ -95,7 +95,7 @@ export async function verifyStageCheckpoints(dossier:V2SourceDossier, replies:Re
           cp.requestCount===owner.requests?.length) boundaries.set(phase,JSON.stringify(current));
     }});
     return stage.effect('model',name,async id=>generateV2Blueprint({dossier,signal,brief:'',product:{name:'Test',category:'fixture'},
-      checkpoints:stageCheckpoints(current,stage.saveBlueprintCheckpoint,id,hash,'fixture'),
+      checkpoints:stageCheckpoints(current,stage.saveBlueprintCheckpoint,id,hash,()=> 'fixture'),
       visualReview:async()=>{
         visualCalls++;
         return {stages:[],images:[Buffer.from('private')],planDigest:'plan',accepts:async()=>true};
@@ -135,6 +135,24 @@ export async function verifyStageCheckpoints(dossier:V2SourceDossier, replies:Re
   const initial=task(hash);
   const expected=await run(initial);
   const cold=new Map(boundaries);
+  const previous=initial.blueprintCheckpoint!;
+  assert.equal(JSON.parse(cold.get('notes')!).blueprintCheckpoint.scope,undefined);
+  const changed=stageCheckpoints(initial,noop,previous.operationId,hash,()=>({plan:'different'}))!;
+  assert.deepEqual(changed.saved.notes,previous.notes);
+  assert.equal(changed.saved.draft,undefined);
+  assert.throws(()=>changed.bindCopy(),/checkpoint_binding_changed/);
+  const next=stageCheckpoints(initial,noop,'new-operation',hash,()=>({plan:'different'}))!;
+  next.bindCopy();
+  assert.deepEqual(next.saved.notes,previous.notes);
+  assert.equal(next.saved.draft,undefined);
+  assert.equal(next.saved.review,undefined);
+  const fresh=stageCheckpoints(task(hash),noop,'trace',hash,()=>({plan:'fixture'}))!;
+  const trace=[{stage:'notes',provider:'gemini',stage_model_used:'fixture',fallback_triggered:false,
+    validation_outcome:'accepted',latency_ms:1} as const];
+  await fresh.save('notes',previous.notes!,trace);
+  fresh.bindCopy();
+  assert.deepEqual(fresh.saved.trace,trace);
+  console.log('Batch 2 binding PASS · source-only notes, changed plan rejects stale copy, trace retained');
   assert.equal(cold.size,4);
   for (const [phase,serialized] of cold) {
     const current=JSON.parse(serialized) as ProductionTask;

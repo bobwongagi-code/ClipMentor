@@ -16,7 +16,7 @@ import type {ProductionTask, StageWorker} from './production-types';
 import {maxViewingSeconds} from './v2-viewing-media';
 import {blueprintRetries,stageCheckpoints} from './v2-stage-checkpoints';
 import {generateV2Blueprint, type V2Generation, type V2Revision} from './v2-blueprint-generator';
-import {adaptV2Blueprint, bindV2CopyReceipt, checkedV2CopySubject, prepareV2Delivery, readV2Blueprint} from './v2-doc-adapter';
+import {readV2Bookends, adaptV2Blueprint, bindV2CopyReceipt, checkedV2CopySubject, prepareV2Delivery, readV2Blueprint} from './v2-doc-adapter';
 import {prepareV2SourceDossier, readV2ProductReference, v2UploadPath, type V2SourceDossier} from './v2-source-dossier';
 import {currentDraftRetry, draftEffectKey} from './blueprint-draft-retry';
 import {runV2StoryboardEffect} from './v2-storyboard-effect';
@@ -169,27 +169,36 @@ export const runV2BlueprintStage: StageWorker = (task, stage) => withViewingTrac
       const revision = await v2RevisionForTask(task, doc);
       const needsStoryboard=!!scope&&scope.audience!=='new_contact'&&!revision?.preserveDelivery;
       candidate = {...doc, assets: doc.assets.map(asset => asset.id === source.id ? source : asset)};
+      let bookends:Awaited<ReturnType<typeof readV2Bookends>>|undefined;
+      let background:V2SourceDossier['background'];
       const prepare = async () => {
         const productReference = scope && await readV2ProductReference(doc.assets,scope);
         const dossier = await prepareV2SourceDossier({taskId:task.taskId, projectId:task.projectId, source,
-          metrics:opening?.results??null, signal:stage.signal, previous:doc.clipMentorAnalysis?.source_transcription, needsStoryboard});
-        return {...dossier,productReference};
+          metrics:opening?.results??null, signal:stage.signal, previous:doc.clipMentorAnalysis?.source_transcription, needsStoryboard,
+          // A previously approved storyboard must be matched before choosing a copy-only operation.
+          deferBackground:!document,
+          verifyAssets:scope&&!revision?.preserveDelivery ? async active=>{
+            bookends=await readV2Bookends(draftDoc,scope,opening?.results??null,active);
+          }:undefined});
+        background=dossier.background;
+        dossier.productReference=productReference;
+        return dossier;
       };
       const draftDoc = candidate;
       const generate=(dossier:V2SourceDossier,frozenBlueprint?:V2Generation,reviewedStoryboard?:V2Storyboard,operationId?:string)=>{
         const plannedSections=async(draft:Pick<V2Generation,'blueprint'|'storyboard'>)=>
-          (await prepareV2Delivery(draftDoc,task,source,dossier,draft,stage.signal)).sections;
+          (await prepareV2Delivery(draftDoc,task,source,dossier,draft,stage.signal,bookends)).sections;
         return generateV2Blueprint({
           dossier,product:task.input.product,brief:task.input.brief,signal:stage.signal,revision,frozenBlueprint,copyOnly:!!reviewedStoryboard,
-          checkpoints:stageCheckpoints(task,stage.saveBlueprintCheckpoint,operationId,digest,{
+          checkpoints:stageCheckpoints(task,stage.saveBlueprintCheckpoint,operationId,digest,()=>({
             attempt:v2CopyAttempt(task),revision,criteria,scope,product:task.input.product,brief:task.input.brief,
             frozenBlueprint,reviewedStoryboard,plan:dossier.storyboardPlan,frames:dossier.frames,
             words:dossier.transcription.words,sentences:dossier.sentences,metrics:dossier.metrics,
             duration:dossier.transcription.duration_seconds,fps:dossier.transcription.fps,
-          }),
+          })),
           policy:{allowRetry:blueprintRetries(task.input),
             record:stage.recordBlueprintRequest&&operationId ? entry=>stage.recordBlueprintRequest!(operationId,entry) : undefined},
-          storyboardPlan:reviewedStoryboard ? undefined : dossier.storyboardPlan, reviewedStoryboard,
+          reviewedStoryboard,
           visualReview:criteria&&!revision?.preserveDelivery?async draft=>{
             const plan=await prepareV2VisualPlanReview(await plannedSections(draft),criteria,stage.signal,scope?.ctaAssetHash);
             return plan&&{...plan,accepts:async candidate=>matchesV2VisualPlan(
@@ -205,10 +214,12 @@ export const runV2BlueprintStage: StageWorker = (task, stage) => withViewingTrac
       const reuse = document ? {document, rejectedStoryboard: prior?.status === 'failed' &&
         !!prior.error?.startsWith('Error: blueprint_storyboard_review_unverified:')} : undefined;
       const retry=currentDraftRetry(task);
-      const receipt=needsStoryboard?await runV2StoryboardEffect(stage,digest,prepare,generate,reuse,retry):await (async()=>{
+      const produce=async()=>{
+        if (needsStoryboard) return runV2StoryboardEffect(stage,digest,prepare,generate,reuse,retry);
         const dossier=await prepare();
         return {dossier,generation:await stage.effect('model',retry?.effectName ?? 'blueprint-v2',id=>generate(dossier,undefined,undefined,id))};
-      })();
+      };
+      const receipt=await produce().finally(()=>background?.close());
       generation=receipt.generation;
       candidate=await adaptV2Blueprint({doc:draftDoc,task,source,dossier:receipt.dossier,result:generation,revision,signal:stage.signal});
     }

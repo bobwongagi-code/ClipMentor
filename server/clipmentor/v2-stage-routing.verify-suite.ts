@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
+import {mock} from 'node:test';
+import {enterStageCircuit,resetCircuitBreakerForTests} from './v2-circuit-breaker';
 import {getKey,keyStatus,seedKeystore} from '../keystore';
 import {normalizeAstra,readAstraResponse,strictResponseSchema} from './v2-astra-responses';
 import {generateV2Blueprint,type V2Blueprint} from './v2-blueprint-generator';
 import {v2GroupErrors} from './v2-copy-validation';
 import {streamMetrics} from './v2-model-response';
 import {streamReply} from './v2-model-stream.verify-suite';
-import {requestV2Structured} from './v2-model-request';
+import {requestV2Draft,requestV2Polish,requestV2Review,requestV2Structured,runStageStructuredCall,V2PayloadError} from './v2-model-request';
 import type {V2SourceDossier} from './v2-source-dossier';
 import {exchangeBoundary,sameMeaningEnd,windowBudget} from './v2-viewing-evidence';
 
@@ -72,6 +74,7 @@ export async function verifyStageRouting(dossier:V2SourceDossier,draft:V2Bluepri
   const sent:string[]=[];
   let bodies:Record<string,unknown>[]=[];
   const run=(queue:unknown[],allowRetry=true,locked:number[]=[])=>{
+    resetCircuitBreakerForTests();
     sent.length=0;
     bodies=[];
     globalThis.fetch=async (url,init)=>{
@@ -97,6 +100,7 @@ export async function verifyStageRouting(dossier:V2SourceDossier,draft:V2Bluepri
   };
   try {
     seedKeystore(config);
+    await verifyCircuits();
     assert.ok(!JSON.stringify(keyStatus()).includes('fixture-astra'));
     const badPolish=structuredClone(polish);
     badPolish.groups.forEach(row=>row.narration_zh+='—');
@@ -157,7 +161,128 @@ export async function verifyStageRouting(dossier:V2SourceDossier,draft:V2Bluepri
     seedKeystore({...config,CLIPMENTOR_STAGE_MODEL_NOTES:'astra'});
     assert.throws(()=>requestV2Structured([],signal),/notes_requires_gemini/);
   } finally {
+    resetCircuitBreakerForTests();
     seedKeystore({ROOTIFY_GATEWAY_API_KEY:saved});
     globalThis.fetch=oldFetch;
+  }
+}
+
+async function verifyCircuits() {
+  const originalFetch=globalThis.fetch;
+  const timeout=AbortSignal.timeout;
+  const signal=new AbortController().signal;
+  const limits:number[]=[];
+  const calls:string[]=[];
+  const success=()=>streamReply({ok:true});
+  let primary:()=>Response|Promise<Response>=success;
+  const schema={type:'OBJECT',required:['ok'],properties:{ok:{type:'BOOLEAN'}}};
+  const budgets={draft:240_000,polish:120_000,review:210_000};
+  type Stage=keyof typeof budgets;
+  const call=async(stage:Stage,standby=true,allowRetry=true)=>{
+    const request=requestV2Structured([],signal,undefined,undefined,{allowRetry},standby?undefined:{key:'',base:'',model:''});
+    const result=await runStageStructuredCall(stage,request,signal,send=>{
+      if (stage==='review') return requestV2Review(send,'',{},schema,undefined,signal);
+      if (stage==='polish') return requestV2Polish(send,'',{},schema,signal);
+      return requestV2Draft(send,'',{},schema,signal).then(reply=>reply.raw);
+    });
+    assert.deepEqual(result,{ok:true});
+    return request.routing!.trace;
+  };
+  const fault=(status:number)=>()=>new Response(null,{status});
+  mock.timers.enable({apis:['Date'],now:1_000_000});
+  try {
+    AbortSignal.timeout=ms=>{limits.push(ms);return timeout(ms);};
+    globalThis.fetch=async url=>{
+      const astra=String(url).includes('astra.invalid');
+      calls.push(astra?'astra':'gemini');
+      return astra ? responses('{"ok":true}') : primary();
+    };
+    for (const stage of ['draft','polish','review'] as const) {
+      resetCircuitBreakerForTests();
+      for (const [code,reason] of [[408,'timeout'],[503,'http_5xx']] as const) {
+        primary=fault(code);
+        const trace=await call(stage);
+        assert.deepEqual(trace.map(row=>row.provider),['gemini','astra']);
+        assert.equal(trace[1].fallback_reason,reason);
+        assert.deepEqual(limits.slice(-2),[budgets[stage],budgets[stage]*0.6]);
+      }
+      primary=success;
+      mock.timers.tick(899_999);
+      calls.length=limits.length=0;
+      const direct=await call(stage);
+      assert.deepEqual(calls,['astra']);
+      assert.deepEqual(limits,[budgets[stage]]);
+      assert.equal(direct.length,1);
+      assert.equal(direct[0].fallback_reason,'circuit_open');
+      assert.equal(direct[0].fallback_triggered,true);
+      assert.equal(direct[0].provider,'astra');
+      assert.equal((await call(stage,false))[0].provider,'gemini');
+      assert.equal((await call(stage,true,false))[0].provider,'gemini');
+      assert.equal((await call(stage==='draft'?'review':'draft'))[0].provider,'gemini');
+      mock.timers.tick(1);
+      const probe=Promise.withResolvers<Response>();
+      primary=()=>probe.promise;
+      calls.length=0;
+      const first=call(stage);
+      const second=call(stage);
+      assert.deepEqual(calls,['gemini','astra']);
+      probe.resolve(success());
+      const [a,b]=await Promise.all([first,second]);
+      assert.equal(a[0].provider,'gemini');
+      assert.equal(b[0].fallback_reason,'circuit_open');
+      primary=success;
+      assert.equal((await call(stage))[0].provider,'gemini');
+    }
+    resetCircuitBreakerForTests();
+    primary=fault(429);
+    await call('draft');
+    mock.timers.tick(600_001);
+    assert.equal((await call('draft'))[0].provider,'gemini','first failure expired');
+    primary=success;
+    await call('draft');
+    primary=fault(429);
+    await call('draft');
+    const malformed=()=>{throw new V2PayloadError('blueprint_response_invalid_json');};
+    const request=requestV2Structured([],signal);
+    await assert.rejects(runStageStructuredCall('draft',request,signal,malformed),/invalid_json/);
+    primary=fault(429);
+    for (let i=0;i<2;i++) assert.equal((await call('draft'))[1].fallback_reason,'http_429');
+    assert.equal((await call('draft'))[0].fallback_reason,'circuit_open');
+    mock.timers.tick(900_000);
+    assert.equal((await call('draft'))[1].fallback_reason,'http_429');
+    assert.equal((await call('draft'))[0].fallback_reason,'circuit_open','failed probe restarts cooldown');
+    for (let i=0;i<3;i++) {
+      assert.equal(enterStageCircuit('notes','gemini',true),undefined);
+      const notes=requestV2Structured([],signal,{video:Buffer.from('fixture')},undefined,{allowRetry:false});
+      await assert.rejects(runStageStructuredCall('notes',notes,signal,
+        send=>send('',{},schema,undefined,'notes')),/notes HTTP 429/);
+      assert.deepEqual(notes.routing!.trace.map(entry=>entry.provider),['gemini']);
+    }
+    assert.equal(enterStageCircuit('draft','astra',true)?.skip,false,'providers are independent');
+    resetCircuitBreakerForTests();
+    primary=fault(503);
+    for (let i=0;i<3;i++) await assert.rejects(call('draft',false),/HTTP 503/);
+    primary=success;
+    assert.equal((await call('draft'))[0].provider,'gemini');
+    const stale=enterStageCircuit('review','gemini',true);
+    assert.ok(stale && !stale.skip);
+    for (let i=0;i<2;i++) {
+      const pending=enterStageCircuit('review','gemini',true);
+      assert.ok(pending && !pending.skip);
+      pending.finish('timeout');
+    }
+    stale.finish();
+    assert.equal(enterStageCircuit('review','gemini',true)?.skip,true);
+    mock.timers.tick(900_000);
+    const cancelled=enterStageCircuit('review','gemini',true);
+    assert.ok(cancelled && !cancelled.skip);
+    cancelled.finish('cancelled');
+    assert.equal(enterStageCircuit('review','gemini',true)?.skip,false,'cancelled probes release the lock');
+    console.log('Batch 2 circuit PASS · 3 stages, 10min window, 15min cooldown, 100% standby budget, single probe, reopen, isolation');
+  } finally {
+    mock.timers.reset();
+    resetCircuitBreakerForTests();
+    AbortSignal.timeout=timeout;
+    globalThis.fetch=originalFetch;
   }
 }

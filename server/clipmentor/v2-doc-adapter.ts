@@ -128,19 +128,31 @@ async function imageBinding(doc: ProjectDoc, id: string, expected: string): Prom
   return {asset_id: id, src: image.src, sha256: expected};
 }
 
-async function buildV2Delivery(doc: ProjectDoc, task: ProductionTask, source: MediaAsset, dossier: V2DossierFacts, draft: V2Blueprint) {
+export async function readV2Bookends(doc:ProjectDoc, scope:NonNullable<ProductionTask['input']['panelDelivery']>,
+  metrics:V2DossierFacts['metrics'], signal:AbortSignal) {
+  signal.throwIfAborted();
+  const product=await imageBinding(doc,scope.productAssetId,scope.productAssetHash);
+  let sales:PictureAsset|undefined;
+  if (metrics) {
+    signal.throwIfAborted();
+    if (!scope.salesAssetId || !scope.salesAssetHash) throw Error('blueprint_opening_metrics_unbound');
+    sales=await imageBinding(doc,scope.salesAssetId,scope.salesAssetHash);
+  }
+  signal.throwIfAborted();
+  const poster=scope.audience==='existing_partner' ? undefined : await imageBinding(doc,scope.ctaAssetId,scope.ctaAssetHash);
+  return {product,sales,poster};
+}
+type Bookends=Awaited<ReturnType<typeof readV2Bookends>>;
+
+async function buildV2Delivery(doc: ProjectDoc, task: ProductionTask, source: MediaAsset, dossier: V2DossierFacts,
+  draft: V2Blueprint, signal:AbortSignal, assets?:Bookends) {
   const scope = task.input.panelDelivery;
   if (!scope) return {sections: [], evidence: []};
   const {voice} = task.input;
   if (!voice) throw Error('blueprint_delivery_voice_required');
-  const product = await imageBinding(doc, scope.productAssetId, scope.productAssetHash);
   const metrics = dossier.metrics;
+  const {product,sales,poster}=assets ?? await readV2Bookends(doc,scope,metrics,signal);
   const headline = metrics ? openingPerformanceHeadlines(metrics) : [];
-  let sales: PictureAsset | undefined;
-  if (metrics) {
-    if (!scope.salesAssetId || !scope.salesAssetHash) throw Error('blueprint_opening_metrics_unbound');
-    sales = await imageBinding(doc, scope.salesAssetId, scope.salesAssetHash);
-  }
   const performance = sales ? panelSalesEvidence(source.id, sales.asset_id, metrics!) : null;
   const mediaEvidence = (evidence_id: string, text: string, sourceId: string): AnalysisEvidence => ({
     evidence_id, text, kind: 'operator_supplied', source_ids: [sourceId], supporting_evidence_ids: [], status: 'uploaded_asset_binding',
@@ -175,7 +187,7 @@ async function buildV2Delivery(doc: ProjectDoc, task: ProductionTask, source: Me
       picture: {...composition, description: 'Produk + Storyboard'}});
   }
   if (scope.audience !== 'existing_partner') {
-    const poster = await imageBinding(doc, scope.ctaAssetId, scope.ctaAssetHash);
+    if (!poster) throw Error('blueprint_recruitment_poster_binding_changed');
     const recruitment = mediaEvidence('V2-new-contact-poster', '新建联版完整上传海报', poster.asset_id);
     evidence.push(recruitment);
     sections.push({section_id: 'new_contact', kind: 'creator_invitation',
@@ -241,14 +253,14 @@ function v2SourceAnalysis(doc: ProjectDoc, task: ProductionTask, source: MediaAs
 export async function prepareV2Delivery(
   doc: ProjectDoc, task: ProductionTask, source: MediaAsset, dossier: V2DossierFacts,
   result: Pick<V2Generation,'blueprint'|'storyboard'>,
-  signal: AbortSignal = AbortSignal.timeout(60_000),
+  signal: AbortSignal = AbortSignal.timeout(60_000), assets?:Bookends,
 ) {
   const scope = task.input.panelDelivery;
   const base = {...doc, clipMentorAnalysis: v2SourceAnalysis(doc, task, source, dossier)};
   const needsStoryboard=scope&&partnerStoryboardRequired(base,scope);
   if(needsStoryboard&&!result.storyboard)throw Error('storyboard_document_v2_shots_missing');
   const prepared=scope&&result.storyboard?await prepareV2StoryboardEnding(base,scope,result.storyboard,signal):base;
-  const {sections, evidence} = await buildV2Delivery(prepared, task, source, dossier, result.blueprint);
+  const {sections, evidence} = await buildV2Delivery(prepared, task, source, dossier, result.blueprint,signal,assets);
   prepared.clipMentorAnalysis.evidence.push(...evidence);
   return {doc: prepared, sections};
 }

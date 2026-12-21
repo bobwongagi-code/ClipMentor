@@ -2,6 +2,7 @@ import {createHash} from 'node:crypto';
 import {funAsrConfigurationError} from './funasr-config';
 import type { OpeningPerformanceResults as V2Metrics } from '../../shared/clipmentor-opening-metrics';
 import {mkdtemp, readFile, rm} from 'node:fs/promises';
+import {setImmediate as yieldTurn} from 'node:timers/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import sharp from 'sharp';
@@ -25,6 +26,7 @@ export interface V2DossierFacts {
 }
 export interface V2SourceDossier extends V2DossierFacts {
   sheets: Buffer[];
+  background?: {start():void; join():Promise<void>; close():Promise<void>};
   viewingMedia?: ViewingMedia;
   productReference?: Buffer;
   storyboardPlan?: V2StoryboardPlan;
@@ -55,7 +57,7 @@ async function captureFrames(path: string, scratch: string, fps: number, signal:
   if (!metadata.length || metadata.some(({seconds}) => !Number.isFinite(seconds) || seconds < 0)) {
     throw Error('blueprint_source_frames_missing');
   }
-  return Promise.all(metadata.map((sample,index) =>
+  return drain(metadata.map((sample,index) =>
     readCapture(storyboardSampleFile(scratch,index),sample,fps,index)));
 }
 
@@ -98,16 +100,25 @@ async function actionFrames(path:string, scratch:string, fps:number, signal:Abor
   const dir = await mkdtemp(join(scratch,'motion-'));
   const samples = await extractStoryboardSamples(path,dir,'isnan(prev_selected_t)+gte(t-prev_selected_t,0.199)',signal);
   const grey = (image:Buffer|string) => sharp(image).resize(32,32,{fit:'fill'}).greyscale().raw().toBuffer();
-  const reference = await Promise.all(base.map(async c=>({seconds:c.frame.seconds,grey:await grey(c.bytes)})));
-  const candidates = await Promise.all(samples.map(async (sample,i)=>{
+  const reference = await drain(base.map(async c=>({seconds:c.frame.seconds,grey:await grey(c.bytes)})));
+  const candidates = await drain(samples.map(async (sample,i)=>{
     const file = storyboardSampleFile(dir,i);
     return {...sample,file,grey:await grey(file)};
   }));
-  return Promise.all(motionPeaks(reference,candidates).map((sample,i) =>
+  return drain(motionPeaks(reference,candidates).map((sample,i) =>
     readCapture(sample.file,sample,fps,base.length+i)));
 }
 
-async function frameSheets(captures: Capture[], plan?: V2StoryboardPlan) {
+// Wait for every native image job, including siblings of a failed operation, before cleanup.
+async function drain<T>(jobs:Promise<T>[]) {
+  const results=await Promise.allSettled(jobs);
+  return results.map(result=>{
+    if (result.status==='rejected') throw result.reason;
+    return result.value;
+  });
+}
+
+async function frameSheets(captures: Capture[], signal:AbortSignal, plan?: V2StoryboardPlan) {
   const columns = 4;
   const cellWidth = 168, imageHeight = 189, labelHeight = 18;
   const cellHeight = imageHeight + labelHeight;
@@ -115,8 +126,9 @@ async function frameSheets(captures: Capture[], plan?: V2StoryboardPlan) {
   const rowLabels = new Map(plan?.flatMap(row => row.frames.map(frame => [frame.id, row.id] as const)));
   const sheets: Buffer[] = [];
   for (let start = 0; start < captures.length; start += perSheet) {
+    signal.throwIfAborted();
     const group = captures.slice(start, start + perSheet);
-    const cells = await Promise.all(group.map(async ({frame, bytes}, index) => {
+    const cells = await drain(group.map(async ({frame, bytes}, index) => {
       const rowId = rowLabels.get(frame.id);
       const caption = [frame.id, rowId, frame.seconds.toFixed(2) + ' s'].filter(Boolean).join(' · ');
       const label = Buffer.from(
@@ -128,6 +140,7 @@ async function frameSheets(captures: Capture[], plan?: V2StoryboardPlan) {
       const image = await sharp(bytes).resize(cellWidth, imageHeight, {fit: 'contain', background: '#141414'}).toBuffer();
       return [{input: label, left, top}, {input: image, left, top: top + labelHeight}];
     }));
+    signal.throwIfAborted();
     sheets.push(await sharp({create: {
       width: columns * cellWidth, height: Math.ceil(group.length / columns) * cellHeight,
       channels: 3, background: '#141414',
@@ -136,9 +149,39 @@ async function frameSheets(captures: Capture[], plan?: V2StoryboardPlan) {
   return sheets;
 }
 
+// The stage owns close() even if reservation fails before the generator can start.
+function dossierBackground(scratch:string, external:AbortSignal, work:(signal:AbortSignal)=>Promise<void>) {
+  const controller=new AbortController();
+  const signal=AbortSignal.any([external,controller.signal]);
+  let running:Promise<void>|undefined;
+  let cleanup:Promise<void>|undefined;
+  const remove=()=>cleanup??=rm(scratch,{recursive:true,force:true});
+  const run=async()=>{
+    try {
+      // Allow the video request to enter its journal before synchronous storyboard planning.
+      await yieldTurn();
+      signal.throwIfAborted();
+      await work(signal);
+      signal.throwIfAborted();
+    } finally {await remove();}
+  };
+  const join=()=>running??=run();
+  return {
+    // Observe rejection immediately. join() still propagates the original failure to either consumer.
+    start(){void join().catch(()=>{});},
+    join,
+    async close(){
+      controller.abort();
+      if (running) await Promise.allSettled([running]);
+      await remove();
+    },
+  };
+}
+
 export async function prepareV2SourceDossier(input: {
   source: MediaAsset; metrics: V2Metrics | null; signal: AbortSignal; previous?: SourceTranscription;
   taskId:string; projectId:string; needsStoryboard?:boolean;
+  deferBackground?:boolean; verifyAssets?:(signal:AbortSignal)=>Promise<void>;
 }): Promise<V2SourceDossier> {
   const {source, metrics, signal, previous} = input;
   const path = v2UploadPath(source);
@@ -160,6 +203,7 @@ export async function prepareV2SourceDossier(input: {
     const reason = funAsrConfigurationError(deps.key(),deps.endpoint());
     if (reason) throw Error(reason);
   }
+  let handedOff=false;
   const scratch = await mkdtemp(join(tmpdir(), 'clipmentor-v2-'));
   try {
     const probe = await deps.probe(path);
@@ -179,16 +223,28 @@ export async function prepareV2SourceDossier(input: {
     const transcription = audio.value;
     if (transcription.status !== 'completed') throw Error('blueprint_source_asr_incomplete:' + transcription.issues.join(','));
     const base = picture.value;
-    const storyboardPlan = input.needsStoryboard
-      ? planV2Storyboard({transcription,frames:base.map(c=>c.frame)}) : undefined;
-    const extra = probe.duration <= 180 ? await actionFrames(path,scratch,probe.fps,signal,base) : [];
+    const extra = await actionFrames(path,scratch,probe.fps,signal,base);
     if (await deps.hash(path) !== hash) throw Error('blueprint_source_hash_changed');
     const captures = [...base,...extra].sort((a,b)=>a.frame.seconds-b.frame.seconds);
     const frames = captures.map(c=>c.frame);
-    const sheets = await frameSheets(captures,storyboardPlan);
-    return {transcription, sentences: v2SourceSentences(transcription.words, transcription.duration_seconds),
-      frames, sheets, viewingMedia:media.value, metrics, storyboardPlan};
+    signal.throwIfAborted();
+    const dossier:V2SourceDossier={transcription,sentences:v2SourceSentences(transcription.words,transcription.duration_seconds),
+      frames,sheets:[],viewingMedia:media.value,metrics};
+    const background=dossierBackground(scratch,signal,async active=>{
+      const assemble=async()=>{
+        const plan=input.needsStoryboard ? planV2Storyboard({transcription,frames:base.map(c=>c.frame)}) : undefined;
+        const sheets=await frameSheets(captures,active,plan);
+        active.throwIfAborted();
+        dossier.storyboardPlan=plan;
+        dossier.sheets=sheets;
+      };
+      await drain([assemble(),Promise.resolve().then(()=>input.verifyAssets?.(active))]);
+    });
+    handedOff=true;
+    if (input.deferBackground) dossier.background=background;
+    else await background.join();
+    return dossier;
   } finally {
-    await rm(scratch, {recursive: true, force: true});
+    if (!handedOff) await rm(scratch, {recursive: true, force: true});
   }
 }

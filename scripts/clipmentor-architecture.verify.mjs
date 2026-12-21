@@ -25,7 +25,8 @@ const ROUTER_MAX_LINES = new Map([
 const GRANDFATHERED_MAX_LINES = new Map();
 
 const V2_ENTRY = 'stage-v2-blueprint.ts';
-const V2_MAX_RUNTIME_CLOSURE = 58;
+// Batch 2 reserves exactly one additional dependency for the isolated v2-circuit-breaker.ts.
+const V2_MAX_RUNTIME_CLOSURE = 59;
 const V2_FORBIDDEN_RUNTIME_DEPS = new Set([
   'blueprint-review-board.ts',
   'copy-review-contract.ts',

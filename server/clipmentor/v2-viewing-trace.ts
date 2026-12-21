@@ -1,3 +1,4 @@
+import type {StageTrace} from './v2-model-request';
 import type {StreamMetrics, V2PayloadError} from './v2-model-response';
 import type {BlueprintRequest} from './production-types';
 import type {ValueDecision, ValueRecord} from './v2-value-decisions';
@@ -17,7 +18,7 @@ type ReviewReason = 'timeout' | 'http_5xx' | 'request_failed' | 'invalid_respons
 type ReviewObservation = {verdict:ReviewVerdict; reason:ReviewReason};
 
 type TraceEvent =
-  | {stage:'stage_trace';entry:import('./v2-model-request').StageTrace[number]}
+  | {stage:'stage_trace';entry:StageTrace[number]}
   | {stage:'review_rejection';candidate:string[];draft:string[]}
   | {stage:'review_result'; verdict:ReviewVerdict; outcome:'retained'|'revised'|'kept_initial'|'failed'; reason?:ReviewReason}
   | {stage:'replay_start'; phase:'draft'|'review'; group:number; proposedStart:number; sentenceStart:number;
@@ -40,6 +41,12 @@ type TraceEvent =
 
 export function logViewing(event:TraceEvent) {
   console.info('[clipmentor-viewing]',JSON.stringify({...scope.getStore(),...event}));
+}
+
+// Journal exactly the same provider, fallback reason and latency that appear in the backend log.
+export function recordStageTrace(trace:StageTrace, entry:StageTrace[number]) {
+  trace.push(entry);
+  logViewing({stage:'stage_trace',entry});
 }
 
 export function logValueDecisions(values:ValueRecord[]) {
