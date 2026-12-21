@@ -32,10 +32,17 @@ export async function runV2StoryboardEffect(
   const copyOnly = 'blueprint-v2-revise-copy';
   let prepared:V2SourceDossier | undefined;
   let reviewed:V2Storyboard | undefined;
+  const bindReviewed=(dossier:V2SourceDossier)=>{
+    const match=revision && matchReviewedStoryboard(sourceHash,dossier.storyboardPlan!,revision.document);
+    if (!match) throw Error('storyboard_document_v2_effect_binding_changed');
+    return match;
+  };
   const reserve=async(name:string,frozen?:V2Generation)=>{
     if (!prepared && !stage.hasEffect?.('model',name)) prepared=await prepare();
     return stage.effect<StoryboardReceipt|V2Generation>('model',name,async operationId=>{
       const dossier=prepared??await prepare();
+      // Cold resume of an already reserved copy-only effect skipped the preparation above.
+      if (!reviewed && !frozen && (name===copyOnly || retry?.originalName===copyOnly)) reviewed=bindReviewed(dossier);
       const generation=await generate(dossier,frozen,reviewed,operationId);
       const {transcription,sentences,frames,metrics}=dossier;
       return {dossier:{transcription,sentences,frames,metrics},generation};
@@ -46,8 +53,7 @@ export async function runV2StoryboardEffect(
     name = retry.effectName;
     if (retry.originalName === copyOnly && !stage.hasEffect?.('model',name)) {
       prepared = await prepare();
-      reviewed = revision && matchReviewedStoryboard(sourceHash,prepared.storyboardPlan!,revision.document);
-      if (!reviewed) throw Error('storyboard_document_v2_effect_binding_changed');
+      reviewed=bindReviewed(prepared);
     }
   } else if (revision && stage.hasEffect?.('model',copyOnly)) name=copyOnly;
   else if (revision && (!stage.hasEffect?.('model',name) || revision.rejectedStoryboard)) {

@@ -1,3 +1,5 @@
+import {V2PayloadError,V2TransportError} from '../clipmentor/v2-model-request';
+import {blueprintRetries} from '../clipmentor/v2-stage-checkpoints';
 import {setKeys} from '../keystore';
 import {missingAsrKey} from '../clipmentor/funasr-config';
 import assert from 'node:assert/strict';
@@ -97,7 +99,7 @@ export async function verifyV2PanelReview() {
   const storyboard_checks=storyboard_shots.map(({id,frame_ids})=>({id,frame_ids,verdict:'visible',replacement_ms:[]}));
   const teaching_checks=blueprint.groups.map((_,i)=>({group:i+1,filming_decision:'展示颜色',preserves_contrast:'保留对照',copy_check:'ok'}));
   const validReview={teaching_checks,verdict:'retain',note:'fixture',blueprint,storyboard_checks};
-  const baseGeneration={storyboardPlan,dossier,signal:AbortSignal.timeout(10000),
+  const baseGeneration={copyOnly:true,storyboardPlan,dossier,signal:AbortSignal.timeout(10000),
     product:{name:'Fixture',category:'fixture'},brief:'fixture'};
   await assert.rejects(generateV2Blueprint({...baseGeneration,request:async()=>({blueprint,storyboard_shots:[
     {...storyboard_shots[0],shot_ms:'Produk ini menghilangkan bau selama 24 jam.'},...storyboard_shots.slice(1),
@@ -188,7 +190,7 @@ export async function verifyV2PanelReview() {
       const revision = await v2RevisionForTask(current,candidate);
       const draft = structuredClone(blueprint);
       if(revision)draft.groups[1].narration_zh='她又把颜色亮给大家看。';
-      const result = await generateV2Blueprint({dossier,revision,product:current.input.product,brief:current.input.brief,
+      const result = await generateV2Blueprint({copyOnly:true,dossier,revision,product:current.input.product,brief:current.input.brief,
         storyboardPlan:planV2Storyboard(dossier),
         signal:stageSignal,request:async(_instruction,input)=>{
           requests++;
@@ -236,12 +238,14 @@ export async function verifyV2PanelReview() {
     assert.equal(original.status,'failed');
     const snapshot = await state();
     assert.equal(snapshot.canRetryBlueprintDraft,true);
-    for (const retryable of ['Error: Blueprint draft HTTP 408','Error: Blueprint review HTTP 408','Error: Blueprint review request timed out','Error: Blueprint review HTTP 503']) {
+    for (const retryable of ['Error: Blueprint draft HTTP 408','Error: Blueprint review HTTP 408','Error: Blueprint review request timed out','Error: Blueprint review HTTP 503',
+      'Error: Blueprint notes HTTP 408','Error: Blueprint notes HTTP 503','Error: Blueprint notes HTTP 429',
+      'Error: Blueprint notes SSE 502','Error: Blueprint notes request timed out','Error: blueprint_viewing_inputs_unavailable']) {
       const accepted = structuredClone(blocked);
       accepted.error = accepted.effects[originalKey].error = retryable;
       assert.deepEqual(blueprintRecovery(accepted),{kind:'retry',originalName,priorOperationId:original.operationId});
     }
-    for (const other of ['Error: blueprint_payload_invalid','Error: Blueprint draft HTTP 400','Error: Blueprint review HTTP 400']) {
+    for (const other of ['Error: blueprint_payload_invalid','Error: Blueprint draft HTTP 400','Error: Blueprint review HTTP 400','Error: Blueprint notes HTTP 401','Error: blueprint_viewing_no_media']) {
       const rejected = structuredClone(blocked);
       rejected.error = rejected.effects[originalKey].error = other;
       assert.equal(blueprintRecovery(rejected),undefined);
@@ -291,9 +295,10 @@ export async function verifyV2PanelReview() {
   };
   try {
     const author = {provider:'openai' as const,model:'fixture',apiMode:'responses' as const,origin};
-    const task = await createProductionTask({projectId,sourceAssetId:source.id,product:{name:'Fixture',category:'fixture'},
+    const fixture = {projectId,sourceAssetId:source.id,product:{name:'Fixture',category:'fixture'},
       brief:'fixture',panelDelivery:scope,voice:{provider:'minimax',voiceId:'fixture'},author,reviewer:author,
-      humanBlueprintReview:true,budget:{model:8,review:2,observation:0,tts:4,render:2,maxElapsedMs:120_000,maxRepairs:3}});
+      humanBlueprintReview:true as const,budget:{model:8,review:2,observation:0,tts:4,render:2,maxElapsedMs:120_000,maxRepairs:3}};
+    const task = await createProductionTask(fixture);
     task.stage='blueprint';
     task.projectRevision=(await loadOfflineStoredProject(projectId))!.revision;
     task.completed.analysis = {at:Date.now(),artifact:{source_sha256:source.sourceContentHash,revision:task.projectRevision}};
@@ -551,6 +556,31 @@ export async function verifyV2PanelReview() {
     assert.equal(requests,6,'one draft, review and polish on each of two rounds');
     assert.equal(pdf.sha256,createHash('sha256').update(pdf.bytes).digest('hex'));
     console.log('V2 panel: first opinions, scoped regeneration, human confirmation, both outputs and native storyboard PDF passed.');
+
+    // Add newer blocked tasks only after the original task has passed its age and identity checks.
+    for (const failure of [new V2TransportError('timeout','Blueprint notes request timed out'),
+      new V2PayloadError('blueprint_response_invalid_json')]) {
+      const failing=await createProductionTask({...fixture,gatewayRecovery:'bounded'});
+      failing.stage='blueprint';
+      failing.projectRevision=(await loadOfflineStoredProject(projectId))!.revision;
+      failing.completed.analysis={at:Date.now(),artifact:{source_sha256:source.sourceContentHash,revision:failing.projectRevision}};
+      await productionTaskStore.save(failing);
+      const calls:string[]=[];
+      await advanceProductionTask(failing,(current,ctx)=>ctx.effect('model','blueprint-v2',async()=>{
+        await generateV2Blueprint({dossier:{...dossier,viewingMedia:{video:Buffer.from('fixture')}},
+          product:current.input.product,brief:'',signal:ctx.signal,policy:{allowRetry:blueprintRetries(current.input)},
+          request:async(_prompt,_input,_schema,_frames,phase)=>{calls.push(phase);throw failure;}});
+        throw Error('unexpected downstream generation');
+      }));
+      const blocked=await productionTaskStore.load(projectId,failing.taskId);
+      assert.deepEqual(calls,['notes','notes']);
+      assert.equal(blocked.status,'blocked');
+      assert.equal(blocked.completed.blueprint,undefined);
+      assert.equal(blocked.effects[draftEffectKey(blocked,'blueprint-v2')].status,'failed');
+      assert.doesNotMatch(JSON.stringify(blocked),/"viewingNotesDegraded":true/);
+      assert.equal((await state()).canRetryBlueprintDraft,true,blocked.error);
+    }
+    console.log('Batch 1 panel PASS · notes timeout and invalid JSON each block after two rounds, no blueprint, recovery enabled');
   } finally {
     server.closeAllConnections();
     await new Promise<void>(resolve=>server.close(()=>resolve()));

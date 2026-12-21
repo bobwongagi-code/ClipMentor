@@ -92,7 +92,7 @@ export async function verifyStageRouting(dossier:V2SourceDossier,draft:V2Bluepri
       if (next instanceof Response) return next;
       return astra?responses(JSON.stringify(next)):streamReply(next);
     };
-    return generateV2Blueprint({dossier:{...dossier,sheets:[Buffer.from('image')]},brief:'',product:{name:'',category:''},signal,
+    return generateV2Blueprint({copyOnly:true,dossier:{...dossier,sheets:[Buffer.from('image')]},brief:'',product:{name:'',category:''},signal,
       policy:{allowRetry},...(locked.length?{revision:{current:draft,feedback:'text',locked}}:{})});
   };
   try {

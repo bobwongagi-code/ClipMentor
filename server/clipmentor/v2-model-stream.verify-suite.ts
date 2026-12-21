@@ -17,7 +17,7 @@ export function modelReply(url: Parameters<typeof fetch>[0], output: unknown) {
   return streamReply(output);
 }
 
-// The R2 header timeout leaves 90 seconds for the next route, even while bytes keep arriving.
+// Both lanes share one round deadline, even with regular heartbeats.
 async function verifyNotesMediaBudget(signal: AbortSignal) {
   const originalTimeout = AbortSignal.timeout;
   const routes: string[] = [];
@@ -26,7 +26,7 @@ async function verifyNotesMediaBudget(signal: AbortSignal) {
   let body!: ReadableStreamDefaultController<Uint8Array>;
   try {
     AbortSignal.timeout = ms => {
-      assert.equal(ms,180_000);
+      assert.equal(ms,210_000);
       deadlines++;
       const deadline = new AbortController();
       setTimeout(() => deadline.abort(),ms);
@@ -51,16 +51,22 @@ async function verifyNotesMediaBudget(signal: AbortSignal) {
     const media = {videoUrl:'https://media.invalid/example',video:Buffer.from('video'),audio:Buffer.from('audio')};
     const notes = requestV2Structured([],signal,media);
     const expired = assert.rejects(notes('',{}, {},undefined,'notes'), /blueprint_viewing_inputs_unavailable/);
-    mock.timers.tick(90_000);
+    mock.timers.tick(39_999);
+    await settle();
+    assert.deepEqual(routes,['r2']);
+    mock.timers.tick(1);
     await settle();
     assert.deepEqual(routes,['r2','video/mp4']);
-    mock.timers.tick(45_000);
+    mock.timers.tick(70_000);
     body.enqueue(Buffer.from(': ping\n\n'));
     await settle();
     assert.equal(cancelled,false);
-    mock.timers.tick(44_999);
+    mock.timers.tick(70_000);
     body.enqueue(Buffer.from(': ping\n\n'));
     await settle();
+    mock.timers.tick(29_999);
+    await settle();
+    assert.equal(cancelled,false);
     mock.timers.tick(1);
     await expired;
     assert.ok(cancelled);
@@ -69,6 +75,80 @@ async function verifyNotesMediaBudget(signal: AbortSignal) {
   } finally {
     AbortSignal.timeout = originalTimeout;
   }
+}
+
+async function verifyNotesHedge(signal:AbortSignal) {
+  const media={videoUrl:'https://media.invalid/notes',video:Buffer.from('video'),audio:Buffer.from('audio')};
+  const schema={type:'OBJECT',required:['ok']};
+  const run=(allowRetry=true)=>requestV2Structured([],signal,media,undefined,{allowRetry})('',{},schema,undefined,'notes');
+  const valid=event([{text:'{"ok":true}'}],'STOP');
+  const errors=['data: {"error":{"code":502}}\n\n','data: not-json\n\n',event([{text:'```json'}]),
+    event([{text:'{bad'}],'STOP'),event([{text:'{}'}],'STOP'),
+    event([{text:'{unfinished'}])+'data: {"error":{"code":502}}\n\n'];
+  for (const scenario of ['r2','inline',...errors]) {
+    const lanes:AbortSignal[]=[];
+    const streams:ReadableStreamDefaultController<Uint8Array>[]=[];
+    let respond!:()=>void;
+    globalThis.fetch=async(_url,init)=>{
+      const part=JSON.parse(String(init!.body)).contents[0].parts.at(-1);
+      const index=lanes.push(init!.signal!)-1;
+      assert.equal(part.fileData?'r2':part.inlineData.mimeType,['r2','video/mp4'][index]);
+      const response=new Response(new ReadableStream({start(controller){streams.push(controller);}}));
+      if (index===0) return new Promise(resolve=>{respond=()=>resolve(response);});
+      return response;
+    };
+    const pending=run();
+    mock.timers.tick(39_999);
+    await settle();
+    assert.equal(lanes.length,1);
+    mock.timers.tick(1);
+    await settle();
+    assert.equal(lanes.length,2);
+    respond();
+    await settle();
+    streams[0].enqueue(Buffer.from(': ping\n\n'+event([{thought:true,text:'{'}])));
+    await settle();
+    assert.ok(lanes.every(l=>!l.aborted));
+    if (errors.includes(scenario)) {
+      streams[0].enqueue(Buffer.from(scenario));
+      await settle();
+      assert.equal(lanes[1].aborted,false,scenario);
+    }
+    const winner=scenario==='r2'?0:1;
+    streams[winner].enqueue(Buffer.from(valid));
+    await settle();
+    assert.equal(lanes[1-winner].aborted,true,'cancel the other lane before EOF');
+    streams[winner].close();
+    assert.deepEqual(await pending,{ok:true});
+    assert.equal(lanes.length,2);
+  }
+  for (const fastHeaders of [true,false]) {
+    const lanes:AbortSignal[]=[];
+    globalThis.fetch=async(_url,init)=>{
+      const active=init!.signal!;
+      lanes.push(active);
+      if (fastHeaders) return new Response(new ReadableStream());
+      return new Promise((_resolve,reject)=>active.addEventListener('abort',()=>reject(active.reason),{once:true}));
+    };
+    const failed=assert.rejects(run(fastHeaders),fastHeaders?/inputs_unavailable/:/request timed out/);
+    await settle();
+    mock.timers.tick(fastHeaders?74_999:119_999);
+    await settle();
+    assert.equal(lanes.length,1,'no hedge on fast headers or a single-pass policy');
+    assert.equal(lanes[0].aborted,false);
+    mock.timers.tick(1);
+    await settle();
+    assert.equal(lanes[0].aborted,true);
+    if (fastHeaders) {
+      for (let n=2;n<=3;n++) {
+        assert.equal(lanes.length,n);
+        mock.timers.tick(75_000);
+        await settle();
+      }
+    }
+    await failed;
+  }
+  console.log('Batch 1 hedge PASS · 40s dispatch, both winners, 200 + bad SSE/JSON takeover, 120s initial and 75s idle');
 }
 
 export async function verifyModelStream() {
@@ -303,6 +383,7 @@ export async function verifyModelStream() {
     stop.abort(Error('stop backoff'));
     await interrupted;
     assert.equal(sent,1);
+    await verifyNotesHedge(signal);
     await verifyNotesMediaBudget(signal);
     assert.equal(logs.at(-1)?.stage,'notes');
     assert.equal(logs.at(-1)?.outcome,'timeout');

@@ -1,6 +1,8 @@
 import {logViewing} from './v2-viewing-trace';
 import {viewingWords, valueRelations, type ValueRelation} from './v2-viewing-evidence';
-import {V2JournalError,type V2ModelRequest} from './v2-model-request';
+import {maxViewingSeconds} from './v2-viewing-media';
+import timers from 'node:timers/promises';
+import {V2PayloadError, V2TransportError, type V2ModelRequest} from './v2-model-request';
 import type {V2SourceDossier} from './v2-source-dossier';
 
 const resultClaim = /贴近本地生活|极具代入感|(?:观众|买家)(?:一定|肯定|不会)(?:认为|觉得|下单|购买)|(?:制造|引发|激发)(?:强烈共鸣|高互动率)|强力(?:引流|促单|带动下单|下单)|(?:观众|买家|用户)(?:会|就|也|都|自然|因此|更|一定|肯定|更愿意|更想|忍不住){1,5}(?:点进去|点击购买|点击下单)|(?:menjamin|pasti meningkatkan) (?:interaksi|jualan)/iu;
@@ -174,26 +176,46 @@ export function reviewObservations({format_hook,closing_cta}:Awaited<ReturnType<
   }))};
 }
 
-// Notes enrich the draft. An unavailable or unusable observation must not replace verified source evidence.
-export async function optionalViewingNotes(dossier:V2SourceDossier, request:V2ModelRequest, signal:AbortSignal, words=viewingWords(dossier.transcription)) {
-  if (!dossier.viewingMedia) {
+export type ViewingNotes = Awaited<ReturnType<typeof readViewingNotes>>;
+
+function assertViewingMedia(dossier: V2SourceDossier) {
+  const media = dossier.viewingMedia;
+  if (dossier.transcription.duration_seconds > maxViewingSeconds) throw Error('blueprint_viewing_duration_limit');
+  if (!media?.videoUrl && !media?.video?.length && !media?.audio?.length) {
     logViewing({stage:'notes_result',outcome:'no_media'});
-    return;
+    throw Error('blueprint_viewing_no_media');
   }
-  try {
-    const notes=await readViewingNotes(dossier,request,words);
-    const candidates = notes.teaching_turns.map(({setup_anchor,turn_anchor,payoff_anchor,value_relation,uses_scene}) =>
-      ({setup_anchor,turn_anchor,payoff_anchor,value_relation,uses_scene}));
-    logViewing({stage:'notes_result',outcome:'accepted',candidates,closingCta:notes.closing_cta.kind});
-    return notes;
-  } catch (error) {
-    signal.throwIfAborted();
-    if (error instanceof V2JournalError) throw error;
-    if (error instanceof ViewingNotesInvalid) {
-      logViewing({stage:'notes_result',outcome:'validation_rejected',reason:error.message});
-    } else {
-      logViewing({stage:'notes_result',outcome:'request_failed'});
+}
+
+// Each round receives a fresh transport budget. Only transient and observation failures can start another.
+export async function requireViewingNotes(dossier:V2SourceDossier, request:V2ModelRequest, signal:AbortSignal,
+  words=viewingWords(dossier.transcription), allowRetry=true):Promise<ViewingNotes> {
+  signal.throwIfAborted();
+  assertViewingMedia(dossier);
+  for (let round = 1; ; round++) {
+    try {
+      const notes=await readViewingNotes(dossier,request,words);
+      const candidates = notes.teaching_turns.map(({setup_anchor,turn_anchor,payoff_anchor,value_relation,uses_scene}) =>
+        ({setup_anchor,turn_anchor,payoff_anchor,value_relation,uses_scene}));
+      logViewing({stage:'notes_result',outcome:'accepted',candidates,closingCta:notes.closing_cta.kind});
+      return notes;
+    } catch (error) {
+      signal.throwIfAborted();
+      if (error instanceof ViewingNotesInvalid) {
+        logViewing({stage:'notes_result',outcome:'validation_rejected',reason:error.message});
+      } else {
+        logViewing({stage:'notes_result',outcome:'request_failed'});
+      }
+      const retryable = error instanceof ViewingNotesInvalid || error instanceof V2TransportError ||
+        error instanceof V2PayloadError && (error.diagnostic.finishReason !== 'ERROR_PACKET' || error.diagnostic.packetCode === 429) ||
+        error instanceof Error && error.message === 'blueprint_viewing_inputs_unavailable';
+      if (!retryable) throw error;
+      if (round === 2 || !allowRetry || request.allowRetry === false) {
+        if (error instanceof V2TransportError) throw error;
+        throw Error('blueprint_viewing_inputs_unavailable',{cause:error});
+      }
+      await timers.setTimeout(3000 + Math.floor(Math.random()*2000), undefined, {signal})
+        .catch(error => { signal.throwIfAborted(); throw error; });
     }
-    return;
   }
 }

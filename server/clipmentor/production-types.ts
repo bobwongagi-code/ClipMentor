@@ -62,6 +62,7 @@ export interface ProductionTask {
  productionChild?:{projectId:string;taskId:string;audience:ProductionAudience};
  productionChildren?:Array<{projectId:string;taskId:string;audience:ProductionAudience}>;
  sharedProduction?:{projectId:string;taskId:string;prepared?:true;endFrame?:number;digest?:string;workStartedAt?:number};
+ blueprintCheckpoint?:import('./v2-stage-checkpoints').BlueprintCheckpoint;
  blueprintDraftRetry?:{priorOperationId:string;originalName:'blueprint-v2'|'blueprint-v2-revise-copy';
   effectName:'blueprint-v2-retry-1';authorizedAt:number};
  editUsage?:{turns:number;usageEvents:number;toolCalls:number;toolFailures:number;inputTokens:number;outputTokens:number};
@@ -106,6 +107,7 @@ export interface ProductionTask {
 export interface TaskStore {save(task:ProductionTask,entryPreconditions?:EntryPreconditions):Promise<void>;load(projectId:string,id:string):Promise<ProductionTask>}
 
 export interface StageContext {
+ saveBlueprintCheckpoint?(checkpoint:import('./v2-stage-checkpoints').BlueprintCheckpoint):Promise<void>;
  recordBlueprintRequest?(operationId:string,request:BlueprintRequest):Promise<void>;
  effect<T>(kind:EffectKind,key:string,work:(operationId:string)=>Promise<T>,recover?:(operationId:string)=>Promise<T>,submission?:unknown):Promise<T>;
  signal:AbortSignal;

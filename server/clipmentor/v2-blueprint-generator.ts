@@ -8,7 +8,8 @@ import {teachingMotionPlan} from './v2-teaching-motion';
 import {estimateLongestCut, modelReplayCut, modelReplayStartCut, replayFrameStart, locateExchangePayoff, reviewReplayContext, windowBudget,
   exchangeBoundary, sameMeaningEnd, valueGaps, unreadExchange, viewingWords} from './v2-viewing-evidence';
 import {logViewing, logValueDecisions, observeCopyReview} from './v2-viewing-trace';
-import {optionalViewingNotes, reviewObservations, viewingBoundary, hasEmptyResultClaim} from './v2-viewing-notes';
+import type {StageCheckpoints} from './v2-stage-checkpoints';
+import {requireViewingNotes, reviewObservations, viewingBoundary, hasEmptyResultClaim} from './v2-viewing-notes';
 import {sentenceThrough, type ReviewedReplayEnd} from './v2-replay-end';
 import type {V2ReviewIssue} from '../../src/clipmentor/production-gate';
 import {reviewFailure, runStageStructuredCall, type StageTrace, requestV2Draft, requestV2Review, requestV2Structured,
@@ -386,7 +387,10 @@ async function requestDraft(request:V2ModelRequest, payload:unknown, signal:Abor
   });
 }
 
+export type DraftCheckpoint = Awaited<ReturnType<typeof requestDraft>>;
+
 export async function generateV2Blueprint(input: {
+  checkpoints?: StageCheckpoints; copyOnly?:boolean;
   dossier: V2SourceDossier; product: {name: string; category: string}; brief: string; signal: AbortSignal;
   revision?: V2Revision; request?: V2ModelRequest; policy?:V2RequestPolicy;
   storyboardPlan?: V2StoryboardPlan;
@@ -395,6 +399,10 @@ export async function generateV2Blueprint(input: {
   visualReview?: (candidate: Pick<V2Generation,'blueprint'|'storyboard'>) => Promise<V2VisualReview | undefined>;
 }): Promise<V2Generation> {
   const {dossier, product, brief, revision, signal, storyboardPlan, frozenBlueprint} = input;
+  const {checkpoints} = input;
+  const saved = checkpoints?.saved;
+  signal.throwIfAborted();
+  if (saved?.review) return saved.review;
   const request = input.request ?? requestV2Structured(dossier.sheets, signal, frozenBlueprint ? undefined : dossier.viewingMedia,
     frozenBlueprint ? undefined : dossier.productReference, input.policy, await productAstra());
   const words = frozenBlueprint ? [] : viewingWords(dossier.transcription);
@@ -409,8 +417,14 @@ export async function generateV2Blueprint(input: {
     sentence: dossier.sentences.filter(s => s.window[0] < seconds && seconds < s.window[1])
       .map(s => sentenceThrough(s,seconds,dossier.transcription.words)),
   }));
-  const viewingNotes = frozenBlueprint ? undefined : await runStageStructuredCall('notes',request,signal,
-    scoped=>optionalViewingNotes(dossier,scoped,signal,words),notes=>notes?'accepted':'degraded');
+  const trace = request.routing?.trace;
+  if (saved) trace?.push(...saved.trace);
+  let viewingNotes = frozenBlueprint ? undefined : saved?.notes;
+  if (!viewingNotes && !frozenBlueprint && !input.copyOnly) {
+    viewingNotes = await runStageStructuredCall('notes',request,signal,
+      scoped=>requireViewingNotes(dossier,scoped,signal,words,input.policy?.allowRetry));
+    await checkpoints?.save('notes',viewingNotes,trace);
+  }
   const opening = v2OpeningQuestion(product,dossier.metrics).ms;
   const turns = viewingNotes?.teaching_turns ?? [];
   const required_values = turns.length && !revision
@@ -426,7 +440,9 @@ export async function generateV2Blueprint(input: {
         required_values:required_values.map(({ids,sentence_ids,uses_scene})=>({ids,sentence_ids,uses_scene})),
         candidate_windows:turns.map(({candidate_id,window})=>({candidate_id,...windowBudget(window)})),
       } : {}),...(storyboardFrames?{storyboard_frames:storyboardFrames}:{})};
-  const draft = await requestDraft(request,mainInput,signal,scene,turns.length,!!omitted,!!frozenBlueprint,storyboardPlan,input.policy?.allowRetry);
+  const draft = saved?.draft ?? await requestDraft(request,mainInput,signal,scene,turns.length,
+    !!omitted,!!frozenBlueprint,storyboardPlan,input.policy?.allowRetry);
+  if (!saved?.draft) await checkpoints?.save('draft',draft,trace);
   const {raw,hearing,generationRetries} = draft;
   const draftStoryboard = draft.storyboard ?? input.reviewedStoryboard;
   const edge=omitted && hearing?.reading==='same_meaning' ? exchangeBoundary(omitted,words,turns,hearing.closing_quote) : undefined;
@@ -442,10 +458,14 @@ export async function generateV2Blueprint(input: {
     reviewedTurns,choices,copy.groups,words,dossier.sentences,required,prior);
   const draftValues = assess(original.blueprint,draft.decisions);
   const visual = await input.visualReview?.({blueprint:original.blueprint,storyboard:draftStoryboard});
-  const {checked,unpolished} = await polishCopy({reviewed:original.blueprint, draftLabels:original, values:draftValues,
+  const {checked,unpolished} = saved?.polish ? {
+    checked:saved.polish.checkedBlueprint ? validate('polish',saved.polish.checkedBlueprint,dossier,product,revision,words) : undefined,
+    unpolished:saved.polish.unpolished,
+  } : await polishCopy({reviewed:original.blueprint, draftLabels:original, values:draftValues,
     frozen:!!frozenBlueprint, locked:revision?.locked ?? [], dossier, request, signal, allowRetry:input.policy?.allowRetry,
     validate:copy=>validate('polish',copy,dossier,product,revision,words),
     acceptsPicture:visual ? copy=>visual.accepts({blueprint:copy,storyboard:draftStoryboard}) : undefined});
+  if (!saved?.polish) await checkpoints?.save('polish',{checkedBlueprint:checked?.blueprint ?? null,unpolished},trace);
   // A snapped draft no longer reveals that its quote extended out of bounds. Only review can clear that issue.
   const initial = checked ? {...checked,errors:[...checked.errors,...original.exchangeErrors]} : original;
   const endings = Object.values(initial.blueprint.endings).map(e=>e.ms);
@@ -464,7 +484,7 @@ export async function generateV2Blueprint(input: {
     ...(visual?{visual_checks:list(checkSchema,visual.stages.length,visual.stages.length)}:{}),
     ...(storyboardPlan?{storyboard_checks:list(shotCheckSchema,storyboardPlan.length,storyboardPlan.length)}:{}),
   });
-  return runStageStructuredCall('review',request,signal,(scoped,decline)=>observeCopyReview(!!frozenBlueprint, async observation => {
+  const result = await runStageStructuredCall<V2Generation>('review',request,signal,(scoped,decline)=>observeCopyReview(!!frozenBlueprint, async observation => {
     let storyboard = draftStoryboard;
     let teachingChecks: Array<{group:number; filming_decision:string; preserves_contrast:string; copy_check:string}> | undefined;
     let final = initial;
@@ -598,6 +618,8 @@ export async function generateV2Blueprint(input: {
     }
     const blueprint = final.blueprint;
     return {blueprint,review,generationRetries,...(request.routing?{stage_trace:request.routing.trace}:{}),
-      ...((frozenBlueprint?frozenBlueprint.viewingNotesDegraded:!viewingNotes)?{viewingNotesDegraded:true as const}:{}),...(storyboard?{storyboard}:{}),...(visualReview?{visualReview}:{})};
+      ...(frozenBlueprint?.viewingNotesDegraded?{viewingNotesDegraded:true as const}:{}),...(storyboard?{storyboard}:{}),...(visualReview?{visualReview}:{})};
   }),result=>result.review.status);
+  await checkpoints?.save('review',result,trace);
+  return result;
 }

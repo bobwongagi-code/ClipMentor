@@ -39,22 +39,22 @@ function checkParts(parts: Part[]) {
   }
 }
 
-export function streamLiveness() {
+export function streamLiveness(initialMs = 90_000, idleMs = 60_000) {
   const local = new AbortController();
   const expire = () => local.abort();
-  let timer = setTimeout(expire, 90_000);
+  let timer = setTimeout(expire, initialMs);
   return {
     signal: local.signal,
     onActivity() {
       clearTimeout(timer);
-      timer = setTimeout(expire, 60_000);
+      timer = setTimeout(expire, idleMs);
     },
     close() { clearTimeout(timer); },
   };
 }
 
 export async function readStreamResponse(response: Response, signal: AbortSignal, onBytes: () => void,
-  onFirstText: () => void, onModelVersion?: (value:string) => void, schema?:unknown, metrics=streamMetrics()) {
+  onFirstText: () => void, onModelVersion?: (value:string) => void, schema?:unknown, metrics=streamMetrics(), onUsable?:()=>void) {
   if (!response.body) throw new V2PayloadError('blueprint_response_incomplete');
   const text: string[] = [];
   function invalid(location: ParseLocation, violation?:'missing_required'): never {
@@ -109,6 +109,12 @@ export async function readStreamResponse(response: Response, signal: AbortSignal
           if (!metrics.startsWithBrace) invalid('model_text');
         }
       }
+    }
+    // A partial object may still be followed by an error packet. Wait for a validated STOP, not EOF.
+    if (onUsable && metrics.finishReason === 'STOP') {
+      finish();
+      onUsable();
+      onUsable = undefined;
     }
   }});
   const decoder = new TextDecoder();

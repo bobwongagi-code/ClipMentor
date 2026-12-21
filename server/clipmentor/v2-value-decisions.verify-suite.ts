@@ -286,7 +286,7 @@ export async function verifyActiveSelection(source:V2SourceDossier, plain:V2Blue
 
 async function verifyFieldRecovery(dossier:V2SourceDossier, plain:V2Blueprint) {
   const run = (draft:V2Blueprint, blueprint:V2Blueprint, veto=false) => generateV2Blueprint({
-    dossier,product:{name:'',category:''},brief:'',signal:new AbortController().signal,
+    dossier,copyOnly:true,product:{name:'',category:''},brief:'',signal:new AbortController().signal,
     visualReview:veto ? async()=>({images:[],planDigest:'check',stages:[],accepts:async()=>false}) : undefined,
     request:async (_p,_i,_s,_f,phase)=>phase==='draft' ? draft :
       {teaching_checks:teachingChecks(draft),verdict:'revise',blueprint,note:'修订',...(veto?{visual_checks:[]}:{})},

@@ -34,6 +34,6 @@ export function blueprintRecovery(task: ProductionTask, now = Date.now()) {
     ? 'blueprint-v2-revise-copy' : 'blueprint-v2';
   const prior = task.effects[draftEffectKey(task, originalName)];
   if (prior?.kind !== 'model' || prior.status !== 'failed' || !prior.error || prior.error !== task.error ||
-      !/^Error: Blueprint (?:draft|review) (?:request timed out|HTTP (?:408|5\d\d))$/.test(prior.error)) return;
+      !/^Error: (?:Blueprint (?:notes|draft|review) (?:request timed out|HTTP (?:408|5\d\d))|Blueprint notes (?:HTTP 429|SSE (?:408|429|5\d\d))|blueprint_viewing_inputs_unavailable)$/.test(prior.error)) return;
   return {kind:'retry' as const, originalName, priorOperationId: prior.operationId};
 }

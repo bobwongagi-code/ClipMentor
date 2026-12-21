@@ -1,3 +1,4 @@
+import {hedgeNotes, V2JournalError, type NotesLane} from './v2-notes-hedge';
 import {serverAstra, type AstraConfig} from '../astra-credentials';
 import {astraResponsesBody, readAstraResponse} from './v2-astra-responses';
 import {StoryboardReviewError} from './v2-storyboard-review';
@@ -9,7 +10,7 @@ import type {ViewingMedia} from './v2-viewing-media';
 import {getKey} from '../keystore';
 import {readStreamResponse, streamLiveness, streamMetrics, V2PayloadError} from './v2-model-response';
 
-export {V2PayloadError};
+export {V2PayloadError, V2JournalError};
 export class V2TransportError extends Error {
   readonly reason: 'timeout' | 'http_5xx';
   constructor(reason: V2TransportError['reason'], message: string) {
@@ -18,7 +19,6 @@ export class V2TransportError extends Error {
   }
 }
 export type V2RequestPolicy = {allowRetry:boolean; record?:(entry:BlueprintRequest)=>Promise<void>};
-export class V2JournalError extends Error {}
 type RequestPhase = BlueprintRequest['phase'];
 export type V2ModelRequest = ((instruction: string, input: unknown, schema: unknown,
   visualFrames: Buffer[] | undefined, phase: RequestPhase,
@@ -27,7 +27,7 @@ export type V2ModelRequest = ((instruction: string, input: unknown, schema: unkn
     routing?:{route:(phase:RequestPhase)=>Route; bind:(phase:RequestPhase,backup:boolean,limit?:AbortSignal)=>V2ModelRequest; trace:StageTrace};
   };
 
-const requestTimeoutMs = {notes: 180_000, draft: 240_000, review: 210_000, polish: 120_000} satisfies Record<RequestPhase, number>;
+const requestTimeoutMs = {notes: 210_000, draft: 240_000, review: 210_000, polish: 120_000} satisfies Record<RequestPhase, number>;
 
 type Provider = 'astra'|'gemini';
 type StageRecord = {
@@ -130,7 +130,7 @@ export async function runStageStructuredCall<T>(stage:RequestPhase, request:V2Mo
 
 // One phase deadline and attempt cap cover both transport recovery and invalid model text.
 async function runAttempts(send:()=>Promise<unknown>, signal:AbortSignal, deadline:AbortSignal,
-  allowRetry:boolean, nextMedia?: (error:unknown, exhausted:boolean)=>void) {
+  allowRetry:boolean, nextMedia?: (error:unknown, exhausted:boolean)=>void, sentCount?: ()=>number) {
   let generationRetries = 0; // Existing draft transport counter, not payload retries.
   for (let attempt = 1; ; attempt++) {
     signal.throwIfAborted();
@@ -139,7 +139,7 @@ async function runAttempts(send:()=>Promise<unknown>, signal:AbortSignal, deadli
     } catch (error) {
       signal.throwIfAborted();
       if (!allowRetry) throw error;
-      const exhausted = attempt >= 3 || deadline.aborted;
+      const exhausted = (sentCount?.() ?? attempt) >= 3 || deadline.aborted;
       if (error instanceof V2PayloadError && error.diagnostic.parseLocation === 'model_text') {
         if (exhausted) throw error;
         try {
@@ -197,7 +197,7 @@ export function requestV2Structured(sheets: Buffer[], signal: AbortSignal, media
   }
   class UnsupportedMedia extends Error {}
   const send = async ({provider,model,endpoint}:Target, instruction:string, input:unknown, schema:unknown,
-    visualFrames:Buffer[], phase:RequestPhase, part:MediaPart|undefined, deadline:AbortSignal) => {
+    visualFrames:Buffer[], phase:RequestPhase, part:MediaPart|undefined, deadline:AbortSignal, lane?:NotesLane) => {
     const key=provider==='astra'?astraConfig.key:geminiKey;
     const hasVideo = part && ('fileData' in part || part.inlineData.mimeType === 'video/mp4');
     signal.throwIfAborted();
@@ -241,9 +241,11 @@ export function requestV2Structured(sheets: Buffer[], signal: AbortSignal, media
     };
     deadline.throwIfAborted();
     if(policy?.record)await journal('pending');
-    const live = streamLiveness();
-    const requestSignal = AbortSignal.any([signal, deadline, live.signal]);
+    const live = phase === 'notes' ? streamLiveness(120_000,75_000) : streamLiveness();
+    const requestSignal = AbortSignal.any([signal, deadline, live.signal, ...(lane ? [lane.signal] : [])]);
     try {
+      requestSignal.throwIfAborted();
+      lane?.started();
       response = await fetch(endpoint, {method:'POST', redirect:'error', signal:requestSignal,
         headers:{'Content-Type':'application/json',...(astra?{Authorization:`Bearer ${key}`}:{'x-goog-api-key':key}),'x-request-id':trace.requestId,
           Accept:'text/event-stream'},body});
@@ -257,21 +259,26 @@ export function requestV2Structured(sheets: Buffer[], signal: AbortSignal, media
           /media|mime|video|audio|payload|too large|size limit/i.test(await response.text()))) {
         throw new UnsupportedMedia(failure);
       }
-      if (response.status===429 && phase!=='notes') throw new ChannelError('http_429',failure);
+      if (response.status===429) throw new ChannelError('http_429',failure);
       if (!response.ok) throw Error(failure);
-      const result = await (astra?readAstraResponse:readStreamResponse)(response, requestSignal, live.onActivity, () => {
+      lane?.headers();
+      const onText = () => {
         firstTextMs = Math.round(performance.now() - start);
-      }, version => {
+      };
+      const onModel = (version:string) => {
         if (safeResponseId(version,key)) modelVersion = version;
-      }, schema, metrics);
+      };
+      const result = astra ? await readAstraResponse(response,requestSignal,live.onActivity,onText,onModel,schema,metrics)
+        : await readStreamResponse(response,requestSignal,live.onActivity,onText,onModel,schema,metrics,lane?.accepted);
       outcome = 'response_parsed';
       return result;
     } catch (error) {
-      if (signal.aborted) outcome = 'cancelled';
+      if (signal.aborted || lane?.signal.aborted) outcome = 'cancelled';
       else if (error instanceof V2PayloadError) { outcome = 'invalid_payload'; payload=error.diagnostic; }
       else if (error instanceof UnsupportedMedia) outcome = 'unsupported_media';
       else if (response && !response.ok) outcome = 'http_error';
       signal.throwIfAborted();
+      lane?.signal.throwIfAborted();
       if (payload?.finishReason === 'ERROR_PACKET') {
         const {packetCode} = payload;
         if (packetCode !== undefined && packetCode >= 500 && packetCode <= 599) {
@@ -312,13 +319,26 @@ export function requestV2Structured(sheets: Buffer[], signal: AbortSignal, media
       const unavailable = () => new UnsupportedMedia('blueprint_viewing_inputs_unavailable');
       if (inputs && !part) throw unavailable();
       const nextMedia = inputs && ((error:unknown, exhausted:boolean) => {
-        if (!(error instanceof UnsupportedMedia || error instanceof V2TransportError || error instanceof TypeError)) throw error;
+        if (!(error instanceof UnsupportedMedia || error instanceof V2TransportError || error instanceof TypeError ||
+            error instanceof ChannelError || error instanceof V2PayloadError && error.diagnostic.packetCode === 429)) throw error;
         if (exhausted) throw unavailable();
         part = inputs.next().value;
         if (!part) throw unavailable();
       });
-      const result = await runAttempts(() => send(target,instruction,input,schema,frames,phase,part,deadline),
-        signal, deadline, policy?.allowRetry !== false, nextMedia);
+      const retry = policy?.allowRetry !== false;
+      let sends = 0;
+      const attempt = () => {
+        const dispatch = (lane?:NotesLane) => {
+          sends++;
+          return send(target,instruction,input,schema,frames,phase,part,deadline,lane);
+        };
+        if (!retry || !inputs || !part || !('fileData' in part) || !media?.video?.length || sends >= 2) return dispatch();
+        return hedgeNotes(dispatch, lane => {
+          part = inputs.next().value;
+          return dispatch(lane);
+        }, AbortSignal.any([signal,deadline]));
+      };
+      const result = await runAttempts(attempt, signal, deadline, retry, nextMedia, () => sends);
       return result.raw;
     };
     scoped.allowRetry=limit?false:policy?.allowRetry;

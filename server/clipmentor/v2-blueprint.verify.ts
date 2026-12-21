@@ -1,3 +1,4 @@
+import {verifyStageCheckpoints} from './v2-stage-checkpoints.verify-suite';
 import {verifyStageRouting} from './v2-stage-routing.verify-suite';
 import {modelReply, streamReply, verifyModelStream} from './v2-model-stream.verify-suite';
 import {teachingChecks,verifyActiveSelection,verifyValueDecisions} from './v2-value-decisions.verify-suite';
@@ -25,7 +26,7 @@ import {digestValue} from '../agent-runs/store-values';
 import {uploadDir} from '../media-dir';
 import {ASR_AUDIO, FUNASR_MODEL} from '../../shared/clipmentor-asr';
 import {checkCopyProduction, copyTeachingPacketFromDoc} from '../../src/clipmentor/production-gate';
-import {generateV2Blueprint, type V2Blueprint} from './v2-blueprint-generator';
+import {generateV2Blueprint as generate, type V2Blueprint} from './v2-blueprint-generator';
 import {readStreamResponse} from './v2-model-response';
 import {requestV2Draft, requestV2Structured, V2PayloadError, V2TransportError} from './v2-model-request';
 import {adaptV2Blueprint, bindV2CopyReceipt} from './v2-doc-adapter';
@@ -35,7 +36,7 @@ import {createProductionStageEffects} from './production-stage-effects';
 import {matchReviewedStoryboard} from './v2-storyboard-effect';
 import {reviewedReplayEnd, sentenceThrough} from './v2-replay-end';
 import {locateExchangePayoff, modelReplayCut, reviewReplayContext, valueCoverage, valueGaps, unreadExchange, viewingWords} from './v2-viewing-evidence';
-import {optionalViewingNotes, readViewingNotes} from './v2-viewing-notes';
+import {requireViewingNotes, readViewingNotes} from './v2-viewing-notes';
 import {prepareViewingMedia} from './v2-viewing-media';
 import {v2SourceSentences} from './v2-source-sentences';
 import type {ProductionTask} from './production-types';
@@ -64,6 +65,10 @@ function buildFakeSourceTranscript(): V2SourceDossier {
 
 // The standalone suite must never query the workstation Keychain.
 astraKeychain.supported = false;
+// Legacy copy fixtures exercise downstream gates without a video observation request.
+function generateV2Blueprint(input:Parameters<typeof generate>[0]) {
+  return generate({...input,copyOnly:!input.dossier.viewingMedia});
+}
 const dossier = buildFakeSourceTranscript();
 const delta = (point:string) => ({essentials:[point],before:'未看过',limit:'不代表所有人都能做到',contribution:'attribute',equivalent_to:0,loss:'distinction'});
 
@@ -716,6 +721,8 @@ try {
     {setup_anchor:'F001',turn_anchor:'F002',payoff_anchor:'F002',buyer_delta:delta('能单手打开'),value_relation:'new',observation:'先提问，另一人接话时改口。',uses_scene:false},
     {setup_anchor:'F002',turn_anchor:'F003',payoff_anchor:'F003',buyer_delta:delta('并排看清大小差异'),value_relation:'new',observation:'先摆在一起，再分开比较。',uses_scene:false},
   ]};
+  await verifyStageCheckpoints({...dossier,viewingMedia:media},{notes,draft,polish:polishReply,
+    review:{...retained,visual_checks:[]}});
   const crafted = {kind:'crafted',setup_anchor:'F002',payoff_anchor:'F003',technique:'接过问话再指购物袋',limit:'不猜关系'};
   const withCta = (closing_cta:unknown) => readViewingNotes(dossier,async()=>({...notes,closing_cta}));
   for (const invalid of [undefined,{kind:'other'},{...crafted,setup_anchor:''},{...crafted,payoff_anchor:'F999'},
@@ -927,8 +934,14 @@ try {
   assert.deepEqual(locateExchangePayoff(viewingWords(speech),'ke? Ya.'),{id:'W3',text:'ke? Ya.',window:[1.7,3.5]});
   assert.equal(locateExchangePayoff(viewingWords(speech),'Tak tahu'),undefined);
   assert.equal(locateExchangePayoff([...viewingWords(speech),...viewingWords(speech)],'ya'),undefined);
-  const signal = AbortSignal.timeout(5000);
-  assert.equal(await prepareViewingMedia('',181,'',async()=>{throw Error('unexpected encode');},signal),undefined);
+  const signal = AbortSignal.timeout(20_000);
+  await assert.rejects(prepareViewingMedia('',181,'',async()=>{throw Error('unexpected encode');},signal),/duration_limit/);
+  const scratch=await mkdtemp(join(tmpdir(),'no-viewing-media-'));
+  try {
+    await assert.rejects(prepareViewingMedia('',180,scratch,async()=>new Uint8Array(),signal),/viewing_no_media/);
+  } finally {await rm(scratch,{recursive:true,force:true});}
+  await assert.rejects(generate({dossier,signal,brief:'',product:{name:'',category:''},
+    request:async()=>assert.fail('must not send')}),/viewing_no_media/);
   await assert.rejects(readViewingNotes(dossier,async()=>({...notes,teaching_turns:[
     {...notes.teaching_turns[0],turn_anchor:'absent'},notes.teaching_turns[1]]})),/viewing_anchor_invalid/);
   const candidates = ['new','deepen','substantiate','repeat','new','deepen','new','repeat']
@@ -1005,12 +1018,15 @@ try {
   /viewing_anchor_invalid/);
   await assert.rejects(readViewingNotes(dossier,async()=>({...notes,format_hook:'制造强烈共鸣'})),/viewing_notes_invalid/);
   await assert.rejects(readViewingNotes(dossier,async()=>({...notes,format_hook:'One shot. Another shot.'})),/viewing_notes_invalid/);
-  assert.equal(await optionalViewingNotes({...dossier,viewingMedia:media},async()=>({}),signal),undefined);
-  await assert.rejects(optionalViewingNotes({...dossier,viewingMedia:media},async()=>({}),
+  const rejectInvalid = () => assert.rejects(requireViewingNotes({...dossier,viewingMedia:media},
+    async()=>({}),signal,undefined,false),/blueprint_viewing_inputs_unavailable/);
+  await rejectInvalid();
+  await assert.rejects(requireViewingNotes({...dossier,viewingMedia:media},async()=>({}),
     AbortSignal.abort(Error('cancel notes'))),/cancel notes/);
   await assert.rejects(readViewingNotes(dossier,async()=>({...notes,teaching_turns:[
     {...notes.teaching_turns[0],observation:'这么讲观众更想点进去看看。'},notes.teaching_turns[1]]})),/viewing_turn_invalid/);
-  const run = async (url:boolean, rejected:string[], expected:string[][], expire?:AbortController) => {
+  let deadline:AbortController;
+  const run = async (url:boolean, rejected:string[], expected:string[][], expire=false) => {
     const requests:string[][]=[];
     globalThis.fetch = async (_url,init) => {
       const body=JSON.parse(String(init?.body));
@@ -1018,7 +1034,7 @@ try {
       const mediaTypes=parts.slice(1).map((p:{fileData?:unknown; inlineData?:{mimeType:string}})=>p.fileData ? 'r2' : p.inlineData?.mimeType);
       requests.push(mediaTypes);
       if (expire && mediaTypes.includes('r2')) {
-        expire.abort();
+        deadline.abort();
         throw Error('viewing budget expired');
       }
       if (mediaTypes.some((type:string)=>rejected.includes(type))) return new Response('cannot read media',{status:415});
@@ -1027,8 +1043,7 @@ try {
       if (fields.groups) return modelReply(_url,polishReply);
       if (!fields.format_hook) {
         assert.match(body.systemInstruction.parts[0].text,/只讲商品证据与拍法/u);
-        if (expire || rejected.includes('audio/mp3')) assert.equal(data.viewingNotes,undefined);
-        else assert.equal(data.viewingNotes.teaching_turns[0].window[1],5);
+        assert.equal(data.viewingNotes.teaching_turns[0].window[1],5);
       }
       const output=fields.format_hook?notes:fields.storyboard_shots?{blueprint:draft,storyboard_shots:storyboardShots}:
         {...retained,storyboard_checks:[{id:'R1',frame_ids:['F001'],verdict:'visible',replacement_ms:[]}]};
@@ -1041,10 +1056,16 @@ try {
       }));
       return modelReply(_url,{...output,value_decisions});
     };
-    const result=await generateV2Blueprint({dossier:{...dossier,viewingMedia:{...media,videoUrl:url?'https://media.invalid/example':undefined}},product:{name:'Test',category:'fixture'},
+    const pending=generate({dossier:{...dossier,viewingMedia:{...media,videoUrl:url?'https://media.invalid/example':undefined}},product:{name:'Test',category:'fixture'},
       brief:'测试',signal,storyboardPlan});
+    if (expire || rejected.includes('audio/mp3')) {
+      await assert.rejects(pending,/blueprint_viewing_inputs_unavailable/);
+      assert.deepEqual(requests,[...expected,...expected]);
+      return;
+    }
+    const result=await pending;
     assert.deepEqual(result.storyboard?.shots,storyboardShots);
-    assert.equal(result.viewingNotesDegraded,expire || rejected.includes('audio/mp3') ? true : undefined);
+    assert.equal(result.viewingNotesDegraded,undefined);
     assert.deepEqual(requests,[...expected,[]]);
   };
   try {
@@ -1118,7 +1139,7 @@ try {
         const rejectedUrl=requestV2Structured([],signal,{videoUrl:'https://media.invalid/example'});
         await rejectedUrl('',{}, {},undefined,'notes');
         assert.equal((await requestV2Draft(rejectedUrl,'',{}, {},signal)).generationRetries,1);
-        await optionalViewingNotes({...dossier,viewingMedia:media},async()=>({}),signal);
+        await rejectInvalid();
       });
     } finally {console.info=originalInfo;}
     assert.deepEqual(attempts,['url','frames','frames']);
@@ -1134,10 +1155,9 @@ try {
     await run(true,[],[['r2'],[],[]]);
     await run(false,[],[['video/mp4'],[],[]]);
     await run(true,['r2','video/mp4'],[['r2'],['video/mp4'],['audio/mp3'],[],[]]);
-    await run(true,['r2','video/mp4','audio/mp3'],[['r2'],['video/mp4'],['audio/mp3'],[],[]]);
-    const expired = new AbortController();
-    AbortSignal.timeout = ms => ms === 180_000 ? expired.signal : originalTimeout(ms);
-    await run(true,[],[['r2'],[],[]],expired);
+    await run(true,['r2','video/mp4','audio/mp3'],[['r2'],['video/mp4'],['audio/mp3']]);
+    AbortSignal.timeout = ms => ms === 210_000 ? (deadline=new AbortController()).signal : originalTimeout(ms);
+    await run(true,[],[['r2']],true);
   } finally {
     AbortSignal.timeout = originalTimeout;
     globalThis.fetch=originalFetch;

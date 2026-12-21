@@ -13,6 +13,8 @@ import {productionOpeningComparison} from './production-opening-policy';
 import {assertPanelStoryboardReady} from './production-panel-delivery';
 import {assertConfirmedReviewGroups, panelBlueprintRequirementsDigest, productionReviewRequirements, productionTeachingBrief} from './production-review-requirements';
 import type {ProductionTask, StageWorker} from './production-types';
+import {maxViewingSeconds} from './v2-viewing-media';
+import {blueprintRetries,stageCheckpoints} from './v2-stage-checkpoints';
 import {generateV2Blueprint, type V2Generation, type V2Revision} from './v2-blueprint-generator';
 import {adaptV2Blueprint, bindV2CopyReceipt, checkedV2CopySubject, prepareV2Delivery, readV2Blueprint} from './v2-doc-adapter';
 import {prepareV2SourceDossier, readV2ProductReference, v2UploadPath, type V2SourceDossier} from './v2-source-dossier';
@@ -126,6 +128,10 @@ export const runV2BlueprintStage: StageWorker = (task, stage) => withViewingTrac
     const fileSource = doc.assets.find(asset => asset.kind === 'video' && asset.id === task.input.sourceAssetId);
     const conflict = await checkV2ProjectRevision(task, editor.revision, doc, fileSource?.sourceContentHash);
     if (!fileSource) throw Error('blueprint_source_missing');
+    if (task.stage==='analysis') {
+      const fps=doc.timelines.find(t=>t.id===doc.activeTimelineId)?.fps;
+      if (fps && fileSource.durationInFrames>maxViewingSeconds*fps) throw Error('blueprint_viewing_duration_limit');
+    }
     if (task.input.panelDelivery) assertProductionCanvas(doc);
     let digest: string;
     try {digest = await sha256File(v2UploadPath(fileSource));}
@@ -174,8 +180,14 @@ export const runV2BlueprintStage: StageWorker = (task, stage) => withViewingTrac
         const plannedSections=async(draft:Pick<V2Generation,'blueprint'|'storyboard'>)=>
           (await prepareV2Delivery(draftDoc,task,source,dossier,draft,stage.signal)).sections;
         return generateV2Blueprint({
-          dossier,product:task.input.product,brief:task.input.brief,signal:stage.signal,revision,frozenBlueprint,
-          policy:{allowRetry:task.input.gatewayRecovery==='bounded'&&!task.input.budget.firstPassOnly,
+          dossier,product:task.input.product,brief:task.input.brief,signal:stage.signal,revision,frozenBlueprint,copyOnly:!!reviewedStoryboard,
+          checkpoints:stageCheckpoints(task,stage.saveBlueprintCheckpoint,operationId,digest,{
+            attempt:v2CopyAttempt(task),revision,criteria,scope,product:task.input.product,brief:task.input.brief,
+            frozenBlueprint,reviewedStoryboard,plan:dossier.storyboardPlan,frames:dossier.frames,
+            words:dossier.transcription.words,sentences:dossier.sentences,metrics:dossier.metrics,
+            duration:dossier.transcription.duration_seconds,fps:dossier.transcription.fps,
+          }),
+          policy:{allowRetry:blueprintRetries(task.input),
             record:stage.recordBlueprintRequest&&operationId ? entry=>stage.recordBlueprintRequest!(operationId,entry) : undefined},
           storyboardPlan:reviewedStoryboard ? undefined : dossier.storyboardPlan, reviewedStoryboard,
           visualReview:criteria&&!revision?.preserveDelivery?async draft=>{

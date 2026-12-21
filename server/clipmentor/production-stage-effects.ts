@@ -1,3 +1,4 @@
+import {resumableBlueprint} from './v2-stage-checkpoints';
 import {InterruptedStoryboardReview,StoryboardReviewError} from './v2-storyboard-review';
 import {randomUUID} from 'node:crypto';
 import {productionBudgetKind,remainingProductionEffect} from './production-budget';
@@ -18,7 +19,7 @@ type EffectHost={
 /** Journal external work within the existing task checkpoint. */
 export function createProductionStageEffects(
  task:ProductionTask,{check,checkPause,published,save,pendingOperatorPause}:EffectHost,
-):Required<Pick<StageContext,'recordBlueprintRequest'|'effect'|'hasEffect'|'remaining'>>{
+):Required<Pick<StageContext,'saveBlueprintCheckpoint'|'recordBlueprintRequest'|'effect'|'hasEffect'|'remaining'>>{
  // Older tasks may already have split counters while still keeping review-kind
  // preview effects. Normalize the effect kind even after the counter migration.
  const legacyPreview=Object.entries(task.effects).filter(([id,e])=>id.startsWith('self_check:')&&e.kind==='review');
@@ -36,12 +37,32 @@ export function createProductionStageEffects(
  const effectKey=(name:string)=>`${task.stage}:${task.feedbackUsed?'feedback':'initial'}:${task.repairs}:${name}`;
  const activeEffects=new Set<string>();
 
+ let writes=Promise.resolve();
+ const enqueue=(write:()=>Promise<void>)=>{
+  const next=writes.then(write);
+  writes=next.catch(()=>{});
+  return next;
+ };
+ const owner=(operationId:string)=>{
+  const effect=Object.values(task.effects).find(entry=>entry.operationId===operationId);
+  if(task.stage!=='blueprint'||effect?.kind!=='model'||effect.status!=='reserved')throw Error('invalid_request_owner');
+  return effect;
+ };
  return {
   remaining,
-  async recordBlueprintRequest(operationId,request){
-   const effect=Object.values(task.effects).find(entry=>entry.operationId===operationId);
-   if(task.stage!=='blueprint'||effect?.kind!=='model'||effect.status!=='reserved')throw Error('invalid_request_owner');
-   const rows=effect.requests??=[];
+  saveBlueprintCheckpoint:checkpoint=>enqueue(async()=>{
+   const rows=owner(checkpoint.operationId).requests??[];
+   if(rows.some(row=>row.outcome==='pending'))throw Error('blueprint_checkpoint_in_flight');
+   const prior=task.blueprintCheckpoint;
+   task.blueprintCheckpoint=JSON.parse(JSON.stringify({...checkpoint,requestCount:rows.length}));
+   try{await save();}
+   catch(error){
+    task.blueprintCheckpoint=prior;
+    throw error;
+   }
+  }),
+  recordBlueprintRequest:(operationId,request)=>enqueue(async()=>{
+   const rows=owner(operationId).requests??=[];
    if(request.outcome==='pending'){
     check();
     await checkPause();
@@ -54,7 +75,7 @@ export function createProductionStageEffects(
    }
    await save();
    if(request.outcome==='pending')check();
-  },
+  }),
   hasEffect:(kind,name)=>task.effects[effectKey(name)]?.kind===budgetKind(kind),
   async effect<T>(
    kind:EffectKind,name:string,work:(operationId:string)=>Promise<T>,
@@ -75,7 +96,8 @@ export function createProductionStageEffects(
      &&task.completed.export?.artifact.renderId===task.previewReviewRetry.renderId;
     const allowance=authorized&&!task.previewReviewRetry?.chargeConfirmed
      ? (task.previewReviewRetry?.readOnly?0:1) : remaining(kind);
-    const decision=productionEffectDecision(old,!!recover,allowance);
+    const resume=old&&!recover&&resumableBlueprint(task,old);
+    const decision=productionEffectDecision(old,!!recover||!!resume,allowance);
     if(decision.action!=='submit'){
      await recordProductionDecision(task,{scope:'effect',...decision,effectKey:id,
       ...(old?{operationId:old.operationId}:{})});
@@ -97,7 +119,22 @@ export function createProductionStageEffects(
      await save();
      return result;
     };
+    const execute=async(effect:ProductionTask['effects'][string])=>{
+     let result:T;
+     try{
+      result=await work(effect.operationId);
+      check();
+     }catch(error){
+      task.effects[id]={...effect,status:'failed',error:String(error).slice(0,1200),
+       ...(error instanceof InterruptedStoryboardReview ? {unreviewedDraft:error.draft} : {}),
+       ...(error instanceof StoryboardReviewError ? {storyboardReviewFailures:error.failures} : {})};
+      await save();
+      throw error;
+     }
+     return await settle(effect,result);
+    };
     if(decision.action==='recover'){
+     if(resume)return await execute(old!);
      const result=await recover!(old!.operationId);
      check();
      return settle(old!,result);
@@ -127,18 +164,7 @@ export function createProductionStageEffects(
      await save();
      throw Error(operatorBlueprintPause);
     }
-    let result:T;
-    try{
-     result=await work(effect.operationId);
-     check();
-    }catch(error){
-     task.effects[id]={...effect,status:'failed',error:String(error).slice(0,1200),
-      ...(error instanceof InterruptedStoryboardReview ? {unreviewedDraft:error.draft} : {}),
-      ...(error instanceof StoryboardReviewError ? {storyboardReviewFailures:error.failures} : {})};
-     await save();
-     throw error;
-    }
-    return await settle(effect,result);
+    return await execute(effect);
    }finally{activeEffects.delete(id);}
   },
  };

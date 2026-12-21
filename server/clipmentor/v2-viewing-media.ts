@@ -15,6 +15,7 @@ export interface ViewingMedia {
 
 type AudioEncoder = (path:string, start:number, end:number, output:string) => Promise<Uint8Array>;
 const maxBytes = 4_000_000;
+export const maxViewingSeconds = 180;
 
 async function compactVideo(path:string, output:string, signal:AbortSignal) {
   await promisify(execFile)(ffmpegBin(), ['-nostdin','-loglevel','error','-i',path,'-map','0:v:0','-map','0:a:0',
@@ -28,12 +29,12 @@ async function compactVideo(path:string, output:string, signal:AbortSignal) {
 
 // Both encodings cover the complete source. A failed optional encoding cannot discard a usable one.
 export async function prepareViewingMedia(path:string, duration:number, scratch:string, encode:AudioEncoder,
-  signal:AbortSignal):Promise<ViewingMedia | undefined> {
+  signal:AbortSignal):Promise<ViewingMedia> {
   const started = performance.now();
   const elapsed = () => Math.round(performance.now()-started);
-  if (duration > 180) {
+  if (duration > maxViewingSeconds) {
     logViewing({stage:'prepare',route:'none',reason:'duration_limit',durationMs:elapsed()});
-    return;
+    throw Error('blueprint_viewing_duration_limit');
   }
   const output = join(scratch,'viewing.mp4');
   const [movie,sound] = await Promise.allSettled([
@@ -47,7 +48,8 @@ export async function prepareViewingMedia(path:string, duration:number, scratch:
   const sizes = {videoBytes:video?.length,audioBytes:audio?.length};
   if (!video) {
     logViewing({stage:'prepare',route:audio?'inline_audio':'none',reason:'video_unavailable',...sizes,durationMs:elapsed()});
-    return audio ? {audio} : undefined;
+    if (!audio) throw Error('blueprint_viewing_no_media');
+    return {audio};
   }
   const r2Start = performance.now();
   const r2Ms = () => Math.round(performance.now()-r2Start);
