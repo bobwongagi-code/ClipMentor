@@ -6,7 +6,7 @@ import { BLUEPRINT_OPINION_MAX_LENGTH, BLUEPRINT_OPINION_TOTAL_MAX_LENGTH, type 
 import { sourceAsrSetupNotice, blueprintNotices, confirmedPicturesIncomplete, readReviewIssue, reviewMessages, type ConfirmedBlueprintUse, type IntakeBlueprintConfirmation, type ReviewIssue, type SelectionReviewSummary } from '../../../shared/clipmentor-review-feedback'
 
 import { ProgressNode } from '../components/processing/ProgressNode'
-import { canConfirmBlueprint as mayConfirmBlueprint, hasPlayablePreview, previewActions, previewStatus, previewSummary, productionProgress, productionActivity, productionPageTitle, reviewableBlueprintRevision, showSharedBlueprint } from './productionPanelState'
+import { blueprintClock, blueprintDelay, type BlueprintProgress, canConfirmBlueprint as mayConfirmBlueprint, hasPlayablePreview, previewActions, previewStatus, previewSummary, productionProgress, productionActivity, productionPageTitle, reviewableBlueprintRevision, showSharedBlueprint } from './productionPanelState'
 
 import { projectResource, type TaskNavigation, type TaskView } from './taskNavigation'
 import { useReviewDraft } from './useReviewDraft'
@@ -27,6 +27,7 @@ export type Task = {
   visualCriteria?: { digest: string }; downloadName?:string
   attachments?: {assetId:string;fileName:string}[]; attachmentUnavailable?:boolean; deliveryUnavailable?:boolean
   retryOffer?:{renderId:string;videoSha256:string;priorOperationId:string}
+  blueprintProgress?:BlueprintProgress
   viewingNotesDegraded?:boolean
   editUsage?:{turns:number;usageEvents:number;toolCalls:number;toolFailures:number;inputTokens:number;outputTokens:number}
   inheritedBlueprint?:ConfirmedBlueprintUse
@@ -119,7 +120,29 @@ const openingMetricLabels={views:'播放量',orders:'订单量',units:'商品销
 type OpeningMetrics=
   |{status:'ready';identity:string;results:OpeningPerformanceResults;images:OpeningEvidenceImages}
   |{status:'unreadable'|'unavailable'}
-type State = { task: Task | null; unavailable?: string; openingMetrics?:OpeningMetrics; confirmedBlueprint?:IntakeBlueprintConfirmation;
+type Clock = NonNullable<ReturnType<typeof blueprintClock>> & {receivedAt:number}
+
+function BlueprintWait({clock}:{clock:Clock}){
+  const t=useT()
+  const [,tick]=useState(0)
+  useEffect(()=>{
+    const timer=setInterval(()=>tick(value=>value+1),1000)
+    return ()=>clearInterval(timer)
+  },[])
+  const {delayed,seconds}=blueprintDelay(clock.elapsedAtRead,performance.now()-clock.receivedAt)
+  if(!delayed)return null
+  const labels={notes:t('原片视听分析'),draft:t('蓝图初稿'),polish:t('口播精修'),review:t('终审核验')}
+  const saved=clock.completedPhases.map(phase=>labels[phase]).join(' · ')
+  return <div className="cm-blueprint-wait">
+    <strong>{labels[clock.currentPhase]} <span role="timer">{t('已用时 {seconds} 秒',{seconds})}</span></strong>
+    <div role="status">
+      {saved&&<p>{t('{phases} 已完成并自动保存。',{phases:saved})}</p>}
+      <p>{t('蓝图会在后台继续生成。你可以离开此页或处理其他项目，已保存的进度不会丢失。')}</p>
+    </div>
+  </div>
+}
+
+type State = { task: Task | null; clock?:Clock; unavailable?: string; openingMetrics?:OpeningMetrics; confirmedBlueprint?:IntakeBlueprintConfirmation;
   outputs?: {audience:Audience}[]; outputOwner?:{taskId:string;sequence:number} }
 
 export function matchesPanelOutput(task: Task | null | undefined, audience: Audience, sourceTaskId?: string): task is Task {
@@ -278,6 +301,9 @@ export async function readPanelState(response: Response): Promise<State | undefi
     data.task={...data.task,selectionReview,previewDuration:duration,previewChapters:chapters,previewCues,reviewIssue:readReviewIssue(data.task.reviewIssue),
       blueprintMessage:typeof notice==='string'?(publicBlueprintNotices.has(notice)?notice:blueprintNotices.checking):undefined}
   }
+  // Anchor each snapshot to the server clock once. Polling or remounting must not restart the phase.
+  const clock=data.task && blueprintClock(data.task,Date.now())
+  data.clock=clock ? {...clock,receivedAt:performance.now()} : undefined
   return data
 }
 
@@ -1301,6 +1327,7 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
         <div className="cm-output-heading"><h2>{selectionReview?'选题复核':unifiedBlueprint?'蓝图进度':outputAudience?audienceTitle:productionPageTitle(task)}</h2>
           <span role="status">{task.blueprintPause==='stopping'?'正在停止，会保留已保存的内容':task.blueprintPause==='saved'?'本轮已停止，进度已保存':stopMessage || (task.status==='cancelled'?'制作已取消':task.status==='waiting'?'等另一版剪完':productionActivity(task))}</span>
         </div>
+        {state.clock&&!task.blueprintPause&&<BlueprintWait clock={state.clock}/>}
         {selectionReview?<SelectionReview review={selectionReview} paused={!task.active&&(task.status==='blocked'||task.blueprintPause==='saved')} />:<div className="cm-production-track" aria-label="制作阶段">
           {productionProgress(task,sharedTask).map(({label,state})=><ProgressNode key={label} label={label} state={state} />)}
         </div>}

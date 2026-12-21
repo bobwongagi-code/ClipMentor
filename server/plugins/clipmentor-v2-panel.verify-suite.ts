@@ -182,6 +182,85 @@ export async function verifyV2PanelReview() {
     ...(body?{body:JSON.stringify(body)}:{}),
   });
   const state = async () => (await (await request({view:'panel'})).json()).task;
+  async function verifyBlueprintProgress(probe:ProductionTask,hash:string){
+    probe.stage='blueprint';
+    probe.status='running';
+    let active=true, deferred=false;
+    panel=createProductionPanel(()=>assert.fail('GET must not dispatch'),()=>active,undefined,undefined,undefined,()=>deferred);
+    const readProgress=async()=>{
+      await productionTaskStore.save(probe);
+      const view=await state();
+      assert.equal(view.taskId,probe.taskId);
+      return view.blueprintProgress;
+    };
+    const started=Date.now()-45_000;
+    const first={phase:'notes',route:'r2',requestId:'first',attempt:1,outcome:'pending',startedAt:new Date(started).toISOString()} as const;
+    const model={kind:'model',status:'reserved',operationId:'original'} as const;
+    const originalKey=draftEffectKey(probe,'blueprint-v2');
+    probe.effects[originalKey]={...model,requests:[first]};
+    const initialProgress=await readProgress();
+    assert.equal(initialProgress.currentPhase,'notes');
+    assert.equal(initialProgress.phaseStartedAt,started);
+    assert(initialProgress.serverNow>=started+45_000);
+    probe.effects[originalKey].requests!.push({...first,route:'inline_video',requestId:'hedge',
+      attempt:2,startedAt:new Date(started+40_000).toISOString()});
+    const hedged=await readProgress();
+    assert.equal(hedged.phaseStartedAt,started);
+    assert.equal((await state()).blueprintProgress.phaseStartedAt,started,'refresh keeps first dispatch');
+    assert.deepEqual(Object.keys(hedged).sort(),['completedPhases','currentPhase','phaseStartedAt','serverNow']);
+    const saved:NonNullable<ProductionTask['blueprintCheckpoint']>={schemaVersion:1,source_sha256:hash,
+      operationId:model.operationId,requestCount:2,trace:[]};
+    probe.blueprintCheckpoint=saved;
+    probe.effects[originalKey].requests!.forEach(row=>{row.outcome='response_parsed';});
+    // Projections only inspect presence. Do not supply any real model text.
+    Object.assign(saved,{notes:{}});
+    assert.deepEqual(await readProgress(),{currentPhase:'draft',completedPhases:['notes']});
+    Object.assign(saved,{draft:{},polish:{},review:{}});
+    const all=['notes','draft','polish','review'];
+    assert.deepEqual(await readProgress(),{completedPhases:all});
+    probe.effects[originalKey]={...model,status:'failed'};
+    probe.blueprintDraftRetry={originalName:'blueprint-v2',priorOperationId:model.operationId,effectName:retryDraftName,authorizedAt:Date.now()};
+    assert.deepEqual(await readProgress(),{completedPhases:['notes'],currentPhase:'draft'},'retry not reserved yet');
+    const retryKey=draftEffectKey(probe,retryDraftName);
+    probe.effects[retryKey]={...model,operationId:'retry',requests:[{...first,phase:'draft',route:'frames'}]};
+    const retried=await readProgress();
+    assert.deepEqual(retried.completedPhases,['notes']);
+    assert.equal(retried.currentPhase,'draft');
+    assert.equal(retried.phaseStartedAt,started);
+    saved.schemaVersion++;
+    assert.deepEqual((await readProgress()).completedPhases,[]);
+    saved.schemaVersion--;
+    saved.source_sha256='wrong';
+    assert.deepEqual((await readProgress()).completedPhases,[]);
+    saved.source_sha256=hash;
+    delete probe.blueprintDraftRetry;
+    probe.feedbackUsed=true;
+    probe.repairs++;
+    assert.deepEqual(await readProgress(),{completedPhases:['notes'],currentPhase:'draft'},'previous epoch cannot own this repair');
+    const revised=draftEffectKey(probe,'blueprint-v2-revise-copy');
+    probe.effects[revised]={...model,operationId:'revision'};
+    delete saved.notes;
+    assert.deepEqual(await readProgress(),{completedPhases:[],currentPhase:'draft'},'copy-only skips notes');
+    Object.assign(saved,{notes:{}});
+    probe.effects[revised].requests=[{...first,phase:'polish',route:'frames'}];
+    assert.equal((await readProgress()).currentPhase,'polish');
+    saved.operationId='revision';
+    delete saved.review;
+    assert.deepEqual(await readProgress(),{currentPhase:'review',completedPhases:all.slice(0,3)});
+    probe.effects[revised].requests!.push({...first,phase:'review',route:'frames'});
+    assert.equal((await readProgress()).phaseStartedAt,started);
+    active=false;
+    assert.deepEqual(await readProgress(),{completedPhases:all.slice(0,3)},'stopped worker is not running');
+    probe.status='queued';deferred=true;
+    assert.deepEqual(await readProgress(),{completedPhases:all.slice(0,3)});
+    probe.status='blocked';deferred=false;
+    assert.deepEqual(await readProgress(),{completedPhases:all.slice(0,3)});
+    probe.effects[revised].status='failed';
+    assert.deepEqual(await readProgress(),{completedPhases:all.slice(0,3)});
+    probe.stage='copy_review';
+    assert.equal(await readProgress(),undefined);
+    console.log('Batch 3 panel PASS · HTTP phase/status boundaries, source/version, retry/repair isolation, notes gap, hedge and refresh clock');
+  }
   const artifact = async (current:ProductionTask, stageSignal:AbortSignal) => {
     const saved = (await loadOfflineStoredProject(projectId))!;
     let candidate = saved.doc;
@@ -581,6 +660,10 @@ export async function verifyV2PanelReview() {
       assert.equal((await state()).canRetryBlueprintDraft,true,blocked.error);
     }
     console.log('Batch 1 panel PASS · notes timeout and invalid JSON each block after two rounds, no blueprint, recovery enabled');
+
+    const probe=await createProductionTask(fixture);
+    probe.completed.analysis=task.completed.analysis;
+    await verifyBlueprintProgress(probe,source.sourceContentHash);
   } finally {
     server.closeAllConnections();
     await new Promise<void>(resolve=>server.close(()=>resolve()));

@@ -75,3 +75,24 @@ test('playable, reviewed and downloadable are separate preview states',()=>{
  assert.equal(previewStatus({...awaiting,canAcceptPreview:false}),'暂不能确认')
  assert.equal(previewStatus({...awaiting,canAcceptPreview:true}),'待确认')
 })
+
+import {blueprintClock,blueprintDelay} from '../src/pages/productionPanelState.js'
+test('blueprint delay uses the server clock, a strict threshold and a monotonic local interval',()=>{
+ const progress={currentPhase:'draft' as const,completedPhases:['notes' as const],phaseStartedAt:1000,serverNow:30_999}
+ const task={stage:'blueprint',status:'running',blueprintProgress:progress}
+ const clock=blueprintClock(task,9_000_000)!
+ assert.equal(clock.elapsedAtRead,29_999)
+ assert.equal(blueprintDelay(clock.elapsedAtRead,0).delayed,false)
+ assert.equal(blueprintDelay(clock.elapsedAtRead,1).delayed,false)
+ assert.equal(blueprintDelay(clock.elapsedAtRead,2).delayed,true)
+ const refresh=blueprintClock({...task,blueprintProgress:{...progress,serverNow:41_000}},0)!
+ assert.deepEqual(blueprintDelay(refresh.elapsedAtRead,1000),{delayed:true,seconds:41})
+ const ahead=blueprintClock({...task,blueprintProgress:{...progress,serverNow:500}},10_000)!
+ assert.deepEqual(blueprintDelay(ahead.elapsedAtRead,100),{delayed:false,seconds:0})
+ assert.equal(blueprintClock({...task,blueprintProgress:{...progress,serverNow:undefined}},5000)?.elapsedAtRead,4000)
+ for(const status of ['queued','blocked','failed','cancelled'])assert.equal(blueprintClock({...task,status},0),undefined)
+ assert.equal(blueprintClock({...task,stage:'copy_review'},0),undefined)
+ assert.equal(blueprintClock({...task,blueprintProgress:undefined},0),undefined)
+ assert.equal(blueprintClock({...task,blueprintProgress:{...progress,phaseStartedAt:undefined}},0),undefined)
+ assert.equal(blueprintClock({...task,blueprintProgress:{...progress,phaseStartedAt:NaN}},0),undefined)
+})

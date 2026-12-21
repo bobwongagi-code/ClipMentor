@@ -20,12 +20,18 @@ export function blueprintRetries(input:ProductionTask['input']) {
   return input.gatewayRecovery === 'bounded' && !input.budget.firstPassOnly;
 }
 
+export function sourceBlueprintCheckpoint(task:ProductionTask, sourceHash?:string) {
+  const saved=task.blueprintCheckpoint;
+  if (saved?.schemaVersion !== schemaVersion) return;
+  const hash=sourceHash ?? task.completed.analysis?.artifact.source_sha256;
+  if (hash && saved.source_sha256===hash) return saved;
+}
+
 // Only a durable phase boundary can resume a reservation. Never replay an uncertain submission.
 export function resumableBlueprint(task:ProductionTask, effect:ProductionTask['effects'][string]) {
-  const saved = task.blueprintCheckpoint;
+  const saved = sourceBlueprintCheckpoint(task);
   return task.stage === 'blueprint' && effect.kind === 'model' && effect.status === 'reserved' &&
-    saved?.schemaVersion === schemaVersion && saved.operationId === effect.operationId &&
-    saved.source_sha256 === task.completed.analysis?.artifact.source_sha256 &&
+    saved?.operationId === effect.operationId &&
     saved.requestCount === (effect.requests?.length ?? 0) && !effect.requests?.some(r=>r.outcome==='pending');
 }
 
@@ -33,7 +39,7 @@ export function stageCheckpoints(task:ProductionTask, persist:StageContext['save
   operationId:string|undefined, source_sha256:string, binding:()=>unknown) {
   if (!persist || !operationId) return;
   const prior = task.blueprintCheckpoint;
-  const source = prior?.schemaVersion === schemaVersion && prior.source_sha256 === source_sha256 ? prior : undefined;
+  const source = sourceBlueprintCheckpoint(task,source_sha256);
   if (prior?.operationId===operationId && !source) throw Error('blueprint_checkpoint_binding_changed');
   // Observations are valid before the storyboard exists. No authored fields can leak into this snapshot.
   const saved:BlueprintCheckpoint = {

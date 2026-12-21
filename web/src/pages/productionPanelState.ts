@@ -1,3 +1,28 @@
+const phases = ['notes', 'draft', 'polish', 'review'] as const
+type Phase = typeof phases[number]
+export type BlueprintProgress = {
+ currentPhase?:Phase
+ completedPhases:Phase[]
+ phaseStartedAt?:number
+ serverNow?:number
+}
+
+export function blueprintClock(task:{stage:string;status:string;blueprintProgress?:BlueprintProgress}, localNow:number){
+ const progress=task.blueprintProgress
+ if(task.stage!=='blueprint'||task.status!=='running'||!progress)return
+ const {currentPhase,completedPhases,phaseStartedAt,serverNow}=progress
+ if(!currentPhase||!phases.includes(currentPhase)||!Array.isArray(completedPhases)
+   ||!completedPhases.every(phase=>phases.includes(phase))||completedPhases.includes(currentPhase)
+   ||typeof phaseStartedAt!=='number'||!Number.isFinite(phaseStartedAt)
+   ||(serverNow!==undefined&&!Number.isFinite(serverNow)))return
+ return {currentPhase,completedPhases,elapsedAtRead:(serverNow??localNow)-phaseStartedAt}
+}
+
+export function blueprintDelay(elapsedAtRead:number, sinceRead:number){
+ const elapsed=Math.max(0,elapsedAtRead+sinceRead)
+ return {delayed:elapsed>30_000, seconds:Math.floor(elapsed/1000)}
+}
+
 type BoardTask={status:string;stage:string;revision?:string;blueprintRevision?:string;blueprintConfirmed?:boolean;previewPending?:boolean}
 type BlueprintConfirmationTask={stopReason?:string;canConfirmBlueprint?:boolean;dualBlueprint?:boolean;canApproveBlueprint?:boolean}
 export function canConfirmBlueprint(task?:BlueprintConfirmationTask|null){

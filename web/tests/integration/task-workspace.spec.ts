@@ -979,3 +979,33 @@ test('原句草稿跨素材和成片页签保留，取消前只在当前组显�
   await dialog.getByRole('button',{name:'取消改句'}).click()
   await expect(dialog.getByText('Asal.',{exact:true})).toBeVisible()
 })
+
+test('switching projects preserves server blueprint time without sending a stop request',async({page})=>{
+  await page.setViewportSize({width:375,height:780})
+  let serverNow=43_000
+  const writes:string[]=[]
+  page.on('request',request=>{
+    if(request.method()!=='GET' && request.url().includes(endpoints))writes.push(request.method())
+  })
+  await page.route(`**${endpoints}/production*`,route=>{
+    if(new URL(route.request().url()).searchParams.get('projectId')!==a)return route.continue()
+    return route.fulfill({json:{task:{...baseTask,taskId:a,active:true,status:'running',stage:'blueprint',
+      canPauseBlueprint:true,blueprintProgress:{currentPhase:'notes',completedPhases:[],phaseStartedAt:1000,serverNow}}}})
+  })
+  await page.goto(`${origin}/?task=${a}&view=blueprint`)
+  const timer=page.getByRole('timer')
+  await expect(timer).toHaveText(/已用时 4[23] 秒/)
+  await expect(page.getByText('原片视听分析',{exact:false})).toBeVisible()
+  await expect(page.getByText(/已完成并自动保存/)).toHaveCount(0)
+  const select=page.getByRole('combobox',{name:'切换任务'})
+  const open=page.getByRole('button',{name:'打开所选任务'})
+  await select.selectOption(b)
+  await open.click()
+  await expect(page).toHaveURL(/task=board-b/)
+  await expect(timer).toHaveCount(0)
+  serverNow+=30_000
+  await select.selectOption(a)
+  await open.click()
+  await expect(timer).toHaveText(/已用时 7[23] 秒/)
+  expect(writes).toEqual([])
+})

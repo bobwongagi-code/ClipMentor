@@ -8,6 +8,8 @@ import { isProjectConnected } from '../external-agent/broker';
 import { loadOfflineStoredProject } from '../external-agent/offline-project-store';
 import { previewReviewCredential } from '../keystore';
 import { getStoredEntry } from '../plugins/project-store';
+import { currentDraftRetry, draftEffectKey } from './blueprint-draft-retry';
+import { sourceBlueprintCheckpoint } from './v2-stage-checkpoints';
 import { withPictureTiming } from './blueprint-picture-timing';
 import { currentGroupReviewDisposition, groupProductionHold, requiresPictureChecks } from './blueprint-review-board-disposition';
 import { deliveryFileName } from './delivery-filename';
@@ -46,6 +48,35 @@ import {
   panelBlueprintProductionAvailable, panelServiceUnavailable,
   type PanelRequestHelpers, type PanelRuntimeDeps,
 } from './production-panel-shared';
+
+const blueprintPhases = ['notes', 'draft', 'polish', 'review'] as const;
+
+function blueprintProgress(task: ProductionTask, running: boolean) {
+  const checkpoint = sourceBlueprintCheckpoint(task);
+  const retry = currentDraftRetry(task);
+  const prefix = draftEffectKey(task, 'blueprint-v2');
+  // Effects are appended on reservation. A retry grant invalidates the old operation even before dispatch.
+  const candidates = Object.entries(task.effects).filter(([key, effect]) =>
+    effect.kind === 'model' && (key === prefix || key.startsWith(prefix + '-')));
+  const latest = candidates.findLast(([, effect]) => effect.status === 'reserved') ?? candidates.at(-1);
+  const key = retry ? draftEffectKey(task, retry.effectName) : latest?.[0];
+  const effect = key ? task.effects[key] : undefined;
+  const completedPhases = blueprintPhases.filter(phase => checkpoint?.[phase] &&
+    (phase === 'notes' || checkpoint.operationId === effect?.operationId));
+  if (!running || task.status !== 'running' || (effect && effect.status !== 'reserved')) return {completedPhases};
+
+  // A durable boundary advances the phase before its first request. Copy-only work can skip notes.
+  const requests = effect?.requests ?? [];
+  const skipNotes = retry?.originalName === 'blueprint-v2-revise-copy' || key === prefix + '-revise-copy'
+    || key === prefix + '-storyboard-recovery';
+  const last = completedPhases.at(-1);
+  const next = last ? blueprintPhases.indexOf(last) + 1 : Number(skipNotes);
+  const index = requests.reduce((i, row) => Math.max(i, blueprintPhases.indexOf(row.phase)), next);
+  const currentPhase = blueprintPhases[index];
+  if (!currentPhase) return {completedPhases};
+  const starts = requests.filter(row => row.phase === currentPhase).map(row => Date.parse(row.startedAt)).filter(Number.isFinite);
+  return {completedPhases, currentPhase, ...(starts.length ? {phaseStartedAt: Math.min(...starts), serverNow: Date.now()} : {})};
+}
 
 export async function handlePanelGet(
   projectId: string,
@@ -332,10 +363,13 @@ export async function handlePanelGet(
   if (needPreview && task?.status === 'awaiting_review' && !canAcceptPreview)
     reviewIssue ??= { kind: 'binding', message: reviewMessages.previewUnavailable };
   const delivery = task?.input.panelDelivery;
+  const status = task && (producerIssue || outputUnavailable || !running && !queued && uncheckedDraft ? 'blocked'
+    : queued ? 'queued' : waiting ? 'waiting' : running && task.status === 'blocked' ? 'running' : stopped ? 'blocked' : task.status);
   send({
     task: task ? {
       taskId: task.taskId, ...(task.blueprintApproval ? { sourceTaskId: task.blueprintApproval.sourceTaskId } : {}),
-      status: producerIssue || outputUnavailable || !running && !queued && uncheckedDraft ? 'blocked' : queued ? 'queued' : waiting ? 'waiting' : running && task.status === 'blocked' ? 'running' : stopped ? 'blocked' : task.status,
+      status,
+      ...(task.stage === 'blueprint' ? {blueprintProgress: blueprintProgress(task, status === 'running')} : {}),
       retryOffer,editUsage:task.editUsage,
       viewingNotesDegraded:task.completed.blueprint?.artifact.viewingNotesDegraded===true,
       stage: task.stage, revision: task.projectRevision, sequence: task.sequence,

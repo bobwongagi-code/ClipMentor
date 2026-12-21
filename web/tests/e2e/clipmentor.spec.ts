@@ -1078,3 +1078,43 @@ test('pending preview keeps a timed opinion across variant and review changes wi
   expect(posts).toHaveLength(1)
   expect(posts[0]).toMatchObject({action:'revise_preview',renderId:'existing-render',feedbackTarget:{scope:'range',end:.19}})
 })
+
+test('blueprint delay survives refresh, disappears between phases and never cancels on navigation',async({page})=>{
+  const assets=['source.mp4','product.png','sales.png','cta.png'].map((name,index)=>fixtureAsset(name,index))
+  await page.route('**/api/clipmentor/intake',route=>route.fulfill({json:{receipt:{projectId:'fixture',assets}}}))
+  const writes:string[]=[]
+  const progress={currentPhase:'polish',completedPhases:['notes','draft'],phaseStartedAt:1000,serverNow:30_100}
+  let task:Record<string,unknown>={taskId:'progress',status:'running',stage:'blueprint',active:true,sequence:1,blueprintProgress:progress}
+  await page.route('**/api/clipmentor/production*',route=>{
+    if(route.request().method()!=='GET')writes.push(route.request().method())
+    return route.fulfill({json:{task}})
+  })
+  await page.clock.install()
+  await page.clock.pauseAt(new Date(Date.now()+5000))
+  await page.goto('/')
+  await expect(page.getByText('正在生成蓝图')).toBeVisible()
+  const timer=page.getByRole('timer')
+  await expect(timer).toHaveCount(0)
+  await page.clock.runFor(1000)
+  await expect(timer).toHaveText('已用时 30 秒')
+  await expect(page.getByText('口播精修',{exact:false})).toBeVisible()
+  await expect(page.getByText('原片视听分析 · 蓝图初稿 已完成并自动保存。')).toBeVisible()
+  const background=page.getByText('蓝图会在后台继续生成。你可以离开此页或处理其他项目，已保存的进度不会丢失。')
+  await expect(background).toBeVisible()
+  progress.serverNow=46_000
+  await page.reload()
+  await expect(timer).toHaveText('已用时 45 秒')
+  await page.setViewportSize({width:375,height:742})
+  await expect(background).toBeVisible()
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
+  task={...task,sequence:2,blueprintProgress:{currentPhase:'review',completedPhases:['notes','draft','polish']}}
+  await page.clock.runFor(2100)
+  await expect(timer).toHaveCount(0)
+  await expect(background).toHaveCount(0)
+  task={...task,status:'blocked',sequence:3,active:false,blueprintProgress:progress,viewingNotesDegraded:true}
+  await page.reload()
+  await expect(page.getByText('未能完整分析原片，请对照原片核对蓝图。')).toBeVisible()
+  await expect(background).toHaveCount(0)
+  await page.goto('about:blank')
+  expect(writes).toEqual([])
+})

@@ -131,6 +131,10 @@
 .cm-output-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
 .cm-output-heading h1, .cm-output-heading h2 { font-size: 18px; font-weight: 700; line-height: 1.4; }
 .cm-output-heading span { color: #5c5c5c; font-size: 14px; }
+.cm-blueprint-wait { padding: 14px 18px; border-radius: 12px; background: #fff8f2; font-size: 14px; line-height: 1.65; overflow-wrap: anywhere; }
+.cm-blueprint-wait strong { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; font-size: 16px; }
+.cm-blueprint-wait [role=timer] { color: #884125; font-size: 14px; font-variant-numeric: tabular-nums; }
+.cm-blueprint-wait p { margin-top: 4px; color: #52473f; }
 .cm-production-track { display: flex; justify-content: space-around; gap: 12px; padding: 20px 0 4px; }
 @media (max-width: 600px) {
  .cm-output-heading { flex-direction: column; align-items: flex-start; gap: 6px; }
