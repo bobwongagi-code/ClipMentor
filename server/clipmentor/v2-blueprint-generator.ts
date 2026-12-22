@@ -14,7 +14,7 @@ import {sentenceThrough, type ReviewedReplayEnd} from './v2-replay-end';
 import type {V2ReviewIssue} from '../../src/clipmentor/production-gate';
 import {reviewFailure, runStageStructuredCall, type StageTrace, requestV2Draft, requestV2Review, requestV2Structured,
   V2PayloadError, V2TransportError, V2JournalError, type V2RequestPolicy, type V2ModelRequest} from './v2-model-request';
-import type {V2Metrics, V2SourceDossier} from './v2-source-dossier';
+import type {V2SourceDossier} from './v2-source-dossier';
 import type {V2Window} from './v2-source-sentences';
 import {sameStoryboardFrameIds, type V2Storyboard, type V2StoryboardPlan, type V2StoryboardShot} from './v2-storyboard-plan';
 import {applyStoryboardReview, InterruptedStoryboardReview, storyboardShotMaxLength, validStoryboardCopy, type StoryboardCheck} from './v2-storyboard-review';
@@ -426,7 +426,7 @@ export async function generateV2Blueprint(input: {
   if (!live && saved) trace?.push(...saved.trace);
   const storyboardPlan=input.reviewedStoryboard ? undefined : input.storyboardPlan ?? dossier.storyboardPlan;
   const source = {product, brief, words, sentences:dossier.sentences,frames:dossier.frames.map(({id,seconds,frame})=>({id,seconds,frame})),
-    duration: dossier.transcription.duration_seconds, metrics: dossier.metrics satisfies V2Metrics | null};
+    duration: dossier.transcription.duration_seconds, has_opening_metrics: Boolean(dossier.metrics)};
   const storyboardFrames = storyboardPlan?.map(({id, range, frames}) => ({
     id, source_range_seconds: range, frame_ids: frames.map(frame => frame.id),
   }));

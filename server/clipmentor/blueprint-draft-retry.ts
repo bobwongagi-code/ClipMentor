@@ -1,7 +1,8 @@
 import {invalidAsrEndpoint, missingAsrKey} from './funasr-config';
 import {remainingProductionEffect} from './production-budget';
 import {productionWorkDeadline} from './production-shared-clock';
-import type {ProductionTask} from './production-types';
+import type {BlueprintRequest, ProductionTask} from './production-types';
+import {sourceBlueprintCheckpoint} from './v2-stage-checkpoints';
 
 type DraftOperation = NonNullable<ProductionTask['blueprintDraftRetry']>['originalName'];
 export const retryDraftName = 'blueprint-v2-retry-1';
@@ -13,6 +14,12 @@ export function draftEffectKey(task: ProductionTask, name: string) {
 export function currentDraftRetry(task: ProductionTask) {
   const grant = task.blueprintDraftRetry;
   if (grant && task.effects[draftEffectKey(task, grant.originalName)]?.operationId === grant.priorOperationId) return grant;
+}
+
+function transientReviewFailure({phase, outcome, status}: BlueprintRequest) {
+  if (phase !== 'review') return false;
+  if (outcome === 'http_error') return status === 408 || status === 429 || (status !== undefined && status >= 500);
+  return outcome === 'timeout' || outcome === 'request_failed' || outcome === 'invalid_payload';
 }
 
 export function blueprintRecovery(task: ProductionTask, now = Date.now()) {
@@ -33,7 +40,11 @@ export function blueprintRecovery(task: ProductionTask, now = Date.now()) {
   const originalName: DraftOperation = task.effects[draftEffectKey(task, 'blueprint-v2-revise-copy')]
     ? 'blueprint-v2-revise-copy' : 'blueprint-v2';
   const prior = task.effects[draftEffectKey(task, originalName)];
-  if (prior?.kind !== 'model' || prior.status !== 'failed' || !prior.error || prior.error !== task.error ||
-      !/^Error: (?:Blueprint (?:notes|draft|review) (?:request timed out|HTTP (?:408|5\d\d))|Blueprint notes (?:HTTP 429|SSE (?:408|429|5\d\d))|blueprint_viewing_inputs_unavailable)$/.test(prior.error)) return;
+  if (prior?.kind !== 'model' || prior.status !== 'failed' || !prior.error || prior.error !== task.error) return;
+  if (prior.error.startsWith('Error: blueprint_v2_validation:')) {
+    const saved = sourceBlueprintCheckpoint(task);
+    if (saved?.operationId !== prior.operationId || !saved.notes || !saved.draft || !saved.polish || saved.review ||
+        !prior.requests?.some(transientReviewFailure)) return;
+  } else if (!/^Error: (?:Blueprint (?:notes|draft|review) (?:request timed out|HTTP (?:408|5\d\d))|Blueprint notes (?:HTTP 429|SSE (?:408|429|5\d\d))|blueprint_viewing_inputs_unavailable)$/.test(prior.error)) return;
   return {kind:'retry' as const, originalName, priorOperationId: prior.operationId};
 }

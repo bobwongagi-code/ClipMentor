@@ -27,7 +27,7 @@ import {panelDeliveryIssues, verifyPanelPartnerCard} from '../clipmentor/product
 import {panelBlueprintRequirementsDigest} from '../clipmentor/production-review-requirements';
 import {advanceProductionTask, createProductionTask} from '../clipmentor/production-task';
 import {productionTaskStore} from '../clipmentor/production-task-store';
-import type {ProductionTask, StageWorker} from '../clipmentor/production-types';
+import type {BlueprintRequest, ProductionTask, StageWorker} from '../clipmentor/production-types';
 import {runV2BlueprintStage,v2RevisionForTask} from '../clipmentor/stage-v2-blueprint';
 import {generateV2Blueprint, type V2Blueprint, type V2Generation, type V2Group} from '../clipmentor/v2-blueprint-generator';
 import {adaptV2Blueprint, bindV2CopyReceipt} from '../clipmentor/v2-doc-adapter';
@@ -152,9 +152,9 @@ export async function verifyV2PanelReview() {
   assert.deepEqual(recovered.generation.blueprint,blueprint);
   assert.deepEqual(await runV2StoryboardEffect(stage,source.sourceContentHash,noReplay,noReplay),recovered);
   let origin = '', pending: ProductionTask[] = [], requests = 0;
-  // Local speech is deterministic on CI, including machines without a Malay voice.
-  let reading:'long'|'offline'|'normal'='long';
+  let reading:'long'|'offline'|'normal'='long', auditions=0;
   const audition = async (text:string) => {
+    auditions++;
     if(reading==='offline')throw Error('local voice offline');
     const seconds = reading==='long'||text.includes('terlalu panjang') ? 9 : 2;
     const bytes=Buffer.alloc(44+16000*seconds);
@@ -307,6 +307,46 @@ export async function verifyV2PanelReview() {
     assert.equal(response.status,200,html.slice(0,350));
     return html;
   };
+  function verifyReviewRecovery(blocked:ProductionTask, originalName:'blueprint-v2'|'blueprint-v2-revise-copy') {
+    const task = structuredClone(blocked);
+    const key = draftEffectKey(task,originalName);
+    const prior = task.effects[key];
+    prior.error = task.error = 'Error: blueprint_v2_validation:开场钩子不可自行填业绩数字';
+    const saved:NonNullable<ProductionTask['blueprintCheckpoint']> = {
+      schemaVersion:1,source_sha256:source.sourceContentHash,operationId:prior.operationId,requestCount:3,trace:[],
+      polish:{checkedBlueprint:blueprint,unpolished:[]},
+    };
+    Object.assign(saved,{notes:{},draft:{}});
+    task.blueprintCheckpoint = saved;
+    const review:BlueprintRequest = {phase:'review',route:'frames',requestId:'review',attempt:1,
+      startedAt:new Date().toISOString(),outcome:'timeout'};
+    const parsed:BlueprintRequest = {...review,requestId:'standby',attempt:2,outcome:'response_parsed'};
+    const expected = {kind:'retry',originalName,priorOperationId:prior.operationId};
+    const failures:BlueprintRequest[] = [review,{...review,outcome:'request_failed'},{...review,outcome:'invalid_payload'},
+      ...[408,429,500,503].map(status=>({...review,outcome:'http_error' as const,status}))];
+    for (const failure of failures) {
+      prior.requests = [failure,parsed];
+      assert.deepEqual(blueprintRecovery(task),expected);
+    }
+    const ineligible:Array<BlueprintRequest[] | undefined> = [undefined,[],[parsed],[{...review,phase:'draft'}],
+      [{...review,outcome:'http_error',status:400}],[{...review,outcome:'http_error'}]];
+    for (const requests of ineligible) {
+      prior.requests = requests;
+      assert.equal(blueprintRecovery(task),undefined);
+    }
+    prior.requests = [review,parsed];
+    for (const change of [{operationId:'stale'},{source_sha256:'wrong'},{schemaVersion:2},
+      {notes:undefined},{draft:undefined},{polish:undefined},{review:savedResult}]) {
+      assert.equal(blueprintRecovery({...task,blueprintCheckpoint:{...saved,...change}}),undefined);
+    }
+    assert.equal(blueprintRecovery({...task,blueprintCheckpoint:undefined}),undefined);
+    assert.equal(blueprintRecovery({...task,error:'Error: different failure'}),undefined);
+    assert.equal(blueprintRecovery({...task,effects:{...task.effects,[draftEffectKey(task,retryDraftName)]:prior}}),undefined);
+    assert.equal(blueprintRecovery(task,Infinity),undefined);
+    task.attempts.model = task.input.budget.model;
+    assert.equal(blueprintRecovery(task),undefined);
+    console.log('Review recovery PASS',originalName,'· transient review, checkpoint binding and retry limits');
+  }
   const exerciseManualRetry = async (batch: ProductionTask, originalName:'blueprint-v2'|'blueprint-v2-revise-copy') => {
     const message = originalName === 'blueprint-v2' ? 'Blueprint draft HTTP 408' : 'Blueprint review HTTP 408';
     const initialCount = batch.attempts.model;
@@ -315,6 +355,7 @@ export async function verifyV2PanelReview() {
     const originalKey = draftEffectKey(blocked,originalName);
     const original = structuredClone(blocked.effects[originalKey]);
     assert.equal(original.status,'failed');
+    verifyReviewRecovery(blocked,originalName);
     const snapshot = await state();
     assert.equal(snapshot.canRetryBlueprintDraft,true);
     for (const retryable of ['Error: Blueprint draft HTTP 408','Error: Blueprint review HTTP 408','Error: Blueprint review request timed out','Error: Blueprint review HTTP 503',
@@ -398,20 +439,22 @@ export async function verifyV2PanelReview() {
     await exerciseManualRetry(resumedTask,'blueprint-v2');
     const beforeBoard = await state();
     assert.equal(beforeBoard.canConfirmBlueprint,false,'V2 waits for picture evidence');
+    assert.equal((await request({view:'panel'},{action:'produce_versions',revision:beforeBoard.blueprintRevision,
+      boardIdentity:beforeBoard.boardIdentity,boardPresentation:beforeBoard.boardPresentation,blueprintReview:{scope:'whole_blueprint'}})).ok,false);
+    assert.equal(pending.length,0);
     const longBoard=await openBoard(beforeBoard);
     assert.doesNotMatch(longBoard,/9\.00 秒|参考试读|代码校验|可确认本组/);
-    assert.match(longBoard,/<section class="group" [^>]*data-review-level="red"/);
-    const red = await state();
-    assert.equal(red.canConfirmBlueprint,false);
-    assert.ok(red.editorGroups.some((g:{blockedReason?:string})=>g.blockedReason==='duration'));
-    assert.equal((await request({view:'panel'},{action:'produce_versions',revision:red.blueprintRevision,
-      boardIdentity:red.boardIdentity,boardPresentation:red.boardPresentation,blueprintReview:{scope:'whole_blueprint'}})).ok,false);
-    assert.equal(pending.length,0);
+    assert.doesNotMatch(longBoard,/<section class="group" [^>]*data-review-level="red"/);
+    const ready = await state();
+    assert.equal(ready.canConfirmBlueprint,true);
+    assert.ok(ready.editorGroups.every((g:{blockedReason?:string})=>!g.blockedReason));
+    assert.equal(auditions,0,'V2 hands narration timing to assembly');
     reading='offline';
     panel=newPanel();
     assert.doesNotMatch(await openBoard(beforeBoard),/请先核清本句的读音时长/);
-    assert.ok((await state()).editorGroups.some((g:{blockedReason?:string})=>g.blockedReason==='review'));
-    assert.equal((await state()).canConfirmBlueprint,false);
+    assert.ok((await state()).editorGroups.every((g:{blockedReason?:string})=>!g.blockedReason));
+    assert.equal((await state()).canConfirmBlueprint,true);
+    assert.equal(auditions,0,'offline speech does not block V2');
     reading='normal';
     const html = await openBoard(beforeBoard);
     const initial = await state();
@@ -598,12 +641,13 @@ export async function verifyV2PanelReview() {
     await productionTaskStore.save(expired);
     assert.equal((await state()).canConfirmBlueprint,true);
     assert.equal((await editLine('replace','Ayat terlalu panjang untuk gambar ini.')).status,200);
+    assert.equal((await editLine('review')).ok,false,'picture evidence must be ready after an edit');
     const tooLong=await openBoard(await state());
     assert.doesNotMatch(tooLong,/9\.00 秒|参考试读/);
-    assert.match(tooLong,/<section class="group" data-card="group-2" data-review-level="red"/);
-    assert.equal((await state()).editorGroups.find((g:{id:string})=>g.id==='U02').canReview,false);
+    assert.match(tooLong,/Ayat terlalu panjang untuk gambar ini\./);
+    assert.equal(auditions,0);
+    assert.equal((await state()).editorGroups.find((g:{id:string})=>g.id==='U02').canReview,true);
     assert.equal((await state()).canConfirmBlueprint,false);
-    assert.equal((await editLine('review')).ok,false);
     assert.equal((await confirm()).ok,false);
     const undo=await editLine('undo');
     assert.equal(undo.status,200,await undo.clone().text());

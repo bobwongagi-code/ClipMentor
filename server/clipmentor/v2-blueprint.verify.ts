@@ -1574,16 +1574,30 @@ const openingProduct={name:'An excessively long listing title',category:'待核�
 {
   const hook = {ms:'Sama-sama rakam gelas, kenapa video ni buat orang berhenti skrol dan nak beli?',
     zh:'同样拍杯子，为什么这条视频让人停下来看、想下单？'};
+  const performance = {views:'5.77m',units:'8.59k',revenue:'RM115.91k'};
   const generate = async (opening:typeof hook,metrics:V2SourceDossier['metrics']=null) => {
+    const sources = new Map<string,Record<string,unknown>>();
     const result = await generateV2Blueprint({dossier:{...dossier,metrics},product:openingProduct,brief:'',
       signal:AbortSignal.timeout(5000),request:async (_prompt,input,_schema,_frames,phase)=>{
         if (phase==='polish') return unchanged;
+        sources.set(phase,structuredClone((input as {source:Record<string,unknown>}).source));
         if (phase==='draft') return {...draft,opening:{hook:opening}};
         return {teaching_checks,verdict:'revise',note:'核对片头',blueprint:(input as {blueprint:V2Blueprint}).blueprint};
       }});
+    for (const phase of ['draft','review']) {
+      const source = sources.get(phase);
+      assert.ok(source,phase);
+      assert.equal('metrics' in source,false,phase);
+      assert.equal(source.has_opening_metrics,Boolean(metrics),phase);
+      const payload = JSON.stringify(source);
+      for (const raw of Object.values(metrics ?? {})) {
+        if (typeof raw === 'string') assert(!payload.includes(raw),phase);
+      }
+    }
     assert.equal(result.review.status,'revised');
     return result.blueprint.opening.hook;
   };
+  assert.deepEqual(await generate(hook,performance),v2OpeningQuestion(openingProduct,performance,hook));
   assert.deepEqual(await generate(hook),hook);
   assert.deepEqual(await generate(draft.opening.hook),v2OpeningQuestion(openingProduct,null));
   assert.deepEqual(await generate({...hook,ms:hook.ms.replace('gelas',openingProduct.name)}),v2OpeningQuestion(openingProduct,null));
