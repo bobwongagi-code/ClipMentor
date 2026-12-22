@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { Settings2, X } from 'lucide-react'
 
 const states = {
-  empty: '未配置备用密钥',
+  empty: '未配置 Astra 密钥',
   saved: '已加密保存至本机钥匙串',
   managed: '由服务端管理。请在服务端更新密钥和网关。',
   incomplete: '服务端配置不完整。请在服务端检查密钥和网关地址。',
@@ -57,14 +57,14 @@ export default function AstraSettings() {
     <dialog ref={dialog} onClose={clear} aria-labelledby="cm-astra-title" className="cm-astra-settings">
       <header><h2 id="cm-astra-title">模型设置</h2>
         <button aria-label="关闭" onClick={() => dialog.current?.close()}><X size={20}/></button></header>
-      <p>默认由 Gemini 生成蓝图。初稿、精修或终审遇到可切换的故障时，会单独尝试 Astra。原片观察只用 Gemini。</p>
+      <p>原片观察只用 Gemini。未配置 Astra 时，全流程使用 Gemini。配置后，文案精修默认使用 Astra，超时或遇到可切换的故障时会尝试 Gemini。初稿和终审默认使用 Gemini，遇到可切换的故障时会尝试 Astra。</p>
       <section>
-        <strong>备用模型 · gpt-6.3-astra</strong>
+        <strong>Astra 模型 · gpt-6.3-astra</strong>
         <p role="status">{busy ? '处理中…' : state && states[state]}</p>
         {editable && <>
           <p>网关固定为 rootifyaiapi.rootifyglobal.com。请使用 ClipMentor 独立密钥，仅对当前配置生效。</p>
           {removing ? <>
-            <strong>移除后，新蓝图将无法切换至 Astra。</strong>
+            <strong>移除后，新蓝图将全部使用 Gemini，不再调用 Astra。</strong>
             <footer>
               <button className="cm-button secondary" onClick={clear}>取消</button>
               <button className="cm-button" onClick={() => void settings({remove:true})}>确认移除</button>
