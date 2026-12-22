@@ -100,7 +100,8 @@ export async function verifyStageRouting(dossier:V2SourceDossier,draft:V2Bluepri
   };
   try {
     seedKeystore(config);
-    await verifyCircuits();
+    await verifyCircuits(config);
+    await verifyPolishTimeout();
     assert.ok(!JSON.stringify(keyStatus()).includes('fixture-astra'));
     const badPolish=structuredClone(polish);
     badPolish.groups.forEach(row=>row.narration_zh+='—');
@@ -108,7 +109,7 @@ export async function verifyStageRouting(dossier:V2SourceDossier,draft:V2Bluepri
     invalid.groups[1].narration_ms='Dijamin sembuh selepas cuba dua kali sahaja.';
     const rejected={...review,verdict:'revise',blueprint:invalid};
     const result=await run([new Response(null,{status:429}),draft,badPolish,polish,rejected,review]);
-    assert.deepEqual(sent,['gemini','astra','gemini','astra','gemini','astra']);
+    assert.deepEqual(sent,['gemini','astra','astra','gemini','gemini','astra']);
     assert.deepEqual(result.stage_trace?.filter(t=>t.fallback_triggered).map(t=>t.fallback_reason),
       ['http_429','low_adoption','validation_errors']);
     assert.ok(result.stage_trace?.every(t=>t.latency_ms>=0 && t.stage_model_used && t.validation_outcome));
@@ -118,42 +119,51 @@ export async function verifyStageRouting(dossier:V2SourceDossier,draft:V2Bluepri
     for (const broken of [{...draft,groups:[]},new Response(null,{status:503}),new Response(null,{status:408}),
       new Response(sse({candidates:[{content:{parts:[{text:'**Intro'}]}}]}))]) {
       await run([broken,draft,polish,review]);
-      assert.deepEqual(sent,['gemini','astra','gemini','gemini']);
+      assert.deepEqual(sent,['gemini','astra','astra','gemini']);
     }
     await run([invalid,polish,review]);
-    assert.deepEqual(sent,['gemini','gemini','gemini'],'repairable draft errors stay on route');
+    assert.deepEqual(sent,['gemini','astra','gemini'],'repairable draft errors stay on route');
     const oneBad=structuredClone(polish);
     oneBad.groups[0].narration_ms+=' lagi';
     const partial=await run([draft,oneBad,review]);
-    assert.deepEqual(sent,['gemini','gemini','gemini']);
+    assert.deepEqual(sent,['gemini','astra','gemini']);
     assert.equal(partial.blueprint.groups[0].narration_ms,draft.groups[0].narration_ms);
     assert.equal(partial.blueprint.groups[1].narration_ms,polish.groups[1].narration_ms);
     const cuts=(bodies[2].replay_context as {cuts:{unpolished?:boolean}[]}).cuts;
     assert.deepEqual(cuts.map(c=>c.unpolished),[true,undefined]);
     await run([draft,oneBad,review],true,[1]);
-    assert.deepEqual(sent,['gemini','gemini','gemini'],'one short-window miss never reroutes');
+    assert.deepEqual(sent,['gemini','astra','gemini'],'one short-window miss never reroutes');
     await run([draft,{groups:[badPolish.groups[0],polish.groups[1]]},review]);
-    assert.deepEqual(sent,['gemini','gemini','gemini'],'exactly half accepted');
+    assert.deepEqual(sent,['gemini','astra','gemini'],'exactly half accepted');
     const fallback=await run([draft,polish,rejected,rejected]);
     assert.equal(fallback.review.status,'unavailable');
     assert.equal(fallback.blueprint.groups[0].narration_ms,draft.groups[0].narration_ms);
-    assert.deepEqual(sent,['gemini','gemini','gemini','astra']);
+    assert.deepEqual(sent,['gemini','astra','gemini','astra']);
     const collision=structuredClone(draft);
     collision.groups[0].narration_ms='Rakam sebelum dan selepas minum. Fokus tepi gelas.';
     collision.groups[0].callout_labels=['FOKUS TEPI GELAS!','Bibir gelas'];
     const cleaned=await run([draft,polish,{...review,verdict:'revise',blueprint:collision}]);
     assert.deepEqual(cleaned.blueprint.groups[0].callout_labels,['Bibir gelas']);
     assert.equal(cleaned.review.status,'revised');
-    assert.deepEqual(sent,['gemini','gemini','gemini']);
+    assert.deepEqual(sent,['gemini','astra','gemini']);
     await assert.rejects(run([new Response(null,{status:403})]),/HTTP 403/);
     assert.deepEqual(sent,['gemini']);
     await assert.rejects(run([new Response(null,{status:503})],false),/HTTP 503/);
     assert.deepEqual(sent,['gemini']);
     await assert.rejects(run([{},responses('```')]),/invalid_json/);
     assert.deepEqual(sent,['gemini','astra']);
-    seedKeystore({...config,CLIPMENTOR_STAGE_MODEL_DRAFT:'astra',CLIPMENTOR_STAGE_FALLBACK_DRAFT:'gemini'});
+    seedKeystore({...config,CLIPMENTOR_STAGE_MODEL_DRAFT:'astra'});
+    assert.equal(requestV2Structured([],signal).routing!.route('draft').standby?.provider,'gemini');
     await run([new Response(null,{status:503}),draft,polish,review]);
-    assert.deepEqual(sent,['astra','gemini','gemini','gemini']);
+    assert.deepEqual(sent,['astra','gemini','astra','gemini']);
+    seedKeystore({...config,CLIPMENTOR_STAGE_FALLBACK_POLISH:'invalid'});
+    assert.throws(()=>requestV2Structured([],signal),/blueprint_stage_provider_invalid/);
+    seedKeystore({ROOTIFY_GATEWAY_API_KEY:'fixture-gemini'});
+    const route=requestV2Structured([],signal).routing!.route('polish');
+    assert.equal(route.primary.provider,'gemini');
+    assert.equal(route.standby,undefined);
+    seedKeystore({ROOTIFY_GATEWAY_API_KEY:'fixture-gemini',CLIPMENTOR_STAGE_MODEL_POLISH:'astra'});
+    assert.throws(()=>requestV2Structured([],signal),/blueprint_astra_credential_required/);
     seedKeystore({...config,CLIPMENTOR_ASTRA_BASE_URL:'http://astra.invalid'});
     assert.throws(()=>requestV2Structured([],signal),/astra_config_invalid/);
     seedKeystore({...config,CLIPMENTOR_ASTRA_API_KEY:''});
@@ -167,19 +177,21 @@ export async function verifyStageRouting(dossier:V2SourceDossier,draft:V2Bluepri
   }
 }
 
-async function verifyCircuits() {
+async function verifyCircuits(config:Record<string,string>) {
   const originalFetch=globalThis.fetch;
   const timeout=AbortSignal.timeout;
   const signal=new AbortController().signal;
   const limits:number[]=[];
   const calls:string[]=[];
-  const success=()=>streamReply({ok:true});
+  type Provider='gemini'|'astra';
+  let primaryProvider:Provider='gemini';
+  const success=(provider=primaryProvider)=>provider==='astra'?responses('{"ok":true}'):streamReply({ok:true});
   let primary:()=>Response|Promise<Response>=success;
   const schema={type:'OBJECT',required:['ok'],properties:{ok:{type:'BOOLEAN'}}};
   const budgets={draft:240_000,polish:120_000,review:210_000};
   type Stage=keyof typeof budgets;
-  const call=async(stage:Stage,standby=true,allowRetry=true)=>{
-    const request=requestV2Structured([],signal,undefined,undefined,{allowRetry},standby?undefined:{key:'',base:'',model:''});
+  const call=async(stage:Stage,hasAstra=true,allowRetry=true)=>{
+    const request=requestV2Structured([],signal,undefined,undefined,{allowRetry},hasAstra?undefined:{key:'',base:'',model:''});
     const result=await runStageStructuredCall(stage,request,signal,send=>{
       if (stage==='review') return requestV2Review(send,'',{},schema,undefined,signal);
       if (stage==='polish') return requestV2Polish(send,'',{},schema,signal);
@@ -193,31 +205,36 @@ async function verifyCircuits() {
   try {
     AbortSignal.timeout=ms=>{limits.push(ms);return timeout(ms);};
     globalThis.fetch=async url=>{
-      const astra=String(url).includes('astra.invalid');
-      calls.push(astra?'astra':'gemini');
-      return astra ? responses('{"ok":true}') : primary();
+      const provider=String(url).includes('astra.invalid')?'astra':'gemini';
+      calls.push(provider);
+      return provider===primaryProvider ? primary() : success(provider);
     };
-    for (const stage of ['draft','polish','review'] as const) {
+    for (const [stage,provider,standby,cap] of [
+      ['draft','gemini','astra',144_000], ['polish','astra','gemini',40_000], ['review','gemini','astra',126_000],
+    ] as const) {
+      primaryProvider=provider;
       resetCircuitBreakerForTests();
       for (const [code,reason] of [[408,'timeout'],[503,'http_5xx']] as const) {
         primary=fault(code);
         const trace=await call(stage);
-        assert.deepEqual(trace.map(row=>row.provider),['gemini','astra']);
+        assert.deepEqual(trace.map(row=>row.provider),[provider,standby]);
         assert.equal(trace[1].fallback_reason,reason);
-        assert.deepEqual(limits.slice(-2),[budgets[stage],budgets[stage]*0.6]);
+        assert.deepEqual(limits.slice(-2),[budgets[stage],cap]);
       }
       primary=success;
       mock.timers.tick(899_999);
       calls.length=limits.length=0;
       const direct=await call(stage);
-      assert.deepEqual(calls,['astra']);
+      assert.deepEqual(calls,[standby]);
       assert.deepEqual(limits,[budgets[stage]]);
       assert.equal(direct.length,1);
       assert.equal(direct[0].fallback_reason,'circuit_open');
       assert.equal(direct[0].fallback_triggered,true);
-      assert.equal(direct[0].provider,'astra');
+      assert.equal(direct[0].provider,standby);
+      limits.length=0;
       assert.equal((await call(stage,false))[0].provider,'gemini');
-      assert.equal((await call(stage,true,false))[0].provider,'gemini');
+      assert.equal((await call(stage,true,false))[0].provider,provider);
+      assert.deepEqual(limits,[budgets[stage],budgets[stage]]);
       assert.equal((await call(stage==='draft'?'review':'draft'))[0].provider,'gemini');
       mock.timers.tick(1);
       const probe=Promise.withResolvers<Response>();
@@ -225,15 +242,34 @@ async function verifyCircuits() {
       calls.length=0;
       const first=call(stage);
       const second=call(stage);
-      assert.deepEqual(calls,['gemini','astra']);
+      assert.deepEqual(calls,[provider,standby]);
       probe.resolve(success());
       const [a,b]=await Promise.all([first,second]);
-      assert.equal(a[0].provider,'gemini');
+      assert.equal(a[0].provider,provider);
       assert.equal(b[0].fallback_reason,'circuit_open');
       primary=success;
-      assert.equal((await call(stage))[0].provider,'gemini');
+      assert.equal((await call(stage))[0].provider,provider);
     }
     resetCircuitBreakerForTests();
+    seedKeystore({...config,CLIPMENTOR_STAGE_MODEL_POLISH:'gemini'});
+    primaryProvider='gemini';
+    primary=fault(503);
+    calls.length=limits.length=0;
+    assert.equal((await call('polish'))[1].fallback_reason,'http_5xx');
+    assert.deepEqual(calls,['gemini','astra']);
+    assert.deepEqual(limits,[120_000,72_000]);
+    primaryProvider='astra';
+    primary=success;
+    for (const fallback of ['none','astra']) {
+      seedKeystore({...config,CLIPMENTOR_STAGE_FALLBACK_POLISH:fallback});
+      calls.length=limits.length=0;
+      assert.equal(requestV2Structured([],signal).routing!.route('polish').standby,undefined);
+      await call('polish');
+      assert.deepEqual(calls,['astra']);
+      assert.deepEqual(limits,[120_000]);
+    }
+    seedKeystore(config);
+    primaryProvider='gemini';
     primary=fault(429);
     await call('draft');
     mock.timers.tick(600_001);
@@ -279,6 +315,54 @@ async function verifyCircuits() {
     cancelled.finish('cancelled');
     assert.equal(enterStageCircuit('review','gemini',true)?.skip,false,'cancelled probes release the lock');
     console.log('Batch 2 circuit PASS · 3 stages, 10min window, 15min cooldown, 100% standby budget, single probe, reopen, isolation');
+  } finally {
+    mock.timers.reset();
+    resetCircuitBreakerForTests();
+    AbortSignal.timeout=timeout;
+    globalThis.fetch=originalFetch;
+  }
+}
+
+async function verifyPolishTimeout() {
+  const originalFetch=globalThis.fetch;
+  const timeout=AbortSignal.timeout;
+  const signal=new AbortController().signal;
+  const request=requestV2Structured([],signal);
+  const schema={type:'OBJECT',required:['ok'],properties:{ok:{type:'BOOLEAN'}}};
+  const limits:number[]=[];
+  const calls:AbortSignal[]=[];
+  mock.timers.enable({apis:['setTimeout']});
+  try {
+    AbortSignal.timeout=ms=>{
+      limits.push(ms);
+      const controller=new AbortController();
+      setTimeout(()=>controller.abort(),ms);
+      return controller.signal;
+    };
+    globalThis.fetch=async (url,init)=>{
+      const active=init!.signal!;
+      calls.push(active);
+      if (String(url).includes('astra.invalid')) {
+        mock.timers.tick(39_999);
+        assert.equal(active.aborted,false);
+        mock.timers.tick(1);
+        active.throwIfAborted();
+        assert.fail('Astra must time out at 40s');
+      }
+      // Finish just before the original phase deadline, not 120s after switching.
+      mock.timers.tick(79_999);
+      active.throwIfAborted();
+      return streamReply({ok:true});
+    };
+    const result=await runStageStructuredCall('polish',request,signal,send=>requestV2Polish(send,'',{},schema,signal));
+    assert.deepEqual(result,{ok:true});
+    assert.deepEqual(limits,[120_000,40_000]);
+    assert.deepEqual(request.routing!.trace.map(t=>[t.provider,t.validation_outcome,t.fallback_reason]),
+      [['astra','timeout',undefined],['gemini','accepted','timeout']]);
+    assert.equal(calls.length,2);
+    mock.timers.tick(1);
+    assert.ok(calls[1].aborted,'Gemini shares the original deadline at 120s');
+    console.log('Polish routing PASS · Astra 40s → Gemini, shared 120s, rollback 72s, no standby 120s');
   } finally {
     mock.timers.reset();
     resetCircuitBreakerForTests();

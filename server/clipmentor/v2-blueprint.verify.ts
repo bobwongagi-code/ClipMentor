@@ -63,7 +63,10 @@ function buildFakeSourceTranscript(): V2SourceDossier {
     frames:[{id:'F001',seconds:1,frame:30},{id:'F002',seconds:5,frame:150},{id:'F003',seconds:6,frame:180}],sheets:[],metrics:null};
 }
 
-// The standalone suite must never query the workstation Keychain.
+// This standalone process hosts the Gemini SSE, budget and routing fixtures. Only fixtures supply routes and keys.
+for (const key of Object.keys(process.env)) {
+  if (/^CLIPMENTOR_(ASTRA_|STAGE_MODEL_|STAGE_FALLBACK_)/.test(key)) delete process.env[key];
+}
 astraKeychain.supported = false;
 // Legacy copy fixtures exercise downstream gates without a video observation request.
 function generateV2Blueprint(input:Parameters<typeof generate>[0]) {

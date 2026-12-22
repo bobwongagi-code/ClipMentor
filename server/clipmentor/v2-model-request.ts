@@ -64,9 +64,10 @@ function routes(gemini:Target,{key,base,model}:AstraConfig) {
     throw Error('blueprint_stage_provider_invalid');
   };
   const frames=(stage:'DRAFT'|'POLISH'|'REVIEW'):Route=>{
-    const primary=select(getKey(`CLIPMENTOR_STAGE_MODEL_${stage}`)||'gemini');
+    const defaultProvider=stage==='POLISH' && astra ? 'astra' : 'gemini';
+    const primary=select(getKey(`CLIPMENTOR_STAGE_MODEL_${stage}`) || defaultProvider);
     if (!primary) throw Error('blueprint_astra_credential_required');
-    const fallback=getKey(`CLIPMENTOR_STAGE_FALLBACK_${stage}`)||'astra';
+    const fallback=getKey(`CLIPMENTOR_STAGE_FALLBACK_${stage}`) || (primary.provider==='astra' ? 'gemini' : 'astra');
     const standby=fallback==='none'?undefined:select(fallback);
     return {primary,standby:primary===standby?undefined:standby};
   };
@@ -115,8 +116,9 @@ export async function runStageStructuredCall<T>(stage:RequestPhase, request:V2Mo
       fallback_reason:reason,validation_outcome,latency_ms:Math.round(performance.now()-start),
     });
     try {
-      // Only a real primary attempt gets a 60% cap. A direct standby owns the full phase deadline.
-      const limit=canSwitch ? AbortSignal.timeout(Math.ceil(requestTimeoutMs[stage]*0.6)) : deadline;
+      // Reserve about 80s for Gemini if Astra polish times out. Standby keeps the shared deadline.
+      const primaryMs=stage==='polish' && target.provider==='astra' ? 40_000 : Math.ceil(requestTimeoutMs[stage]*0.6);
+      const limit=canSwitch ? AbortSignal.timeout(primaryMs) : deadline;
       const send=routing.bind(stage,target!==primary,limit);
       const result=await run(send,why=>{if (canSwitch) throw new StageRejected(why);});
       primaryAttempt?.finish();
