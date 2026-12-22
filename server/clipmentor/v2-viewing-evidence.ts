@@ -44,8 +44,8 @@ export const replayFrameStart = (seconds:number, fps:number) => Math.floor(secon
 export function modelReplayStartCut(words:readonly V2Sentence[], sentence:readonly [number,number], start:number, fps:number) {
   let nearest:number | undefined;
   let match:number | undefined;
-  for (const {window:[wordStart, wordEnd]} of words) {
-    if (wordStart < sentence[0] || wordEnd > sentence[1]) continue;
+  for (const {window:[wordStart]} of words) {
+    if (wordStart < sentence[0] || wordStart >= sentence[1]) continue;
     const distance = Math.abs(start - wordStart);
     if (nearest === undefined || distance < Math.abs(start - nearest)) nearest = wordStart;
     // Snapping moves the start earlier. Only decimal rounding can move it past the word.
@@ -64,7 +64,7 @@ export function modelReplayStartCut(words:readonly V2Sentence[], sentence:readon
 }
 
 export function modelReplayCut(words:readonly V2Sentence[], sentence:readonly [number,number], end:number, fps:number) {
-  const inSentence = words.filter(({window:[start,stop]}) => start >= sentence[0] && stop <= sentence[1])
+  const inSentence = words.filter(({window:[,stop]}) => stop > sentence[0] && stop <= sentence[1])
     .sort((a,b) => a.window[0] - b.window[0]);
   if (!inSentence.length) return {outcome:'no_word_anchor' as const, stop:sentence[1]};
   const deltaMs = (tail:number) => Math.round((end - tail) * 1e6) / 1000;

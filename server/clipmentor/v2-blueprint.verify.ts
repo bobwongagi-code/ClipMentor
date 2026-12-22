@@ -35,7 +35,7 @@ import {StoryboardReviewError, storyboardShotMaxLength} from './v2-storyboard-re
 import {createProductionStageEffects} from './production-stage-effects';
 import {matchReviewedStoryboard} from './v2-storyboard-effect';
 import {reviewedReplayEnd, sentenceThrough} from './v2-replay-end';
-import {locateExchangePayoff, modelReplayCut, reviewReplayContext, valueCoverage, valueGaps, unreadExchange, viewingWords} from './v2-viewing-evidence';
+import {locateExchangePayoff, modelReplayCut, modelReplayStartCut, reviewReplayContext, valueCoverage, valueGaps, unreadExchange, viewingWords} from './v2-viewing-evidence';
 import {requireViewingNotes, readViewingNotes} from './v2-viewing-notes';
 import {prepareViewingMedia} from './v2-viewing-media';
 import {v2SourceSentences} from './v2-source-sentences';
@@ -485,6 +485,23 @@ try {
   globalThis.fetch = originalFetch;
   AbortSignal.timeout = originalTimeout;
   if (originalGatewayKey) seedKeystore({ROOTIFY_GATEWAY_API_KEY:originalGatewayKey});
+}
+{
+  // INTERSECTION FOREST G4: the sentence break splits "bias" and "a" inside one aligned word.
+  const words = [{id:'W230',text:'biasa',window:[68.086,68.578]},
+    {id:'W231',text:'okey',window:[68.685,68.884]}] satisfies V2SourceDossier['sentences'];
+  const s09 = [59.740,68.471] as const;
+  const s10 = [68.471,75.792] as const;
+  assert.deepEqual(modelReplayCut(words,s10,68.578,30),{outcome:'word_hit',stop:68.578,deltaMs:0});
+  assert.deepEqual(modelReplayStartCut(words,s09,68.086,30),{outcome:'word_hit',start:68.086,deltaMs:0});
+  for (const end of [68.2,68.52]) assert.equal(modelReplayCut(words,s10,end,30).outcome,'word_miss');
+  const lastSafeFrame = Math.floor(68.685*30)/30;
+  assert.deepEqual(modelReplayCut(words,s10,68.68,30),{outcome:'word_hit',stop:lastSafeFrame,deltaMs:102});
+  assert.deepEqual(modelReplayCut(words,s09,68.47,30),{outcome:'no_word_anchor',stop:s09[1]});
+  assert.deepEqual(modelReplayStartCut([words[0]],s10,68.48,30),{outcome:'no_word_anchor',start:s10[0]});
+  const gap = [68.578,68.685] as const;
+  assert.equal(modelReplayCut(words,gap,68.58,30).outcome,'no_word_anchor');
+  assert.equal(modelReplayStartCut(words,gap,68.68,30).outcome,'no_word_anchor');
 }
 {
   const tokens = [
