@@ -3,7 +3,7 @@ import {teachingCopyKey} from '../../src/clipmentor/teaching-selection';
 import {teachingCaptionLines} from '../../src/clipmentor/teaching-caption-cards';
 import type {V2Bilingual, V2Group} from './v2-blueprint-generator';
 import {v2ClaimErrors} from './v2-copy-claims';
-import {windowBudget,narrationWordLimit,narrationWords} from './v2-viewing-evidence';
+import {narrationWindow,narrationWordLimit,narrationWords} from './v2-viewing-evidence';
 
 export function v2PeerVoiceErrors({ms, zh}: V2Bilingual) {
   const errors: string[] = [];
@@ -47,10 +47,9 @@ export function v2TeachingErrors(group: V2Group, quotes: string[]) {
 type Narration = Pick<V2Group,'narration_ms'|'narration_zh'> & {replay_window:readonly [number,number]};
 export function v2GroupErrors({narration_ms,narration_zh,replay_window}:Narration) {
   const errors = v2ClaimErrors({ms: narration_ms, zh: narration_zh});
-  const {min_words,safe_max_words}=windowBudget(replay_window);
+  const {min_words}=narrationWindow(replay_window);
   const words=narrationWords(narration_ms);
-  // Window capacity is reviewed separately by the picture gate. The absolute ceiling always applies.
-  if (words<min_words || words>narrationWordLimit) errors.push(`马来语口播需为 ${min_words}–${narrationWordLimit} 词，当前窗建议不超过 ${safe_max_words} 词`);
+  if (words<min_words || words>narrationWordLimit) errors.push(`马来语口播需为 ${min_words}–${narrationWordLimit} 词`);
   if(teachingCaptionLines(narration_ms).some(page=>Array.from(page).length>48))
     errors.push('口播有无法原样放进分页字幕的超长词，请在蓝图人审前处理');
   return errors;

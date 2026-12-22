@@ -725,6 +725,39 @@ console.log('native execution mapping: shared original block, measured audio, dy
  assert.equal(follower.editable.length,0);
  assert.equal(follower.doc.timelines[0].items.filter(i=>i.startFrame>=endingStart).length,2);
  await assert.rejects(assembleV2Timeline(doc,view,frame),/target_not_empty/);
+ // F001 already occupies the quarter point. The fallback must skip duplicates and respect the exclusive end.
+ const assembleStills=async(technique:string,seconds:number,range:[number,number])=>{
+  const source=structuredClone(before);
+  source.assets.find(a=>a.id==='a1')!.durationInFrames=seconds*30;
+  const lesson=structuredClone(unit);
+  lesson.picture_plan.original_source_ranges=[range];
+  lesson.picture_plan.line_source_ranges[0].source_range_seconds=range;
+  lesson.picture_plan.execution_plan.content.phases[0].picture=technique+' · F001';
+  const input=structuredClone(view);
+  Object.assign(input.packet.units[0],lesson);
+  Object.assign(input.audio[1],{durationSeconds:seconds});
+  const saved:number[]=[];
+  const assembled=await assembleV2Timeline(source,input,async time=>{
+   saved.push(time);
+   return {...source.assets.find(a=>a.id==='reference')!,id:'still-'+time};
+  });
+  const [start,stop]=assembled.placement.U1.explanation;
+  assert.equal(stop-start,seconds*30);
+  const stills=assembled.doc.timelines[0].items.filter(i=>i.track==='cm-source'&&i.kind==='image'
+    &&i.startFrame>=start&&i.startFrame<stop);
+  assert.deepEqual(stills.map(i=>i.sourceAssetId),saved.map(t=>'still-'+t));
+  assert.ok(saved.every(t=>t>=range[0]&&t<range[1]));
+  assert.equal(stills[0].startFrame,start);
+  assert.deepEqual(stills.map(i=>i.startFrame+i.durationInFrames),[...stills.slice(1).map(i=>i.startFrame),stop]);
+  return saved;
+ };
+ for(const technique of ['closeup_focus','freeze_overlay']){
+  assert.deepEqual(await assembleStills(technique,8,[0,4]),[1]);
+  assert.deepEqual(await assembleStills(technique,10,[0,4]),[1,3]);
+  assert.deepEqual(await assembleStills(technique,10,[1,31/30]),[1]);
+ }
+ await assert.rejects(assembleStills('split_compare',10,[1,31/30]),/production_assembly_stills_missing/);
+ console.log('V2 stills: 8s unchanged, 10s switches inside 4s, one-frame fallback, split minimum preserved');
  const motionDoc=structuredClone(before);
  Object.assign(motionDoc.clipMentorAnalysis!.blueprint[0],{v2:{visual_emphasis:{detail:'连播 0–2 秒，定格 F001'},teachingFrames:[{id:'F001',seconds:1}]}});
  unit.picture_plan.execution_plan.content.phases[0].picture='action_steps · F001';

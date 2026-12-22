@@ -35,7 +35,7 @@ import {StoryboardReviewError, storyboardShotMaxLength} from './v2-storyboard-re
 import {createProductionStageEffects} from './production-stage-effects';
 import {matchReviewedStoryboard} from './v2-storyboard-effect';
 import {reviewedReplayEnd, sentenceThrough} from './v2-replay-end';
-import {locateExchangePayoff, modelReplayCut, modelReplayStartCut, reviewReplayContext, valueCoverage, valueGaps, unreadExchange, viewingWords} from './v2-viewing-evidence';
+import {locateExchangePayoff, modelReplayCut, modelReplayStartCut, narrationWords, reviewReplayContext, valueCoverage, valueGaps, unreadExchange, viewingWords} from './v2-viewing-evidence';
 import {requireViewingNotes, readViewingNotes} from './v2-viewing-notes';
 import {prepareViewingMedia} from './v2-viewing-media';
 import {v2SourceSentences} from './v2-source-sentences';
@@ -232,6 +232,45 @@ const unchanged = {groups:draft.groups.map(({design_why_zh,narration_ms,narratio
 const polishReply = {groups:draft.groups.map((_,i)=>({group:i+1,diagnosis:'改成可照拍的一步',angle:i?'contrast_first':'pain_first',
   narration_ms:'Rakam tepi gelas sebelum dan selepas dia minum.',narration_zh:'喝前喝后拍同一处杯沿。',
   design_why_zh:'镜头对准同一处，方便对照痕迹。',callout_labels:['Bibir gelas']}))};
+// A 119-frame swatch demonstration can carry the order of all three codes, even with a longer explanation.
+{
+  const swatch=structuredClone(draft);
+  const seconds=119/30;
+  Object.assign(swatch.groups[0],{replay_window:[0,seconds],visible_action:'手背上有三道试色。',
+    design_why_zh:'按顺序指给大家看色号',claim_boundary:'只比较这三道试色。',callout_labels:['Susunan warna'],
+    visual_emphasis:{technique:'closeup_focus',detail:'定格手背试色。'},
+    narration_ms:'Tunjuk warna pada tangan supaya senang nak banding.',narration_zh:'把颜色放在手背上方便比较。'});
+  for(const [ms,zh,count] of [
+    ['Senang padankan warna dengan kod. Dari kanan, tunjuk 05, 02, 04 satu-satu.',
+      '颜色和色号很容易对上。从右边开始，依次指给大家看05、02、04。',12],
+    ['Dari kanan, tunjuk 05, 02, 04 satu-satu supaya orang boleh padankan kod dengan warna di tangan.',
+      '从右边逐个指给大家看05、02、04，让人能把色号和手背上的颜色对上。',16],
+  ] as const){
+    const reply=structuredClone(polishReply);
+    Object.assign(reply.groups[0],{narration_ms:ms,narration_zh:zh,design_why_zh:swatch.groups[0].design_why_zh,
+      callout_labels:swatch.groups[0].callout_labels});
+    const inputs:Record<string,unknown>={};
+    const result=await generateV2Blueprint({dossier,brief:'',product:{name:'',category:''},signal:AbortSignal.timeout(5000),
+      request:async(_prompt,input,_schema,_frames,phase)=>{
+        inputs[phase]=input;
+        if(phase==='draft')return swatch;
+        if(phase==='polish')return reply;
+        return {...retained,blueprint:(input as {blueprint:V2Blueprint}).blueprint};
+      }});
+    assert.equal(narrationWords(ms),count);
+    assert.ok(count===12||count>safeMaxNarrationWords(seconds));
+    const group=(inputs.polish as {groups:Record<string,unknown>[]}).groups[0];
+    assert.deepEqual([group.window_seconds,group.min_words],[seconds,7]);
+    assert.doesNotMatch(JSON.stringify(inputs),/safe_max_words|needsPicturePlan/);
+    const review=inputs.review as {blueprint:V2Blueprint;replay_context:ReturnType<typeof reviewReplayContext>};
+    assert.equal(review.blueprint.groups[0].narration_ms,ms);
+    assert.equal(review.replay_context.cuts[0].narration_words,count);
+    assert.ok(!('unpolished' in review.replay_context.cuts[0]));
+    assert.equal(result.review.status,'retained');
+    assert.equal(result.blueprint.groups[0].narration_ms,ms);
+    assert.equal(result.blueprint.groups[0].narration_zh,zh);
+  }
+}
 {
   const identified=structuredClone(draft);
   identified.groups[0].visible_action='手拿着标有 Kod 01 的透明杯。';
@@ -273,7 +312,8 @@ const polishReply = {groups:draft.groups.map((_,i)=>({group:i+1,diagnosis:'改�
     diagnoses:[diagnosis,diagnosis],angles:[angle,'contrast_first']});
   assert.ok(applied.result.blueprint.groups.every(g=>!('angle' in g)));
   for(const [change,reason] of [
-    [{narration_ms:draft.groups[0].narration_ms},/words:G1/], [{narration_zh:'喝前—喝后。'},/dash:G1/],
+    [{narration_ms:'cuba '.repeat(61).trim()},/马来语口播需为 4–60 词$/],
+    [{narration_ms:'Cuba dulu.'},/马来语口播需为 4–60 词$/], [{narration_zh:'喝前—喝后。'},/dash:G1/],
     [{narration_ms:'Rakam tepi gelas — sebelum dan selepas minum.'},/dash:G1/],
     [{design_why_zh:'拍'.repeat(21)},/design_why_zh.*20 字/],
     [{angle:'unknown'},/^shape_failed$/], [{frame_id:'F003'},/shape/], [{group:2},/group_order/],
@@ -365,7 +405,7 @@ const polishReply = {groups:draft.groups.map((_,i)=>({group:i+1,diagnosis:'改�
   assert.deepEqual(await run(fresh,true),fresh.groups.map(g=>g.narration_zh));
   await assert.rejects(run(fresh,false),/blueprint_v2_validation:第 1 组.*客观标识/);
   for (const change of [{callout_labels:['RM 19']},{design_why_zh:'拍'.repeat(21)},
-    {narration_ms:'Rakam tepi gelas — sebelum dan selepas dia minum.'},{narration_ms:'Rakam '.repeat(40)}]) {
+    {narration_ms:'Rakam tepi gelas — sebelum dan selepas dia minum.'},{narration_ms:'Rakam '.repeat(61)}]) {
     const broken=structuredClone(fresh);
     Object.assign(broken.groups[1],change);
     assert.deepEqual(await run(broken,true),[fresh.groups[0].narration_zh,initial.groups[1].narration_zh]);
@@ -397,6 +437,8 @@ try {
     if (polish) {
       const instruction = body.systemInstruction.parts[0].text;
       assert.ok(instruction.length <= 480);
+      assert.match(instruction,/大马同行口语.*保住卖点和具体拍法.*买家.*删繁就简.*流水账.*抒情.*禁破折号/);
+      assert.doesNotMatch(instruction,/safe_max_words|needsPicturePlan|60/);
       assert.match(instruction, /先选 angle 再写口播.*相邻不得相同.*dont_do 全片最多一组/);
       assert.match(instruction, /design_why_zh.*卡片标题.*stage.*特色做法.*8–14 字.*20字.*不复述口播/);
       assert.match(instruction, /口播.*改哪一拍.*买家/);
@@ -632,6 +674,8 @@ try {
     {replay_window:[1,4],narration_ms:'satu dua',sentence_ids:['S01']}],longReply,[
       {id:'S01',window:[0,2],text:'Soalan.'},{id:'S02',window:[2,23],text:'Jawapan.'},
     ],'satu dua',['satu','satu dua tiga empat'],[{...value,window:[0,22],turn_anchor:'W2',uses_scene:true,payoff_anchor:'W21'}]);
+  assert.deepEqual(Object.keys(context.cuts[0]).sort(),['following_words','last_words','min_words','narration_words',
+    'previous_overlap_seconds','shared_sentence_ids','window_seconds']);
   assert.equal(context.turn_coverage[0].coverage,'partial');
   assert.deepEqual(context.turn_coverage[0].partial_groups,[1,2]);
   assert.deepEqual(context.turn_coverage[0].reply_groups,[]);
@@ -781,7 +825,7 @@ try {
         if (phase === 'draft') {
           assert.deepEqual(data.required_values.flatMap(v=>v.ids),['T01']);
           assert.equal('closing_cta_window' in data,kind === 'crafted');
-          if (kind === 'crafted') assert.deepEqual(data.closing_cta_window,{window_seconds:1,min_words:4,safe_max_words:safeMaxNarrationWords(1)});
+          if (kind === 'crafted') assert.deepEqual(data.closing_cta_window,{window_seconds:1,min_words:4});
           return {...initial,value_decisions};
         }
         assert.deepEqual(data.首稿代码校验问题,[]);
@@ -868,7 +912,7 @@ try {
         assert.deepEqual(Object.keys(plan[0]).sort(),['ids','sentence_ids','uses_scene']);
         const data = input as {candidate_windows:unknown[];viewingNotes:{teaching_turns:{window:number[]}[]}};
         const [start,end] = data.viewingNotes.teaching_turns[0].window;
-        assert.deepEqual(data.candidate_windows[0],{candidate_id:'T01',window_seconds:end-start,min_words:Math.min(7,Math.max(4,Math.floor((end-start)*1.8))),safe_max_words:safeMaxNarrationWords(end-start)});
+        assert.deepEqual(data.candidate_windows[0],{candidate_id:'T01',window_seconds:end-start,min_words:Math.min(7,Math.max(4,Math.floor((end-start)*1.8)))});
         assert.match(instruction,/required_values.*合组或压缩保留/u);
         assert.match(instruction,/essentials 只供核实事实和边界.*limit.*同行短句/u);
         assert.match(instruction,/仅有拼图和转写时.*不据此认定语气、笑声或重拍/u);
@@ -896,8 +940,8 @@ try {
         replay_context:ReturnType<typeof reviewReplayContext>};
       const cut = checked.replay_context.cuts[0];
       assert.equal(cut.narration_words,scopedDraft.groups[0].narration_ms.split(/\s+/u).length);
-      assert.equal(cut.safe_max_words,safeMaxNarrationWords(cut.window_seconds));
-      assert.equal(cut.needsPicturePlan,cut.narration_words>cut.safe_max_words);
+      assert.equal(cut.min_words,4);
+      assert.doesNotMatch(JSON.stringify(checked.replay_context.cuts),/safe_max_words|needsPicturePlan/);
       assert.equal(checked.value_gaps[0].payoff_anchor,'W3');
       assert.ok(checked.value_gaps[0].quote.endsWith('Ya.'));
       assert.equal(checked.value_gaps[1].candidate_id,'T02');
@@ -1477,7 +1521,8 @@ const peerVoice = await generateV2Blueprint({dossier,product:task.input.product,
       assert.match(instruction,/大马口语.*垫高预期.*一下就立住了.*biar satu pihak/u);
       assert.match(instruction,/design_why_zh.*审稿卡片标题.*stage.*8–14 字.*本片的特色做法.*具体拍法.*不复述口播.*泛空标签.*套壳长句/u);
       assert.match(instruction,/刚看完原片.*别按时间轴复述.*buyer_delta.*前后变化.*换人上手.*具体顾虑.*地道大马同行口语/u);
-      assert.match(instruction,/同行少学什么.*每秒2词.*candidate_windows.*safe_max_words/);
+      assert.match(instruction,/同行少学什么.*本组卖点.*达人学哪个具体拍法.*粉丝看什么做判断.*短窗.*长窗.*visual_emphasis\.detail.*同窗.*2–3.*Fxxx/);
+      assert.doesNotMatch(instruction,/每秒2词|safe_max_words|needsPicturePlan|不超窗|60 词/);
       assert.match(instruction,/不把回话或夸奖归给画面焦点人物/u);
       assert.match(instruction,/选 action_steps 连续动态回看/u);
       assert.match(instruction,/按 frames 的秒数核算.*6 秒/u);
@@ -1506,7 +1551,8 @@ const peerVoice = await generateV2Blueprint({dossier,product:task.input.product,
     assert.doesNotMatch(instruction,/value_decisions/u);
     assert.match(instruction,/teaching_checks.*filming_decision.*报幕.*preserves_contrast.*before.*essentials.*copy_check.*单帧画面位置、持物和事实边界偏差.*材质.*blueprint.*revise/u);
     assert.doesNotMatch(instruction,/句式随拍法自然变化|垫高预期|一下就立住了/u);
-    assert.match(instruction,/终审.*保留自然大马口语.*达人下一条少学.*同组原帧原话.*needsPicturePlan/u);
+    assert.match(instruction,/终审.*保留自然大马口语.*达人下一条少学.*同组原帧原话.*删丢关键拍法或前后对照.*事实偏差.*残留空话.*不因口播长于原片窗而削词/u);
+    assert.doesNotMatch(instruction,/每秒2词|safe_max_words|needsPicturePlan|60 词/);
     assert.match(instruction,/双语原意偏差.*明显直译腔.*字词重复.*泛评.*无据人群外推.*局部修正.*保留原句式角度.*灭灯组/u);
     assert.match(instruction,/action_steps.*定格.*连播 起点–终点 秒.*连播 F起–F止.*回放窗内且≤6秒/u);
     assert.match(instruction,/callout_labels.*2–5.*36字符.*已合规.*保持不动/u);

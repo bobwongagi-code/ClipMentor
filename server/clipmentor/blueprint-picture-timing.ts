@@ -42,7 +42,8 @@ export function wavSeconds(bytes:Buffer){
 type Slot={ids:string[];available:number;moving:number;hasReadingDetail:boolean;allHoldsSupported:boolean;flexibleReading:boolean;ranges:[number,number][]};
 export async function blueprintTimingFindings(doc:ProjectDoc,audition:((text:string)=>Promise<Buffer>)|undefined,voice?:{provider:string;voiceId:string},measured?:ReadonlyMap<string,number>){
   const result=new Map<string,TimingFinding>();
-  const board=readBlueprint(doc),bindings=registeredAudioBindings(doc);
+  const v2=doc.clipMentorAnalysis?.import_origin==='blueprint_v2';
+  const board=readBlueprint(doc),bindings=v2?[]:registeredAudioBindings(doc);
   const fps=doc.clipMentorAnalysis?.source.fps;
   for(const unitId of board.missingPictureUnits)result.set(unitId,unknown);
   for(const {unit,plan,resolved} of board.selectedPlans){
@@ -51,8 +52,18 @@ export async function blueprintTimingFindings(doc:ProjectDoc,audition:((text:str
     let slot:Slot|undefined;
     const id=String(unit.unit_id);
     try{
+      const frame=v2?doc.clipMentorAnalysis?.evidence.find(e=>e.evidence_id===id+'-frame'):undefined;
+      const key=frame?.time_seconds;
+      if(v2&&!resolved.phases.some(p=>p.mode==='original'))throw Error();
       for(const phase of resolved.phases){
-        if(phase.mode==='original'){slot=undefined;continue;}
+        if(phase.mode==='original'){
+          if(v2){
+            const range=phase.source_range_seconds??phase.source_seconds;
+            if(!Array.isArray(range)||range[0]>=range[1])throw Error();
+          }
+          slot=undefined;
+          continue;
+        }
         const ids=picturePhaseLineIds(phase);
         if(!ids.length)throw Error();
         if(!slot||slot.ids.length!==ids.length||!ids.every(x=>slot!.ids.includes(x))){
@@ -66,6 +77,12 @@ export async function blueprintTimingFindings(doc:ProjectDoc,audition:((text:str
         const assigned=phase.output_duration_seconds??phase.duration_seconds??(typeof phase.duration_frames==='number'&&fps?phase.duration_frames/fps:undefined);
         const duration=assigned??span;
         if(typeof duration!=='number'||!Number.isFinite(duration)||duration<0||assigned!==undefined&&duration===0||span<0)throw Error();
+        if(v2){
+          if(phase.mode!=='explanation'||typeof phase.picture!=='string'
+            ||!/^(freeze_overlay|action_steps|closeup_focus|split_compare) · /u.test(phase.picture))throw Error();
+          if(frame?.kind!=='visible_action'||typeof key!=='number'||!Number.isFinite(key)||key<start||key>=end)throw Error();
+          continue;
+        }
         slot.ranges.push([start,end]);
         slot.available+=duration;slot.moving+=Math.min(duration,span);
         const detail=Array.isArray(phase.detail_source_ranges)&&phase.detail_source_ranges.some(d=>{
@@ -82,6 +99,15 @@ export async function blueprintTimingFindings(doc:ProjectDoc,audition:((text:str
       const candidate=unit.internal_review as Record<string,any>;
       const lines=candidate[candidate.current_script_candidate]?.lines;
       if(!Array.isArray(lines)||!slots.length)throw Error();
+      if(v2){
+        // The assembler fits the approved pictures to the final voice, without a blocking audition here.
+        const ids=new Set(slots.flatMap(block=>block.ids));
+        for(const line of lines){
+          if(!line.narration_ms?.trim()||!ids.delete(line.id??line.line_id))throw Error();
+        }
+        if(ids.size)throw Error();
+        continue;
+      }
       const readings=Array.isArray(plan.timing_dispositions)?plan.timing_dispositions:[];
       for(const block of slots){
         const card=block.hasReadingDetail&&block.allHoldsSupported&&block.ids.every(l=>

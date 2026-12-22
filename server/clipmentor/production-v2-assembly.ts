@@ -87,10 +87,13 @@ export async function assembleV2Timeline(before:ProjectDoc, view:View,
       .filter(f=>f>=start&&f<stop).sort((a,b)=>a-b);
     const split=technique==='split_compare';
     const minCount=split||(!moving&&technique==='action_steps')?2:1;
-    // Older approved documents retain only the primary evidence frame and the approved source window.
-    if(choices.length<minCount)for(const ratio of [.25,.75]){
+    // A long static explanation benefits from a second view, but a single-frame window is still valid.
+    const desiredCount=!moving&&(technique==='closeup_focus'||technique==='freeze_overlay')&&n>8*fps
+      ? Math.max(minCount,2) : minCount;
+    for(const ratio of [.25,.75]){
+      if(choices.length>=desiredCount)break;
       const f=start+Math.floor((stop-start)*ratio);
-      if(!choices.includes(f))choices.push(f);
+      if(f>=start&&f<stop&&!choices.includes(f))choices.push(f);
     }
     const stills=choices.sort((a,b)=>a-b).slice(0,moving?1:split?2:3);
     if(stills.length<minCount)throw Error('production_assembly_stills_missing:'+unit.unit_id);

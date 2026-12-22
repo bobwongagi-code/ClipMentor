@@ -188,10 +188,15 @@ export function valueGaps(turns:readonly (ReviewTurn & {candidate_id:string})[],
   });
 }
 
-export const narrationWordLimit=45;
-export function windowBudget([start,end]:readonly [number,number]) {
+export const narrationWordLimit=60;
+export function narrationWindow([start,end]:readonly [number,number]) {
   const window_seconds = end - start;
   const min_words = window_seconds < 3.5 ? Math.min(7,Math.max(4,Math.floor(window_seconds*1.8))) : 7;
+  return {window_seconds,min_words};
+}
+
+export function windowBudget(window:readonly [number,number]) {
+  const {window_seconds,min_words}=narrationWindow(window);
   const safe_max_words = Math.max(min_words,Math.min(narrationWordLimit,safeMaxNarrationWords(window_seconds)));
   return {window_seconds,min_words,safe_max_words};
 }
@@ -212,13 +217,11 @@ export function reviewReplayContext(groups:readonly ReplayGroup[], words:V2Sente
     cuts:groups.map(({replay_window,sentence_ids,narration_ms},i) => {
       const [start,end] = replay_window;
       const narration_words = narrationWords(narration_ms);
-      const budget=windowBudget(replay_window);
       const nextSentence = sentences.find(s => s.window[0] >= end - 0.05);
       const through = nextSentence?.window[1] ?? sentences.at(-1)?.window[1] ?? end;
       const previousEnd = i ? groups[i-1].replay_window[1] : start;
       return {
-        ...budget, narration_words,
-        needsPicturePlan:narration_words>budget.safe_max_words,
+        ...narrationWindow(replay_window), narration_words,
         shared_sentence_ids:i ? sentence_ids.filter(id => groups[i-1].sentence_ids.includes(id)) : [],
         previous_overlap_seconds:Math.max(0,Math.min(previousEnd,end)-start),
         last_words:words.filter(w => w.window[0] >= start && w.window[1] <= end).slice(-8),

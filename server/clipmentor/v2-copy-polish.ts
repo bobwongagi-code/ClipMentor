@@ -4,7 +4,7 @@ import type {V2SourceDossier} from './v2-source-dossier';
 import {runStageStructuredCall, requestV2Polish, V2JournalError, V2PayloadError, V2TransportError, type V2ModelRequest} from './v2-model-request';
 import {logViewing} from './v2-viewing-trace';
 import {sentenceThrough} from './v2-replay-end';
-import {windowBudget,narrationWords} from './v2-viewing-evidence';
+import {narrationWindow} from './v2-viewing-evidence';
 
 export const text = {type: 'STRING'} as const;
 export const object = (properties: Record<string, unknown>) => ({type: 'OBJECT', properties, required: Object.keys(properties)});
@@ -55,10 +55,10 @@ export const examples = polishExamples.map(({zh,ms})=>({zh,ms}));
 export const styleAnchor='用 Tak nampak macam menjual，避开 iklan keras；用 Tengok ni，避开 Berdasarkan analisis。';
 const instruction = '大马同行口语，diagnosis中文或ok。先选 angle 再写口播，相邻不得相同，dont_do 全片最多一组。'
   + 'design_why_zh 卡片标题按stage写特色做法，8–14 字，限20字，不复述口播。'
-  + '口播讲改哪一拍、买家看清什么。lebih yakin等泛评换成具体判断，不能只留动作。勿反复用Baru nampak收尾。' + styleAnchor
+  + '口播保住卖点和具体拍法，讲改哪一拍、买家据什么判断。lebih yakin等泛评换成具体判断，不能只留动作。勿反复用Baru nampak收尾。' + styleAnchor
   + 'advanced_cta 保留自然引导点击购买入口/小黄车的教学，勿删成闲聊或虚构原片图标。'
   + '仅据本组原话原帧，守claim_boundary、fact_notes，删除项不写回。不猜接触、材质、素颜、说话人，不外推。中文等义。'
-  + '按空格计词，限min_words至safe_max_words，禁破折号。'
+  + '删繁就简，删掉画面已讲清的动作流水账、替氛围抒情的句子和空泛评价。禁破折号。'
   + '短标只标可见对象或变化，不重复口播与字幕。每组1–2条，每条2–5马来语词、≤36字符，禁价格折扣功效业绩。';
 
 const row = object({group:{type:'INTEGER'}, diagnosis:text, angle:{...text,enum:angles}, design_why_zh:text,
@@ -84,7 +84,7 @@ function copyInput({reviewed,dossier,values}:Context<Checked>) {
       .flatMap(s=>sentenceThrough(s,to,dossier.transcription.words,from)?.text ?? []);
     const fact_notes = values.flatMap(({choice})=>choice?.target_group===i+1 && choice.decision!=='dropped'
       ? [{explanation:choice.explanation}] : []);
-    return {group:i+1,stage,replay_window,...windowBudget(replay_window),sentences,frame_id,visible_action,
+    return {group:i+1,stage,replay_window,...narrationWindow(replay_window),sentences,frame_id,visible_action,
       claim_boundary,visual_emphasis,design_why_zh,narration_ms,narration_zh,callout_labels,fact_notes};
   });
   return {groups,examples:polishExamples};
@@ -126,7 +126,6 @@ export async function polishCopy<T extends Checked>(context:Context<T>):Promise<
       const checked=context.validate(merged);
       const rejected=new Map<number,string>();
       const restored:string[]=[];
-      let mild=0;
       for (const n of eligible) {
         const g=merged.groups[n-1];
         const labelError=checked.labelErrors.get(n);
@@ -134,20 +133,13 @@ export async function polishCopy<T extends Checked>(context:Context<T>):Promise<
           g.callout_labels=originals[n-1].callout_labels;
           restored.push(`G${n}`);
         }
-        const {window_seconds,safe_max_words}=input.groups[n-1];
-        const words=narrationWords(g.narration_ms);
         const error=checked.copyErrors.get(n);
         if (labelError && !draftLabels.labelErrors.has(n)) rejected.set(n,labelError);
         else if (g.narration_ms.includes('—') || g.narration_zh.includes('—')) rejected.set(n,`dash:G${n}`);
         else if (error) rejected.set(n,error);
-        else if (words>safe_max_words) {
-          rejected.set(n,`words:G${n}`);
-          // Allow a short-window miss in the routing decision, never waive the actual picture budget.
-          if (window_seconds<10 && words<=safe_max_words+2) mild++;
-        }
         if (rejected.has(n)) merged.groups[n-1]=originals[n-1];
       }
-      if (rejected.size*2>eligible.length && !(mild===1 && rejected.size===1)) decline('low_adoption');
+      if (rejected.size*2>eligible.length) decline('low_adoption');
       if (rejected.size===eligible.length) return keep('kept_review',[...rejected.values()][0],groups);
       const final=restored.length || rejected.size ? context.validate(merged) : checked;
       phase='visual';

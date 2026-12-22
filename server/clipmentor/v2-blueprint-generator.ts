@@ -5,7 +5,7 @@ import {selectValues} from './v2-value-selection';
 import {adjudicateValues, decisionSchema, valueReasonGuide, protectsDraft, splitValueDecisions, valueQuestions,
   type ValueDecision, type ValueRecord} from './v2-value-decisions';
 import {teachingMotionPlan} from './v2-teaching-motion';
-import {estimateLongestCut, modelReplayCut, modelReplayStartCut, replayFrameStart, locateExchangePayoff, reviewReplayContext, windowBudget,
+import {estimateLongestCut, modelReplayCut, modelReplayStartCut, replayFrameStart, locateExchangePayoff, reviewReplayContext, narrationWindow,
   exchangeBoundary, sameMeaningEnd, valueGaps, unreadExchange, viewingWords} from './v2-viewing-evidence';
 import {logViewing, logValueDecisions, observeCopyReview} from './v2-viewing-trace';
 import type {StageCheckpoints} from './v2-stage-checkpoints';
@@ -92,7 +92,7 @@ const phrasing = '句式随拍法自然变化，不复述动作流水账，不�
 const peerVoice = '达人刚看完原片，别按时间轴复述动作和台词。删掉讲解，同行少学什么？'
   + '从 buyer_delta 里找同组声画能核实的前后变化，如状态切换、换人上手、预期落差或前后参照。一句点破这一拍高明在哪，帮买家打消什么具体顾虑。'
   + '先用地道大马同行口语构思，再自然写出对应中文，不把中文分析句逐字翻成马来语。' + phrasing
-  + '参考每秒2词，按 candidate_windows 的实际窗长取舍。在 min_words 至 safe_max_words 预算内讲清前后变化和买家判断，讲清即止，不凑字、不超窗。合组按实际选段重估，别按整句跨度多写。';
+  + '写透本组卖点、达人学哪个具体拍法、粉丝看什么做判断。不为短窗删关键信息，不为长窗凑字。多细节或有先后顺序时，尽量在 visual_emphasis.detail 点明同窗内可切换的 2–3 张关键帧 Fxxx。';
 const openingVoice = '开场 hook 双语各用一句短句，用简短同品类对比留住同行。类目不清时用 produk sejenis，省略长商品名或品牌。'
   + '以“Sama-sama rakam …, kenapa video ni …?”同行口吻设问。代码只接入这支视频已核对的至多两项指标及明确发布后时长，不自行报数或添加判断。'
   + '无成绩时问为什么这条视频更能让人停下来看并愿意下单。禁止剧透第 1 组的镜头动作、画面内容或拍摄细节，去掉“一起拆解”式过渡。';
@@ -149,13 +149,13 @@ const drafting = viewingBoundary + '引用填 S 句号。首句过长或并句�
   + '有人工意见时优先落实。保持锁定组的顺序与内容。preserveDelivery 时可改选中组的口播、画面和回放证据，保持组数、片头和片尾。' + boundary;
 const valueReview = '以下仅适用于 teaching_turns 的卖点裁决。不明说话人用中性话序。保留关键参照、购买依据与必要回应，已拍清的过程不用复述。确实丢失关键证据才 restored，修复回放与双语。准确才 faithful。' + valueDirection;
 const critique = (hasCandidates:boolean) => '终审只修事实偏差、声画与原话边界、卖点遗漏、硬校验错误及下列文案问题。保留自然大马口语、句式角度和节奏，勿改回分析腔或泛评。按送审稿顺序逐组填 teaching_checks，group 从1计，写短句。'
-  + '已精修的健康组中马口播逐字保留。只局部修正事实、时序或帧窗边界、门禁及明显直译错误，对 cuts 标 unpolished:true 的组补齐口语和语气。遵守 min_words 和 safe_max_words。' + styleAnchor
+  + '已精修的健康组中马口播逐字保留。只局部修正事实、时序或帧窗边界、门禁及明显直译错误，对 cuts 标 unpolished:true 的组补齐口语和语气。' + styleAnchor
   + '① filming_decision：删掉讲解，达人下一条少学哪个具体拍摄决定？答不出就查是否只在报幕、应并组或舍弃。'
   + '② preserves_contrast：对照同组原帧原话，有笔记时参考从 buyer_delta 提取的 before 与 essentials，保住了哪处关键前后变化？点明丢失或重复、该补或删什么。'
   + '③ copy_check：查双语原意偏差、明显直译腔、中马语病与字词重复、泛评（如 lebih yakin 或更放心）、无据人群外推、破折号及短标违规。只局部修正问题词句，保留原句式角度，不整句推翻。'
   + '④ 同栏查归因、价格、功效、回应及单帧画面位置、持物和事实边界偏差，删去看不清的材质（如玻璃、纯棉）。'
   + '若无法从绑定帧可靠确认同框对象的左右或方位归属，只保留同框可见的色差或对比，不强填左右。两问都无问题填 ok。'
-  + '以上问题须在 blueprint 中实质改掉再返回 revise。核对片尾对象和 limit。按每秒2词对照 narration_words 和 safe_max_words，needsPicturePlan 为真优先精简，不扩窗凑时长。'
+  + '以上问题须在 blueprint 中实质改掉再返回 revise。核对片尾对象和 limit。检查精简后是否删丢关键拍法或前后对照、有无事实偏差或残留空话，不因口播长于原片窗而削词。'
   + 'exchange_read 若给出 stop，独立成组时以该词尾为界，核正译文、口播和剪法，不引后续感叹。'
   + '独立核验末组 advanced_cta。closing_cta.kind 为 none 或 plain 不建组。notes 听过完整原声，review 只看原帧与转写。'
   + '若为 crafted 且片尾 ASR 空白或截断（payoff_anchor 为帧或靠近片尾未转写区间），以 notes 记录的口播承接为据，不得仅因转写缺词删组。'
@@ -446,10 +446,10 @@ export async function generateV2Blueprint(input: {
   const mainInput=frozenBlueprint?{storyboard_frames:storyboardFrames}
     :{source,examples,revision,reviewedQuotes,viewingNotes,unread_exchange:omitted && {...omitted,
       previous_words:words.filter(w=>w.window[0]>=omitted.previous[0] && w.window[1]<=omitted.previous[1])},
-      ...(viewingNotes?.closing_cta.kind === 'crafted' ? {closing_cta_window:windowBudget(viewingNotes.closing_cta.window)} : {}),
+      ...(viewingNotes?.closing_cta.kind === 'crafted' ? {closing_cta_window:narrationWindow(viewingNotes.closing_cta.window)} : {}),
       ...(turns.length ? {
         required_values:required_values.map(({ids,sentence_ids,uses_scene})=>({ids,sentence_ids,uses_scene})),
-        candidate_windows:turns.map(({candidate_id,window})=>({candidate_id,...windowBudget(window)})),
+        candidate_windows:turns.map(({candidate_id,window})=>({candidate_id,...narrationWindow(window)})),
       } : {}),...(storyboardFrames?{storyboard_frames:storyboardFrames}:{})};
   const draft = saved?.draft ?? await requestDraft(request,mainInput,signal,scene,turns.length,
     !!omitted,!!frozenBlueprint,storyboardPlan,input.policy?.allowRetry);

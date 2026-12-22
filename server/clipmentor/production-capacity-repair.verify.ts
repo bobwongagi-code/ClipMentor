@@ -49,6 +49,54 @@ assert.deepEqual(next.activeRepair?.final_feedback,context.final_feedback);
  Object.assign(explanation,{line_ids:[line,'second-line']});
  assert.equal(window(),undefined,'two lines cannot each claim the whole shared playback window');
 }
+{
+ const sample=structuredClone(doc);
+ const analysis=sample.clipMentorAnalysis!;
+ analysis.import_origin='blueprint_v2';
+ analysis.blueprint=analysis.blueprint.slice(0,1);
+ const review=structuredClone(internal);
+ Object.assign(analysis.blueprint[0],{internal_review:review});
+ const line={id:'G4-narration',narration_ms:'Senang padankan warna dengan kod. Dari kanan, tunjuk 05, 02, 04 satu-satu.'};
+ review[review.current_script_candidate].lines=[line];
+ const range=[0,119/30];
+ const original={mode:'original',source_range_seconds:range,picture:'手背试色'};
+ const explanation={mode:'explanation',line_id:line.id,source_range_seconds:range,picture:'closeup_focus · 放大手背试色'};
+ const picture=review[review.current_picture_plan];
+ picture.phases=[original,explanation];
+ const frame={evidence_id:unit.unit_id+'-frame',kind:'visible_action' as const,time_seconds:1,source_frame:30,
+  text:'手背三道试色',status:'structured_blueprint_observation',source_ids:[analysis.source.asset_id],supporting_evidence_ids:[]};
+ analysis.evidence=[frame];
+ let auditions=0;
+ const check=async(seconds?:number)=>{
+  const measured=seconds===undefined?undefined:new Map([[line.id,seconds]]);
+  const findings=await blueprintTimingFindings(sample,async()=>{auditions++;throw Error('unexpected audition');},undefined,measured);
+  return findings.get(unit.unit_id)?.reason;
+ };
+ for(const seconds of [undefined,7.50,13.71])assert.equal(await check(seconds),undefined);
+ for(const technique of ['freeze_overlay','action_steps','split_compare']){
+  explanation.picture=technique+' · 试色';
+  assert.equal(await check(),undefined);
+ }
+ explanation.picture='closeup_focus_invalid · 试色';
+ assert.equal(await check(),'unresolved');
+ explanation.picture='closeup_focus · 试色';
+ analysis.evidence=[];
+ assert.equal(await check(),'unresolved');
+ analysis.evidence=[{...frame,time_seconds:range[1]}];
+ assert.equal(await check(),'unresolved');
+ analysis.evidence=[frame];
+ picture.phases=[explanation];
+ assert.equal(await check(),'unresolved');
+ picture.phases=[original,{...explanation,source_range_seconds:[1,1]}];
+ assert.equal(await check(),'unresolved');
+ picture.phases=[original,explanation];
+ line.narration_ms='  ';
+ assert.equal(await check(),'unresolved');
+ review[review.current_script_candidate].lines=[];
+ assert.equal(await check(),'unresolved');
+ assert.equal(auditions,0);
+ console.log('V2 timing: 119 frames, 7.50s / 13.71s accepted, no audition, malformed structures unresolved');
+}
 console.log('capacity repair: current saved facts, readonly, unrelated writes/CTA mutation rejected, recovery context retained');
 
 // Saved reference reads and source windows; the final edit still has to show the evidence.

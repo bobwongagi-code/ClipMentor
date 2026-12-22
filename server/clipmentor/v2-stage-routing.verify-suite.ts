@@ -44,13 +44,14 @@ function verifyWindow() {
   for (const [duration,minimum] of [[0.01,4],[2.51,4],[2.8,5],[3.49,6],[3.5,7],[40,7]]) {
     const budget=windowBudget([0,duration]);
     assert.equal(budget.min_words,minimum);
-    assert.ok(budget.min_words<=budget.safe_max_words && budget.safe_max_words<=45);
+    assert.ok(budget.min_words<=budget.safe_max_words && budget.safe_max_words<=60);
     const issues=(n:number)=>v2GroupErrors({replay_window:[0,duration],narration_ms:'cuba '.repeat(n),narration_zh:'试试。'});
     assert.deepEqual(issues(minimum),[]);
     assert.ok(issues(minimum-1).length);
-    assert.ok(issues(46).length);
+    assert.deepEqual(issues(60),[]);
+    assert.deepEqual(issues(61),[`马来语口播需为 ${minimum}–60 词`]);
   }
-  assert.equal(windowBudget([0,30.03]).safe_max_words,45);
+  assert.equal(windowBudget([0,30.03]).safe_max_words,60);
   const previous=[0,11.592] as const;
   const edge=exchangeBoundary({previous,words:[],range:[11.592,30]},[
     {id:'W1',text:'ni',window:[11.3,11.592]},{id:'W2',text:'sedap',window:[12,13]}],
@@ -124,15 +125,21 @@ export async function verifyStageRouting(dossier:V2SourceDossier,draft:V2Bluepri
     await run([invalid,polish,review]);
     assert.deepEqual(sent,['gemini','astra','gemini'],'repairable draft errors stay on route');
     const oneBad=structuredClone(polish);
-    oneBad.groups[0].narration_ms+=' lagi';
+    oneBad.groups[0].narration_ms='cuba '.repeat(61).trim();
     const partial=await run([draft,oneBad,review]);
     assert.deepEqual(sent,['gemini','astra','gemini']);
     assert.equal(partial.blueprint.groups[0].narration_ms,draft.groups[0].narration_ms);
     assert.equal(partial.blueprint.groups[1].narration_ms,polish.groups[1].narration_ms);
     const cuts=(bodies[2].replay_context as {cuts:{unpolished?:boolean}[]}).cuts;
     assert.deepEqual(cuts.map(c=>c.unpolished),[true,undefined]);
-    await run([draft,oneBad,review],true,[1]);
-    assert.deepEqual(sent,['gemini','astra','gemini'],'one short-window miss never reroutes');
+    const rerouted=await run([draft,oneBad,polish,review],true,[1]);
+    assert.deepEqual(sent,['gemini','astra','gemini','gemini'],'the only unlocked group exceeded the absolute limit');
+    assert.equal(rerouted.stage_trace?.find(t=>t.fallback_triggered)?.fallback_reason,'low_adoption');
+    const longer=structuredClone(polish);
+    longer.groups[0].narration_ms+=' lagi';
+    const accepted=await run([draft,longer,review],true,[1]);
+    assert.deepEqual(sent,['gemini','astra','gemini'],'a short window does not cause a reroute');
+    assert.equal(accepted.blueprint.groups[0].narration_ms,longer.groups[0].narration_ms);
     await run([draft,{groups:[badPolish.groups[0],polish.groups[1]]},review]);
     assert.deepEqual(sent,['gemini','astra','gemini'],'exactly half accepted');
     const fallback=await run([draft,polish,rejected,rejected]);
