@@ -8,6 +8,7 @@ const circuits=new Map<string,State>();
 
 export function resetCircuitBreakerForTests() {
   circuits.clear();
+  channel = freshChannel();
 }
 
 export function enterStageCircuit(stage:BlueprintRequest['phase'],provider:'gemini'|'astra',hasStandby:boolean) {
@@ -38,6 +39,70 @@ export function enterStageCircuit(stage:BlueprintRequest['phase'],provider:'gemi
       if (openUntil!==undefined || state.lastFailure!==undefined && now-state.lastFailure<=failureWindowMs) {
         circuits.set(key,{openUntil:now+cooldownMs,probeInFlight:false});
       } else state.lastFailure=now;
+    },
+  };
+}
+
+export type GeminiChannelSignal = 'clean_stream' | 'buffered_ok' | 'contaminated';
+export type GeminiChannelHealth = 'green' | 'yellow' | 'red';
+const channelWindowMs = 300_000;
+const channelCooldownMs = 90_000;
+type ChannelState = {
+  lastEnd?: number; lastBuffered?: number; bufferedPairStart?: number; lastContamination?: number;
+  openUntil?: number; probeInFlight: boolean;
+};
+const freshChannel = (): ChannelState => ({probeInFlight:false});
+let channel = freshChannel();
+
+function recent(time?:number) {
+  return time !== undefined && Date.now() - time <= channelWindowMs;
+}
+
+export function getGeminiChannelHealth(): GeminiChannelHealth {
+  if (channel.openUntil !== undefined) return 'red';
+  return recent(channel.lastContamination) || recent(channel.bufferedPairStart) ? 'yellow' : 'green';
+}
+
+export function geminiPacingDelayMs() {
+  if (getGeminiChannelHealth() === 'green' || channel.lastEnd === undefined) return 0;
+  const elapsed = Math.max(0, Date.now() - channel.lastEnd);
+  return elapsed >= 5000 ? 0 : Math.max(0, 3000 + Math.floor(Math.random()*2001) - elapsed);
+}
+
+// Only calls with a standby may be diverted. Notes and last-resort Gemini calls still report their result.
+export function enterGeminiChannel(hasStandby:boolean) {
+  const state = channel;
+  const health = getGeminiChannelHealth();
+  const {openUntil} = state;
+  const probe = hasStandby && openUntil !== undefined;
+  if (probe) {
+    if (state.probeInFlight || Date.now() < openUntil) return {skip:true as const};
+    state.probeInFlight = true;
+  }
+  let finished = false;
+  return {
+    skip:false as const, health,
+    finish(signal?:GeminiChannelSignal | 'cancelled') {
+      if (finished || state !== channel) return;
+      finished = true;
+      if (probe) state.probeInFlight = false;
+      if (signal === 'cancelled') return;
+      const now = Date.now();
+      state.lastEnd = now;
+      if (signal === 'clean_stream') {
+        // Count concurrent completions in arrival order. Only a test reset invalidates outstanding calls.
+        state.openUntil = undefined;
+        state.lastContamination = undefined;
+        state.lastBuffered = undefined;
+        state.bufferedPairStart = undefined;
+        return;
+      }
+      if (signal === 'buffered_ok' && recent(state.lastBuffered)) state.bufferedPairStart = state.lastBuffered;
+      state.lastBuffered = signal === 'buffered_ok' ? now : undefined;
+      if (signal === 'contaminated') {
+        if ((probe && state.openUntil !== undefined) || recent(state.lastContamination)) state.openUntil = now + channelCooldownMs;
+        state.lastContamination = now;
+      }
     },
   };
 }

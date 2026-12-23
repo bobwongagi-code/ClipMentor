@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {mock} from 'node:test';
+import {enterGeminiChannel, getGeminiChannelHealth, resetCircuitBreakerForTests} from './v2-circuit-breaker';
 import {setImmediate as settle} from 'node:timers/promises';
 import {requestV2Draft, requestV2Polish, requestV2Review, requestV2Structured, V2PayloadError, V2TransportError} from './v2-model-request';
 
@@ -8,7 +9,7 @@ function event(parts: unknown[], finishReason?: string) {
 }
 
 export function streamReply(value: unknown) {
-  return new Response(event([{text:JSON.stringify(value)}], 'STOP'));
+  return new Response(event([{text:JSON.stringify(value)}]) + event([], 'STOP'));
 }
 
 export function modelReply(url: Parameters<typeof fetch>[0], output: unknown) {
@@ -86,6 +87,7 @@ async function verifyNotesHedge(signal:AbortSignal) {
     event([{text:'{bad'}],'STOP'),event([{text:'{}'}],'STOP'),
     event([{text:'{unfinished'}])+'data: {"error":{"code":502}}\n\n'];
   for (const scenario of ['r2','inline',...errors]) {
+    resetCircuitBreakerForTests();
     const lanes:AbortSignal[]=[];
     const streams:ReadableStreamDefaultController<Uint8Array>[]=[];
     let respond!:()=>void;
@@ -123,6 +125,7 @@ async function verifyNotesHedge(signal:AbortSignal) {
     assert.equal(lanes.length,2);
   }
   for (const fastHeaders of [true,false]) {
+    resetCircuitBreakerForTests();
     const lanes:AbortSignal[]=[];
     globalThis.fetch=async(_url,init)=>{
       const active=init!.signal!;
@@ -152,13 +155,14 @@ async function verifyNotesHedge(signal:AbortSignal) {
 }
 
 export async function verifyModelStream() {
+  resetCircuitBreakerForTests();
   const originalFetch = globalThis.fetch;
   const originalInfo = console.info;
   const originalTimeout = AbortSignal.timeout;
   const signal = new AbortController().signal;
   const logs: {stage:string; phase:string; requestId:string; modelVersion:string|null; outcome:string;
     route:string; firstCharCode?:number|null; startsWithBrace:boolean|null; parseLocation:string|null; sseEventCount:number; textBytes:number; finishReason:string;
-    attempt:number; headersMs?:number; firstTextMs?:number;
+    channelSignal?:string; channelHealth?:string; attempt:number; headersMs?:number; firstTextMs?:number;
     payload?:V2PayloadError['diagnostic']; status?:number; responseIds?:{'x-oneapi-request-id'?:string}}[] = [];
   console.info = (_tag, message) => logs.push(JSON.parse(message));
   const headers = {'x-oneapi-request-id':'test-stream-42'};
@@ -279,7 +283,7 @@ export async function verifyModelStream() {
       assert.ok(cancelled);
     }
 
-    mock.timers.enable({apis:['setTimeout']});
+    mock.timers.enable({apis:['Date','setTimeout'],now:1_000_000});
     const schema = {type:'OBJECT',required:['ok']};
     const valid = event([{thought:true,text:'# ignore'},{text:' \t'}]) + event([{text:'\r\n{"ok":true}'}],'STOP');
     const invalid = {message:'blueprint_response_invalid_json'};
@@ -303,6 +307,7 @@ export async function verifyModelStream() {
       assert.deepEqual(logs.at(-1)?.payload,{code:invalid.message,parseLocation:'model_text',startsWithBrace:false,
         firstCharCode:prefix.codePointAt(0),sseEventCount:1,textBytes:2+Buffer.byteLength(prefix),finishReason:'MISSING'});
     }
+    resetCircuitBreakerForTests();
     for (const phase of ['notes','draft','polish','review'] as const) {
       const bodies:string[] = [];
       const request = requestV2Structured([],signal,media);
@@ -345,7 +350,7 @@ export async function verifyModelStream() {
       globalThis.fetch = async () => {
         const next = failures[count++];
         if (next === 503) return new Response(null,{status:503});
-        return new Response(next === 'bad packet' ? 'data: {\n\n' : event([{text:next}],'STOP'));
+        return new Response(next === 'bad packet' ? 'data: {\n\n' : metadata('gemini-3.8-flash') + event([{text:next}],'STOP'));
       };
       const failed = assert.rejects(requestV2Draft(requestV2Structured([],signal),'',{},schema,signal),
         failures.at(-1)===503 ? /HTTP 503/ : invalid);
@@ -361,7 +366,7 @@ export async function verifyModelStream() {
       const parts = JSON.parse(String(init?.body)).contents[0].parts;
       assert.equal(parts.at(-1).fileData.fileUri,media.videoUrl);
       r2Calls++;
-      return new Response(event([{text:'```json\n{"ok":true}\n```'}],'STOP'));
+      return new Response(metadata('gemini-3.8-flash') + event([{text:'```json\n{"ok":true}\n```'}],'STOP'));
     };
     const exhausted = assert.rejects(requestV2Structured([],signal,media)('',{},schema,undefined,'notes'),invalid);
     for (let i=0;i<2;i++) {
@@ -386,6 +391,7 @@ export async function verifyModelStream() {
     stop.abort(Error('stop backoff'));
     await interrupted;
     assert.equal(sent,1);
+    await verifyChannelStreams(signal,logs);
     await verifyNotesHedge(signal);
     await verifyNotesMediaBudget(signal);
     assert.equal(logs.at(-1)?.stage,'notes');
@@ -475,5 +481,78 @@ export async function verifyModelStream() {
     mock.timers.reset();
     globalThis.fetch = originalFetch;
     console.info = originalInfo;
+    resetCircuitBreakerForTests();
   }
+}
+
+async function verifyChannelStreams(signal:AbortSignal, logs:{channelSignal?:string;channelHealth?:string}[]) {
+  const media={videoUrl:'https://media.invalid/notes',video:Buffer.from('video')};
+  const buffered=event([{text:'{}'}],'STOP');
+  const clean='data: {"modelVersion":"gemini-4-neon"}\n\n'+buffered;
+  const bad=event([{text:'```json'}]);
+  const observe=async(wire:string, expected:string|undefined, health:string)=>{
+    globalThis.fetch=async()=>new Response(wire);
+    const request=requestV2Structured([],signal,media,undefined,{allowRetry:false});
+    const result=request('',{}, {},undefined,'notes');
+    if (wire===bad) await assert.rejects(result,/invalid_json/);
+    else assert.deepEqual(await result,{});
+    assert.equal(logs.at(-1)?.channelSignal,expected);
+    assert.equal(logs.at(-1)?.channelHealth,health);
+    assert.equal(getGeminiChannelHealth(),health);
+  };
+  resetCircuitBreakerForTests();
+  await observe(buffered,'buffered_ok','green');
+  await observe(buffered,'buffered_ok','yellow');
+  await observe(clean,'clean_stream','green');
+  await observe(event([])+buffered,undefined,'green');
+  for (const health of ['yellow','red']) {
+    await observe(bad,'contaminated','yellow');
+    if (health==='red') await observe(bad,'contaminated','red');
+    const delayed=Promise.withResolvers<Response>();
+    const routes:string[]=[];
+    globalThis.fetch=async(_url,init)=>{
+      const part=JSON.parse(String(init!.body)).contents[0].parts.at(-1);
+      routes.push(part.fileData?'r2':part.inlineData.mimeType);
+      return part.fileData ? delayed.promise : new Response(clean);
+    };
+    const pending=requestV2Structured([],signal,media)('',{}, {},undefined,'notes');
+    mock.timers.tick(2999);
+    await settle();
+    assert.equal(routes.length,0,'pace before dispatch');
+    mock.timers.tick(2001);
+    await settle();
+    assert.deepEqual(routes,['r2']);
+    mock.timers.tick(40_001);
+    await settle();
+    assert.deepEqual(routes,['r2'],'no inline hedge on '+health);
+    delayed.resolve(new Response(null,{status:415}));
+    await settle();
+    mock.timers.tick(5000);
+    assert.deepEqual(await pending,{});
+    assert.deepEqual(routes,['r2','video/mp4']);
+    assert.equal(getGeminiChannelHealth(),'green');
+  }
+  const slow=Promise.withResolvers<Response>();
+  let sends=0;
+  globalThis.fetch=async()=>{ sends++; return slow.promise; };
+  const pending=requestV2Structured([],signal,media)('',{}, {},undefined,'notes');
+  mock.timers.tick(30_000);
+  const parallel=enterGeminiChannel(false);
+  assert.ok(!parallel.skip);
+  parallel.finish('contaminated');
+  mock.timers.tick(10_000);
+  await settle();
+  assert.equal(sends,1,'the channel turned yellow while waiting to hedge');
+  slow.resolve(new Response(buffered));
+  assert.deepEqual(await pending,{});
+  const cancel=new AbortController();
+  const paced=requestV2Structured([],cancel.signal,media)('',{}, {},undefined,'notes');
+  cancel.abort(Error('stop pacing'));
+  await assert.rejects(paced,/stop pacing/);
+  const deadline=new AbortController();
+  const expired=requestV2Structured([],signal,media)('',{}, {},undefined,'notes',deadline.signal);
+  deadline.abort();
+  await assert.rejects(expired,/blueprint_viewing_inputs_unavailable/);
+  assert.equal(sends,1,'cancelled or expired pacing sends nothing');
+  console.log('Gemini stream PASS · classified traces, pacing, yellow/red sequential notes, clean recovery');
 }

@@ -1,3 +1,4 @@
+import type {GeminiChannelHealth, GeminiChannelSignal} from './v2-circuit-breaker';
 import type {StageTrace} from './v2-model-request';
 import type {StreamMetrics, V2PayloadError} from './v2-model-response';
 import type {BlueprintRequest} from './production-types';
@@ -35,6 +36,7 @@ type TraceEvent =
   | {stage:'polish_result'; outcome:'applied'|'kept_review'|'skipped'|'failed'; reason?:string;
       msEdits:number[]; zhEdits:number[]; diagnoses:string[]; angles?:string[]}
   | StreamMetrics & {stage:BlueprintRequest['phase']; phase:BlueprintRequest['phase']; modelVersion:string|null;
+      channelHealth?:GeminiChannelHealth; channelSignal?:GeminiChannelSignal;
       requestId:string; attempt:number; route:BlueprintRequest['route'];
       jpegBytes:number; requestBytes:number; startedAt:string;
       payload?:V2PayloadError['diagnostic']; headersMs?:number; firstTextMs?:number; elapsedMs:number; status?:number; responseIds?:ReturnType<typeof responseTraceIds>; outcome:string};

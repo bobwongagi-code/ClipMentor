@@ -1,4 +1,5 @@
-import {enterStageCircuit} from './v2-circuit-breaker';
+import {enterStageCircuit, enterGeminiChannel, geminiPacingDelayMs, getGeminiChannelHealth,
+  type GeminiChannelSignal} from './v2-circuit-breaker';
 import {hedgeNotes, V2JournalError, type NotesLane} from './v2-notes-hedge';
 import {serverAstra, type AstraConfig} from '../astra-credentials';
 import {astraResponsesBody, readAstraResponse} from './v2-astra-responses';
@@ -20,12 +21,14 @@ export class V2TransportError extends Error {
   }
 }
 export type V2RequestPolicy = {allowRetry:boolean; record?:(entry:BlueprintRequest)=>Promise<void>};
+type GeminiAdmission = Extract<ReturnType<typeof enterGeminiChannel>,{skip:false}>;
 type RequestPhase = BlueprintRequest['phase'];
 export type V2ModelRequest = ((instruction: string, input: unknown, schema: unknown,
   visualFrames: Buffer[] | undefined, phase: RequestPhase,
   stageDeadline?: AbortSignal) => Promise<unknown>) & {
     allowRetry?:boolean; deadline?:AbortSignal;
-    routing?:{route:(phase:RequestPhase)=>Route; bind:(phase:RequestPhase,backup:boolean,limit?:AbortSignal)=>V2ModelRequest; trace:StageTrace};
+    routing?:{route:(phase:RequestPhase)=>Route; bind:(phase:RequestPhase,backup:boolean,limit?:AbortSignal,
+      admission?:GeminiAdmission)=>V2ModelRequest; trace:StageTrace};
   };
 
 const requestTimeoutMs = {notes: 210_000, draft: 240_000, review: 210_000, polish: 120_000} satisfies Record<RequestPhase, number>;
@@ -111,6 +114,12 @@ export async function runStageStructuredCall<T>(stage:RequestPhase, request:V2Mo
     const start=performance.now();
     const canSwitch=!!backup && target===primary;
     const primaryAttempt=target===primary && circuit && !circuit.skip ? circuit : undefined;
+    const admission=target===primary && target.provider==='gemini' ? enterGeminiChannel(!!backup) : undefined;
+    if (admission?.skip) {
+      primaryAttempt?.finish('cancelled');
+      reason='gemini_channel_contaminated';
+      continue;
+    }
     const record=(validation_outcome:string)=>recordStageTrace(routing.trace,{
       stage,provider:target.provider,stage_model_used:target.model,fallback_triggered:target!==primary,
       fallback_reason:reason,validation_outcome,latency_ms:Math.round(performance.now()-start),
@@ -119,7 +128,7 @@ export async function runStageStructuredCall<T>(stage:RequestPhase, request:V2Mo
       // Reserve about 80s for Gemini if Astra polish times out. Standby keeps the shared deadline.
       const primaryMs=stage==='polish' && target.provider==='astra' ? 40_000 : Math.ceil(requestTimeoutMs[stage]*0.6);
       const limit=canSwitch ? AbortSignal.timeout(primaryMs) : deadline;
-      const send=routing.bind(stage,target!==primary,limit);
+      const send=routing.bind(stage,target!==primary,limit,admission);
       const result=await run(send,why=>{if (canSwitch) throw new StageRejected(why);});
       primaryAttempt?.finish();
       record(outcome(result));
@@ -132,14 +141,39 @@ export async function runStageStructuredCall<T>(stage:RequestPhase, request:V2Mo
       signal.throwIfAborted();
       if (!canSwitch || !why || deadline?.aborted) throw error;
       reason=why;
+    } finally {
+      // Also release a half-open probe if preparation failed before send() could finish it.
+      admission?.finish('cancelled');
     }
   }
   throw Error('blueprint_route_unavailable');
 }
 
+// Carry the gateway classification across the parser boundary without changing its public error or logging text.
+const contaminated = new WeakSet<V2PayloadError['diagnostic']>();
+function channelSignalFor(outcome:BlueprintRequest['outcome'], modelVersion:string|null, events:number,
+  payload?:V2PayloadError['diagnostic']):GeminiChannelSignal|undefined {
+  if (outcome==='response_parsed') {
+    if (events<=1) return 'buffered_ok';
+    if (modelVersion!==null) return 'clean_stream';
+  }
+  if (outcome==='invalid_payload' && modelVersion===null && payload?.parseLocation==='model_text'
+      && payload.startsWithBrace===false) return 'contaminated';
+}
+
+async function waitForRetry(ms:number, signal:AbortSignal, deadline:AbortSignal, onExpiry?:V2PayloadError) {
+  try {
+    await timers.setTimeout(ms, undefined, {signal:AbortSignal.any([signal,deadline])});
+  } catch (cause) {
+    signal.throwIfAborted();
+    if (deadline.aborted) throw onExpiry ?? new V2TransportError('timeout','Blueprint request deadline exceeded');
+    throw cause;
+  }
+}
+
 // One phase deadline and attempt cap cover both transport recovery and invalid model text.
 async function runAttempts(send:()=>Promise<unknown>, signal:AbortSignal, deadline:AbortSignal,
-  allowRetry:boolean, nextMedia?: (error:unknown, exhausted:boolean)=>void, sentCount?: ()=>number) {
+  allowRetry:boolean|'contaminated_only', nextMedia?: (error:unknown, exhausted:boolean)=>void, sentCount?: ()=>number) {
   let generationRetries = 0; // Existing draft transport counter, not payload retries.
   for (let attempt = 1; ; attempt++) {
     signal.throwIfAborted();
@@ -148,16 +182,13 @@ async function runAttempts(send:()=>Promise<unknown>, signal:AbortSignal, deadli
     } catch (error) {
       signal.throwIfAborted();
       if (!allowRetry) throw error;
+      const polluted = error instanceof V2PayloadError && contaminated.has(error.diagnostic);
+      if (allowRetry==='contaminated_only' && (!polluted || attempt>1)) throw error;
       const exhausted = (sentCount?.() ?? attempt) >= 3 || deadline.aborted;
       if (error instanceof V2PayloadError && error.diagnostic.parseLocation === 'model_text') {
         if (exhausted) throw error;
-        try {
-          await timers.setTimeout(1000 + Math.floor(Math.random()*1000), undefined, {signal:AbortSignal.any([signal,deadline])});
-        } catch (cause) {
-          signal.throwIfAborted();
-          if (deadline.aborted) throw error;
-          throw cause;
-        }
+        const delay = polluted ? 15_000 + Math.floor(Math.random()*10_001) : 1000 + Math.floor(Math.random()*1000);
+        await waitForRetry(delay,signal,deadline,allowRetry==='contaminated_only' ? undefined : error);
       } else if (nextMedia) {
         nextMedia(error,exhausted);
       } else {
@@ -210,7 +241,7 @@ export function requestV2Structured(sheetSource: Buffer[] | (()=>Promise<Buffer[
   }
   class UnsupportedMedia extends Error {}
   const send = async ({provider,model,endpoint}:Target, instruction:string, input:unknown, schema:unknown,
-    visualFrames:Buffer[], phase:RequestPhase, part:MediaPart|undefined, deadline:AbortSignal, lane?:NotesLane) => {
+    visualFrames:Buffer[], phase:RequestPhase, part:MediaPart|undefined, deadline:AbortSignal, lane?:NotesLane, admission?:GeminiAdmission) => {
     const key=provider==='astra'?astraConfig.key:geminiKey;
     const hasVideo = part && ('fileData' in part || part.inlineData.mimeType === 'video/mp4');
     signal.throwIfAborted();
@@ -238,6 +269,10 @@ export function requestV2Structured(sheetSource: Buffer[] | (()=>Promise<Buffer[
       generationConfig: {responseMimeType: 'application/json', responseSchema: schema,
         temperature: phase === 'polish' ? 0.40 : 0.25,
         maxOutputTokens: phase === 'notes' || phase === 'polish' ? 4096 : 12288, thinkingConfig: {thinkingLevel: 'LOW'}}});
+    if (!astra && policy?.allowRetry!==false) {
+      const delay = geminiPacingDelayMs();
+      if (delay) await waitForRetry(delay,lane ? AbortSignal.any([signal,lane.signal]) : signal,deadline);
+    }
     const start = performance.now();
     const trace = {
       stage:phase, provider, attempt:++attempts[phase], requestId:randomUUID(), startedAt:new Date().toISOString(),
@@ -258,8 +293,9 @@ export function requestV2Structured(sheetSource: Buffer[] | (()=>Promise<Buffer[
           outcome:state,...(state==='pending'?{}:{elapsedMs:Math.round(performance.now()-start),status:response?.status})});
       }catch(cause){throw new V2JournalError('blueprint_request_checkpoint_failed',{cause});}
     };
-    deadline.throwIfAborted();
+    if (deadline.aborted) throw new V2TransportError('timeout',`Blueprint ${phase} request timed out`);
     if(policy?.record)await journal('pending');
+    const channel = astra ? undefined : admission ?? enterGeminiChannel(false);
     const live = phase === 'notes' ? streamLiveness(120_000,75_000) : streamLiveness();
     const requestSignal = AbortSignal.any([signal, deadline, live.signal, ...(lane ? [lane.signal] : [])]);
     try {
@@ -323,16 +359,18 @@ export function requestV2Structured(sheetSource: Buffer[] | (()=>Promise<Buffer[
       if (response && !response.ok && !response.bodyUsed) {
         void response.body?.cancel().catch(() => {});
       }
-      logViewing({...trace,...metrics,phase,modelVersion,route,outcome,payload,elapsedMs:Math.round(performance.now()-start),headersMs,firstTextMs,
+      const channelSignal = channel && channelSignalFor(outcome,modelVersion,metrics.sseEventCount,payload);
+      if (channelSignal==='contaminated' && payload) contaminated.add(payload);
+      if (channel && !channel.skip) channel.finish(outcome==='cancelled' ? 'cancelled' : channelSignal);
+      logViewing({...trace,...metrics,phase,modelVersion,route,outcome,payload,channelSignal,
+        channelHealth:channel && getGeminiChannelHealth(),elapsedMs:Math.round(performance.now()-start),headersMs,firstTextMs,
         status:response?.status,responseIds:response && responseTraceIds(response.headers,key)});
       if(policy?.record)await journal(outcome);
     }
   };
-  function bind(target:Target,limit?:AbortSignal) {
+  function bind(target:Target,limit?:AbortSignal,admission?:GeminiAdmission) {
     const scoped:V2ModelRequest = async (instruction,input,schema,frames=[],phase,stageDeadline) => {
-      // Frame wrappers already own the retry loop when they supply a deadline.
-      if (stageDeadline && phase !== 'notes') return send(target,instruction,input,schema,frames,phase,undefined,stageDeadline);
-      const deadline = stageDeadline ?? AbortSignal.timeout(requestTimeoutMs[phase]);
+      const deadline = limit ?? stageDeadline ?? AbortSignal.timeout(requestTimeoutMs[phase]);
       const inputs = phase === 'notes' && media ? viewingInputs(media) : undefined;
       let part = inputs?.next().value;
       const unavailable = () => new UnsupportedMedia('blueprint_viewing_inputs_unavailable');
@@ -346,13 +384,25 @@ export function requestV2Structured(sheetSource: Buffer[] | (()=>Promise<Buffer[
       });
       const retry = policy?.allowRetry !== false;
       let sends = 0;
+      const dispatch = (lane?:NotesLane) => {
+        const current = admission;
+        admission = undefined; // Subsequent sends own separate observations, including a hedged lane.
+        sends++;
+        return send(target,instruction,input,schema,frames,phase,part,deadline,lane,current);
+      };
+      // Frame wrappers own ordinary retries. A capped Gemini primary may retry contamination once,
+      // within its original limit. A half-open probe and a standby are always single-pass.
+      if (limit || (stageDeadline && phase!=='notes')) {
+        if (!limit || !admission || admission.health==='red' || !retry) return dispatch();
+        return (await runAttempts(dispatch,signal,deadline,'contaminated_only')).raw;
+      }
       const attempt = () => {
-        const dispatch = (lane?:NotesLane) => {
-          sends++;
-          return send(target,instruction,input,schema,frames,phase,part,deadline,lane);
-        };
-        if (!retry || !inputs || !part || !('fileData' in part) || !media?.video?.length || sends >= 2) return dispatch();
-        return hedgeNotes(dispatch, lane => {
+        if (!retry || !inputs || !part || !('fileData' in part) || !media?.video?.length || sends >= 2
+            || getGeminiChannelHealth()!=='green') return dispatch();
+        let primary:Promise<unknown>;
+        return hedgeNotes(lane => primary=dispatch(lane), lane => {
+          // Another stage may have reported contamination during the 40s hedge delay.
+          if (getGeminiChannelHealth()!=='green') return primary;
           part = inputs.next().value;
           return dispatch(lane);
         }, AbortSignal.any([signal,deadline]));
@@ -365,9 +415,9 @@ export function requestV2Structured(sheetSource: Buffer[] | (()=>Promise<Buffer[
     return scoped;
   }
   const request:V2ModelRequest=(...args)=>bind(targets[args[4]].primary)(...args);
-  request.routing={route:stage=>targets[stage],trace:[],bind:(stage,backup,limit)=>{
+  request.routing={route:stage=>targets[stage],trace:[],bind:(stage,backup,limit,admission)=>{
     const {primary,standby}:Route=targets[stage];
-    return bind(backup?standby!:primary,limit);
+    return bind(backup?standby!:primary,limit,admission);
   }};
   request.allowRetry=policy?.allowRetry;
   return request;

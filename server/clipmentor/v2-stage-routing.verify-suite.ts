@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {mock} from 'node:test';
-import {enterStageCircuit,resetCircuitBreakerForTests} from './v2-circuit-breaker';
+import {setImmediate as settle} from 'node:timers/promises';
+import {enterGeminiChannel,geminiPacingDelayMs,getGeminiChannelHealth,enterStageCircuit,resetCircuitBreakerForTests} from './v2-circuit-breaker';
 import {getKey,keyStatus,seedKeystore} from '../keystore';
 import {normalizeAstra,readAstraResponse,strictResponseSchema} from './v2-astra-responses';
 import {generateV2Blueprint,type V2Blueprint} from './v2-blueprint-generator';
@@ -103,6 +104,7 @@ export async function verifyStageRouting(dossier:V2SourceDossier,draft:V2Bluepri
   try {
     seedKeystore(config);
     await verifyCircuits(config);
+    await verifyGeminiChannel();
     await verifyPolishTimeout();
     assert.ok(!JSON.stringify(keyStatus()).includes('fixture-astra'));
     const badPolish=structuredClone(polish);
@@ -119,7 +121,7 @@ export async function verifyStageRouting(dossier:V2SourceDossier,draft:V2Bluepri
     assert.equal(result.blueprint.groups[0].narration_ms,polish.groups[0].narration_ms);
     assert.ok(!JSON.stringify(result.blueprint).includes('unpolished'));
     for (const broken of [{...draft,groups:[]},new Response(null,{status:503}),new Response(null,{status:408}),
-      new Response(sse({candidates:[{content:{parts:[{text:'**Intro'}]}}]}))]) {
+      new Response(sse({modelVersion:'gemini-3.8-flash',candidates:[{content:{parts:[{text:'**Intro'}]}}]}))]) {
       await run([broken,draft,polish,review]);
       assert.deepEqual(sent,['gemini','astra','astra','gemini']);
     }
@@ -376,5 +378,136 @@ async function verifyPolishTimeout() {
     resetCircuitBreakerForTests();
     AbortSignal.timeout=timeout;
     globalThis.fetch=originalFetch;
+  }
+}
+
+async function verifyGeminiChannel() {
+  const originalFetch=globalThis.fetch;
+  const timeout=AbortSignal.timeout;
+  const schema={type:'OBJECT',required:['ok'],properties:{ok:{type:'BOOLEAN'}}};
+  const signal=new AbortController().signal;
+  const calls:string[]=[];
+  const clean=()=>new Response(sse({modelVersion:'gemini-4-neon'})+
+    sse({candidates:[{content:{parts:[{text:'{"ok":true}'}]},finishReason:'STOP'}]}));
+  const bad=()=>new Response(sse({candidates:[{content:{parts:[{text:'```json'}]}}]}));
+  let gemini:()=>Response|Promise<Response>=bad;
+  const call=async(stage:'draft'|'review',allowRetry=true,active=signal)=>{
+    const request=requestV2Structured([],active,undefined,undefined,{allowRetry});
+    const value=await runStageStructuredCall(stage,request,active,send=>stage==='draft'
+      ? requestV2Draft(send,'',{},schema,active).then(reply=>reply.raw)
+      : requestV2Review(send,'',{},schema,undefined,active));
+    assert.deepEqual(value,{ok:true});
+    return request.routing!.trace;
+  };
+  const admit=()=>{
+    const entry=enterGeminiChannel(true);
+    assert.ok(!entry.skip);
+    return entry;
+  };
+  mock.timers.enable({apis:['Date','setTimeout'],now:1_000_000});
+  resetCircuitBreakerForTests();
+  try {
+    AbortSignal.timeout=ms=>{
+      const controller=new AbortController();
+      setTimeout(()=>controller.abort(),ms);
+      return controller.signal;
+    };
+    globalThis.fetch=async url=>{
+      const astra=String(url).includes('astra.invalid');
+      calls.push(astra?'astra':'gemini');
+      return astra ? responses('{"ok":true}') : gemini();
+    };
+    assert.equal(admit().health,'green');
+    admit().finish('buffered_ok');
+    assert.equal(getGeminiChannelHealth(),'green');
+    admit().finish('buffered_ok');
+    assert.equal(getGeminiChannelHealth(),'yellow');
+    const delay=geminiPacingDelayMs();
+    assert.ok(delay>=3000 && delay<=5000);
+    mock.timers.tick(5000);
+    assert.equal(geminiPacingDelayMs(),0);
+    mock.timers.tick(295_001);
+    assert.equal(getGeminiChannelHealth(),'green');
+    admit().finish('contaminated');
+    mock.timers.tick(300_001);
+    admit().finish('contaminated');
+    assert.equal(getGeminiChannelHealth(),'yellow','old contamination expires');
+    admit().finish('contaminated');
+    assert.equal(getGeminiChannelHealth(),'red');
+    assert.equal(enterGeminiChannel(false).skip,false);
+    mock.timers.tick(89_999);
+    for (const stage of ['draft','review'] as const) {
+      const trace=await call(stage);
+      assert.deepEqual(trace.map(t=>[t.provider,t.fallback_triggered,t.fallback_reason]),
+        [['astra',true,'gemini_channel_contaminated']]);
+    }
+    assert.deepEqual(calls,['astra','astra']);
+    mock.timers.tick(1);
+    const probe=admit();
+    assert.equal(enterGeminiChannel(true).skip,true);
+    probe.finish('cancelled');
+    admit().finish('contaminated');
+    assert.equal(enterGeminiChannel(true).skip,true,'failed probe renews cooldown');
+    mock.timers.tick(90_000);
+    const pending=Promise.withResolvers<Response>();
+    gemini=()=>pending.promise;
+    calls.length=0;
+    const first=call('review');
+    assert.equal((await call('draft'))[0].fallback_reason,'gemini_channel_contaminated');
+    assert.deepEqual(calls,['gemini','astra']);
+    pending.resolve(clean());
+    assert.equal((await first)[0].provider,'gemini');
+    assert.equal(getGeminiChannelHealth(),'green');
+
+    for (const stage of ['draft','review'] as const) {
+      for (const recover of [true,false]) {
+        resetCircuitBreakerForTests();
+        calls.length=0;
+        gemini=()=>calls.length===2 && recover ? clean() : bad();
+        const operation=call(stage);
+        await settle();
+        mock.timers.tick(14_999);
+        await settle();
+        assert.deepEqual(calls,['gemini']);
+        mock.timers.tick(10_001);
+        const trace=await operation;
+        assert.deepEqual(calls,recover?['gemini','gemini']:['gemini','gemini','astra']);
+        assert.equal(trace.at(-1)?.fallback_triggered,!recover);
+        assert.equal(getGeminiChannelHealth(),recover?'green':'red');
+      }
+      calls.length=0;
+      await assert.rejects(call(stage,false),/invalid_json/);
+      assert.deepEqual(calls,['gemini'],'single pass has neither pacing nor fallback');
+    }
+    resetCircuitBreakerForTests();
+    calls.length=0;
+    const late=Promise.withResolvers<Response>();
+    gemini=()=>late.promise;
+    const expiring=call('draft');
+    mock.timers.tick(85_000);
+    late.resolve(new Response(new ReadableStream({start(controller){
+      setTimeout(()=>{controller.enqueue(Buffer.from(sse({candidates:[{content:{parts:[{text:'bad'}]}}]})));},50_000);
+    }})));
+    await settle();
+    mock.timers.tick(50_000);
+    await settle();
+    mock.timers.tick(9000);
+    assert.equal((await expiring)[1].fallback_reason,'timeout');
+    assert.deepEqual(calls,['gemini','astra'],'backoff must not extend the 144s primary deadline');
+    resetCircuitBreakerForTests();
+    calls.length=0;
+    gemini=bad;
+    const stop=new AbortController();
+    const aborted=assert.rejects(call('review',true,stop.signal),/stop retry/);
+    await settle();
+    stop.abort(Error('stop retry'));
+    await aborted;
+    assert.deepEqual(calls,['gemini']);
+    console.log('Gemini channel PASS · rolling 5min, red 90s, single probe, 15–25s retry, shared cap, cancellation');
+  } finally {
+    globalThis.fetch=originalFetch;
+    AbortSignal.timeout=timeout;
+    mock.timers.reset();
+    resetCircuitBreakerForTests();
   }
 }
