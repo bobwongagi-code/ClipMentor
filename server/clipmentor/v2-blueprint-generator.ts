@@ -17,8 +17,8 @@ import {reviewFailure, runStageStructuredCall, type StageTrace, requestV2Draft, 
 import type {V2SourceDossier} from './v2-source-dossier';
 import type {V2Window} from './v2-source-sentences';
 import {sameStoryboardFrameIds, type V2Storyboard, type V2StoryboardPlan, type V2StoryboardShot} from './v2-storyboard-plan';
-import {applyStoryboardReview, InterruptedStoryboardReview, storyboardShotMaxLength, validStoryboardCopy, type StoryboardCheck} from './v2-storyboard-review';
-import {v2OpeningQuestion} from './v2-opening';
+import {applyStoryboardReview, InterruptedStoryboardReview, storyboardShotMaxLength, storyboardCopyIssue, type StoryboardCheck} from './v2-storyboard-review';
+import {matchesBoundOpening, v2OpeningQuestion} from './v2-opening';
 import {v2ClaimErrors} from './v2-copy-claims';
 
 const stages = ['hook', 'pain_or_hook', 'core_proof', 'reassurance', 'advanced_cta'] as const;
@@ -203,7 +203,7 @@ function validate(phase:'draft'|'review'|'polish', raw: unknown, dossier: V2Sour
   }
   const hook = blueprint.opening.hook;
   const resolved = v2OpeningQuestion(product,dossier.metrics,hook);
-  if (metricNumber.test(hook.ms + ' ' + hook.zh) && (hook.ms !== resolved.ms || hook.zh !== resolved.zh)) {
+  if (metricNumber.test(hook.ms + ' ' + hook.zh) && (!dossier.metrics || !matchesBoundOpening(hook,resolved))) {
     errors.push('开场钩子不可自行填业绩数字');
   }
   if (!revision?.preserveDelivery) {
@@ -375,8 +375,12 @@ async function requestDraft(request:V2ModelRequest, payload:unknown, signal:Abor
         const shots=storyboardPlan.map(({id,frames})=>{
           const matches=authoredShots.filter(shot=>shot.id===id);
           const shot=matches[0];
-          if (matches.length !== 1 || !sameStoryboardFrameIds(shot.frame_ids, frames.map(frame => frame.id))
-            || !validStoryboardCopy(shot.shot_ms)) throw new V2PayloadError('blueprint_storyboard_shot_invalid:' + id);
+          const invalid = 'blueprint_storyboard_shot_invalid:' + id;
+          if (matches.length !== 1 || !sameStoryboardFrameIds(shot.frame_ids, frames.map(frame => frame.id))) {
+            throw new V2PayloadError(invalid);
+          }
+          const issue = storyboardCopyIssue(shot.shot_ms);
+          if (issue) throw new V2PayloadError(issue === 'invalid_copy' ? invalid : invalid + ':' + issue);
           return {...shot,shot_ms:shot.shot_ms.trim()};
         });
         storyboard={rows:storyboardPlan,shots};

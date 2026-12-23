@@ -12,6 +12,10 @@ function usableSubject(subject: string) {
     && !v2ClaimErrors({ms: value, zh: value}).length;
 }
 
+export function matchesBoundOpening(hook: Bilingual, bound: Bilingual) {
+  return hook.zh === bound.zh && hook.ms.toLowerCase() === bound.ms.toLowerCase();
+}
+
 function modelOpeningLead(hook: Bilingual, msTail: string, zhTail: string, hasMetrics: boolean) {
   const ms = hook.ms.trim();
   const zh = hook.zh.trim();
@@ -27,7 +31,7 @@ function modelOpeningLead(hook: Bilingual, msTail: string, zhTail: string, hasMe
   const noDigits = !/\d/u.test(ms + zh);
   if (!hasMetrics) return noDigits ? {ms, zh} : undefined;
   const bound = {ms: `${msLead}${msTail}`, zh: `${zhLead}${zhTail}`};
-  return noDigits || (ms === bound.ms && zh === bound.zh) ? bound : undefined;
+  return noDigits || matchesBoundOpening({ms, zh}, bound) ? bound : undefined;
 }
 
 export function v2OpeningQuestion(product: {name: string; category: string}, metrics?: V2Metrics | null, hook?: Bilingual | null) {

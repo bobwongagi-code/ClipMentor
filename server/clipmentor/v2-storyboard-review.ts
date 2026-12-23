@@ -16,10 +16,11 @@ export type StoryboardCheck = {
   id: string; frame_ids: string[]; verdict: 'visible' | 'corrected' | 'unsupported'; replacement_ms: string[];
 };
 
-export function validStoryboardCopy(copy: string) {
-  return copy.length <= storyboardShotMaxLength
-    && !/bingkai rakaman asal pada|\b(?:menghilangkan|mencegah|menyembuhkan)\b/iu.test(copy)
-    && !v2ClaimErrors({ms:copy, zh:''}).length;
+export function storyboardCopyIssue(copy: string) {
+  if (/\p{Unified_Ideograph}/u.test(copy)) return 'shot_ms_contains_han';
+  if (copy.length > storyboardShotMaxLength
+    || /bingkai rakaman asal pada|\b(?:menghilangkan|mencegah|menyembuhkan)\b/iu.test(copy)
+    || v2ClaimErrors({ms:copy, zh:''}).length) return 'invalid_copy';
 }
 
 function reviewedShot(shot: V2StoryboardShot, matches: StoryboardCheck[]): V2StoryboardShot | string {
@@ -27,9 +28,14 @@ function reviewedShot(shot: V2StoryboardShot, matches: StoryboardCheck[]): V2Sto
   const [check] = matches;
   if (!sameStoryboardFrameIds(check.frame_ids, shot.frame_ids)) return 'frame_ids';
   if (check.verdict === 'unsupported') return 'unsupported';
-  if (check.verdict === 'visible') return check.replacement_ms.length ? 'unexpected_replacement' : shot;
+  if (check.verdict === 'visible') {
+    if (check.replacement_ms.length) return 'unexpected_replacement';
+    return storyboardCopyIssue(shot.shot_ms) ?? shot;
+  }
   const replacement = check.replacement_ms[0]?.trim();
-  if (!replacement || replacement === shot.shot_ms || !validStoryboardCopy(replacement)) return 'invalid_replacement';
+  if (!replacement || replacement === shot.shot_ms) return 'invalid_replacement';
+  const issue = storyboardCopyIssue(replacement);
+  if (issue) return issue === 'invalid_copy' ? 'invalid_replacement' : issue;
   return {...shot, shot_ms:replacement};
 }
 

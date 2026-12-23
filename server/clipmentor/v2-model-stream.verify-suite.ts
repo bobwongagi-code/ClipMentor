@@ -157,7 +157,7 @@ export async function verifyModelStream() {
   const originalTimeout = AbortSignal.timeout;
   const signal = new AbortController().signal;
   const logs: {stage:string; phase:string; requestId:string; modelVersion:string|null; outcome:string;
-    route:string; startsWithBrace:boolean|null; parseLocation:string|null; sseEventCount:number; textBytes:number; finishReason:string;
+    route:string; firstCharCode?:number|null; startsWithBrace:boolean|null; parseLocation:string|null; sseEventCount:number; textBytes:number; finishReason:string;
     attempt:number; headersMs?:number; firstTextMs?:number;
     payload?:V2PayloadError['diagnostic']; status?:number; responseIds?:{'x-oneapi-request-id'?:string}}[] = [];
   console.info = (_tag, message) => logs.push(JSON.parse(message));
@@ -223,7 +223,7 @@ export async function verifyModelStream() {
       const failed = logs.at(-1)!;
       assert.equal(failed.outcome, 'invalid_payload');
       assert.deepEqual(failed.payload, {code:'blueprint_response_invalid_json',parseLocation,sseEventCount,textBytes,finishReason,
-        startsWithBrace:textBytes ? true : null});
+        startsWithBrace:textBytes ? true : null,firstCharCode:textBytes ? 123 : null});
       assert.doesNotMatch(JSON.stringify(failed), /private|hidden|汉|media-routing-test/u);
     }
 
@@ -283,7 +283,7 @@ export async function verifyModelStream() {
     const schema = {type:'OBJECT',required:['ok']};
     const valid = event([{thought:true,text:'# ignore'},{text:' \t'}]) + event([{text:'\r\n{"ok":true}'}],'STOP');
     const invalid = {message:'blueprint_response_invalid_json'};
-    for (const prefix of ['**', '```json', '#', '[', '\u00a0']) {
+    for (const prefix of ['**', '```json', '#', '[', '\u00a0', '\ufeff', '中文', 'Hello', '🙂']) {
       let pulls = 0;
       let cancelled = false;
       globalThis.fetch = async () => new Response(new ReadableStream({
@@ -295,11 +295,13 @@ export async function verifyModelStream() {
         cancel() { cancelled = true; },
       }, {highWaterMark:0}));
       const once = requestV2Structured([],signal,media,undefined,{allowRetry:false});
-      await assert.rejects(once('',{},schema,undefined,'notes'),invalid);
+      await assert.rejects(once('',{},schema,undefined,'notes'), (error:unknown) =>
+        error instanceof V2PayloadError && error.message === invalid.message
+        && error.diagnostic.firstCharCode === prefix.codePointAt(0));
       assert.equal(pulls,1);
       assert.ok(cancelled);
       assert.deepEqual(logs.at(-1)?.payload,{code:invalid.message,parseLocation:'model_text',startsWithBrace:false,
-        sseEventCount:1,textBytes:2+Buffer.byteLength(prefix),finishReason:'MISSING'});
+        firstCharCode:prefix.codePointAt(0),sseEventCount:1,textBytes:2+Buffer.byteLength(prefix),finishReason:'MISSING'});
     }
     for (const phase of ['notes','draft','polish','review'] as const) {
       const bodies:string[] = [];
@@ -335,6 +337,7 @@ export async function verifyModelStream() {
         assert.equal(row.parseLocation,i+1===tries?null:'model_text');
       });
       const success = rows.at(-1)!;
+      assert.equal(success.firstCharCode,123);
       assert.deepEqual([success.sseEventCount,success.textBytes,success.startsWithBrace,success.finishReason],[3,15,true,'STOP']);
     }
     for (const failures of [['```json\n{}\n```','{','{}'], ['{}',503,'{}'], ['{}','{}',503], ['bad packet']]) {

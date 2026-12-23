@@ -33,7 +33,8 @@ async function verifyResponses() {
   for (const value of [{rows:null,flag:null},{rows:[]},{rows:[{id:null,hint:null}],flag:null},{...valid,extra:null}]) {
     assert.throws(()=>normalizeAstra(value,schema),/schema_invalid/);
   }
-  await assert.rejects(parse(responses('```json\n'+text+'\n```')),/invalid_json/);
+  await assert.rejects(parse(responses('```json\n'+text+'\n```')), (error:unknown) =>
+    error instanceof V2PayloadError && error.message==='blueprint_response_invalid_json' && error.diagnostic.firstCharCode===96);
   await assert.rejects(parse(responses(text,'incomplete')),/incomplete/);
   await assert.rejects(parse(responses(text,'completed',text+' ')),/incomplete/);
   await assert.rejects(parse(new Response(sse({type:'response.output_text.delta',delta:text}))),/incomplete/);

@@ -31,7 +31,7 @@ import {readStreamResponse} from './v2-model-response';
 import {requestV2Draft, requestV2Structured, V2PayloadError, V2TransportError} from './v2-model-request';
 import {adaptV2Blueprint, bindV2CopyReceipt} from './v2-doc-adapter';
 import {motionPeaks,type V2SourceDossier} from './v2-source-dossier';
-import {StoryboardReviewError, storyboardShotMaxLength} from './v2-storyboard-review';
+import {applyStoryboardReview, StoryboardReviewError, storyboardShotMaxLength} from './v2-storyboard-review';
 import {createProductionStageEffects} from './production-stage-effects';
 import {matchReviewedStoryboard} from './v2-storyboard-effect';
 import {reviewedReplayEnd, sentenceThrough} from './v2-replay-end';
@@ -1248,6 +1248,17 @@ const reviewStoryboard = (check: unknown, changes: Partial<typeof storyboardRevi
 };
 assert.deepEqual((await reviewStoryboard(correctedShot)).storyboard?.shots,
   [{...storyboardShots[0], shot_ms:correctedShot.replacement_ms[0]}]);
+{
+  const mixed = {...storyboardShots[0],shot_ms:'Dia mengangkat gelas 白色.'};
+  await assert.rejects(generateV2Blueprint({...storyboardReviewInput,
+    request:async()=>({blueprint:draft,storyboard_shots:[mixed]})}),/blueprint_storyboard_shot_invalid:R1:shot_ms_contains_han/);
+  await assert.rejects(reviewStoryboard({...correctedShot,replacement_ms:[mixed.shot_ms]}),
+    /blueprint_storyboard_review_unverified:R1:shot_ms_contains_han/);
+  assert.throws(()=>applyStoryboardReview({rows:storyboardPlan,shots:[mixed]},[{...retainedShot,verdict:'visible'}]),
+    /blueprint_storyboard_review_unverified:R1:shot_ms_contains_han/);
+  const malay = 'Dia mengangkat botol Dr.Lan (250 ml), kemudian menunjukkan 2 kotak.';
+  assert.equal((await reviewStoryboard({...correctedShot,replacement_ms:[malay]})).storyboard?.shots[0].shot_ms,malay);
+}
 for (const check of [
   {...retainedShot, frame_ids:['F002']},
   {...correctedShot, frame_ids:['F002']},
@@ -1609,6 +1620,23 @@ const openingProduct={name:'An excessively long listing title',category:'待核�
   };
   assert.deepEqual(await generate(hook,metrics),scored);
   assert.deepEqual(await generate(scored,metrics),scored);
+  const reviewOpening = (ms:string) => generateV2Blueprint({dossier:{...dossier,metrics},product:openingProduct,brief:'',
+    signal:AbortSignal.timeout(5000),request:async (_prompt,input,_schema,_frames,phase)=>{
+      if (phase==='draft') return {...draft,opening:{hook}};
+      if (phase==='polish') return unchanged;
+      const {blueprint} = input as {blueprint:V2Blueprint};
+      assert.deepEqual(blueprint.opening.hook,scored);
+      return {teaching_checks,verdict:'revise',note:'核对片头',blueprint:{...blueprint,opening:{hook:{...scored,ms}}}};
+    }});
+  const lower = await reviewOpening(scored.ms.replace('Ringgit','ringgit'));
+  assert.equal(lower.review.status,'revised');
+  assert.deepEqual(lower.blueprint.opening.hook,scored);
+  for (const altered of [scored.ms.replace('56,700','56,800'),scored.ms.replace('Ringgit','Dollar')]) {
+    const rejected = await reviewOpening(altered);
+    assert.equal(rejected.review.status,'unavailable');
+    assert.match(rejected.review.note,/开场钩子不可自行填业绩数字/);
+    assert.deepEqual(rejected.blueprint.opening.hook,scored);
+  }
   assert.deepEqual(await generate(draft.opening.hook,metrics),v2OpeningQuestion(openingProduct,metrics));
   assert.deepEqual(await generate({...hook,ms:hook.ms.replace('gelas',openingProduct.name)},metrics),v2OpeningQuestion(openingProduct,metrics));
   assert.deepEqual(await generate({...hook,zh:'同样拍杯子，为什么这条视频卖了999单？'},metrics),v2OpeningQuestion(openingProduct,metrics));

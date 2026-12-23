@@ -90,7 +90,10 @@ export async function readAstraResponse(response:Response,signal:AbortSignal,onB
       metrics.textBytes+=Buffer.byteLength(event.delta);
       if (metrics.startsWithBrace===null) {
         const first=/[^ \r\n\t]/.exec(event.delta);
-        if (first) metrics.startsWithBrace=first[0]==='{';
+        if (first) {
+          metrics.firstCharCode=event.delta.codePointAt(first.index);
+          metrics.startsWithBrace=first[0]==='{';
+        }
         if (metrics.startsWithBrace===false) invalid('model_text');
       }
     } else if (event.type==='response.output_text.done') {

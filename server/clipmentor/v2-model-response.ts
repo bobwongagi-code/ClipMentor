@@ -3,12 +3,12 @@ import {createParser} from 'eventsource-parser';
 type ParseLocation = 'sse_packet' | 'model_text';
 
 export type StreamMetrics = {
-  sseEventCount:number; textBytes:number; startsWithBrace:boolean|null;
+  sseEventCount:number; textBytes:number; startsWithBrace:boolean|null; firstCharCode?:number|null;
   finishReason:string; parseLocation:ParseLocation|null;
 };
 
 export function streamMetrics(): StreamMetrics {
-  return {sseEventCount:0, textBytes:0, startsWithBrace:null, finishReason:'MISSING', parseLocation:null};
+  return {sseEventCount:0, textBytes:0, startsWithBrace:null, firstCharCode:null, finishReason:'MISSING', parseLocation:null};
 }
 
 function isReason(value:unknown): value is string {
@@ -17,7 +17,7 @@ function isReason(value:unknown): value is string {
 
 export class V2PayloadError extends Error {
   readonly diagnostic: {code:string;finishReason?:string;packetCode?:number;
-    parseLocation?:ParseLocation;sseEventCount?:number;textBytes?:number;startsWithBrace?:boolean|null;
+    parseLocation?:ParseLocation;sseEventCount?:number;textBytes?:number;startsWithBrace?:boolean|null; firstCharCode?:number|null;
     contractViolation?:'missing_required'};
   constructor(message:string,reason?:unknown,code?:unknown){
     super(message);
@@ -105,6 +105,7 @@ export async function readStreamResponse(response: Response, signal: AbortSignal
         if (metrics.startsWithBrace === null) {
           const first = /[^ \t\r\n]/.exec(part.text);
           if (!first) continue;
+          metrics.firstCharCode = part.text.codePointAt(first.index);
           metrics.startsWithBrace = first[0] === '{';
           if (!metrics.startsWithBrace) invalid('model_text');
         }
