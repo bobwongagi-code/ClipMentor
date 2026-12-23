@@ -337,6 +337,7 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
   const [board, setBoard] = useState<{ key:string; revision: string; identity?:string; presentation?:string; html: string }>()
   const [boardError, setBoardError] = useState('')
   const [boardReload, setBoardReload] = useState(0)
+  const [boardReadyRefresh, setBoardReadyRefresh] = useState(0)
   const [opinionReview,setOpinionReview]=useState<{key:string;draft?:OpinionDraft;entries:BlueprintOpinion[];confirmation?:BlueprintOpinionConfirmation;placement?:BlueprintOpinionPlacement}>()
   const [lineDraft,setLineDraft]=useState<{key:string;unitId:string;id:string;text:string}>()
   const [selectedEditor,setSelectedEditor]=useState<{taskId:string;unitId:string}>()
@@ -404,6 +405,9 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
   }
   const awaitingAcceptance = Boolean(confirmation?.key === visualKey && confirmation.acknowledged)
   const pollingActive = task?.active === true
+  const waitingForBoard = useRef(false)
+  waitingForBoard.current = task?.blueprintMessage === blueprintNotices.groupTimingPending
+    || task?.blueprintMessage === blueprintNotices.groupPicturesUnavailable
   const boardRevision = reviewableBlueprintRevision(task)
   const boardIdentity=task?.boardIdentity
   const boardPresentation=task?.boardPresentation
@@ -589,7 +593,7 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
     }
     void read()
     return () => { controller.abort(); clearTimeout(timer) }
-  }, [pollingActive, endpoint, requestApi, outputAudience, sourceTaskId])
+  }, [pollingActive, endpoint, requestApi, outputAudience, sourceTaskId, boardReadyRefresh])
 
   useEffect(() => {
     setBoard(undefined)
@@ -603,7 +607,10 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
         const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(boardRequestTimeout)])
         const response = await requestApi(boardUrl(revision,boardIdentity), { signal })
         const page = await readBoardPage(response, boardIdentity)
-        if (!controller.signal.aborted) setBoard({ key:boardKey, revision, presentation:boardPresentation, ...page })
+        if (controller.signal.aborted) return
+        setBoard({ key:boardKey, revision, presentation:boardPresentation, ...page })
+        // Loading the board can change picture checks without advancing the task sequence.
+        if (waitingForBoard.current) setBoardReadyRefresh(value => value + 1)
       } catch {
         if (controller.signal.aborted) return
         if (attempt < 2) timer = setTimeout(() => void readBoard(revision, attempt + 1), 2000)

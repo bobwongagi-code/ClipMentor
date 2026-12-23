@@ -1,4 +1,5 @@
 import {fixtureIntakeReceipt} from '../fixtures/intake'
+import {blueprintNotices} from '../../../shared/clipmentor-review-feedback'
 import { execFileSync } from 'node:child_process'
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -543,6 +544,94 @@ test.describe('首页 · 三轮',()=>{
     await page.clock.fastForward(6000)
     await expect(page.getByRole('heading',{name:'还没有任务'})).toBeVisible()
     await expect(page.getByRole('alert')).toHaveCount(0)
+  })
+})
+
+test.describe('审片板就绪回读',()=>{
+  const task={...baseTask,taskId:a,status:'awaiting_blueprint',stage:'copy_review',
+    blueprintRevision:a,boardIdentity:a,dualBlueprint:true,canConfirmBlueprint:false}
+  const confirm=(page:Page)=>page.getByRole('button',{name:'确认蓝图，开始制作'})
+  const expected=['GET panel','GET panel_board','GET panel']
+
+  async function openBoard(page:Page,message:string,readback:()=>Promise<Partial<typeof task> & {blueprintMessage?:string} | null>,
+    invalidBoard=false){
+    running=3
+    const requests:string[]=[]
+    await page.clock.install()
+    await page.clock.pauseAt(new Date(Date.now()+5000))
+    await page.route(url=>url.pathname===`${endpoints}/production`&&url.searchParams.get('projectId')===a,async route=>{
+      const view=new URL(route.request().url()).searchParams.get('view')??'panel'
+      requests.push(`${route.request().method()} ${view}`)
+      if(view==='panel_board'){
+        return route.fulfill({contentType:'text/html',headers:{'X-ClipMentor-Board-Identity':invalidBoard?'stale':a},
+          body:'<h2>短片甲蓝图</h2>'})
+      }
+      const update=requests.length===1?{blueprintMessage:message}:await readback()
+      if(!update)return route.fulfill({status:503,json:{}})
+      return route.fulfill({json:{task:{...task,...update}}})
+    })
+    await page.goto(`${origin}/?task=${a}&view=blueprint`)
+    return requests
+  }
+
+  test('首开后同一序号立即启用确认，只回读一次',async({page})=>{
+    const requests=await openBoard(page,blueprintNotices.groupTimingPending,async()=>({canConfirmBlueprint:true}))
+    await expect(confirm(page)).toBeEnabled({timeout:3000})
+    await page.clock.fastForward(7000)
+    expect(requests).toEqual(expected)
+  })
+
+  test('图片核验仍未通过时保持禁用，不循环回读',async({page})=>{
+    const requests=await openBoard(page,blueprintNotices.groupPicturesUnavailable,
+      async()=>({blueprintMessage:blueprintNotices.groupCorrection}))
+    await expect(page.getByText(blueprintNotices.groupCorrection)).toBeVisible()
+    await expect(confirm(page)).toBeDisabled()
+    await page.clock.fastForward(7000)
+    expect(requests).toEqual(expected)
+  })
+
+  test('审片板身份校验失败不触发回读',async({page})=>{
+    const requests=await openBoard(page,blueprintNotices.groupTimingPending,async()=>({canConfirmBlueprint:true}),true)
+    for(let attempt=1;attempt<=2;attempt++){
+      await expect.poll(()=>requests.length).toBe(attempt+1)
+      await page.clock.fastForward(2000)
+    }
+    await expect(page.getByRole('button',{name:'重新打开蓝图'})).toBeVisible()
+    await expect(confirm(page)).toBeDisabled()
+    expect(requests).toEqual(['GET panel','GET panel_board','GET panel_board','GET panel_board'])
+  })
+
+  test('即时回读失败后按原八秒轮询恢复',async({page})=>{
+    let reads=0
+    const requests=await openBoard(page,blueprintNotices.groupTimingPending,
+      async()=>++reads===1?null:{canConfirmBlueprint:true})
+    await expect.poll(()=>requests).toEqual(expected)
+    await expect(confirm(page)).toBeDisabled()
+    await page.clock.fastForward(8000)
+    await expect(confirm(page)).toBeEnabled()
+    expect(requests).toEqual([...expected,'GET panel'])
+  })
+
+  test('回读中切换任务会取消旧请求，旧任务红灯不影响新任务',async({page})=>{
+    const errors:Error[]=[]
+    page.on('pageerror',error=>errors.push(error))
+    await page.setViewportSize({width:360,height:780})
+    const held=Promise.withResolvers<void>()
+    const requests=await openBoard(page,blueprintNotices.groupTimingPending,async()=>{
+      await held.promise
+      return {blueprintMessage:blueprintNotices.groupCorrection}
+    })
+    try{
+      await expect.poll(()=>requests).toEqual(expected)
+      const cancelled=page.waitForEvent('requestfailed',request=>request.url().endsWith(`/production?projectId=${a}`))
+      await page.getByRole('combobox',{name:'切换任务'}).selectOption(b)
+      await page.getByRole('button',{name:'打开所选任务'}).click()
+      await expect(page.frameLocator('iframe').getByText('蓝图示例')).toBeVisible()
+      held.resolve()
+      expect((await cancelled).failure()?.errorText).toContain('ERR_ABORTED')
+      await expect(confirm(page)).toBeEnabled()
+      expect(errors).toEqual([])
+    }finally{held.resolve()}
   })
 })
 
