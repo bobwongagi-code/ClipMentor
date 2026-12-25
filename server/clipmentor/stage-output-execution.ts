@@ -1,4 +1,4 @@
-import {assembleV2Timeline, assemblyToolSchema, refineV2Timeline} from './production-v2-assembly';
+import {assembleV2Timeline, assemblyToolSchema, normalizeFrameSamplingArgs, refineV2Timeline} from './production-v2-assembly';
 import {handoffDigest} from '../../shared/clipmentor-handoff';
 import {currentAgentSessionGeneration} from '../../src/persist/agentSessionGeneration';
 import {copyTeachingPacketFromDoc} from '../../src/clipmentor/production-gate';
@@ -84,6 +84,7 @@ async function authorEdit(task: ProductionTask, stage: StageContext, editor: Edi
     cacheMode: 'short', maxOutputTokens: 8192, autonomousAcceptance: false, maxAcceptanceIterations: 1,
     origin: author.origin, tools, ...(authorBackend === 'codex' ? {localProductionCodex: true as const} : {}),
     instructions: assembly ? '宿主已完成全部排轨。只检查已装配画面，符合要求直接结束，不必调用写工具。'
+      + 'view_timeline_frames 与 view_asset_frames 单次最多传 8 个时间点，需看更多位置请分批调用。'
       + '不可添加或删除实例。仅允许 edit_item({updates:[...]}) 精修 editable 列表。带 source 的回看仅可更新 srcInFrame，在给定源窗内保持时长。'
       + '其他短标仅可在给定 from、to 帧内调整 startFrame 和 durationInFrames。字幕和阶段条由宿主自动添加。'
       : '只执行已审蓝图和实测音频。源片原声正常播放，讲解回看视频静音。按现行逐句源窗、旁白时长和字幕原文组装原生实例。'
@@ -99,6 +100,7 @@ async function authorEdit(task: ProductionTask, stage: StageContext, editor: Edi
     messages: [{role: 'user', content: JSON.stringify({execution,lockedPlacement:assembly?.placement,editable:assembly?.editable, feedback: task.repairContext?.activeRepair?.final_feedback,
       mapping: task.repairContext?.diagnostics?.execution_validation_error})}],
     host: {signal: stage.signal, maxTurns: Math.max(1, stage.remaining?.('model') ?? 1), deadlineAt: productionWorkDeadline(task),
+      normalizeArgs: normalizeFrameSamplingArgs,
       ...(assembly ? {modelSchema:assemblyToolSchema} : {}),
       beforeRequest: () => stage.effect('model', 'edit-author-' + task.attempts.model, async () => null).then(() => undefined),
       execute: async (name, args, id) => {

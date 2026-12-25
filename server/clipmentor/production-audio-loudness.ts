@@ -26,7 +26,8 @@ const localLevels:MeasureLevels=async(src,slice)=>{
     '-nostdin','-hide_banner','-nostats','-protocol_whitelist','file',
     ...(slice?['-ss',String(slice.start)]:[]),'-i',file,
     ...(slice?['-t',String(slice.duration)]:[]),
-    '-map','0:a:0','-vn','-af','volumedetect','-f','null','-',
+    // Match the stereo PCM export, including its mono-to-stereo attenuation.
+    '-map','0:a:0','-vn','-af','aformat=channel_layouts=stereo,volumedetect','-f','null','-',
   ],{timeout:30_000});
   const meanDb=Number(/mean_volume: (-?[\d.]+) dB/.exec(stderr)?.[1]);
   const maxDb=Number(/max_volume: (-?[\d.]+) dB/.exec(stderr)?.[1]);

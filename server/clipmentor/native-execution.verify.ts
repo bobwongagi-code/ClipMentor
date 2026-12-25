@@ -1,4 +1,13 @@
 import assert from 'node:assert/strict';
+import {promisify} from 'node:util';
+import {execFile,execFileSync} from 'node:child_process';
+import {randomUUID} from 'node:crypto';
+import {mkdir,mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {ffmpegBin} from '../media-binaries';
+import {validateAgentToolInvocation} from '../../src/agent/execution-policy';
+import {FRAMES_TOOL_SCHEMAS} from '../../src/agent/tools/schemas/frames-tool';
 import {nativeExecutionMapping,checkSourceBreakdown,registerGroupedPlayback} from '../../src/clipmentor/source-breakdown';
 import {deliveryTimeline,deliverySectionsFromDoc} from '../../src/clipmentor/delivery-sections';
 import {productionPreviewFacts,productionPreviewReviewInput} from './production-preview-facts';
@@ -704,6 +713,74 @@ openingIssue('delivery_opening_foreground_display_mismatch');
 openingIssue('delivery_opening_matte_display_uncovered');
 assert.equal(JSON.stringify(project),before,'positive and negative tests leave the saved source unchanged');
 console.log('native execution mapping: shared original block, measured audio, dynamic/reference coverage, empty gap maps, no blueprint writes; 16 invalid variants refused; layered opening exits and exact display protection passed');
+
+{
+ const {normalizeFrameSamplingArgs:normalize}=await import('./production-v2-assembly');
+ const timeline='view_timeline_frames',asset='view_asset_frames';
+ const valid=(name:string,args:Record<string,unknown>)=>validateAgentToolInvocation(
+  FRAMES_TOOL_SCHEMAS.find(tool=>tool.name===name)!,args,FRAMES_TOOL_SCHEMAS).ok;
+ for(const [name,key,length,expected] of [
+  [timeline,'frames',12,[0,2,3,5,6,8,9,11]],
+  [timeline,'seconds',10,[0,1,3,4,5,6,8,9]],
+  [asset,'sourceTimesMs',11,[0,1,3,4,6,7,9,10]],
+ ] as const){
+  const metadata=name===timeline?{timelineId:'tl'}:{assetId:'source'};
+  const values=Array.from({length},(_,i)=>i);
+  const args={...metadata,[key]:values};
+  assert(!valid(name,args));
+  const sampled=normalize(name,args);
+  assert.deepEqual(sampled,{...metadata,[key]:expected});
+  assert(valid(name,sampled));
+  assert.equal(values.length,length);
+  assert.equal(normalize(name,sampled),sampled);
+  assert.equal(normalize('edit_item',args),args);
+  for(const invalid of [NaN,Infinity,'bad']){
+   const bad={...args,[key]:values.map(i=>i===2?invalid:i)};
+   assert.equal(normalize(name,bad),bad);
+   assert(!valid(name,bad));
+  }
+ }
+ const short={frames:[1,1,4]};
+ assert.equal(normalize(timeline,short),short);
+ const malformed={frames:'bad',seconds:Array(10).fill(1)};
+ assert.equal(normalize(timeline,malformed),malformed);
+ assert(!valid(timeline,malformed));
+ assert.deepEqual(normalize(asset,{frames:[7,7,6,5,4,3,2,1,0]}),{frames:[7,6,5,3,2,1,0]});
+}
+
+// The upload root is bound at import time, so isolate the production reader in a fresh profile.
+{
+ const root=await mkdtemp(join(tmpdir(),'clipmentor-loudness-'));
+ try{
+  const media=join(root,'media','uploads');
+  await mkdir(media,{recursive:true});
+  const sources=['mono.wav','stereo.wav'];
+  for(const file of sources){
+   execFileSync(ffmpegBin(),['-v','error','-f','lavfi','-i','sine=frequency=1000:sample_rate=48000:duration=1',
+    '-af',file==='mono.wav'?'anull':'pan=stereo|c0=c0|c1=c0',join(media,file)]);
+  }
+  const script=`import {measuredGain} from './server/clipmentor/production-audio-loudness.ts';
+   const gains=await Promise.all(process.argv.slice(1).map(file=>measuredGain('/media/uploads/'+file)));
+   console.log(JSON.stringify(gains));`;
+  const gains:number[]=JSON.parse(execFileSync(process.execPath,['--import','tsx','--input-type=module','-e',script,...sources],{
+   env:{...process.env,OPENCHATCUT_DATA_DIR:root,OPENCHATCUT_DEV_PROFILE_ID:randomUUID()},encoding:'utf8',
+  }));
+  assert(Math.abs(gains[0]/gains[1]-Math.SQRT2)<.02);
+  for(const [i,file] of sources.entries()){
+   const output=join(root,file);
+   execFileSync(ffmpegBin(),['-v','error','-i',join(media,file),'-ac','2','-af',`volume=${gains[i]}`,'-c:a','pcm_s16le',output]);
+   const {stderr}=await promisify(execFile)(ffmpegBin(),[
+    '-hide_banner','-i',output,'-af','volumedetect','-f','null','-',
+   ]);
+   const mean=Number(/mean_volume: (-?[\d.]+) dB/.exec(stderr)?.[1]);
+   const peak=Number(/max_volume: (-?[\d.]+) dB/.exec(stderr)?.[1]);
+   assert(Math.abs(mean+20)<=.15 && peak<=-1.5);
+   console.log(file,{gain:gains[i],mean,peak});
+  }
+ }finally{
+  await rm(root,{recursive:true,force:true});
+ }
+}
 
 // Assemble from measured audio and approved windows. A follower may replace only the ending.
 {

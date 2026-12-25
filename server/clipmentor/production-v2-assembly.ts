@@ -10,6 +10,23 @@ import type {currentExecutionView} from './execution-view';
 type View = Awaited<ReturnType<typeof currentExecutionView>>;
 type Edit = {itemId:string; from:number; to:number; source?:[number,number]};
 
+/** Reduce only well-formed sampling lists before the host validates the full invocation. */
+export function normalizeFrameSamplingArgs(name:string, args:Record<string,unknown>):Record<string,unknown> {
+  if(name!=='view_timeline_frames' && name!=='view_asset_frames')return args;
+  if(!args || typeof args!=='object' || Array.isArray(args))return args;
+  let result=args;
+  for(const key of ['frames','seconds','sourceTimesMs']){
+    if(!Object.hasOwn(args,key))continue;
+    const values=args[key];
+    if(!Array.isArray(values))return args;
+    for(const value of values)if(!Number.isFinite(value))return args;
+    if(values.length<=8)continue;
+    const samples=Array.from({length:8},(_,i)=>values[Math.round(i*(values.length-1)/7)]);
+    result={...result,[key]:[...new Set(samples)]};
+  }
+  return result;
+}
+
 /** Compute half-open frame spans once. A prepared follower owns only its ending. */
 export async function assembleV2Timeline(before:ProjectDoc, view:View,
   saveFrame:(seconds:number)=>Promise<MediaAsset>, sharedEnd=0, measure?:MeasureLevels) {
