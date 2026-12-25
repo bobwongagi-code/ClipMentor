@@ -29,7 +29,8 @@ import {checkCopyProduction, copyTeachingPacketFromDoc} from '../../src/clipment
 import {generateV2Blueprint as generate, type V2Blueprint} from './v2-blueprint-generator';
 import {readStreamResponse} from './v2-model-response';
 import {requestV2Draft, requestV2Structured, V2PayloadError, V2TransportError} from './v2-model-request';
-import {adaptV2Blueprint, bindV2CopyReceipt, prepareV2Delivery} from './v2-doc-adapter';
+import type {WindowFrameRef} from './director-plan-types';
+import {adaptV2Blueprint, bindV2CopyReceipt, prepareV2Delivery, readV2Blueprint} from './v2-doc-adapter';
 import {motionPeaks,type V2SourceDossier} from './v2-source-dossier';
 import {applyStoryboardReview, StoryboardReviewError, storyboardShotMaxLength} from './v2-storyboard-review';
 import {createProductionStageEffects} from './production-stage-effects';
@@ -1457,6 +1458,36 @@ const task = {taskId:'fixture',input:{brief:'测试', product:{name:'Test',categ
   assert.equal(timed.sentences[0].text,'Tengok sini nanti');
 }
 const mapped = await adaptV2Blueprint({doc:project,task,source:project.assets[0],dossier,result});
+{
+  const framesOf = (doc:ProjectDoc) => doc.clipMentorAnalysis!.blueprint.map(unit =>
+    (unit as typeof unit & {v2:{windowFrames?:WindowFrameRef[]; teachingFrames?:WindowFrameRef[]}}).v2);
+  const frame = (id:string, seconds:number) => ({id, seconds, frame:Math.round(seconds*30)});
+  const extra = frame('F004',0);
+  const frames = [...dossier.frames, frame('F005',2), frame('F006',4), extra, dossier.frames[2],
+    frame('F007',result.blueprint.groups[1].replay_window[1])];
+  const named = structuredClone(result.blueprint);
+  named.groups[0].visual_emphasis.detail = '对照 F004 和 F006。';
+  const pooled = await adaptV2Blueprint({doc:project,task,source,dossier:{...dossier,frames},result:{blueprint:named}});
+  const [first,second] = framesOf(pooled);
+  assert.deepEqual(first.windowFrames,[{id:'F004',seconds:0},{id:'F001',seconds:1}]);
+  assert.deepEqual(second.windowFrames,[{id:'F006',seconds:4},{id:'F002',seconds:5},{id:'F003',seconds:6}]);
+  assert.deepEqual(first.teachingFrames,[{id:'F001',seconds:1},{id:'F004',seconds:0}]);
+  assert.deepEqual(second.teachingFrames,[{id:'F002',seconds:5}]);
+  const current = await readV2Blueprint(pooled);
+  assert(current.groups.every(group => !Object.hasOwn(group,'windowFrames')));
+  const legacy = structuredClone(pooled);
+  for(const unit of framesOf(legacy))delete unit.windowFrames;
+  assert.deepEqual(await readV2Blueprint(legacy),current);
+  assert((await bindV2CopyReceipt({doc:legacy,taskId:'fixture',now:0,review:'revised'})).gate.allowed);
+  for(const preserveDelivery of [true,undefined] as const){
+    const revision = {feedback:'只改第二组',current,locked:[0],preserveDelivery};
+    const revised = await adaptV2Blueprint({doc:pooled,task,source,dossier,result,revision});
+    const [locked,updated] = framesOf(revised);
+    assert.deepEqual(locked.windowFrames,first.windowFrames);
+    assert.notEqual(locked.windowFrames,first.windowFrames);
+    assert.deepEqual(updated.windowFrames,[{id:'F002',seconds:5},{id:'F003',seconds:6}]);
+  }
+}
 const bound = await bindV2CopyReceipt({doc:mapped,taskId:'fixture',now:0,review:'revised'});
 assert.equal(bound.gate.allowed,true);
 {

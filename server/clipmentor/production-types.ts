@@ -1,3 +1,4 @@
+import type {DirectorPlanSummary} from './director-plan-types';
 import type {StoryboardReviewFailure} from './v2-storyboard-review';
 import type {ProductionRepairContext} from './production-repair-state';
 import type {ProjectDoc} from '../../src/editor/types';
@@ -59,6 +60,7 @@ export interface BlueprintRequest {
  outcome:'pending'|'cancelled'|'timeout'|'http_error'|'unsupported_media'|'invalid_payload'|'response_parsed'|'request_failed';
 }
 export interface ProductionTask {
+ directorPlanSummary?: DirectorPlanSummary;
  productionChild?:{projectId:string;taskId:string;audience:ProductionAudience};
  productionChildren?:Array<{projectId:string;taskId:string;audience:ProductionAudience}>;
  sharedProduction?:{projectId:string;taskId:string;prepared?:true;endFrame?:number;digest?:string;workStartedAt?:number};

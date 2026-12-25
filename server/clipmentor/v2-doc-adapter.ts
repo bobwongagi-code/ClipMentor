@@ -11,6 +11,7 @@ import type {SourceBreakdown} from '../../src/clipmentor/source-breakdown';
 import type {MediaAsset, ProjectDoc} from '../../src/editor/types';
 import {panelEndingEvidence, panelPartnerPicture, panelSalesEvidence, partnerStoryboardRequired} from './production-panel-delivery';
 import {currentTeachingGroup, teachingCaptionLines} from './production-teaching-edits';
+import type {WindowFrameRef} from './director-plan-types';
 import type {ProductionTask} from './production-types';
 import {v2GroupErrors} from './v2-copy-validation';
 import type {V2Bilingual, V2Blueprint, V2Generation, V2Group, V2Revision} from './v2-blueprint-generator';
@@ -28,7 +29,10 @@ type Line = {
   source_seconds: V2Window; labels: string[];
 };
 type V2Unit = AnalysisUnit & {
-  v2: Pick<V2Group, 'stage' | 'sentence_ids' | 'quote_zh' | 'frame_id' | 'visible_action' | 'claim_boundary' | 'visual_emphasis'> & {teachingFrames?: Array<{id:string;seconds:number}>};
+  v2: Pick<V2Group, 'stage' | 'sentence_ids' | 'quote_zh' | 'frame_id' | 'visible_action' | 'claim_boundary' | 'visual_emphasis'> & {
+    teachingFrames?: WindowFrameRef[];
+    windowFrames?: WindowFrameRef[];
+  };
   v2OpeningHook?: V2Bilingual;
   internal_review: {
     current_script_candidate: 'copy'; current_picture_plan: 'picture';
@@ -97,12 +101,15 @@ function mapGroup(group: V2Group, index: number, dossier: V2DossierFacts, source
     uncertainties: [group.claim_boundary], required: true, explanation_priority: 'primary', status: 'planned',
     review_status: 'pending', provenance: 'blueprint_v2',
   };
+  const inWindow = dossier.frames.filter(f => f.seconds >= window[0] && f.seconds < window[1])
+    .map(({id, seconds}) => ({id, seconds}));
+  const named = new Set([group.frame_id, ...(group.visual_emphasis.detail.match(/F\d+/gu) ?? [])]);
   const v2: V2Unit['v2'] = {stage: group.stage, sentence_ids: group.sentence_ids, quote_zh: group.quote_zh,
     frame_id: group.frame_id, visible_action: group.visible_action, claim_boundary: group.claim_boundary,
     visual_emphasis: group.visual_emphasis,
-    teachingFrames: dossier.frames.filter(f=>f.seconds>=window[0]&&f.seconds<window[1]
-      && (f.id===group.frame_id||group.visual_emphasis.detail.match(/F\d+/gu)?.includes(f.id)))
-      .map(({id,seconds})=>({id,seconds}))};
+    teachingFrames: inWindow.filter(f => named.has(f.id)),
+    windowFrames: [...new Map(inWindow.map(f => [f.id, f])).values()].sort((a, b) => a.seconds - b.seconds),
+  };
   const unit: V2Unit = {unit_id: unitId, intent_zh: group.design_why_zh, point_ids: [pointId], line_guidance: group.claim_boundary, v2,
     internal_review: {current_script_candidate: 'copy', current_picture_plan: 'picture',
       copy: {lines: [{id: lineId, point_ids: [pointId], narration_ms: group.narration_ms,
@@ -323,7 +330,8 @@ export async function readV2Blueprint(doc: ProjectDoc): Promise<V2Blueprint> {
   return {opening: {hook}, groups: units.map(unit => {
     const {narration_ms, meaning_zh, labels} = subject.find(row => row.unit_id === unit.unit_id)!.lines[0];
     const window = analysis.source_breakdown!.units.find(row => row.unit_id === unit.unit_id)!.original_source_ranges![0];
-    return {...unit.v2, design_why_zh: unit.intent_zh, narration_ms, narration_zh: meaning_zh,
+    const {windowFrames: _windowFrames, ...group} = unit.v2;
+    return {...group, design_why_zh: unit.intent_zh, narration_ms, narration_zh: meaning_zh,
       replay_window: window, callout_labels: labels};
   }), endings: {existing_partner: speech('existing_partner'), new_contact: speech('new_contact')}};
 }
