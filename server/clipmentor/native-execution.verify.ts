@@ -9,7 +9,7 @@ import {productionPreviewChapters,productionPreviewCues} from './production-prev
 import {stageCuePalette,stageCueTopStripProps} from '../../src/clipmentor/blueprint-picture-notices';
 import {makeDraft} from '../../src/editor/store';
 import {teachingCaptionLines} from '../../src/clipmentor/teaching-caption-cards';
-import {applyProductionCaptionCards,captionCardTiming,mobileCaptionIssues,productionCaptionTrack} from './production-caption-cards';
+import {applyProductionCaptionCards,captionCardTiming,mobileCaptionIssues,plannedCaptionCardY,productionCaptionTrack,readMobileCaptionPlans} from './production-caption-cards';
 import {teachingPictureIssues} from './production-teaching-checks';
 import type {TeachingPacket} from '../../src/clipmentor/production-gate';
 import type {SpeechAnchors} from './word-anchors';
@@ -138,6 +138,34 @@ const project=nativeFixture;
  assert(edited.items.some(item=>item.track===productionCaptionTrack&&item.startFrame===210&&item.props?.text===ending));
  assert.deepEqual(mobileCaptionIssues(edited,bothPlans,210),[],
   'a bound common body keeps its paint while a new ending uses the current style');
+ {
+  const recruitment=structuredClone(shared);
+  Object.assign(recruitment.timelines[0],{width:720,height:1280});
+  const poster=recruitment.assets.find(a=>a.id==='reference')!;
+  Object.assign(poster,{width:1587,height:2003});
+  const section={section_id:'new_contact',kind:'creator_invitation',
+   picture:{asset_id:poster.id,layout:{kind:'recruitment_card',poster:{asset_id:poster.id}}},
+   line:{line_id:'ending-voice',narration_ms:ending,caption_lines:[ending],labels:[]}};
+  const packet={units:[],delivery_sections:[section]} as unknown as TeachingPacket;
+  assert.equal(plannedCaptionCardY(recruitment,packet,'L1'),25);
+  assert.equal(plannedCaptionCardY(recruitment,packet,'opening-voice'),25);
+  const [plan]=await readMobileCaptionPlans(recruitment,packet,[{lineId:'ending-voice',assetId:'a2',durationSeconds:2}]);
+  assert(plan.y && plan.y>42 && plan.y<43);
+  const middle=1280*(.5+plan.y/100),half=36*1.2+2;
+  assert(middle-half>=1095 && middle+half<=1280);
+  const rendered=applyProductionCaptionCards(recruitment,[plan]).timelines[0];
+  const card=rendered.items.find(i=>i.id==='clipmentor-caption-ending-voice-0')!;
+  assert.equal(card.transform?.y,plan.y);
+  assert.deepEqual(mobileCaptionIssues(rendered,[plan]),[]);
+  card.transform!.y=25;
+  assert.deepEqual(mobileCaptionIssues(rendered,[plan]),[{code:'mobile_caption_card_mismatch',id:card.id}]);
+  section.section_id='existing_partner';
+  assert.equal(plannedCaptionCardY(recruitment,packet,'ending-voice'),25);
+  section.section_id='new_contact';
+  Object.assign(poster,{width:720,height:1280});
+  assert.equal(plannedCaptionCardY(recruitment,packet,'ending-voice'),25);
+  assert(1280*.75+half<=1280);
+ }
  const sharedCheck=structuredClone(edited);
  sharedCheck.items.find(item=>item.id===placed[0].id)!.startFrame++;
  assert(mobileCaptionIssues(sharedCheck,bothPlans,210).some(issue=>issue.id===placed[0].id));
@@ -710,6 +738,22 @@ console.log('native execution mapping: shared original block, measured audio, dy
  assert.equal(endingStart,210);
  const items=doc.timelines[0].items;
  assert.deepEqual(items.filter(i=>i.kind==='audio').map(i=>[i.startFrame,i.durationInFrames]),[[0,60],[120,90],[210,60]]);
+ {
+  const longer=structuredClone(before),longView=structuredClone(view);
+  const intro=longView.audio.find(a=>a.line_id==='intro')!;
+  const voice=longer.assets.find(a=>a.id==='a2')!;
+  longer.assets.push({...voice,id:'long-opening',durationInFrames:390});
+  Object.assign(intro,{assetId:'long-opening',durationSeconds:13});
+  const layout=longView.packet.delivery_sections![0].picture.layout;
+  assert(layout?.kind==='original_underlay');
+  layout.range=[2,51];
+  longer.assets.find(a=>a.id==='source')!.durationInFrames=51*30;
+  const longOpening=await assembleV2Timeline(longer,longView,frame);
+  assert(longOpening.doc.timelines[0].items.some(i=>i.kind==='video' && i.volume===0 && i.srcInFrame===60 && i.durationInFrames===390));
+  layout.range=[0,12];
+  longer.assets.find(a=>a.id==='source')!.durationInFrames=12*30;
+  await assert.rejects(assembleV2Timeline(longer,longView,frame),/production_opening_underlay_shortfall/);
+ }
  const original=items.find(i=>i.kind==='video'&&i.volume===1)!;
  assert.equal(original.startFrame,60);
  const update={itemId:editable[0].itemId,startFrame:130,durationInFrames:80};
@@ -761,6 +805,38 @@ console.log('native execution mapping: shared original block, measured audio, dy
  const motionDoc=structuredClone(before);
  Object.assign(motionDoc.clipMentorAnalysis!.blueprint[0],{v2:{visual_emphasis:{detail:'连播 0–2 秒，定格 F001'},teachingFrames:[{id:'F001',seconds:1}]}});
  unit.picture_plan.execution_plan.content.phases[0].picture='action_steps · F001';
+ {
+  const {measuredGain,playbackGain}=await import('./production-audio-loudness');
+  assert.equal(playbackGain({meanDb:-10.7,maxDb:-.2}),.343);
+  assert.equal(playbackGain({meanDb:-25.2,maxDb:-6.8}),1.82);
+  assert.equal(playbackGain({meanDb:-25.2,maxDb:-5.3}),1.549,'peak ceiling overrides target mean');
+  assert.equal(playbackGain({meanDb:-50,maxDb:-31}),2);
+  assert.equal(playbackGain({meanDb:-1,maxDb:0}),.15);
+  assert.equal(await measuredGain('/media/uploads/missing-volume-fixture.mp3'),1);
+  assert.equal(await measuredGain('fixture',undefined,async()=>{throw Error('detector failed');}),1);
+  assert.equal(await measuredGain('fixture',undefined,async()=>undefined),1);
+  const segments=structuredClone(view);
+  segments.packet.units[0].picture_plan!.original_source_ranges=[[0,.999],[1.001,2]];
+  const cuts:Array<{start:number;duration:number}>=[];
+  const balanced=await assembleV2Timeline(motionDoc,segments,frame,0,async(_src,slice)=>{
+   if(!slice)return {meanDb:-30,maxDb:-.2};
+   cuts.push(slice);
+   return slice.start===0?{meanDb:-10.7,maxDb:-.2}:{meanDb:-25.2,maxDb:-6.8};
+  });
+  assert.deepEqual(cuts,[{start:0,duration:1},{start:1,duration:1}]);
+  const clips=balanced.doc.timelines[0].items;
+  assert.deepEqual(clips.filter(i=>i.kind==='video').map(i=>i.volume),[0,.343,1.82,0]);
+  assert.deepEqual(clips.filter(i=>i.track==='cm-voice').map(i=>i.volume),[.861,.861,.861]);
+  const measured:string[]=[];
+  const follow=await assembleV2Timeline(refined,view,frame,endingStart,async src=>{
+   measured.push(src);
+   return {meanDb:-30,maxDb:-10};
+  });
+  assert.deepEqual(measured,['/media/uploads/a2.mp3']);
+  assert.equal(commonProductionDigest(follow.doc,endingStart),digest);
+  assert.equal(follow.doc.timelines[0].items.find(i=>i.track==='cm-voice'&&i.startFrame===endingStart)?.volume,2);
+  console.log('V2 loudness: per-cut original, peak cap, muted replay, unity fallback and shared ending passed');
+ }
  const motion=await assembleV2Timeline(motionDoc,view,frame);
  const slip=motion.editable.find(slot=>slot.source)!;
  const label=motion.editable.find(slot=>!slot.source)!;

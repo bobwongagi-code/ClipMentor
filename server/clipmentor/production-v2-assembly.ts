@@ -1,5 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {deliveryPictureRanges} from '../../src/clipmentor/delivery-bindings';
+import {measuredGain,type MeasureLevels} from './production-audio-loudness';
 import {teachingMotionPlan} from './v2-teaching-motion';
 import {emphasis,motionLabelCoverage} from './production-teaching-checks';
 import type {AgentToolSchema} from '../../src/agent/tool-schema';
@@ -11,7 +12,7 @@ type Edit = {itemId:string; from:number; to:number; source?:[number,number]};
 
 /** Compute half-open frame spans once. A prepared follower owns only its ending. */
 export async function assembleV2Timeline(before:ProjectDoc, view:View,
-  saveFrame:(seconds:number)=>Promise<MediaAsset>, sharedEnd=0) {
+  saveFrame:(seconds:number)=>Promise<MediaAsset>, sharedEnd=0, measure?:MeasureLevels) {
   const doc=structuredClone(before);
   const t=doc.timelines.find(t=>t.id===doc.activeTimelineId)!;
   const {fps,width,height}=t;
@@ -22,6 +23,24 @@ export async function assembleV2Timeline(before:ProjectDoc, view:View,
   if(!opening || endings.length!==1 || doc.clipMentorAnalysis?.import_origin!=='blueprint_v2')
     throw Error('production_assembly_sections_invalid');
   if(t.items.some(i=>i.startFrame+i.durationInFrames>sharedEnd))throw Error('production_assembly_target_not_empty');
+  // Measure the exact frame cuts used below. A follower inherits all existing body gains.
+  const assets=new Map(doc.assets.map(a=>[a.id,a.src]));
+  const cuts=new Map<[number,number],{start:number; duration:number; volume:number}>();
+  const voiceVolumes=new Map<string,number>();
+  const ranges=sharedEnd?[]:view.packet.units.flatMap(u=>u.picture_plan?.original_source_ranges??[]);
+  const voices=new Set(view.audio.flatMap(a=>a.status==='reusable' && (!sharedEnd || a.line_id===endings[0].line.line_id)
+    ? [a.assetId] : []));
+  await Promise.all([
+    ...ranges.map(async range=>{
+      const start=frames(range[0]),duration=frames(range[1])-start;
+      const slice={start:start/fps,duration:duration/fps};
+      const volume=await measuredGain(assets.get(view.source.asset_id),slice,measure);
+      cuts.set(range,{start,duration,volume});
+    }),
+    ...Array.from(voices,async id=>{
+      voiceVolumes.set(id,await measuredGain(assets.get(id),undefined,measure));
+    }),
+  ]);
   let cursor=sharedEnd;
   const editable:Edit[]=[];
   const placement:Record<string,{original:[number,number];explanation:[number,number]}>={};
@@ -53,7 +72,7 @@ export async function assembleV2Timeline(before:ProjectDoc, view:View,
     const n=doc.assets.find(a=>a.id===m.assetId&&a.kind==='audio')?.durationInFrames;
     if(!n||![frames(m.durationSeconds),Math.ceil(m.durationSeconds*fps)].includes(n))
       throw Error('production_assembly_voice_duration:'+id);
-    media(m.assetId,'cm-voice',cursor,n,{volume:1,srcInFrame:0});
+    media(m.assetId,'cm-voice',cursor,n,{volume:voiceVolumes.get(m.assetId)!,srcInFrame:0});
     return n;
   }
   function title(text:string,start:number,n:number,label=false){
@@ -121,10 +140,10 @@ export async function assembleV2Timeline(before:ProjectDoc, view:View,
     for(const unit of view.packet.units){
       if(!unit.picture_plan)throw Error('production_assembly_plan_missing:'+unit.unit_id);
       const first=cursor;
-      for(const [start,end] of unit.picture_plan.original_source_ranges){
-        const n=frames(end)-frames(start);
-        media(view.source.asset_id,'cm-source',cursor,n,{srcInFrame:frames(start),volume:1});
-        cursor+=n;
+      for(const range of unit.picture_plan.original_source_ranges){
+        const {start,duration,volume}=cuts.get(range)!;
+        media(view.source.asset_id,'cm-source',cursor,duration,{srcInFrame:start,volume});
+        cursor+=duration;
       }
       const split=cursor;
       for(const line of unit.lines){

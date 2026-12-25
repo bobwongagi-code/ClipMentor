@@ -23,7 +23,7 @@ import {
 } from './stage-audio-edit-export';
 import {openProductionStageProject} from './stage-project-session';
 import {boundVisualCriteria} from './visual-done-criteria';
-import {applyProductionCaptionCards,productionCaptionTrack} from './production-caption-cards';
+import {applyProductionCaptionCards,plannedCaptionCardY,productionCaptionTrack} from './production-caption-cards';
 
 type Editor = Awaited<ReturnType<typeof openProductionStageProject>>['editor'];
 const editTools = new Set(['read_clipmentor_analysis', 'load_skill', 'edit_item', 'edit_asset',
@@ -130,14 +130,16 @@ async function authorEdit(task: ProductionTask, stage: StageContext, editor: Edi
 }
 
 function applyMobileCaptions(editor:Editor, execution:Awaited<ReturnType<typeof currentExecutionView>>, sharedEnd?:number) {
+    const doc=editor.getDoc();
     const lines = [...execution.packet.units.flatMap(unit=>unit.lines),
       ...(execution.packet.delivery_sections??[]).map(section=>section.line)];
     const captions = execution.audio.flatMap(audio => {
       if (audio.status !== 'reusable' || !audio.caption_cards) return [];
       const line = lines.find(entry=>entry.line_id===audio.line_id)!;
-      return [{...audio,caption_cards:audio.caption_cards,approvedCaptions:line.caption_lines,labels:line.labels}];
+      return [{...audio,caption_cards:audio.caption_cards,approvedCaptions:line.caption_lines,labels:line.labels,
+        y:plannedCaptionCardY(doc,execution.packet,audio.line_id)}];
     });
-    editor.context.commands.applyDoc(applyProductionCaptionCards(editor.getDoc(),captions,sharedEnd));
+    editor.context.commands.applyDoc(applyProductionCaptionCards(doc,captions,sharedEnd));
 }
 
 async function synthesizeMissingAudio(task: ProductionTask, editor: Editor) {

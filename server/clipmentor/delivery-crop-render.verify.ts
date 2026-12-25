@@ -34,7 +34,7 @@ try{
  const sourceBytes=await readFile(image),originalHash=hash(sourceBytes),data='data:image/png;base64,'+sourceBytes.toString('base64');
  const entry=join(dir,'entry.tsx');
  await writeFile(entry,`import React from 'react';import{registerRoot,Composition,AbsoluteFill,Img}from'remotion';import{TimelineComposition}from${JSON.stringify(join(repo,'src/editor/TimelineComposition'))};
-const View=({mode,state,reference})=>mode==='reference'?<AbsoluteFill><div style={{position:'absolute',left:reference.rect.x,top:reference.rect.y,width:reference.rect.width,height:reference.rect.height,overflow:'hidden'}}><Img src={state.items[0].src} style={{position:'absolute',left:reference.frame.x-reference.rect.x,top:reference.frame.y-reference.rect.y,width:reference.frame.width,height:reference.frame.height,objectFit:state.fit==='cover'?'cover':'fill'}}/></div></AbsoluteFill>:<TimelineComposition state={state} transparent/>;
+const View=({mode,state,reference})=>mode==='reference'?<AbsoluteFill><div style={{position:'absolute',left:reference.rect.x,top:reference.rect.y,width:reference.rect.width,height:reference.rect.height,overflow:'hidden'}}><Img src={state.items[0].src} style={{position:'absolute',left:reference.frame.x-reference.rect.x,top:reference.frame.y-reference.rect.y,width:reference.frame.width,height:reference.frame.height,objectFit:state.fit==='cover'?'cover':'fill'}}/></div></AbsoluteFill>:<TimelineComposition state={state} transparent={mode!=='export'}/>;
 registerRoot(()=> <Composition id="crop-regression" component={View} defaultProps={{mode:'actual',state:{width:576,height:1024,fps:30,items:[],selectedId:null},reference:{}}} width={576} height={1024} fps={30} durationInFrames={1} calculateMetadata={({props})=>({width:props.state.width,height:props.state.height,durationInFrames:1,fps:30})}/>);`);
  await mkdir(join(dir,'public'));const serveUrl=await bundle({entryPoint:entry,publicDir:join(dir,'public'),outDir:join(dir,'bundle'),webpackOverride:config=>({...config,resolve:{...config.resolve,extensionAlias:{...config.resolve?.extensionAlias,'.js':['.js','.ts','.tsx']}},module:{...config.module,rules:[...(config.module?.rules??[]),{test:/\.frag$/,type:'asset/source'}]}})});
  browser=await openBrowser('chrome',{browserExecutable:browserPath,chromiumOptions:{gl:'swangle'}});
@@ -55,9 +55,20 @@ registerRoot(()=> <Composition id="crop-regression" component={View} defaultProp
   const rect={x,y,width:Math.round(sourceFrame.x+832/1587*sourceFrame.width)-x,height:Math.round(sourceFrame.y+910/2003*sourceFrame.height)-y};
   const state={...doc.timelines[0],items:[{...doc.timelines[0].items[0],src:data}]};
   const inputProps={mode:'actual',state,reference:{rect,frame}};
-  const render=async(mode:string,item=state.items[0])=>{const path=join(out??dir,`${canvas.width}x${canvas.height}-${canvas.fit}-${mode}.png`);const props={...inputProps,mode:mode==='reference'?'reference':'actual',state:{...state,items:[item]}};const composition=await selectComposition({serveUrl,id:'crop-regression',inputProps:props,puppeteerInstance:browser});await renderStill({serveUrl,composition,inputProps:props,frame:0,imageFormat:'png',output:path,puppeteerInstance:browser,chromiumOptions:{gl:'swangle'},timeoutInMilliseconds:60000});renderedFrames++;return path;};
+  const render=async(mode:string,item=state.items[0])=>{const path=join(out??dir,`${canvas.width}x${canvas.height}-${canvas.fit}-${mode}.png`);const props={...inputProps,mode,state:{...state,items:[item]}};const composition=await selectComposition({serveUrl,id:'crop-regression',inputProps:props,puppeteerInstance:browser});await renderStill({serveUrl,composition,inputProps:props,frame:0,imageFormat:'png',output:path,puppeteerInstance:browser,chromiumOptions:{gl:'swangle'},timeoutInMilliseconds:60000});renderedFrames++;return path;};
   const actual=await render('actual'),reference=await render('reference');assert.deepEqual(await imagePixels(actual),await imagePixels(reference),'actual TimelineComposition pixels must match the independent reviewed-region reference');
   if(canvas.width===576&&canvas.fit==='contain'){const bad=await render('old-wrong',{...state.items[0],transform:{crop:section.picture.crop}});assert.notEqual(hash(await imagePixels(bad)),hash(await imagePixels(reference)),'the original coordinate bug must visibly differ');}
+  if(canvas.width===576&&canvas.fit==='contain'){
+   const poster=await render('export',{...state.items[0],transform:undefined});
+   const pixels=await imagePixels(poster);
+   for(const y of [0,20,canvas.height-1]){
+    const offset:number=y*canvas.width*4;
+    assert.deepEqual([...pixels.subarray(offset,offset+4)],[0,0,0,255],'opaque black export margins');
+   }
+   const {stderr}=await exec(ffmpegBin(),['-hide_banner','-loop','1','-i',poster,'-t','0.5',
+    '-vf','blackdetect=d=0.12:pic_th=0.98:pix_th=0.10','-f','null','-']);
+   assert.doesNotMatch(stderr,/black_start:/,'poster with black margins is not a black frame');
+  }
   if(canvas.width===1587){
    const actualCrop=join(out??dir,'execution-crop.jpg'),reviewCrop=join(out??dir,'review-crop.jpg');await exec(ffmpegBin(),['-v','error','-y','-i',actual,'-vf','crop=400:360:432:550:exact=1','-frames:v','1','-q:v','4',actualCrop]);
    await copyReviewDependencies().frame(image,0,reviewCrop,section.picture.crop);assert.deepEqual(await imagePixels(actualCrop),await imagePixels(reviewCrop),'at native scale, review crop and actual renderer crop are pixel-identical after the same JPEG encoding');

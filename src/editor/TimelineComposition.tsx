@@ -156,6 +156,7 @@ function TimelineContent({ state:source, project, transparent, browserRenderer =
   // Headless export renders deterministically frame by frame, preheating will only slow down the export, set to 0.
   // A 2s premount window multiplied the decoding cost of every 2K/4K clip; 1s still covers element warm-up.
   const environment = getRemotionEnvironment();
+  const background = environment.isRendering || browserRenderer ? '#000000' : GRID;
   const premountFrames = environment.isRendering ? 0 : Math.round(state.fps * 1);
   const videoAudioGroups = continuousVideoAudioGroups(ordered, state.transitions);
   const groupedVideoIds = new Set(videoAudioGroups.flatMap((group) => group.map((item) => item.id)));
@@ -285,7 +286,7 @@ function TimelineContent({ state:source, project, transparent, browserRenderer =
   const sharedVisualIds = new Set(sharedVisualGroups.flatMap((group) => group.map((item) => item.id)));
 
   return (
-    <AbsoluteFill style={{ background: transparent ? undefined : GRID }}>
+    <AbsoluteFill style={{ background: transparent ? undefined : background }}>
       {staticPreviewStatuses.map((status) => (
         <SelectedPreviewStatusReporter
           key={`${status.kind}:${status.targetId}`}

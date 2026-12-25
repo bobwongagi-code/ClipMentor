@@ -142,6 +142,7 @@ export async function readV2Bookends(doc:ProjectDoc, scope:NonNullable<Productio
   const poster=scope.audience==='existing_partner' ? undefined : await imageBinding(doc,scope.ctaAssetId,scope.ctaAssetHash);
   return {product,sales,poster};
 }
+const OPENING_UNDERLAY_MIN_SECONDS = 24;
 type Bookends=Awaited<ReturnType<typeof readV2Bookends>>;
 
 async function buildV2Delivery(doc: ProjectDoc, task: ProductionTask, source: MediaAsset, dossier: V2DossierFacts,
@@ -166,14 +167,17 @@ async function buildV2Delivery(doc: ProjectDoc, task: ProductionTask, source: Me
   });
   const clock = dossier.transcription.duration_seconds;
   const resultLine = v2OpeningQuestion(task.input.product, metrics, draft.opening.hook);
-  const start = Math.min(draft.groups[0].replay_window[0], Math.max(0, clock - 12));
+  const preferredStart = Math.max(0, Math.min(clock, draft.groups[0].replay_window[0]));
+  const start = clock - preferredStart >= OPENING_UNDERLAY_MIN_SECONDS
+    ? preferredStart
+    : Math.max(0, clock - OPENING_UNDERLAY_MIN_SECONDS);
   const sections: DeliverySection[] = [
     {section_id: 'performance_opening', kind: 'performance_opening', line: line('opening', resultLine),
       evidence_ids: [openingEvidence.evidence_id], voice: {...voice, speed: 1},
       picture: {...(showSales ? sales! : product), description: showSales ? '原片压暗铺底与已核对的成绩图' : '原片压暗铺底与商品图',
         layout: {kind: 'original_underlay',
         source: {asset_id: source.id, src: source.src, sha256: dossier.transcription.source_hash},
-        range: [start, Math.min(clock, start + 12)], shade: 0.55, show_sales: showSales,
+        range: [start < clock ? start : 0, clock], shade: 0.55, show_sales: showSales,
         ...(!showSales ? {show_product: true as const} : {}), headline, transition: ['Kenapa video ini menonjol?']}}},
   ];
   if (scope.audience !== 'new_contact') {

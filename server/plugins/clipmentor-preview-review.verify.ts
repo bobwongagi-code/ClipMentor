@@ -18,7 +18,7 @@ import saved from '../../src/clipmentor/fixtures/production-saved-projects-20261
 import type {ProjectDoc} from '../../src/editor/types';
 import {reviewBoardArtifactRoot} from '../clipmentor/blueprint-review-board-artifacts';
 import {collectSavedPreviewVisualEvidence} from '../clipmentor/preview-visual-evidence';
-import {buildPreviewReviewRequest,previewBlueprintAlignmentDigest,type PreviewReviewInput} from '../clipmentor/preview-review';
+import {buildPreviewReviewRequest,evaluatePreviewTeachingJudgment,previewBlueprintAlignmentDigest,type PreviewReviewInput} from '../clipmentor/preview-review';
 
 const directory = await mkdtemp(join(tmpdir(),'preview-bridge-verify-'));
 const video = join(directory,'preview.mp4');
@@ -214,6 +214,36 @@ try {
     continuity:[{...judgment.continuity[0],unit_id:'group',current:[localVisual,originCue],teaching:finding([localVisual,originCue,amountCue])}],
     blueprint_alignment:finding([localVisual]),
   });
+  {
+    const observed=(from:number,to:number)=>{
+      const input:PreviewReviewInput={...alignedInput,duration_seconds:90,units:[{
+        unit_id:'group',point_ids:['P'],output_range_seconds:[56.433,78.567],approved_teaching_ranges:[[56.433,78.567]],
+        approved_cues:[{phase:'original',text:'Video asal',output_ranges:[[56.433,67.967]]}],
+      }]};
+      const sample=alignedJudgment(),cue={...originCue,start_seconds:from,end_seconds:to};
+      sample.coverage[0].teaching=finding([cue]);
+      sample.continuity[0].current=[{...cue,end_seconds:78.5}];
+      sample.continuity[0].teaching=finding([cue]);
+      return evaluatePreviewTeachingJudgment(sample,input).issues;
+    };
+    assert.deepEqual(observed(56.4,67.9),[]);
+    assert.deepEqual(observed(56.233,67.967),[]);
+    assert(observed(56.183,67.967).includes('group:approved_cue_visual_evidence_missing'));
+    assert(observed(56.333,56.483).includes('group:approved_cue_visual_evidence_missing'));
+    assert(observed(56.433,68.217).includes('group:approved_cue_visual_evidence_missing'));
+    const split=alignedJudgment();
+    split.continuity[0].current=[originCue];
+    assert.deepEqual(evaluatePreviewTeachingJudgment(split,alignedInput).issues,[]);
+    const outside='group:teaching_evidence_outside_current';
+    assert(evaluatePreviewTeachingJudgment(split,{...alignedInput,check_blueprint_alignment:undefined}).issues.includes(outside));
+    split.continuity[0].teaching.evidence.push(otherGroup);
+    assert(evaluatePreviewTeachingJudgment(split,alignedInput).issues.includes(outside));
+    const delivery=alignedJudgment();
+    delivery.continuity[0].unit_id='delivery/new_contact';
+    delivery.continuity[0].current=[originCue];
+    assert(evaluatePreviewTeachingJudgment(delivery,{...alignedInput,units:[{...alignedInput.units[0],
+      unit_id:'delivery/new_contact'}]}).issues.includes('delivery/new_contact:teaching_evidence_outside_current'));
+  }
   const alignmentDigest=previewBlueprintAlignmentDigest(alignedInput);
   const emitted=JSON.parse(buildPreviewReviewRequest(bytes,alignedInput).body).contents[0].parts[1].text;
   assert(emitted.includes('顶层另必填 blueprint_alignment')&&emitted.includes('参照物没有遮挡')&&emitted.includes('Lihat semula'),

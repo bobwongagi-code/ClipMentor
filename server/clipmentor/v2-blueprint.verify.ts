@@ -29,7 +29,7 @@ import {checkCopyProduction, copyTeachingPacketFromDoc} from '../../src/clipment
 import {generateV2Blueprint as generate, type V2Blueprint} from './v2-blueprint-generator';
 import {readStreamResponse} from './v2-model-response';
 import {requestV2Draft, requestV2Structured, V2PayloadError, V2TransportError} from './v2-model-request';
-import {adaptV2Blueprint, bindV2CopyReceipt} from './v2-doc-adapter';
+import {adaptV2Blueprint, bindV2CopyReceipt, prepareV2Delivery} from './v2-doc-adapter';
 import {motionPeaks,type V2SourceDossier} from './v2-source-dossier';
 import {applyStoryboardReview, StoryboardReviewError, storyboardShotMaxLength} from './v2-storyboard-review';
 import {createProductionStageEffects} from './production-stage-effects';
@@ -1956,6 +1956,15 @@ try {
   const single: ProductionTask = {...recoveryTask,input:{...recoveryTask.input,panelDelivery,
     voice:{provider:'minimax',voiceId:'fixture'}}};
   {
+    for(const [duration,first,expected] of [[51,2,2],[29,5,5],[25,5,1],[18,5,0]]){
+      const blueprint=structuredClone(result.blueprint);
+      blueprint.groups[0].replay_window=[first,first+2];
+      const timed={...dossier,transcription:{...dossier.transcription,duration_seconds:duration}};
+      const {sections}=await prepareV2Delivery(media,single,source,timed,{blueprint});
+      const layout=sections[0].picture.layout;
+      assert(layout?.kind==='original_underlay');
+      assert.deepEqual(layout.range,[expected,duration]);
+    }
     const audience = panelDelivery.audience;
     const version = await adaptV2Blueprint({doc:media,task:single,source,dossier,result});
     const sections = deliverySectionsFromDoc(version);

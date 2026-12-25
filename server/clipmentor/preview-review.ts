@@ -380,8 +380,13 @@ export function evaluatePreviewTeachingJudgment(value: unknown, input: PreviewRe
     else assessFinding(value.blueprint_alignment,false,'blueprint_alignment');
   }
   const inApprovedRanges=(e:ReviewReceipt,windows:Array<[number,number]>)=>
-    windows.some(([start,end])=>e.start_seconds<end&&e.end_seconds>start
-      &&e.start_seconds>=start-.005&&e.end_seconds<=end+.005);
+    windows.some(([start,end])=>{
+      // At 5 fps allow one observed frame of drift, never a sliver borrowed from another unit.
+      const overlap=Math.min(e.end_seconds,end)-Math.max(e.start_seconds,start);
+      const overshoot=Math.max(start-e.start_seconds,e.end_seconds-end,0);
+      const rounding=Number.EPSILON*Math.max(1,end,e.end_seconds);
+      return overlap>0 && overshoot<=0.2+rounding && overlap+rounding>=overshoot;
+    });
   const inApprovedUnit=(e:ReviewReceipt,unit:PreviewReviewInput['units'][number])=>
     inApprovedRanges(e,unit.approved_teaching_ranges??(unit.output_range_seconds?[unit.output_range_seconds]:[]));
   for (const row of value.coverage) {
@@ -490,7 +495,11 @@ export function evaluatePreviewTeachingJudgment(value: unknown, input: PreviewRe
     assessFinding(row.teaching, true, `${row.unit_id}:teaching`);
     if(input.check_blueprint_alignment&&window&&[row.narrative,row.teaching].some(f=>f.status==='not_supported'
       &&!f.evidence.some(e=>e.start_seconds<window[1]&&e.end_seconds>window[0])))issues.push(`${row.unit_id}:negative_evidence_outside_unit`);
-    for (const e of row.teaching.evidence) if (!row.current.some((c) => e.start_seconds < c.end_seconds && e.end_seconds > c.start_seconds)) {
+    // The observation can describe just the original, with the explanation in the same approved unit.
+    const alignedGroup=input.check_blueprint_alignment===true && !expected.unit_id.startsWith('delivery/');
+    for (const e of row.teaching.evidence) {
+      if (row.current.some(c=>e.start_seconds<c.end_seconds && e.end_seconds>c.start_seconds)) continue;
+      if (alignedGroup && inApprovedUnit(e,expected)) continue;
       issues.push(`${row.unit_id}:teaching_evidence_outside_current`);
     }
   }
