@@ -40,7 +40,13 @@ export function storyboardSourceSentences(asr:SourceTranscription):V2Sentence[] 
     const prior=asr.chunks[index-1], next=asr.chunks[index+1];
     const start=prior?(chunk.offset_seconds+prior.end_seconds)/2:0;
     const end=next?(next.offset_seconds+chunk.end_seconds)/2:asr.duration_seconds;
-    return chunk.display_sentences!.filter(sentence=>{
+    return chunk.display_sentences!.map((sentence,i)=>{
+      // A final ASR timestamp rounded to hundredths may exceed the media clock by half a tick.
+      if (sentence.end_seconds<=asr.duration_seconds) return sentence;
+      if (next || i!==chunk.display_sentences!.length-1 || sentence.start_seconds>=asr.duration_seconds
+        || sentence.end_seconds>asr.duration_seconds+0.005) throw Error('storyboard_document_v2_sentence_binding_changed');
+      return {...sentence,end_seconds:asr.duration_seconds};
+    }).filter(sentence=>{
       const middle=(sentence.start_seconds+sentence.end_seconds)/2;
       return middle>=start&&middle<end;
     });

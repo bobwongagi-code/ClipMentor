@@ -156,7 +156,7 @@ const critique = (hasCandidates:boolean) => '终审只修事实偏差、声画�
   + '④ 同栏查归因、价格、功效、回应及单帧画面位置、持物和事实边界偏差，删去看不清的材质（如玻璃、纯棉）。'
   + '若无法从绑定帧可靠确认同框对象的左右或方位归属，只保留同框可见的色差或对比，不强填左右。两问都无问题填 ok。'
   + '以上问题须在 blueprint 中实质改掉再返回 revise。核对片尾对象和 limit。检查精简后是否删丢关键拍法或前后对照、有无事实偏差或残留空话，不因口播长于原片窗而削词。'
-  + 'exchange_read 若给出 stop，独立成组时以该词尾为界，核正译文、口播和剪法，不引后续感叹。'
+  + 'exchange_read 若给出 stop，独立成组时回放止于 stop（含已绑定的结果帧），原话只到 closing_quote，核正译文、口播和剪法，不引后续感叹。'
   + '独立核验末组 advanced_cta。closing_cta.kind 为 none 或 plain 不建组。notes 听过完整原声，review 只看原帧与转写。'
   + '若为 crafted 且片尾 ASR 空白或截断（payoff_anchor 为帧或靠近片尾未转写区间），以 notes 记录的口播承接为据，不得仅因转写缺词删组。'
   + '此时只查是否把明显干喊误判为承接、是否编造未拍画面。明显干喊删该组并在 note 说明，虚构画面改正。'
@@ -241,14 +241,15 @@ function validate(phase:'draft'|'review'|'polish', raw: unknown, dossier: V2Sour
       fail(message);
       if (field === 'callout_labels') labelErrors.set(i+1,errors.at(-1)!);
     };
-    const cap = revision || phase==='polish' ? undefined : sameMeaningEnd(edge,current.replay_window,fps);
+    const cap = revision ? undefined : sameMeaningEnd(edge,current.replay_window,fps);
     if (cap) {
-      if (current.replay_window[1]>cap+1/fps) {
+      if (current.replay_window[1]>cap+(cap===edge?.frameEnd ? 0.005 : 1/fps)) {
         fail('同义回应不扩窗，请按原候选词尾核对原话、译文和口播，删除窗外内容');
         exchangeErrors.push(errors.at(-1)!);
       }
       const ids=current.sentence_ids.filter(id=>!dossier.sentences.some(s=>s.id===id && s.window[0]>=cap));
       if (ids.length) current.sentence_ids=ids;
+      if (phase==='polish') current.replay_window[1]=snapEnd(cap);
     }
     const indexes = current.sentence_ids.map(id => dossier.sentences.findIndex(sentence => sentence.id === id));
     const [start, proposedEnd] = current.replay_window;
@@ -465,7 +466,7 @@ export async function generateV2Blueprint(input: {
   if (!saved?.draft) await checkpoints?.save('draft',draft,trace);
   const {raw,hearing,generationRetries} = draft;
   const draftStoryboard = draft.storyboard ?? input.reviewedStoryboard;
-  const edge=omitted && hearing?.reading==='same_meaning' ? exchangeBoundary(omitted,words,turns,hearing.closing_quote) : undefined;
+  const edge=omitted && hearing?.reading==='same_meaning' ? exchangeBoundary(omitted,words,turns,hearing.closing_quote,dossier) : undefined;
   const original = frozenBlueprint ? {blueprint:frozenBlueprint.blueprint,errors:[],exchangeErrors:[],copyErrors:new Map<number,string>(),fieldErrors:[],
     labelErrors:new Map<number,string>(),labelReviewGroups:new Set<number>(),needsLabelReview:false}
     : validate('draft',raw,dossier,product,revision,words,edge);
@@ -479,7 +480,7 @@ export async function generateV2Blueprint(input: {
   const draftValues = assess(original.blueprint,draft.decisions);
   const visual = await input.visualReview?.({blueprint:original.blueprint,storyboard:draftStoryboard});
   const {checked,unpolished} = saved?.polish ? {
-    checked:saved.polish.checkedBlueprint ? validate('polish',saved.polish.checkedBlueprint,dossier,product,revision,words) : undefined,
+    checked:saved.polish.checkedBlueprint ? validate('polish',saved.polish.checkedBlueprint,dossier,product,revision,words,edge) : undefined,
     unpolished:saved.polish.unpolished,
   } : await polishCopy({reviewed:original.blueprint, draftLabels:original, values:draftValues,
     frozen:!!frozenBlueprint, locked:revision?.locked ?? [], dossier, request, signal, allowRetry:input.policy?.allowRetry,
@@ -525,7 +526,7 @@ export async function generateV2Blueprint(input: {
         blueprint:reviewed,viewingNotes:observations && {...observations,
           teaching_turns:observations.teaching_turns.map((turn,i)=>({...turn,before:reviewedTurns[i].buyer_delta.before}))},
         ...(hearing && omitted ? {exchange_read:{closing_quote:edge?.closing_quote ?? (hearing.reading==='same_meaning'?'none':hearing.closing_quote),
-          payoff, stop:edge?.stop, previous:omitted.previous}} : {}),
+          payoff, stop:edge?.frameEnd ?? edge?.stop, previous:omitted.previous}} : {}),
         replay_context:replay && {...replay,cuts:replay.cuts.map((cut,i)=>unpolished.includes(i+1)?{...cut,unpolished:true}:cut)},
         value_gaps:replay && valueGaps(reviewedTurns,replay.turn_coverage,words,dossier.sentences,
           reviewed.groups,[...(revision?.locked ?? []),...fixedEnds],{frames:dossier.frames,fps:dossier.transcription.fps}),
@@ -629,7 +630,10 @@ export async function generateV2Blueprint(input: {
         logViewing(trace);
       }
     }
-    if (review.status === 'unavailable') final = original;
+    if (review.status === 'unavailable' && checked) {
+      if (!initial.errors.length && !initial.needsLabelReview) values = assess(initial.blueprint,draft.decisions);
+      else if (!original.errors.length && !original.needsLabelReview) final = original;
+    }
     if (final.errors.length) throw new V2PayloadError('blueprint_v2_validation:' + final.errors.join('，'));
     if (final.needsLabelReview && review.status === 'unavailable') {
       throw new V2PayloadError('blueprint_numeric_callout_visual_review_required');
@@ -638,8 +642,7 @@ export async function generateV2Blueprint(input: {
       review = {...review,values,valueQuestions:valueQuestions(values)};
       logValueDecisions(values);
     }
-    const blueprint = final.blueprint;
-    return {blueprint,review,generationRetries,...(request.routing?{stage_trace:request.routing.trace}:{}),
+    return {blueprint:final.blueprint,review,generationRetries,...(request.routing?{stage_trace:request.routing.trace}:{}),
       ...(frozenBlueprint?.viewingNotesDegraded?{viewingNotesDegraded:true as const}:{}),...(storyboard?{storyboard}:{}),...(visualReview?{visualReview}:{})};
   }),result=>result.review.status);
   await checkpoints?.save('review',result,trace);

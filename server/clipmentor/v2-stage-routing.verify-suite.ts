@@ -59,12 +59,24 @@ function verifyWindow() {
   const previous=[0,11.592] as const;
   const edge=exchangeBoundary({previous,words:[],range:[11.592,30]},[
     {id:'W1',text:'ni',window:[11.3,11.592]},{id:'W2',text:'sedap',window:[12,13]}],
-    [{window:previous},{window:[30.13,42]}],'sedap');
+    [{window:previous,payoff_anchor:'W1'},{window:[30.13,42],payoff_anchor:'W3'}],'sedap',
+    {frames:[],transcription:{fps:30,words:[],conflicts:[]}});
   assert.equal(edge?.closing_quote,'ni');
   assert.equal(sameMeaningEnd(edge,[0,30.01],30),11.592);
   assert.equal(sameMeaningEnd(edge,[0,11.4],30),11.592);
   assert.equal(sameMeaningEnd(edge,[0,42],30),undefined);
   assert.equal(sameMeaningEnd(edge,[30.13,42],30),undefined);
+  const visual=[0,7.7] as const;
+  const boundary=(nextWord:number,seconds=7.7)=>exchangeBoundary({previous:visual,range:[7.7,12],words:[]},
+    [{id:'W1',window:[0,1],text:'Bau'},{id:'W2',window:[6.197,7.476],text:'ini'}],
+    [{window:visual,payoff_anchor:'F006'}],'ini',{frames:[{id:'F006',seconds}],transcription:{fps:30,conflicts:[],
+      words:[{text:'ya',start_seconds:nextWord,end_seconds:9}]}});
+  const result=boundary(8.236);
+  assert.equal(sameMeaningEnd(result,[0,7.476],30),232/30);
+  assert.equal(sameMeaningEnd(result,[0,232/30],30),232/30,'already aligned');
+  assert.equal(sameMeaningEnd(result,[0,1],30),1,'intentional earlier cut');
+  assert.equal(sameMeaningEnd(boundary(7.71),[0,7.7],30),7.476,'never include the next word');
+  assert.equal(sameMeaningEnd(boundary(8.236,7.8),[0,7.7],30),7.476,'mismatched anchor');
 }
 
 type Polish={groups:Array<{narration_ms:string;narration_zh:string}>};
@@ -181,7 +193,29 @@ export async function verifyStageRouting(dossier:V2SourceDossier,draft:V2Bluepri
     assert.deepEqual(sent,['gemini','astra','gemini'],'exactly half accepted');
     const fallback=await run([draft,polish,rejected,rejected]);
     assert.equal(fallback.review.status,'unavailable');
-    assert.equal(fallback.blueprint.groups[0].narration_ms,draft.groups[0].narration_ms);
+    assert.equal(fallback.blueprint.groups[0].narration_ms,polish.groups[0].narration_ms);
+    assert.deepEqual(sent,['gemini','astra','gemini','astra']);
+    const long=structuredClone(draft);
+    long.groups[1].narration_ms='cuba '.repeat(64).trim();
+    const repaired=await run([long,polish,rejected,rejected]);
+    assert.equal(repaired.review.status,'unavailable');
+    assert.equal(repaired.blueprint.groups[1].narration_ms,polish.groups[1].narration_ms);
+    const checkedBlueprint=structuredClone(repaired.blueprint);
+    const saved:StageCheckpoints={...checkpoints,saved:{...checkpoints.saved,
+      draft:{...checkpoints.saved.draft!,raw:long,decisions:[{candidate_id:'T01',target_group:1,
+        decision:'faithful',reason:'separate',explanation:'看清杯身',evidence:['举起杯子'],evidence_ms:['angkat gelas']}]},
+      polish:{checkedBlueprint,unpolished:[]}}};
+    const resumed=await run([rejected,rejected],true,[],saved);
+    assert.deepEqual(sent,['gemini','astra']);
+    assert.equal(resumed.review.status,'unavailable');
+    assert.deepEqual(resumed.blueprint,checkedBlueprint);
+    assert.equal(resumed.review.values?.[0].result,'evidence_missing','draft quotations cannot certify rewritten lines');
+    assert.equal(resumed.review.valueQuestions?.length,1);
+    const partialFailure=structuredClone(polish);
+    partialFailure.groups[1].narration_ms='cuba '.repeat(72).trim();
+    long.groups[0].narration_ms='cuba '.repeat(67).trim();
+    await assert.rejects(run([long,partialFailure,rejected,rejected]),
+      /^Error: blueprint_v2_validation:第 2 组 马来语口播需为 5–60 词$/u);
     assert.deepEqual(sent,['gemini','astra','gemini','astra']);
     const collision=structuredClone(draft);
     collision.groups[0].narration_ms='Rakam sebelum dan selepas minum. Fokus tepi gelas.';

@@ -280,7 +280,8 @@ export function locateExchangePayoff(words:V2Sentence[], quote:string) {
 
 // A same-meaning aside cannot extend the preceding candidate. A merged next value keeps its own window.
 export function exchangeBoundary(gap:NonNullable<ReturnType<typeof unreadExchange>>, words:V2Sentence[],
-  turns:readonly {window:readonly [number,number]}[], quote:string) {
+  turns:readonly Pick<ReviewTurn,'window'|'payoff_anchor'|'quote_window'>[], quote:string,
+  source:{frames:readonly {id:string;seconds:number}[];transcription:Pick<SourceTranscription,'fps'|'words'|'conflicts'>}) {
   const [start,end]=gap.previous;
   const candidates=words.filter(w=>w.window[0]>=start && w.window[1]<=end);
   const last=candidates.at(-1);
@@ -289,13 +290,22 @@ export function exchangeBoundary(gap:NonNullable<ReturnType<typeof unreadExchang
   const stop=last.window[1];
   const next=Math.min(...turns.map(t=>t.window[0]).filter(from=>from>end));
   const closing_quote=excerpt?.window[1]===stop ? excerpt.text : last.text;
-  return {start,stop,next,closing_quote,candidates};
+  // A visual payoff in the silence after the last word still belongs to the preceding turn.
+  // Only its registered frame may move the exclusive cut, never into the aside or another turn.
+  const {fps,words:tokens,conflicts}=source.transcription;
+  const prior=turns.find(t=>t.window===gap.previous);
+  const frame=prior && !prior.quote_window && source.frames.find(f=>f.id===prior.payoff_anchor && f.seconds===end);
+  const exclusive=(Math.floor(end*fps+1e-7)+1)/fps;
+  const frameEnd=frame && exclusive<=next && exclusive<=gap.range[1]
+    && !tokens.some(w=>w.start_seconds<exclusive && w.end_seconds>stop)
+    && !conflicts.some(c=>speechOverlaps([stop,exclusive],c.range_seconds)) ? exclusive : undefined;
+  return {start,stop,frameEnd,next,closing_quote,candidates};
 }
 
 export function sameMeaningEnd(edge:ReturnType<typeof exchangeBoundary>, [from,to]:readonly [number,number],fps:number) {
   if (!edge || from>=edge.stop || to<=edge.start || to>edge.next+1/fps) return;
   // Honour an intentionally earlier cut, snapping a mid-word timestamp to that word's end.
-  if (to>=edge.stop-earlyRoundingSeconds) return edge.stop;
+  if (to>=edge.stop-earlyRoundingSeconds) return edge.frameEnd ?? edge.stop;
   const word=edge.candidates.find(w=>w.window[0]<to && w.window[1]>=to-earlyRoundingSeconds)
     ?? edge.candidates.findLast(w=>w.window[1]<=to);
   return word?.window[1];

@@ -368,7 +368,7 @@ const polishReply = {groups:draft.groups.map((_,i)=>({group:i+1,diagnosis:'改�
   assert.equal(unavailable.log.outcome,'applied');
   assert.deepEqual(unavailable.phases,['draft','polish','review']);
   assert.equal(unavailable.result.review.status,'unavailable');
-  assert.deepEqual(unavailable.result.blueprint,(await run(Error('offline'),[])).result.blueprint);
+  assert.deepEqual(unavailable.result.blueprint,(await run(polishReply,[])).result.blueprint);
   const skipped=await run(polishReply,[0,1]);
   assert.equal(skipped.log.outcome,'skipped');
   assert.deepEqual(skipped.phases,['draft','review']);
@@ -885,6 +885,31 @@ try {
     }});
   assert.equal((await sameMeaning(true)).blueprint.groups[0].replay_window[1],2);
   await assert.rejects(sameMeaning(false),/同义回应/);
+  // A silent result frame after the last word belongs to the candidate, not to the aside.
+  const framed=async (end:number,frame:string)=>generateV2Blueprint({
+    dossier:{...listeningDossier,viewingMedia:media,frames:[...listeningDossier.frames,
+      {id:'F005',seconds:2.2,frame:66},{id:'F006',seconds:67/30,frame:67},{id:'F004',seconds:3.8,frame:114}]},
+    product:{name:'Test',category:'fixture'},signal:AbortSignal.timeout(5000),brief:'测试',
+    request:async (_p,input,_s,_f,phase)=>{
+      if (phase==='notes') return {...gapNotes,teaching_turns:gapNotes.teaching_turns.map((t,i)=>
+        i===0?{...t,payoff_anchor:'F005'}:t)};
+      if (phase==='polish') return unchanged;
+      if (phase==='draft') {
+        const copy=structuredClone(scopedDraft);
+        copy.groups[0].replay_window=[0,end];
+        copy.groups[0].visual_emphasis.detail=`定格 ${frame} 的杯沿。`;
+        return {blueprint:copy,exchange_read:{closing_quote:'ke?',reading:'same_meaning',observation:'只有感叹'}};
+      }
+      const sent=input as {blueprint:V2Blueprint;exchange_read:{stop:number};value_gaps:{candidate_id:string}[]};
+      assert.equal(sent.exchange_read.stop,67/30);
+      assert.ok(!sent.value_gaps.some(v=>v.candidate_id==='T01'));
+      return {...retained,blueprint:sent.blueprint};
+    }});
+  const withFrame=await framed(2,'F005');
+  assert.equal(withFrame.review.status,'retained');
+  assert.equal(withFrame.blueprint.groups[0].replay_window[1],67/30);
+  await assert.rejects(framed(2.8,'F005'),/同义回应不扩窗/);
+  await assert.rejects(framed(67/30,'F006'),/关键帧必须来自该组已审回放窗/);
   type Anchors = Record<'setup_anchor'|'turn_anchor'|'payoff_anchor',{pattern:string}>;
   type NotesSchema = {properties:{teaching_turns:{items:{properties:Anchors & {uses_scene:unknown};required:string[]}}}};
   const reviewGap = (secondary=false) => generateV2Blueprint({
