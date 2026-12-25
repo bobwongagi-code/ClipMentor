@@ -10,9 +10,12 @@ const reasons = [...placements,...omissions];
 export const valueReasonGuide = `decision 为 faithful/corrected/restored 时，reason 只能用 ${placements.join('/')}，corrected 也不能用 unsupported 或 irrelevant。`
   + `仅 decision 为 dropped 时，reason 只能用 ${omissions.join('/')}。`;
 const excerpts = {type:'ARRAY',items:{type:'STRING'},minItems:0,maxItems:3};
+const quoteSource = (field:string) => `非 dropped 或重复项 duplicate 时，必须逐字摘自最终 blueprint 第 target_group 组的 ${field} 连续子串（1–3 条），严禁抄原片 ASR/转写原声。`;
 const fields = {
-  candidate_id:{type:'STRING'}, explanation:{type:'STRING'}, decision:{type:'STRING',enum:decisions}, target_group:{type:'INTEGER'},
-  reason:{type:'STRING',enum:reasons,description:valueReasonGuide}, evidence:excerpts, evidence_ms:excerpts,
+  candidate_id:{type:'STRING'}, explanation:{type:'STRING'}, decision:{type:'STRING',enum:[...decisions]}, target_group:{type:'INTEGER'},
+  reason:{type:'STRING',enum:reasons,description:valueReasonGuide},
+  evidence:{...excerpts,description:quoteSource('narration_zh')+'dropped 且非 duplicate 时仅填源锚点。'},
+  evidence_ms:{...excerpts,description:quoteSource('narration_ms')+'dropped 且非 duplicate 时留空。'},
 };
 
 export function decisionSchema(count:number) {
@@ -49,12 +52,33 @@ function isDecision(row:unknown):row is ValueDecision {
 // Missing or disputed value decisions go to the human, independently of the storyboard checks.
 export function splitValueDecisions(result:unknown, count:number) {
   if (!count || !result || typeof result !== 'object' || !('value_decisions' in result)) {
-    return {copy:result, decisions:[]};
+    return {copy:result, decisions:[], targetRows:[]};
   }
   const {value_decisions, ...copy} = result;
-  const rows = Array.isArray(value_decisions) && value_decisions.length === count
-    ? value_decisions.filter(isDecision) : [];
-  return {copy,decisions:rows};
+  // Check group references even when the count or other evidence fields fail the decision contract.
+  const targetRows:unknown[] = Array.isArray(value_decisions) ? value_decisions : [];
+  const decisions = targetRows.length === count ? targetRows.filter(isDecision) : [];
+  return {copy,decisions,targetRows};
+}
+
+export function reviewStructureErrors(rows:readonly unknown[], groups:readonly V2Group[], note:string, hadCraftedCta:boolean) {
+  const errors:string[] = [];
+  for (const [i,row] of rows.entries()) {
+    if (!row || typeof row !== 'object' || !('target_group' in row) || typeof row.target_group !== 'number') continue;
+    const dropped = 'decision' in row && row.decision === 'dropped' && !('reason' in row && row.reason === 'duplicate');
+    if (row.target_group < (dropped ? 0 : 1) || row.target_group > groups.length) {
+      errors.push(`value_decisions 第 ${i+1} 项 target_group=${row.target_group} 超出终稿组号范围`);
+    }
+  }
+  if (hadCraftedCta && !groups.some(g => g.stage === 'advanced_cta')) {
+    const reason = /(?<!非|不是|不算|没有)干喊|(?:无(?!需|须)|未见|没有|缺少)[^，。；！？\n]*(?:购买入口|承接)/u;
+    const removed = /(?<!不|未|没有)(?:删去|删除|舍弃|移除)了?该?(?:促单末组|末组促单|advanced_cta)/iu;
+    const retained = /(?<!不|未|没有)保留[^，。；！？\n]*(?:促单|购买入口|小黄车|advanced_cta)|(?:促单|购买入口|小黄车|advanced_cta)(?:末组|组)?(?:已|仍)?保留/iu;
+    if ((!reason.test(note) && !removed.test(note)) || retained.test(note)) {
+      errors.push('终审移除促单末组须说明理由，且不得同时声称保留');
+    }
+  }
+  return errors;
 }
 
 type Check = 'accepted'|'decision_missing'|'evidence_missing'|'disputed_loss'|'no_contribution'|'budget_unproven'|'unverified_drop';

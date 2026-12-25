@@ -491,7 +491,7 @@ try {
     seedKeystore({ROOTIFY_GATEWAY_API_KEY:'storyboard-routing-test'});
   }
   assert.deepEqual(requestedModels, Array(6).fill('gemini-3.8-flash'));
-  assert.deepEqual(requestTimeouts,[240_000,120_000,210_000,240_000,120_000,210_000]);
+  assert.deepEqual(requestTimeouts,[260_000,120_000,240_000,260_000,120_000,240_000]);
   const scriptedFailure = async (statuses: number[]) => {
     const initial = statuses.length;
     globalThis.fetch = async (_url,init) => {
@@ -704,6 +704,25 @@ try {
   assert.equal(uncited.turn_coverage[0].coverage,'partial');
   assert.deepEqual(uncited.turn_coverage[0].missing_quote_groups,[1]);
   assert.deepEqual(uncited.turn_coverage[0].reply_groups,[]);
+  const splitAnchor = (sentence_ids:string[],end=57.633,quote_window?:[number,number]) => valueCoverage(
+    [{replay_window:[51.866,end],narration_ms:'Tiga warna',sentence_ids}],
+    [{id:'W173',window:[51.87,52.15],text:'Selain'},{id:'W192',window:[57.184,57.623],text:'cantik-cantik.'}],
+    [{id:'S08',window:[50.752,57.344],text:'Selain ... cantik-'},{id:'S09',window:[57.344,64.895],text:'cantik.'}],
+    [{...value,setup_anchor:'W173',turn_anchor:'F030',payoff_anchor:'W192',uses_scene:false,
+      window:[51.87,57.623],quote_window}])[0];
+  const swatches=splitAnchor(['S08']);
+  assert.equal(swatches.coverage,'complete');
+  assert.deepEqual(swatches.reply_groups,[1]);
+  assert.deepEqual(swatches.missing_quote_groups,[]);
+  assert.deepEqual(splitAnchor(['S09']).missing_quote_groups,[1],'W173 still needs S08');
+  assert.deepEqual(splitAnchor(['S09']).reply_groups,[1]);
+  assert.deepEqual(splitAnchor(['S08'],57.622).reply_groups,[],'split word must be fully covered');
+  assert.deepEqual(splitAnchor(['S08'],57.633,[51.87,57.623]).missing_quote_groups,[1]);
+  const sentenceAnchor=valueCoverage([{replay_window:[0,3],narration_ms:'a',sentence_ids:['S01']}],[],
+    [{id:'S01',window:[0,2],text:'Satu'},{id:'S02',window:[1.9,3],text:'Dua'}],
+    [{...value,setup_anchor:'F001',turn_anchor:'F001',payoff_anchor:'S01',uses_scene:false,window:[0,2]}])[0];
+  assert.deepEqual(sentenceAnchor.missing_quote_groups,[1],'sentence anchors require every overlapping sentence');
+  assert.deepEqual(sentenceAnchor.reply_groups,[]);
   const samples = [
     {...value,turn_anchor:'F001',payoff_anchor:'F002',window:[0,1],uses_scene:true},
     {...value,setup_anchor:'F002',turn_anchor:'F002',payoff_anchor:'F003',window:[1,2],uses_scene:true},

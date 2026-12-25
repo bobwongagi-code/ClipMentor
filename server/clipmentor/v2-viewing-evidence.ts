@@ -105,14 +105,24 @@ type Coverage = 'missing' | 'partial' | 'complete' | 'duplicate';
 export function valueCoverage(groups:readonly ReplayGroup[], words:V2Sentence[], sentences:V2Sentence[],
   turns:readonly ReviewTurn[]) {
   const speech = new Map([...words,...sentences].map(item => [item.id,item.window]));
+  const wordIds = new Set(words.map(word => word.id));
+  function citation(id:string, quote?:[number,number]) {
+    const range = quote ?? speech.get(id);
+    const matches = range ? sentences.filter(s => speechOverlaps(s.window,range)) : [];
+    const splitWord = !quote && /^W\d+$/u.test(id) && wordIds.has(id) && matches.length > 1;
+    return ({sentence_ids,replay_window:[from,to]}:ReplayGroup) => {
+      const cites = (s:V2Sentence) => sentence_ids.includes(s.id);
+      if (splitWord && range && from <= range[0] && to >= range[1]) return matches.some(cites);
+      return matches.every(cites);
+    };
+  }
   return turns.map(turn => {
     const {setup_anchor,turn_anchor,payoff_anchor,value_relation,uses_scene} = turn;
     const [start,end] = turn.window;
     const payoff = turn.quote_window ?? speech.get(payoff_anchor);
     const [first,last] = payoff ?? [end,end];
-    const required = [speech.get(setup_anchor),speech.get(turn_anchor),payoff];
-    const cited = sentences.filter(s => required.some(range => range && speechOverlaps(s.window,range)));
-    const reply = cited.filter(s => payoff && speechOverlaps(s.window,payoff));
+    const reply = citation(payoff_anchor,turn.quote_window);
+    const cited = [citation(setup_anchor),citation(turn_anchor),reply];
     const complete_groups:number[] = [];
     const partial_groups:number[] = [];
     const missing_quote_groups:number[] = [];
@@ -123,10 +133,9 @@ export function valueCoverage(groups:readonly ReplayGroup[], words:V2Sentence[],
       if (to <= start || (payoff ? from >= end : from > end)) continue;
       const hasReply = from <= first + earlyRoundingSeconds && to > first
         && to + (payoff ? earlyRoundingSeconds : 0) >= last;
-      const citedByGroup = (sentence:V2Sentence) => group.sentence_ids.includes(sentence.id);
-      if (hasReply && reply.every(citedByGroup)) reply_groups.push(i+1);
+      if (hasReply && reply(group)) reply_groups.push(i+1);
       if (from > start + earlyRoundingSeconds || !hasReply) partial_groups.push(i+1);
-      else if (!cited.every(citedByGroup)) missing_quote_groups.push(i+1);
+      else if (!cited.every(check => check(group))) missing_quote_groups.push(i+1);
       else complete_groups.push(i+1);
     }
     let coverage:Coverage = 'missing';

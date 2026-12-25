@@ -3,8 +3,9 @@ import {generateV2Blueprint,type V2Blueprint} from './v2-blueprint-generator';
 import type {V2SourceDossier} from './v2-source-dossier';
 import {needsPicturePlan, safeMaxNarrationWords} from '../../shared/clipmentor-picture-capacity';
 import {valueCoverage} from './v2-viewing-evidence';
+import {strictResponseSchema} from './v2-astra-responses';
 import {selectValues} from './v2-value-selection';
-import {adjudicateValues, missingValues, protectsDraft, decisionSchema, splitValueDecisions, valueQuestions} from './v2-value-decisions';
+import {adjudicateValues, missingValues, protectsDraft, reviewStructureErrors, decisionSchema, splitValueDecisions, valueQuestions} from './v2-value-decisions';
 import type {ValueCandidate} from './v2-viewing-notes';
 
 export function teachingChecks(copy:V2Blueprint) {
@@ -55,6 +56,28 @@ export function verifyValueDecisions({groups}:V2Blueprint) {
   assert.match(reason.description,/faithful\/corrected\/restored.*merge\/compact\/separate/u);
   assert.match(reason.description,/dropped.*duplicate\/unsupported\/irrelevant\/budget_tradeoff\/secondary/u);
   assert.deepEqual(decisionSchema(0),{});
+  const schema=decisionSchema(2).value_decisions!;
+  const strict=strictResponseSchema(schema) as {items:{properties:Record<string,{description:string;type:string}>}};
+  for (const [key,field] of [['evidence','narration_zh'],['evidence_ms','narration_ms']] as const) {
+    const source=schema.items.properties[key];
+    assert.match(source.description,new RegExp(`逐字.*最终 blueprint.*target_group.*${field}.*连续子串.*严禁.*ASR`));
+    assert.match(source.description,key==='evidence'?/dropped.*非 duplicate.*源锚点/:/dropped.*非 duplicate.*留空/);
+    assert.equal(strict.items.properties[key].description,source.description);
+    assert.equal(strict.items.properties[key].type,'array');
+  }
+  // NIUMO and INTERSECTION FOREST failure pattern: source speech in either language column.
+  for (const [key,asr] of [['evidence','tali dia tebal dan berkualiti'],['evidence_ms','rawat kulit daripada dalaman']]) {
+    const mistaken=run({...two,[key]:[asr]},joined)[1];
+    assert.equal(mistaken.coverage.coverage,'complete');
+    assert.equal(mistaken.result,'evidence_missing');
+  }
+  for (const row of [{...one,target_group:0},{...drop,reason:'duplicate'},
+    {...drop,target_group:-1},{...drop,target_group:3}]) {
+    assert.equal(reviewStructureErrors([row],groups,'',false).length,1);
+  }
+  assert.deepEqual(reviewStructureErrors([drop,{...drop,reason:'duplicate',target_group:2}],groups,'',false),[]);
+  assert.deepEqual(reviewStructureErrors([],groups,'删去促单末组',true),[]);
+  assert.equal(reviewStructureErrors([],groups,'并非干喊，未删去促单末组',true).length,1);
   assert.equal(run(two,joined)[1].result,'accepted');
   const pair = {...second,buyer_delta:{...second.buyer_delta,essentials:['举杯','触感像丝绸']}};
   const both = {...two,evidence:['举起杯子','像丝绸'],evidence_ms:['angkat gelas','macam sutera']};
@@ -328,6 +351,36 @@ async function verifyFieldRecovery(dossier:V2SourceDossier, plain:V2Blueprint) {
     Object.assign(broken.groups[0],invalid);
     assert.equal((await run(plain,broken)).review.issue,'revision_rejected');
   }
+  // Insert two earlier segments and drop the swatches and CTA. G3 no longer teaches the glass shot.
+  const five=structuredClone(plain);
+  const [hook,drink]=five.groups;
+  const swatches={...drink,frame_id:'F003',visible_action:'展示手臂上的试色。'};
+  five.groups=[hook,{...hook,stage:'core_proof'},drink,swatches,{...drink,stage:'advanced_cta'}];
+  const swapped=structuredClone(five);
+  swapped.groups.splice(3,2);
+  swapped.groups.splice(2,0,{...hook,stage:'core_proof',visible_action:'手举瓶子。',callout_labels:['Botol']},
+    {...hook,stage:'core_proof',visible_action:'转动瓶身。'});
+  const mismatch=await run(five,swapped);
+  assert.equal(mismatch.review.issue,'revision_rejected');
+  assert.match(mismatch.review.note,/第 3 组/);
+  assert.deepEqual(mismatch.blueprint.groups[2].callout_labels,drink.callout_labels);
+  const shifted=structuredClone(plain);
+  shifted.groups[0].callout_labels=['Gelas'];
+  shifted.groups[0].replay_window=[0,4];
+  assert.equal((await run(plain,shifted)).review.status,'revised','IoU exactly 0.5');
+  shifted.groups[0].replay_window=[0,4.1];
+  assert.equal((await run(plain,shifted)).review.issue,'revision_rejected','shared anchors alone do not suffice');
+  // Identical windows still need a shared frame or a shared sentence.
+  const wide=structuredClone(plain);
+  wide.groups[0].replay_window=[0,6.7];
+  const changed=structuredClone(wide);
+  changed.groups[0].callout_labels=['Gelas'];
+  changed.groups[0].frame_id='F002';
+  assert.equal((await run(wide,changed)).review.status,'revised');
+  changed.groups[0].sentence_ids=['S02'];
+  assert.equal((await run(wide,changed)).review.issue,'revision_rejected');
+  changed.groups[0].frame_id='F001';
+  assert.equal((await run(wide,changed)).review.status,'revised');
   const extra = structuredClone(revised);
   extra.groups.push(plain.groups[1]);
   assert.equal((await run(plain,extra)).review.issue,'revision_rejected');

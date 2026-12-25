@@ -83,11 +83,11 @@ export async function verifyDraftBudget() {
       assert.equal(sends,2,'a request-level rejection must not send the same draft again');
     }
 
-    // A stream stalled until the shared deadline cannot start another 240-second attempt.
+    // A stream stalled until the shared deadline cannot start another 260-second attempt.
     const stageClock = new AbortController();
     let started = 0;
     AbortSignal.timeout = ms => {
-      assert.equal(ms,240_000);
+      assert.equal(ms,260_000);
       return stageClock.signal;
     };
     globalThis.fetch = async (_url,init) => {
@@ -99,7 +99,7 @@ export async function verifyDraftBudget() {
     await assert.rejects(requestV2Draft(requestV2Structured([],signal),'',{}, {},signal),/draft request timed out/);
     assert.equal(started,1);
 
-    // Review transport 5xx retries once within the remaining 210s budget and preserves visual frames.
+    // Review transport 5xx retries once within the remaining 240s budget and preserves visual frames.
     AbortSignal.timeout = originalTimeout;
     cancelled = false;
     calls = 0;
@@ -128,7 +128,7 @@ export async function verifyDraftBudget() {
       const clock = new AbortController();
       let started = 0;
       AbortSignal.timeout = ms => {
-        assert.equal(ms,phase==='review'?210_000:120_000);
+        assert.equal(ms,phase==='review'?240_000:120_000);
         return clock.signal;
       };
       globalThis.fetch = async (_url, init) => {

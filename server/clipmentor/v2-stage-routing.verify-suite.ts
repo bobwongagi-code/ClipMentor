@@ -6,9 +6,11 @@ import {getKey,keyStatus,seedKeystore} from '../keystore';
 import {normalizeAstra,readAstraResponse,strictResponseSchema} from './v2-astra-responses';
 import {generateV2Blueprint,type V2Blueprint} from './v2-blueprint-generator';
 import {v2GroupErrors} from './v2-copy-validation';
+import {readViewingNotes} from './v2-viewing-notes';
+import type {StageCheckpoints} from './v2-stage-checkpoints';
 import {streamMetrics} from './v2-model-response';
 import {streamReply} from './v2-model-stream.verify-suite';
-import {requestV2Draft,requestV2Polish,requestV2Review,requestV2Structured,runStageStructuredCall,V2PayloadError} from './v2-model-request';
+import {requestV2Draft,requestV2Polish,requestV2Review,requestV2Structured,runStageStructuredCall,V2PayloadError,V2TransportError} from './v2-model-request';
 import type {V2SourceDossier} from './v2-source-dossier';
 import {exchangeBoundary,sameMeaningEnd,windowBudget} from './v2-viewing-evidence';
 
@@ -76,7 +78,7 @@ export async function verifyStageRouting(dossier:V2SourceDossier,draft:V2Bluepri
   const signal=new AbortController().signal;
   const sent:string[]=[];
   let bodies:Record<string,unknown>[]=[];
-  const run=(queue:unknown[],allowRetry=true,locked:number[]=[])=>{
+  const run=(queue:unknown[],allowRetry=true,locked:number[]=[],checkpoints?:StageCheckpoints)=>{
     resetCircuitBreakerForTests();
     sent.length=0;
     bodies=[];
@@ -98,15 +100,47 @@ export async function verifyStageRouting(dossier:V2SourceDossier,draft:V2Bluepri
       if (next instanceof Response) return next;
       return astra?responses(JSON.stringify(next)):streamReply(next);
     };
-    return generateV2Blueprint({copyOnly:true,dossier:{...dossier,sheets:[Buffer.from('image')]},brief:'',product:{name:'',category:''},signal,
+    return generateV2Blueprint({copyOnly:true,checkpoints,dossier:{...dossier,sheets:[Buffer.from('image')]},brief:'',product:{name:'',category:''},signal,
       policy:{allowRetry},...(locked.length?{revision:{current:draft,feedback:'text',locked}}:{})});
   };
   try {
     seedKeystore(config);
     await verifyCircuits(config);
     await verifyGeminiChannel();
+    await verifyPrimaryCaps(config);
     await verifyPolishTimeout();
     assert.ok(!JSON.stringify(keyStatus()).includes('fixture-astra'));
+    const notes=await readViewingNotes(dossier,async()=>({format_hook:'',
+      closing_cta:{kind:'crafted',setup_anchor:'F002',payoff_anchor:'F003',technique:'举杯后指向购物袋',limit:'不猜关系'},
+      teaching_turns:[{setup_anchor:'F001',turn_anchor:'F001',payoff_anchor:'F001',observation:'举起杯子',
+        uses_scene:false,value_relation:'new',buyer_delta:{before:'没看清杯身',essentials:['看清杯身'],
+          limit:'只看外形',contribution:'attribute',equivalent_to:0,loss:'distinction'}}]}));
+    const original=structuredClone(draft);
+    original.groups[1].stage='advanced_cta';
+    const checkpoints:StageCheckpoints={bindCopy(){},async save(){},saved:{schemaVersion:1,operationId:'test',
+      source_sha256:'fixture',requestCount:0,trace:[],notes,
+      draft:{raw:original,hearing:undefined,storyboard:undefined,decisions:[],generationRetries:0},
+      polish:{checkedBlueprint:null,unpolished:[]}}};
+    const revision=(note:string,target_group=1)=>({...review,verdict:'revise',note,blueprint:draft,
+      value_decisions:[{candidate_id:'T01',decision:'faithful',target_group,reason:'separate',explanation:'看清杯身',
+        evidence:['举起杯子'],evidence_ms:['angkat gelas']}]});
+    for (const [invalid,issue] of [
+      [revision('无购买入口，保留两组',6),/target_group=6/],
+      [revision('保留原片优惠承接小黄车的拍法'),/促单末组/],
+      [revision('明显干喊已删末组，但保留原片优惠承接小黄车的拍法'),/促单末组/],
+    ] as const) {
+      const rejected=await run([invalid,invalid],true,[],checkpoints);
+      assert.deepEqual(sent,['gemini','astra']);
+      assert.equal(rejected.stage_trace?.[1].fallback_reason,'validation_errors');
+      assert.equal(rejected.review.status,'unavailable');
+      assert.equal(rejected.review.issue,'revision_rejected');
+      assert.match(rejected.review.note,issue);
+      assert.equal(rejected.blueprint.groups.at(-1)?.stage,'advanced_cta');
+    }
+    for (const note of ['无购买入口，保留两组','明显干喊已删末组']) {
+      assert.equal((await run([revision(note)],true,[],checkpoints)).review.status,'revised');
+      assert.deepEqual(sent,['gemini']);
+    }
     const badPolish=structuredClone(polish);
     badPolish.groups.forEach(row=>row.narration_zh+='—');
     const invalid=structuredClone(draft);
@@ -198,7 +232,7 @@ async function verifyCircuits(config:Record<string,string>) {
   const success=(provider=primaryProvider)=>provider==='astra'?responses('{"ok":true}'):streamReply({ok:true});
   let primary:()=>Response|Promise<Response>=success;
   const schema={type:'OBJECT',required:['ok'],properties:{ok:{type:'BOOLEAN'}}};
-  const budgets={draft:240_000,polish:120_000,review:210_000};
+  const budgets={draft:260_000,polish:120_000,review:240_000};
   type Stage=keyof typeof budgets;
   const call=async(stage:Stage,hasAstra=true,allowRetry=true)=>{
     const request=requestV2Structured([],signal,undefined,undefined,{allowRetry},hasAstra?undefined:{key:'',base:'',model:''});
@@ -220,7 +254,7 @@ async function verifyCircuits(config:Record<string,string>) {
       return provider===primaryProvider ? primary() : success(provider);
     };
     for (const [stage,provider,standby,cap] of [
-      ['draft','gemini','astra',144_000], ['polish','astra','gemini',40_000], ['review','gemini','astra',126_000],
+      ['draft','gemini','astra',180_000], ['polish','astra','gemini',40_000], ['review','gemini','astra',160_000],
     ] as const) {
       primaryProvider=provider;
       resetCircuitBreakerForTests();
@@ -330,6 +364,47 @@ async function verifyCircuits(config:Record<string,string>) {
     resetCircuitBreakerForTests();
     AbortSignal.timeout=timeout;
     globalThis.fetch=originalFetch;
+  }
+}
+
+async function verifyPrimaryCaps(config:Record<string,string>) {
+  const timeout=AbortSignal.timeout;
+  const signal=new AbortController().signal;
+  mock.timers.enable({apis:['setTimeout']});
+  try {
+    AbortSignal.timeout=ms=>{
+      const clock=new AbortController();
+      setTimeout(()=>clock.abort(),ms);
+      return clock.signal;
+    };
+    for (const [stage,provider,cap,total] of [
+      ['draft','gemini',180_000,260_000],['draft','astra',80_000,260_000],
+      ['review','gemini',160_000,240_000],['review','astra',75_000,240_000],
+      ['polish','astra',40_000,120_000],['polish','gemini',72_000,120_000],
+    ] as const) {
+      const standby=provider==='astra'?'gemini':'astra';
+      seedKeystore({...config,['CLIPMENTOR_STAGE_MODEL_'+stage.toUpperCase()]:provider,
+        ['CLIPMENTOR_STAGE_FALLBACK_'+stage.toUpperCase()]:standby});
+      const request=requestV2Structured([],signal);
+      let primary=true;
+      await runStageStructuredCall(stage,request,signal,async send=>{
+        const deadline=send.deadline!;
+        mock.timers.tick((primary ? cap : total-cap)-1);
+        assert.equal(deadline.aborted,false);
+        mock.timers.tick(1);
+        assert.equal(deadline.aborted,true);
+        if (primary) {
+          primary=false;
+          throw new V2TransportError('timeout','primary cap');
+        }
+      });
+      assert.deepEqual(request.routing!.trace.map(t=>[t.provider,t.fallback_reason]),[[provider,undefined],[standby,'timeout']]);
+    }
+  } finally {
+    seedKeystore(config);
+    mock.timers.reset();
+    resetCircuitBreakerForTests();
+    AbortSignal.timeout=timeout;
   }
 }
 
@@ -486,14 +561,21 @@ async function verifyGeminiChannel() {
     const expiring=call('draft');
     mock.timers.tick(85_000);
     late.resolve(new Response(new ReadableStream({start(controller){
-      setTimeout(()=>{controller.enqueue(Buffer.from(sse({candidates:[{content:{parts:[{text:'bad'}]}}]})));},50_000);
+      setTimeout(()=>controller.enqueue(Buffer.from(': keep-alive\n\n')),45_000);
+      setTimeout(()=>controller.enqueue(Buffer.from(sse({candidates:[{content:{parts:[{text:'bad'}]}}]}))),86_000);
     }})));
     await settle();
-    mock.timers.tick(50_000);
+    mock.timers.tick(45_000);
     await settle();
-    mock.timers.tick(9000);
+    mock.timers.tick(41_000);
+    await settle();
+    assert.equal(getGeminiChannelHealth(),'yellow');
+    mock.timers.tick(8999);
+    await settle();
+    assert.deepEqual(calls,['gemini']);
+    mock.timers.tick(1);
     assert.equal((await expiring)[1].fallback_reason,'timeout');
-    assert.deepEqual(calls,['gemini','astra'],'backoff must not extend the 144s primary deadline');
+    assert.deepEqual(calls,['gemini','astra'],'backoff must not extend the 180s primary deadline');
     resetCircuitBreakerForTests();
     calls.length=0;
     gemini=bad;

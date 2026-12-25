@@ -2,7 +2,7 @@ import {productAstra} from '../astra-credentials';
 import {v2PeerVoiceErrors,v2TeachingErrors,v2GroupErrors} from './v2-copy-validation';
 import {assertShape, examples, list, object, polishCopy, styleAnchor, text, type Schema} from './v2-copy-polish';
 import {selectValues} from './v2-value-selection';
-import {adjudicateValues, decisionSchema, valueReasonGuide, protectsDraft, splitValueDecisions, valueQuestions,
+import {adjudicateValues, decisionSchema, valueReasonGuide, protectsDraft, reviewStructureErrors, splitValueDecisions, valueQuestions,
   type ValueDecision, type ValueRecord} from './v2-value-decisions';
 import {teachingMotionPlan} from './v2-teaching-motion';
 import {estimateLongestCut, modelReplayCut, modelReplayStartCut, replayFrameStart, locateExchangePayoff, reviewReplayContext, narrationWindow,
@@ -106,7 +106,7 @@ const valueDirection = '逐项填 value_decisions。卖点由原声、画面、�
   + '非核心补充项只有改变达人下一条的拍摄决定才保留或合并，否则用 dropped + secondary 引锚点舍弃，不为覆盖单开一组。'
   + valueReasonGuide
   + '不凭同框猜关系、语气猜情绪、沉默推同意、反应推性能。笔记有无据细节或过度归因，全部字段删掉并标 corrected，说明依据，即使正文已避开也标。'
-  + '从本组中马旁白各摘定位卖点的最短连续短语填 evidence 和 evidence_ms，勿凑引文。组号从1计。dropped 填原因，重复引等价组，否则组号0、前数组仅放源锚点、后数组空。';
+  + '从终稿本组中马旁白各摘1–3条定位卖点的最短连续短语填 evidence 和 evidence_ms，勿凑引文。evidence 只摘 narration_zh，evidence_ms 只摘 narration_ms，严禁复制原片 ASR。组号从1计。dropped 填原因，重复引等价组，否则组号0、前数组只填源锚点、后数组空。';
 const visualTechnique = '可见结果先找观众能核对的参照物，同条件只变一项。不可见体验保留谁先问、谁何时改口或亲自试用，只归因给说话者。'
   + '看帧时特别找画中画、贴图、截图、局部特写和道具演示，避免只选举产品说话的画面。'
   + '区分两种用途：用痛点示意、现象或痕迹、前后对比、实验图或道具把痛点和卖点说具体；'
@@ -335,6 +335,11 @@ function restoreSecondaryFields(initial:ReturnType<typeof validate>, proposed:Re
   for (const {group,field} of fields) {
     if (initial.fieldErrors.some(item => item.group===group && item.field===field)) return;
     const prior = initial.blueprint.groups[group-1];
+    const next = proposed.blueprint.groups[group-1];
+    const [a,b] = prior.replay_window, [c,d] = next.replay_window;
+    const overlap = Math.min(b,d) - Math.max(a,c);
+    if (overlap < (Math.max(b,d) - Math.min(a,c)) / 2) return;
+    if (prior.frame_id !== next.frame_id && !prior.sentence_ids.some(id => next.sentence_ids.includes(id))) return;
     const current = copy.groups[group-1];
     if (field==='visual_emphasis') current.visual_emphasis = prior.visual_emphasis;
     else current.callout_labels = prior.callout_labels;
@@ -531,7 +536,7 @@ export async function generateV2Blueprint(input: {
         首稿代码校验问题:initial.errors,visual_stages:visual?.stages,
         ...(storyboardPlan?{storyboard_frames:storyboardFrames,storyboard_shots:storyboard!.shots}:{}),
       },ordered,visual?.images,signal,input.policy?.allowRetry);
-      const {copy:result, decisions:choices} = splitValueDecisions(response,reviewedTurns.length);
+      const {copy:result, decisions:choices, targetRows} = splitValueDecisions(response,reviewedTurns.length);
       // Keep a readable verdict even when a malformed candidate fails the envelope schema.
       if (result && typeof result === 'object' && 'verdict' in result
         && (result.verdict === 'retain' || result.verdict === 'revise')) observation.verdict = result.verdict;
@@ -552,6 +557,8 @@ export async function generateV2Blueprint(input: {
       let proposed = verdict === 'revise' && !frozenBlueprint ? validate('review',blueprint,dossier,product,revision,words,edge) : null;
       const recovery = proposed?.errors.length && blueprint ? restoreSecondaryFields(initial,proposed,blueprint) : undefined;
       if (recovery) proposed = validate('review',recovery.copy,dossier,product,revision,words,edge);
+      if (proposed) proposed.errors.push(...reviewStructureErrors(targetRows, proposed.blueprint.groups, note,
+        !revision && viewingNotes?.closing_cta.kind === 'crafted' && initial.blueprint.groups.some(g => g.stage === 'advanced_cta')));
       const acceptsPicture = async (candidate:V2Blueprint) => {
         if (!visual) return true;
         const previous = observation.reason;

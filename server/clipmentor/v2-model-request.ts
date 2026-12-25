@@ -31,9 +31,14 @@ export type V2ModelRequest = ((instruction: string, input: unknown, schema: unkn
       admission?:GeminiAdmission)=>V2ModelRequest; trace:StageTrace};
   };
 
-const requestTimeoutMs = {notes: 210_000, draft: 240_000, review: 210_000, polish: 120_000} satisfies Record<RequestPhase, number>;
+const requestTimeoutMs = {notes: 210_000, draft: 260_000, review: 240_000, polish: 120_000} satisfies Record<RequestPhase, number>;
 
 type Provider = 'astra'|'gemini';
+const primaryCaps = {
+  draft: {gemini:180_000, astra:80_000},
+  review: {gemini:160_000, astra:75_000},
+  polish: {gemini:72_000, astra:40_000},
+} satisfies Record<Exclude<RequestPhase,'notes'>,Record<Provider,number>>;
 type StageRecord = {
   stage:RequestPhase; provider:Provider; stage_model_used:string; fallback_triggered:boolean;
   fallback_reason?:string; validation_outcome:string; latency_ms:number;
@@ -125,9 +130,8 @@ export async function runStageStructuredCall<T>(stage:RequestPhase, request:V2Mo
       fallback_reason:reason,validation_outcome,latency_ms:Math.round(performance.now()-start),
     });
     try {
-      // Reserve about 80s for Gemini if Astra polish times out. Standby keeps the shared deadline.
-      const primaryMs=stage==='polish' && target.provider==='astra' ? 40_000 : Math.ceil(requestTimeoutMs[stage]*0.6);
-      const limit=canSwitch ? AbortSignal.timeout(primaryMs) : deadline;
+      // Only a primary with a standby gets a cap. Both share the original stage deadline.
+      const limit=canSwitch && stage!=='notes' ? AbortSignal.timeout(primaryCaps[stage][target.provider]) : deadline;
       const send=routing.bind(stage,target!==primary,limit,admission);
       const result=await run(send,why=>{if (canSwitch) throw new StageRejected(why);});
       primaryAttempt?.finish();

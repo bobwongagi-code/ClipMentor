@@ -446,7 +446,7 @@ export async function verifyModelStream() {
     // Even an active second attempt shares the stage's original deadline.
     let deadlines = 0;
     AbortSignal.timeout = ms => {
-      assert.equal(ms,210_000);
+      assert.equal(ms,240_000);
       deadlines++;
       const deadline = new AbortController();
       setTimeout(() => deadline.abort(), ms);
@@ -466,7 +466,7 @@ export async function verifyModelStream() {
     await settle();
     assert.equal(calls,2);
     for (let i = 0; i < 3; i++) {
-      mock.timers.tick(39_999);
+      mock.timers.tick(49_999);
       stalled.enqueue(Buffer.from(': keep-alive\n\n'));
       await settle();
     }
