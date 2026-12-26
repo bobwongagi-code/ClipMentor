@@ -81,7 +81,10 @@ export const PRODUCTION_STAGES=['analysis','blueprint','copy_review','audio','ed
 export function withoutProductionStages(task:ProductionTask,stage:ProductionStage){
  const next={...task,completed:{...task.completed}};
  for(const invalidated of PRODUCTION_STAGES.slice(PRODUCTION_STAGES.indexOf(stage)))delete next.completed[invalidated];
- if(PRODUCTION_STAGES.indexOf(stage)<=PRODUCTION_STAGES.indexOf('edit'))delete next.editPublication;
+ if(PRODUCTION_STAGES.indexOf(stage)<=PRODUCTION_STAGES.indexOf('edit')){
+  delete next.editPublication;
+  delete next.directorPlanSummary;
+ }
  if(stage==='analysis')delete next.teachingAnalysisPublication;
  if(stage==='analysis'||stage==='blueprint'){
   delete next.blueprintRepairPublication;

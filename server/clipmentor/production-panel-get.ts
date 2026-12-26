@@ -1,3 +1,4 @@
+import type {DirectorPlanSummary} from './director-plan-types';
 import { checkCopyProduction } from '../../src/clipmentor/production-gate';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { deliverySectionsFromDoc } from '../../src/clipmentor/delivery-bindings';
@@ -50,6 +51,16 @@ import {
 } from './production-panel-shared';
 
 const blueprintPhases = ['notes', 'draft', 'polish', 'review'] as const;
+
+export function panelDirectorSummary(task:ProductionTask):DirectorPlanSummary|undefined {
+  const value=task.directorPlanSummary??task.completed.edit?.artifact.directorPlanSummary;
+  if(!value||typeof value!=='object')return;
+  const {degraded,degraded_reason,max_static_seconds,static_safe,label_alignment_pct,label_alignment_note}=value as DirectorPlanSummary;
+  if(typeof degraded!=='boolean'||typeof static_safe!=='boolean'||!Number.isFinite(max_static_seconds)||max_static_seconds<0
+    ||!Number.isFinite(label_alignment_pct)||label_alignment_pct<0||label_alignment_pct>100||typeof label_alignment_note!=='string'
+    ||degraded_reason!==null&&typeof degraded_reason!=='string')return;
+  return {degraded,degraded_reason,max_static_seconds,static_safe,label_alignment_pct,label_alignment_note};
+}
 
 function blueprintProgress(task: ProductionTask, running: boolean) {
   const checkpoint = sourceBlueprintCheckpoint(task);
@@ -370,7 +381,7 @@ export async function handlePanelGet(
       taskId: task.taskId, ...(task.blueprintApproval ? { sourceTaskId: task.blueprintApproval.sourceTaskId } : {}),
       status,
       ...(task.stage === 'blueprint' ? {blueprintProgress: blueprintProgress(task, status === 'running')} : {}),
-      retryOffer,editUsage:task.editUsage,
+      retryOffer,editUsage:task.editUsage,directorSummary:panelDirectorSummary(task),
       viewingNotesDegraded:task.completed.blueprint?.artifact.viewingNotesDegraded===true,
       stage: task.stage, revision: task.projectRevision, sequence: task.sequence,
       active: running, stopReason: outputUnavailable ? 'service' : stopReason, feedbackUsed: task.feedbackUsed,

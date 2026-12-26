@@ -1,4 +1,8 @@
-import {assembleV2Timeline, assemblyToolSchema, normalizeFrameSamplingArgs, refineV2Timeline} from './production-v2-assembly';
+import {planDirectorForV2,type DirectorResult} from './director-planner';
+import {solveDirectorPlan,verifySharedDirectorPlan} from './director-plan-solver';
+import type {DirectorPlan} from './director-plan-types';
+import {productionTaskStore} from './production-task-store';
+import {assembleV2Timeline, normalizeFrameSamplingArgs} from './production-v2-assembly';
 import {handoffDigest} from '../../shared/clipmentor-handoff';
 import {currentAgentSessionGeneration} from '../../src/persist/agentSessionGeneration';
 import {copyTeachingPacketFromDoc} from '../../src/clipmentor/production-gate';
@@ -47,11 +51,57 @@ const mobileTeaching = '宿主按 execution.audio[].caption_cards 放置唯一�
   + '局部放大、对照只取本组源窗。'
   + '核对原声、教学画面、已审短标签及各段配音位置。';
 
+type Execution=Awaited<ReturnType<typeof currentExecutionView>>;
+export async function editDirectorPlan(task:ProductionTask, stage:StageContext, doc:ReturnType<Editor['getDoc']>,
+  execution:Execution, plan=planDirectorForV2, store=productionTaskStore):Promise<DirectorPlan|undefined>{
+  stage.signal.throwIfAborted();
+  if(task.sharedProduction?.prepared){
+    const shared=task.sharedProduction;
+    const producer=await store.load(shared.projectId,shared.taskId);
+    const artifact=producer.completed.edit?.artifact;
+    stage.signal.throwIfAborted();
+    if(!artifact)throw Error('director_plan_shared_digest_mismatch');
+    if(artifact.directorPlan===undefined&&artifact.directorPlanSummary===undefined&&!producer.directorPlanSummary)return;
+    verifySharedDirectorPlan(artifact.directorPlan,doc,execution);
+    return artifact.directorPlan;
+  }
+  const unavailable:DirectorResult={status:'unavailable',reason:'planner_unavailable'};
+  const skip=stage.remaining?.('model')===0&&!stage.hasEffect?.('model','director-plan');
+  const result=skip?unavailable:await stage.effect<DirectorResult>('model','director-plan',async()=>{
+    const proposal=await plan(doc,execution,task.input.author,stage.signal);
+    stage.signal.throwIfAborted();
+    const usage=task.editUsage??={turns:0,usageEvents:0,toolCalls:0,toolFailures:0,inputTokens:0,outputTokens:0};
+    usage.turns++;
+    usage.usageEvents+=proposal.requested===false?0:1;
+    usage.inputTokens+=proposal.usage?.inputTokens??0;
+    usage.outputTokens+=proposal.usage?.outputTokens??0;
+    return proposal;
+  },async()=>unavailable);
+  stage.signal.throwIfAborted();
+  return solveDirectorPlan(doc,execution,result,result.generated_at);
+}
+
+function publishedEdit(task:ProductionTask,artifact:Record<string,unknown>){
+  if(artifact.directorPlanSummary)task.directorPlanSummary=artifact.directorPlanSummary as DirectorPlan['summary'];
+  return {artifact};
+}
+
+export function recoverEditPublication(task:ProductionTask,doc:ReturnType<Editor['getDoc']>,opened:string,requirementsDigest:string){
+  const pending=task.editPublication;
+  if (!pending || pending.repairEpoch !== task.repairs || pending.feedbackUsed !== task.feedbackUsed
+    || pending.requirementsDigest !== requirementsDigest
+    || task.projectRevision !== undefined && task.projectRevision !== pending.baseRevision && task.projectRevision !== opened
+    || opened !== pending.artifact.revision || feedbackProjectDigest(doc) !== pending.outputDigest) {
+    throw Error('production_edit_publication_unconfirmed');
+  }
+  return publishedEdit(task,pending.artifact);
+}
+
 async function authorEdit(task: ProductionTask, stage: StageContext, editor: Editor, reflow: boolean) {
   const doc = editor.getDoc();
   const {author, authorBackend} = task.input;
   const backend = authorBackend ?? 'api';
-  let execution = await currentExecutionView(doc, task.input.voice);
+  const execution = await currentExecutionView(doc, task.input.voice);
   const sharedEnd=task.sharedProduction?.prepared?task.sharedProduction.endFrame:undefined;
   const timeline=doc.timelines.find(entry=>entry.id===doc.activeTimelineId)!;
   const mobile = doc.clipMentorAnalysis?.import_origin === 'blueprint_v2' && !reflow
@@ -59,35 +109,28 @@ async function authorEdit(task: ProductionTask, stage: StageContext, editor: Edi
   const fresh = mobile && !task.repairContext?.activeRepair?.final_feedback
     && timeline.items.every(i=>i.startFrame+i.durationInFrames<=(sharedEnd??0));
   await stage.assertCurrent?.();
-  const assembly = fresh ? await assembleV2Timeline(doc, execution, async seconds=>{
-    await stage.assertCurrent?.();
-    const result = await editor.execute('save_clipmentor_source_frame', {assetId:execution.source.asset_id,seconds},
-      'assembly-frame-'+seconds) as {asset?: typeof doc.assets[number]};
-    if(!result.asset)throw Error('production_assembly_frame_missing');
-    return result.asset;
-  },sharedEnd) : undefined;
-  if(assembly){
+  if(fresh){
+    const directorPlan=await editDirectorPlan(task,stage,doc,execution);
+    const assembly=await assembleV2Timeline(doc,execution,async seconds=>{
+      await stage.assertCurrent?.();
+      const result = await editor.execute('save_clipmentor_source_frame', {assetId:execution.source.asset_id,seconds},
+        'assembly-frame-'+seconds) as {asset?: typeof doc.assets[number]};
+      if(!result.asset)throw Error('production_assembly_frame_missing');
+      return result.asset;
+    },sharedEnd,undefined,sharedEnd===undefined?directorPlan:undefined);
     editor.context.commands.applyDoc(assembly.doc);
-    execution=await currentExecutionView(editor.getDoc(),task.input.voice);
-  }
-  if (mobile && assembly && !assembly.editable.length) {
     applyMobileCaptions(editor,execution,sharedEnd);
-    return;
+    return {runId:undefined,directorPlan};
   }
   const run = createRun({projectId: task.projectId, sessionGeneration: await currentAgentSessionGeneration(task.projectId),
     backend, provider: author.provider, model: author.model, context: {productionTaskId: task.taskId, stage: 'edit'}});
   const tools = canonicalServerRunToolCatalog(false, true).filter(tool =>
     !forbiddenEditTools.has(tool.name) && !(mobile&&['edit_captions','edit_track'].includes(tool.name))
-    && (!assembly||['edit_item','read_project','view_timeline_frames','view_asset_frames'].includes(tool.name))
     && (editTools.has(tool.name) || isExternalServerDirectTool(tool.name)));
   await executeRun(run, {backend, provider: author.provider, model: author.model, openAiApiMode: author.apiMode,
     cacheMode: 'short', maxOutputTokens: 8192, autonomousAcceptance: false, maxAcceptanceIterations: 1,
     origin: author.origin, tools, ...(authorBackend === 'codex' ? {localProductionCodex: true as const} : {}),
-    instructions: assembly ? '宿主已完成全部排轨。只检查已装配画面，符合要求直接结束，不必调用写工具。'
-      + 'view_timeline_frames 与 view_asset_frames 单次最多传 8 个时间点，需看更多位置请分批调用。'
-      + '不可添加或删除实例。仅允许 edit_item({updates:[...]}) 精修 editable 列表。带 source 的回看仅可更新 srcInFrame，在给定源窗内保持时长。'
-      + '其他短标仅可在给定 from、to 帧内调整 startFrame 和 durationInFrames。字幕和阶段条由宿主自动添加。'
-      : '只执行已审蓝图和实测音频。源片原声正常播放，讲解回看视频静音。按现行逐句源窗、旁白时长和字幕原文组装原生实例。'
+    instructions: '只执行已审蓝图和实测音频。源片原声正常播放，讲解回看视频静音。按现行逐句源窗、旁白时长和字幕原文组装原生实例。'
       + '配音以 execution.audio 中对应 line_id 的音频资产、实测时长和已审文字为准。仅在 speech_anchors 为 ready 时采用词级锚点，'
       + '禁止编造词级时间戳。'
       + '仅可对原片素材查询转写，禁止对生成配音调用 read_transcript 或 find_transcript。'
@@ -97,26 +140,12 @@ async function authorEdit(task: ProductionTask, stage: StageContext, editor: Edi
       + (mobile ? mobileTeaching : '')
       + '若图像时长不足，使用已登记同组证据，不慢放、循环或扩展到未审源窗。按实际组合帧自查，不改稿或自行导出。'
       + (reflow ? '保留所有实例和源窗，只将画布与排版恢复至 9:16。' : ''),
-    messages: [{role: 'user', content: JSON.stringify({execution,lockedPlacement:assembly?.placement,editable:assembly?.editable, feedback: task.repairContext?.activeRepair?.final_feedback,
+    messages: [{role: 'user', content: JSON.stringify({execution, feedback: task.repairContext?.activeRepair?.final_feedback,
       mapping: task.repairContext?.diagnostics?.execution_validation_error})}],
     host: {signal: stage.signal, maxTurns: Math.max(1, stage.remaining?.('model') ?? 1), deadlineAt: productionWorkDeadline(task),
       normalizeArgs: normalizeFrameSamplingArgs,
-      ...(assembly ? {modelSchema:assemblyToolSchema} : {}),
       beforeRequest: () => stage.effect('model', 'edit-author-' + task.attempts.model, async () => null).then(() => undefined),
-      execute: async (name, args, id) => {
-        if(assembly&&name==='edit_item'){
-          await stage.assertCurrent?.();
-          try{
-            const refined=refineV2Timeline(editor.getDoc(),assembly.editable,args);
-            editor.context.commands.applyDoc(refined);
-            return {ok:true};
-          }catch(error){
-            if(error instanceof Error&&error.message.startsWith('production_assembly_locked:'))return {error:error.message};
-            throw error;
-          }
-        }
-        return editor.execute(name,args,id);
-      }},
+      execute: (name, args, id) => editor.execute(name,args,id)},
   }).finally(()=>{
     const usage=task.editUsage??={turns:0,usageEvents:0,toolCalls:0,toolFailures:0,inputTokens:0,outputTokens:0};
     usage.turns++;
@@ -128,7 +157,7 @@ async function authorEdit(task: ProductionTask, stage: StageContext, editor: Edi
   });
   if (run.status !== 'completed') throw Error(run.error ?? 'production_edit_author_failed');
   if (mobile) applyMobileCaptions(editor,execution,sharedEnd);
-  return run.id;
+  return {runId:run.id,directorPlan:undefined};
 }
 
 function applyMobileCaptions(editor:Editor, execution:Awaited<ReturnType<typeof currentExecutionView>>, sharedEnd?:number) {
@@ -169,14 +198,7 @@ export const runProductionOutputStage: StageWorker = async (task, stage) => {
     const policy = await productionReviewRequirements(task.projectId);
     const criteria = boundVisualCriteria(policy);
     if (task.stage === 'edit' && task.editPublication) {
-      const pending = task.editPublication;
-      if (pending.repairEpoch !== task.repairs || pending.feedbackUsed !== task.feedbackUsed
-        || pending.requirementsDigest !== digestValue(policy?.brief.doneCriteria ?? [])
-        || task.projectRevision !== undefined && task.projectRevision !== pending.baseRevision && task.projectRevision !== opened
-        || opened !== pending.artifact.revision || feedbackProjectDigest(doc) !== pending.outputDigest) {
-        throw Error('production_edit_publication_unconfirmed');
-      }
-      return {artifact: pending.artifact};
+      return recoverEditPublication(task,doc,opened,digestValue(policy?.brief.doneCriteria ?? []));
     }
     if (task.input.panelDelivery && !isBoundCanvasReflow(task, doc)) assertProductionCanvas(doc);
     const analysis = doc.clipMentorAnalysis;
@@ -195,15 +217,15 @@ export const runProductionOutputStage: StageWorker = async (task, stage) => {
         const reflow = isBoundCanvasReflow(task, doc);
         if (reflow) locks.reflowBaseline = structuredClone(doc);
         await prepareProductionEditParameters(task, editor, doc, reflow);
-        const runId = await authorEdit(task, stage, editor, reflow);
+        const {runId,directorPlan} = await authorEdit(task, stage, editor, reflow);
         const publication = await prepareProductionEditPublication({task, editor, stage, next: editor.getDoc(),
-          beforeExecution: doc, analysisRevision: analysis.revision, runId, policy, styleTeaching});
+          beforeExecution: doc, analysisRevision: analysis.revision, runId, directorPlan, policy, styleTeaching});
         if (publication.kind === 'repair') return publication.result;
         await editor.commit();
         const saved = await loadOfflineStoredProject(task.projectId);
         if (!saved || saved.revision !== publication.artifact.revision
           || feedbackProjectDigest(saved.doc) !== feedbackProjectDigest(publication.doc)) throw Error('production_saved_readback_mismatch');
-        return {artifact: publication.artifact};
+        return publishedEdit(task,publication.artifact);
       }
       case 'export': return await runProductionExport(task, editor, doc, stage.signal);
       case 'self_check': return await runProductionPreviewReview({task, editor, doc, stage, policy, criteria,

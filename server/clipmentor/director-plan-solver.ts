@@ -1,0 +1,284 @@
+import {reviewWords} from '../../shared/voice-word-timing';
+import type {ProjectDoc} from '../../src/editor/types';
+import {digestValue} from '../agent-runs/store-values';
+import type {currentExecutionView} from './execution-view';
+import {emphasis} from './production-teaching-checks';
+import {teachingMotionPlan} from './v2-teaching-motion';
+import {DIRECTOR_PLAN_VERSION,MAX_STATIC_BEAT_SECONDS,TAIL_STATIC_BEAT_SECONDS,MIN_FOCUS_ROI_AREA,
+  type DirectorBeat,type DirectorPlan,type DirectorPlanSummary,type DirectorUnitPlan,type WindowFrameRef,
+  type TextAvoidZone,type NormalizedBox,type TimingBasis} from './director-plan-types';
+
+type View=Awaited<ReturnType<typeof currentExecutionView>>;
+type Unit=View['packet']['units'][number];
+type Voice=Extract<View['audio'][number],{status:'reusable'}>;
+type V2={frame_id?:string;visual_emphasis:{detail:string};windowFrames?:WindowFrameRef[];teachingFrames?:WindowFrameRef[];
+  visible_action?:string;stage?:string;design_why_zh?:string};
+type Row=Record<string,unknown>;
+export type DirectorProposal={status:'ready';units:Row[]}|{status:'unavailable';reason:'planner_unavailable'};
+const rows=(value:unknown):Row[]=>Array.isArray(value)?value.filter(x=>x&&typeof x==='object'&&!Array.isArray(x)):[];
+const v2For=(doc:ProjectDoc,id:string)=>(doc.clipMentorAnalysis!.blueprint.find(b=>b.unit_id===id) as {v2?:V2})?.v2;
+const zones:TextAvoidZone[]=['top','upper_mid','center','lower_mid','bottom'];
+const bases:TimingBasis[]=['word_anchor','clause_ratio','uniform_fallback'];
+const mismatch=():never=>{throw Error('director_plan_shared_digest_mismatch');};
+
+export function bodyBlueprintDigest(doc:ProjectDoc,packet:View['packet']){
+  const {asset_id,sourceContentHash,fps,duration_seconds}=doc.clipMentorAnalysis!.source;
+  return digestValue({source:{asset_id,sourceContentHash,fps,duration_seconds},units:packet.units.map(unit=>{
+    const {frame_id,visual_emphasis,teachingFrames,windowFrames}=v2For(doc,unit.unit_id)??{};
+    const {original_source_ranges,line_source_ranges}=unit.picture_plan??{};
+    return {unit_id:unit.unit_id,lines:unit.lines.map(({line_id,narration_ms,labels})=>({line_id,narration_ms,labels})),
+      original_source_ranges,line_source_ranges,emphasis:emphasis(unit),frame_id,visual_emphasis,teachingFrames,windowFrames};
+  })});
+}
+export function bodyAudioDigest(packet:View['packet'],audio:View['audio']){
+  return digestValue(packet.units.flatMap(u=>u.lines.map(({line_id})=>{
+    const matches=audio.filter(a=>a.line_id===line_id),a=matches[0];
+    if(matches.length!==1||a.status!=='reusable')return mismatch();
+    return {line_id,assetId:a.assetId,audio_sha256:a.audio_sha256,durationSeconds:a.durationSeconds};
+  })));
+}
+
+/** Both the proposed instant and the physical frame we actually extract must be in the approved window. */
+export function directorFrames(doc:ProjectDoc,unit:Unit){
+  const fps=doc.timelines.find(t=>t.id===doc.activeTimelineId)!.fps;
+  const v2=v2For(doc,unit.unit_id),line=unit.lines[0];
+  const range=unit.picture_plan?.line_source_ranges.find(r=>r.line_id===line.line_id)?.source_range_seconds;
+  if(!range||!v2||!emphasis(unit))throw Error('director_plan_unbound:'+unit.unit_id);
+  const [lo,hi]=range,teaching=v2.teachingFrames??[],saved=v2.windowFrames;
+  const evidence=doc.clipMentorAnalysis!.evidence.find(e=>e.evidence_id===unit.unit_id+'-frame')?.time_seconds;
+  const main=v2.frame_id??[...teaching,...(saved??[])].find(f=>f.seconds===evidence)?.id??unit.unit_id+'-frame';
+  const key=saved?.find(f=>f.id===main)??teaching.find(f=>f.id===main)??{id:main,seconds:evidence!};
+  if(evidence!==undefined&&Math.round(key.seconds*fps)!==Math.round(evidence*fps))throw Error('director_plan_primary_conflict');
+  const pool:WindowFrameRef[]=[];
+  function add({id,seconds}:WindowFrameRef){
+    const q=Math.round(seconds*fps)/fps;
+    if(typeof id==='string'&&id&&Number.isFinite(seconds)&&seconds>=lo&&seconds<hi&&q>=lo&&q<hi&&!pool.some(f=>f.id===id||f.seconds===q))pool.push({id,seconds:q});
+  }
+  add(key);
+  if(!pool.length)throw Error('director_plan_primary_outside_window:'+unit.unit_id);
+  (saved??teaching).forEach(add);
+  if(!saved){
+    const first=Math.ceil(lo*fps),last=Math.ceil(hi*fps)-1;
+    for(let i=0;i<6;i++)add({id:`${unit.unit_id}-sample-${i}`,seconds:Math.round(first+(last-first)*i/5)/fps});
+  }
+  pool.sort((a,b)=>a.seconds-b.seconds);
+  const priority=[...new Set([main,...teaching.map(f=>f.id),...pool.map(f=>f.id)])].filter(id=>pool.some(f=>f.id===id));
+  return {fps,v2,range,main,pool,priority};
+}
+
+function validBox(value:unknown):value is NormalizedBox{
+  if(!value||typeof value!=='object')return false;
+  const {x,y,w,h}=value as NormalizedBox;
+  return [x,y,w,h].every(Number.isFinite)&&x>=0&&y>=0&&w>0&&h>0&&x+w<=1&&y+h<=1&&w*h>=MIN_FOCUS_ROI_AREA;
+}
+function trigger(voice:Voice,span:unknown,n:number,fallback:number):{frame:number;timing_basis:TimingBasis;trigger_span:string}{
+  const text=voice.text.normalize('NFC'),phrase=typeof span==='string'?span.trim().normalize('NFC'):'';
+  const at=text.toLowerCase().indexOf(phrase.toLowerCase());
+  if(!phrase||at<0)return {frame:fallback,timing_basis:'uniform_fallback',trigger_span:''};
+  const trigger_span=text.slice(at,at+phrase.length),tokens=reviewWords(trigger_span);
+  const words=voice.speech_anchors?.status==='ready'?voice.speech_anchors.words:[];
+  const sequence=words.map(w=>reviewWords(w.text)[0]);
+  const hits=words.filter((_,i)=>tokens.length&&tokens.every((token,j)=>sequence[i+j]===token));
+  if(hits.length===1&&hits[0].start_frame>=0&&hits[0].start_frame<n)
+    return {frame:hits[0].start_frame,timing_basis:'word_anchor',trigger_span};
+  return {frame:Math.min(n-1,Math.round(n*at/text.length)),timing_basis:'clause_ratio',trigger_span};
+}
+function laneFor(zones:TextAvoidZone[]){
+  if(!zones.includes('top'))return -30;
+  return zones.includes('upper_mid')?-14:-20;
+}
+function cueLabels(labels:string[],requests:Row[],voice:Voice,beats:DirectorBeat[],fps:number,lane_y:number){
+  const min=Math.max(1,Math.round(fps*.4)),n=beats.at(-1)!.end_frame,count=labels.length;
+  if(count*min>n)throw Error('director_plan_label_capacity');
+  const gap=n>=count*min+2*(count-1)?2:0;
+  const target=Math.min(Math.round(2*fps),Math.floor((n+gap)/Math.max(1,count))-gap);
+  const moving=beats[0].motion_source_range?beats[0].end_frame:0;
+  const cover=Math.min(moving,Math.max(min,Math.round(moving/2)));
+  let earliest=0;
+  return labels.map((text,label_index)=>{
+    const req=requests.find(r=>r.label_index===label_index);
+    const t=trigger(voice,req?.trigger_span,n,Math.round(n*label_index/count));
+    const latest=n-(count-label_index-1)*(target+gap);
+    const length=Math.min(latest-earliest,Math.max(target,label_index===0?cover:0));
+    const start_frame=Math.max(earliest,Math.min(t.frame,latest-length,label_index===0&&moving?moving-cover:n));
+    const end_frame=start_frame+length;
+    earliest=end_frame+gap;
+    // Coverage and collision constraints may move the entry into another beat.
+    const beat=beats.find(b=>b.end_frame>start_frame)!;
+    return {label_index,text,beat_id:beat.beat_id,trigger_span:t.trigger_span,timing_basis:t.timing_basis,
+      start_frame,end_frame,lane_y,offset_frames_from_beat:start_frame-beat.start_frame};
+  });
+}
+function clock(doc:ProjectDoc,view:View,unit:Unit){
+  const voice=view.audio.find(a=>a.line_id===unit.lines[0].line_id);
+  if(voice?.status!=='reusable')return mismatch();
+  const n=doc.assets.find(a=>a.id===voice.assetId)?.durationInFrames;
+  if(!n||!Number.isSafeInteger(n)||n<1)throw Error('director_plan_voice_missing');
+  return {voice:{...voice,text:unit.lines[0].narration_ms},n,...directorFrames(doc,unit)};
+}
+function solveUnit(doc:ProjectDoc,view:View,unit:Unit,proposal:Row|undefined,allowMotion:boolean):DirectorUnitPlan{
+  const {voice,n,fps,v2,range,main,pool,priority}=clock(doc,view,unit);
+  const primary_technique=emphasis(unit)!,split=primary_technique==='split_compare';
+  const motion=teachingMotionPlan({visual_emphasis:{technique:primary_technique,detail:v2.visual_emphasis.detail},
+    replay_window:range},v2.teachingFrames??pool);
+  const min=Math.max(1,Math.round(fps*.4)),cap=Math.round(MAX_STATIC_BEAT_SECONDS*fps),tail=Math.round(TAIL_STATIC_BEAT_SECONDS*fps);
+  const beats:DirectorBeat[]=[];
+  let moving=0;
+  if(allowMotion&&motion?.from!==undefined&&motion.to!==undefined&&unit.lines[0].labels.length){
+    const from=Math.ceil(motion.from*fps),length=Math.min(n,Math.floor(motion.to*fps)-from,Math.floor(fps*6));
+    if(length>=min){
+      moving=length;
+      beats.push({beat_id:'motion',role:'primary',grammar:'motion_to_freeze',trigger_span:'',timing_basis:'uniform_fallback',
+        start_frame:0,end_frame:moving,frame_ids:[main],motion_source_range:[from/fps,(from+moving)/fps]});
+    }
+  }
+  const steps=primary_technique==='action_steps'&&!moving;
+  if((steps||split)&&(pool.length<2||n<(steps?2:1)*min))throw Error('production_assembly_stills_missing:'+unit.unit_id);
+  const raw=rows(proposal?.beats).slice(0,Math.max(1,Math.floor((n-moving)/min)));
+  const count=Math.max(steps?2:1,raw.length),starts=[moving];
+  const cues=Array.from({length:count},(_,i)=>trigger(voice,raw[i]?.trigger_span,n,moving+Math.round((n-moving)*i/count)));
+  for(let i=1;i<count;i++)starts.push(Math.min(n-(count-i)*min,Math.max(starts[i-1]+min,cues[i].frame)));
+  // Honor explicit in-window choices, then fall back to reviewed teaching frames.
+  const approved=priority.filter(id=>id===main||v2.teachingFrames?.some(f=>f.id===id));
+  const used=new Set<string>();
+  let last:string[]=[];
+  function choose(wanted:string[]){
+    const order=[...wanted.filter(id=>approved.includes(id)),...wanted,...approved,...priority];
+    const id=order.find(x=>!used.has(x)&&!last.includes(x))??order.find(x=>!last.includes(x))??order[0];
+    used.add(id);
+    return id;
+  }
+  for(let i=0;i<count&&moving<n;i++){
+    const start=starts[i],end=starts[i+1]??n,span=end-start;
+    const cuts=1+Math.max(0,Math.ceil((span-(end===n?tail:cap))/cap));
+    const boundary=(k:number)=>k===cuts?end:start+Math.min(cap*k,Math.round(span*k/cuts));
+    const row:Row=raw[i]??{},cue=cues[i];
+    const wanted=Array.isArray(row.frame_ids)?row.frame_ids.filter((f):f is string=>priority.includes(f)):[];
+    for(let k=0;k<cuts;k++){
+      const first=i===0&&k===0,start_frame=boundary(k),end_frame=boundary(k+1);
+      const ids=[choose(first?[main]:k?[]:wanted)];
+      if(first&&split)ids.push(choose(wanted));
+      ids.forEach(f=>used.add(f));
+      last=ids;
+      const proposed=typeof row.beat_id==='string'&&/^[\w-]{1,50}$/.test(row.beat_id)?row.beat_id:'';
+      let beat_id=k?'':proposed;
+      while(!beat_id||beats.some(b=>b.beat_id===beat_id))beat_id=`${beat_id}_b${beats.length}`;
+      const zoom=!k&&(!wanted.length||wanted.includes(ids[0]))&&row.grammar==='spotlight_zoom'&&validBox(row.focus_roi);
+      const beat:DirectorBeat={beat_id,role:ids.includes(main)||row.role!=='secondary'?'primary':'secondary',
+        grammar:ids.length===2?'progressive_split':zoom?'spotlight_zoom':'still_push',
+        start_frame,end_frame,frame_ids:ids,timing_basis:k?'uniform_fallback':cue.timing_basis,trigger_span:k?'':cue.trigger_span};
+      if(beat.grammar==='spotlight_zoom'&&validBox(row.focus_roi)){
+        const {x,y,w,h}=row.focus_roi;
+        beat.focus_roi={x,y,w,h};
+        if(row.spotlight_mode==='push'||row.spotlight_mode==='card')beat.spotlight_mode=row.spotlight_mode;
+      }
+      if(ids.length===2&&typeof row.split_reveal_frame==='number'&&Number.isInteger(row.split_reveal_frame)
+        &&row.split_reveal_frame>=start_frame&&row.split_reveal_frame<=end_frame-min)beat.split_reveal_frame=row.split_reveal_frame;
+      beats.push(beat);
+    }
+  }
+  // Only approved primary treatment may dominate. Drop conflicting secondary intent locally.
+  const primaryFrames=beats.reduce((sum,b)=>sum+(b.role==='primary'?b.end_frame-b.start_frame:0),0);
+  if(primaryFrames*2<=n){
+    for(const beat of beats)if(beat.role==='secondary'){
+      beat.role='primary';
+    }
+  }
+  const source_text_zones=zones.filter(z=>Array.isArray(proposal?.source_text_zones)&&proposal.source_text_zones.includes(z));
+  const lane=laneFor(source_text_zones);
+  const cue_labels=cueLabels(unit.lines[0].labels,rows(proposal?.label_triggers),voice,beats,fps,lane);
+  const longest=Math.max(0,...beats.filter(b=>!b.motion_source_range).map(b=>b.end_frame-b.start_frame));
+  return {unit_id:unit.unit_id,primary_technique,beats,cue_labels,source_text_zones,max_static_seconds:longest/fps,
+    static_frame_warn:pool.length<2&&beats.filter(b=>!b.motion_source_range).length>1,degraded:!proposal,...(!proposal?{degraded_reason:'planner_unavailable'}:{})};
+}
+
+export function summarizeDirectorPlan(units:DirectorUnitPlan[],degraded:boolean,reason?:string):DirectorPlanSummary{
+  const labels=units.flatMap(u=>u.cue_labels),exact=labels.filter(l=>l.timing_basis==='word_anchor').length;
+  const ratio=labels.filter(l=>l.timing_basis==='clause_ratio').length;
+  return {degraded,degraded_reason:reason??null,max_static_seconds:Math.max(0,...units.map(u=>u.max_static_seconds)),
+    static_safe:units.every(u=>!u.static_frame_warn&&u.max_static_seconds<=TAIL_STATIC_BEAT_SECONDS),
+    label_alignment_pct:labels.length?Math.round(100*exact/labels.length):100,
+    label_alignment_note:labels.length?`${exact} 条词锚点，${ratio} 条按句估算，${labels.length-exact-ratio} 条均分`:'无短标'};
+}
+export function solveDirectorPlan(doc:ProjectDoc,view:View,proposal:DirectorProposal,generated_at=new Date().toISOString()):DirectorPlan{
+  let dynamic=0;
+  const units=view.packet.units.filter(u=>u.lines.length===1).map(unit=>{
+    const row=proposal.status==='ready'?proposal.units.find(r=>r.unit_id===unit.unit_id):undefined;
+    const plan=solveUnit(doc,view,unit,row,dynamic<2);
+    if(plan.beats[0].motion_source_range)dynamic++;
+    return plan;
+  });
+  const degraded=units.some(u=>u.degraded)||units.length!==view.packet.units.length;
+  const degraded_reason=degraded?'planner_unavailable':undefined;
+  return {version:DIRECTOR_PLAN_VERSION,generated_at,body_blueprint_digest:bodyBlueprintDigest(doc,view.packet),
+    body_audio_digest:bodyAudioDigest(view.packet,view.audio),units,degraded,degraded_reason,
+    summary:summarizeDirectorPlan(units,degraded,degraded_reason)};
+}
+
+/** Recheck persisted plans before reuse. A valid input digest alone does not authenticate beat contents. */
+export function verifySharedDirectorPlan(value:unknown,doc:ProjectDoc,view:View):asserts value is DirectorPlan{
+  const plan=value as DirectorPlan;
+  try{
+    const body=view.packet.units.filter(u=>u.lines.length===1);
+    if(plan.version!==DIRECTOR_PLAN_VERSION||typeof plan.generated_at!=='string'||!Number.isFinite(Date.parse(plan.generated_at))
+      ||typeof plan.degraded!=='boolean'||!Array.isArray(plan.units)||plan.units.length!==body.length
+      ||plan.body_blueprint_digest!==bodyBlueprintDigest(doc,view.packet)||plan.body_audio_digest!==bodyAudioDigest(view.packet,view.audio)
+      ||digestValue(plan.summary)!==digestValue(summarizeDirectorPlan(plan.units,plan.degraded,plan.degraded_reason)))mismatch();
+    if(plan.degraded!==(body.length!==view.packet.units.length||plan.units.some(u=>u.degraded))
+      ||plan.degraded_reason!==(plan.degraded?'planner_unavailable':undefined))mismatch();
+    let dynamic=0;
+    for(const [index,u] of plan.units.entries()){
+      const unit=body[index],{n,fps,main,priority,range,v2,pool}=clock(doc,view,unit);
+      const line=unit.lines[0],min=Math.max(1,Math.round(fps*.4)),technique=emphasis(unit)!;
+      const beats=u.beats,labels=u.cue_labels;
+      if(u.unit_id!==unit.unit_id||u.primary_technique!==technique||typeof u.degraded!=='boolean'
+        ||u.degraded_reason!==(u.degraded?'planner_unavailable':undefined)
+        ||!Array.isArray(u.source_text_zones)||!u.source_text_zones.every(z=>zones.includes(z))
+        ||!Array.isArray(beats)||!beats.some(b=>b.role==='primary'&&b.frame_ids.includes(main))
+        ||!Array.isArray(labels)||labels.length!==line.labels.length||beats.at(-1)?.end_frame!==n)mismatch();
+      const ids=new Set<string>();
+      const lane=laneFor(u.source_text_zones);
+      let moving=0,longest=0,primary=0;
+      for(const [i,b] of beats.entries()){
+        const length=b.end_frame-b.start_frame;
+        if(!b.beat_id||typeof b.beat_id!=='string'||ids.has(b.beat_id)||!['primary','secondary'].includes(b.role)
+          ||!['motion_to_freeze','progressive_split','still_push','spotlight_zoom'].includes(b.grammar)
+          ||!bases.includes(b.timing_basis)||typeof b.trigger_span!=='string'||!line.narration_ms.normalize('NFC').includes(b.trigger_span)
+          ||b.start_frame!==(beats[i-1]?.end_frame??0)||!Number.isSafeInteger(b.end_frame)||length<1
+          ||!Array.isArray(b.frame_ids)||!b.frame_ids.length||!b.frame_ids.every(id=>priority.includes(id))
+          ||b.focus_roi!==undefined&&!validBox(b.focus_roi)||b.spotlight_mode!==undefined&&!['card','push'].includes(b.spotlight_mode))mismatch();
+        ids.add(b.beat_id);
+        if(b.role==='primary')primary+=length;
+        if((b.grammar==='motion_to_freeze')!==(b.motion_source_range!==undefined)
+          ||b.focus_roi!==undefined&&b.grammar!=='spotlight_zoom'||b.spotlight_mode!==undefined&&!b.focus_roi)mismatch();
+        const split=technique==='split_compare'&&i===0;
+        if(split!==(b.grammar==='progressive_split')||split&&(length<min||new Set(b.frame_ids).size!==2)||b.frame_ids.length!==(split?2:1)
+          ||b.split_reveal_frame!==undefined&&(!split||!Number.isInteger(b.split_reveal_frame)||b.split_reveal_frame<0||b.split_reveal_frame>length-min))mismatch();
+        if(b.motion_source_range!==undefined){
+          const motion=teachingMotionPlan({visual_emphasis:{technique,detail:v2.visual_emphasis.detail},replay_window:range},v2.teachingFrames??pool);
+          const [from,to]=b.motion_source_range;
+          if(!Array.isArray(b.motion_source_range)||b.motion_source_range.length!==2||i||++dynamic>2
+            ||!motion||motion.error||length<min||length>6*fps||from!==Math.round(from*fps)/fps||to!==Math.round(to*fps)/fps
+            ||!Number.isFinite(from)||!Number.isFinite(to)||from<motion.from!||to>motion.to!||Math.round((to-from)*fps)!==length)mismatch();
+          moving=length;
+        }else{
+          if(length>Math.round((i===beats.length-1?TAIL_STATIC_BEAT_SECONDS:MAX_STATIC_BEAT_SECONDS)*fps))mismatch();
+          longest=Math.max(longest,length);
+        }
+      }
+      if(primary*2<=n||longest/fps!==u.max_static_seconds||u.static_frame_warn!==(pool.length<2&&beats.length-Number(!!moving)>1)
+        ||technique==='action_steps'&&!moving&&new Set(beats.filter(b=>b.end_frame-b.start_frame>=min).flatMap(b=>b.frame_ids)).size<2)mismatch();
+      let covered=0;
+      for(const [i,l] of labels.entries()){
+        const beat=beats.find(b=>b.beat_id===l.beat_id);
+        if(!beat||l.start_frame<beat.start_frame||l.start_frame>=beat.end_frame
+          ||l.text!==line.labels[i]||l.label_index!==i||!bases.includes(l.timing_basis)||l.lane_y!==lane
+          ||l.offset_frames_from_beat!==l.start_frame-beat.start_frame||typeof l.trigger_span!=='string'||!line.narration_ms.normalize('NFC').includes(l.trigger_span)
+          ||!Number.isInteger(l.start_frame)||!Number.isInteger(l.end_frame)||l.start_frame<(labels[i-1]?.end_frame??0)
+          ||l.end_frame>n||l.end_frame-l.start_frame<min||l.end_frame-l.start_frame>Math.round(4*fps))mismatch();
+        covered+=Math.max(0,Math.min(l.end_frame,moving)-l.start_frame);
+      }
+      if(covered<Math.min(moving,Math.max(min,Math.round(moving/2))))mismatch();
+    }
+  }catch{mismatch();}
+}

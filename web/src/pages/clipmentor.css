@@ -359,6 +359,10 @@
 .cm-workspace-detail .cm-preview-tabs { flex-wrap: nowrap; }
 .cm-workspace-detail .cm-preview-tabs button { min-width: 0; }
 .cm-review-summary { gap: 8px; }
+.cm-director-summary { display: grid; gap: 6px; margin: 4px 0 0; padding-top: 10px; border-top: 1px solid #e9e5dc; font-size: 12px; }
+.cm-director-summary > div { display: grid; grid-template-columns: 5em 1fr; gap: 8px; }
+.cm-director-summary dt { color: #66635c; }
+.cm-director-summary dd { margin: 0; overflow-wrap: anywhere; }
 .cm-workspace-v2 .cm-preview-card { padding: 16px; gap: 8px; }
 .cm-workspace-v2 .cm-preview-card h2 { font-size: 15px; }
 .cm-review-summary .cm-stop-reason { margin-top: 0; }

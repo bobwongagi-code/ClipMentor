@@ -1,3 +1,4 @@
+import type {DirectorPlanSummary} from '../../../server/clipmentor/director-plan-types'
 import {useT} from '../../../src/i18n/locale'
 import {openingMetricKeys, openingPerformanceShape, type OpeningEvidenceImages, type OpeningPerformanceResults} from '../../../shared/clipmentor-opening-metrics'
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
@@ -26,6 +27,7 @@ export type Task = {
   stopReason?: 'materials' | 'limit' | 'service' | 'maintenance'; feedbackUsed: boolean; renderId?: string; hasBlueprintFeedback?:boolean; dualBlueprint?: boolean
   visualCriteria?: { digest: string }; downloadName?:string
   attachments?: {assetId:string;fileName:string}[]; attachmentUnavailable?:boolean; deliveryUnavailable?:boolean
+  directorSummary?:DirectorPlanSummary
   retryOffer?:{kind?:'uncertain_submission'|'invalid_judgment_schema';renderId:string;videoSha256:string;priorOperationId:string}
   blueprintProgress?:BlueprintProgress
   viewingNotesDegraded?:boolean
@@ -1243,6 +1245,12 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
             <div><strong>已核</strong><p data-complete={task.previewReviewed||undefined}>{task.previewReviewed?'成片复核已完成':'暂无可显示的复核结果'}</p></div>
             <div><strong>未核</strong><p data-incomplete={!task.previewReviewed||undefined}>{task.previewReviewed?'无':'成片复核尚未完成'}</p></div>
           </div>}
+          {capabilities.watchable&&task.directorSummary&&<dl className="cm-director-summary">
+            <div><dt>节拍降级</dt><dd>{task.directorSummary.degraded
+              ?`是（${task.directorSummary.degraded_reason==='planner_unavailable'?'导演规划不可用，已按规则编排':task.directorSummary.degraded_reason??'按规则编排'}）`:'否'}</dd></div>
+            <div><dt>最长静帧</dt><dd>{task.directorSummary.max_static_seconds.toFixed(1)}s（{task.directorSummary.static_safe?'安全':'⚠️ 建议检查'}）</dd></div>
+            <div><dt>短标对齐度</dt><dd>{task.directorSummary.label_alignment_pct}% · {task.directorSummary.label_alignment_note}</dd></div>
+          </dl>}
         </div>
           {canWritePreviewOpinion&&
             <form id={`${tabsId}-preview-form`} className="cm-preview-card cm-preview-feedback" onSubmit={revise}>

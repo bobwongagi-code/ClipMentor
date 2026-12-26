@@ -1,3 +1,4 @@
+import type {DirectorPlan} from './director-plan-types';
 import {assertVisualCriteriaPlan,visualCriteriaPlanApproved,type boundVisualCriteria} from './visual-done-criteria';
 import type {HandoffPolicy} from '../../shared/clipmentor-handoff';
 import {sha256File} from '../../shared/node-content-hash';
@@ -239,7 +240,7 @@ type EditStagePublication=
  |{kind:'repair';result:StageResult};
 
 export async function prepareProductionEditPublication({
- task,editor,stage,next,beforeExecution,analysisRevision,runId,policy,styleTeaching,
+ task,editor,stage,next,beforeExecution,analysisRevision,runId,directorPlan,policy,styleTeaching,
 }:{
  task:ProductionTask;
  editor:StageEditor;
@@ -248,6 +249,7 @@ export async function prepareProductionEditPublication({
  beforeExecution:ProjectDoc;
  analysisRevision:number;
  runId:string|undefined;
+ directorPlan?:DirectorPlan;
  policy:HandoffPolicy|null;
  styleTeaching:()=>boolean;
 }):Promise<EditStagePublication>{
@@ -266,6 +268,7 @@ export async function prepareProductionEditPublication({
  assertLocalFeedbackPreservation(beforeExecution,next,task.repairContext?.activeRepair?.final_feedback);
  const editArtifact={revision:revisionOf(next),analysisRevision,...(runId?{runId}:{hostAssembled:true}),
   blueprintReadiness:await productionBlueprintReadiness(next,task.input.voice),executionReport,semantic_quality:'not_certified_by_structure',
+  ...(directorPlan?{directorPlan,directorPlanSummary:directorPlan.summary}:{}),
   ...(presentation.units.length?{teachingPresentation:presentation.units}:{})};
  await stage.checkpointEditPublication?.({baseRevision:editor.revision,repairEpoch:task.repairs,feedbackUsed:task.feedbackUsed,
   outputDigest:feedbackProjectDigest(next),requirementsDigest:digestValue(policy?.brief.doneCriteria??[]),artifact:editArtifact});

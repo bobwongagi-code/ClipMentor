@@ -1,3 +1,5 @@
+import {directorFrames,verifySharedDirectorPlan} from './director-plan-solver';
+import type {DirectorPlan,DirectorUnitPlan} from './director-plan-types';
 import {randomUUID} from 'node:crypto';
 import {deliveryPictureRanges} from '../../src/clipmentor/delivery-bindings';
 import {teachingLabelStyle} from './production-caption-cards';
@@ -30,7 +32,8 @@ export function normalizeFrameSamplingArgs(name:string, args:Record<string,unkno
 
 /** Compute half-open frame spans once. A prepared follower owns only its ending. */
 export async function assembleV2Timeline(before:ProjectDoc, view:View,
-  saveFrame:(seconds:number)=>Promise<MediaAsset>, sharedEnd=0, measure?:MeasureLevels) {
+  saveFrame:(seconds:number)=>Promise<MediaAsset>, sharedEnd=0, measure?:MeasureLevels, directorPlan?:DirectorPlan) {
+  if(directorPlan)verifySharedDirectorPlan(directorPlan,before,view);
   const doc=structuredClone(before);
   const t=doc.timelines.find(t=>t.id===doc.activeTimelineId)!;
   const {fps,width,height}=t;
@@ -104,6 +107,31 @@ export async function assembleV2Timeline(before:ProjectDoc, view:View,
       props:{text,...style},transform:{y:label?-30:-24}});
     if(label)editable.push({itemId,from:start,to:start+n});
   }
+  const cache=new Map<number,MediaAsset>();
+  async function directed(unit:View['packet']['units'][number],plan:DirectorUnitPlan){
+    const {pool}=directorFrames(doc,unit);
+    for(const beat of plan.beats){
+      const start=cursor+beat.start_frame,duration=beat.end_frame-beat.start_frame;
+      if(beat.motion_source_range){
+        media(view.source.asset_id,'cm-source',start,duration,{volume:0,srcInFrame:frames(beat.motion_source_range[0])});
+        continue;
+      }
+      for(const [i,id] of beat.frame_ids.entries()){
+        const seconds=pool.find(f=>f.id===id)!.seconds;
+        const asset=cache.get(seconds)??await saveFrame(seconds);
+        cache.set(seconds,asset);
+        if(!doc.assets.some(a=>a.id===asset.id))doc.assets.push(asset);
+        const split=beat.frame_ids.length===2;
+        media(asset.id,i?'cm-compare':'cm-source',start,duration,split
+          ?{transform:{x:i?25:-25,scale:.49}}:{zoom:{shape:'slow-push',magnification:1.06}});
+      }
+    }
+    for(const label of plan.cue_labels){
+      add('text',label.text,'cm-labels',cursor+label.start_frame,label.end_frame-label.start_frame,{
+        props:{text:label.text,...teachingLabelStyle(width/720)},transform:{y:label.lane_y},
+      });
+    }
+  }
   async function replay(unit:View['packet']['units'][number],range:[number,number],n:number){
     const start=frames(range[0]),stop=frames(range[1]);
     const technique=emphasis(unit);
@@ -172,6 +200,12 @@ export async function assembleV2Timeline(before:ProjectDoc, view:View,
         const n=voice(line.line_id);
         const range=unit.picture_plan.line_source_ranges.find(r=>r.line_id===line.line_id)?.source_range_seconds;
         if(!range)throw Error('production_assembly_replay_missing:'+line.line_id);
+        const plan=unit.lines.length===1&&directorPlan?.units.find(p=>p.unit_id===unit.unit_id);
+        if(plan){
+          await directed(unit,plan);
+          cursor+=n;
+          continue;
+        }
         await replay(unit,range,n);
         const boundary=(i:number)=>Math.round(n*i/line.labels.length);
         line.labels.forEach((s,i)=>title(s,cursor+boundary(i),boundary(i+1)-boundary(i),true));
