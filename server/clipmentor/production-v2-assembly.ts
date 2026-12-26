@@ -1,5 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {deliveryPictureRanges} from '../../src/clipmentor/delivery-bindings';
+import {teachingLabelStyle} from './production-caption-cards';
 import {measuredGain,type MeasureLevels} from './production-audio-loudness';
 import {teachingMotionPlan} from './v2-teaching-motion';
 import {emphasis,motionLabelCoverage} from './production-teaching-checks';
@@ -94,9 +95,13 @@ export async function assembleV2Timeline(before:ProjectDoc, view:View,
   }
   function title(text:string,start:number,n:number,label=false){
     if(!text)return;
+    const style=label?teachingLabelStyle(width/720):{
+      fontSize:Math.round(39*width/720),fontWeight:700,color:'#FFFFFF',align:'center',
+      paddingX:Math.round(48*width/720),backgroundOpacity:0,
+      textShadow:'0 4px 18px rgba(0,0,0,0.78), 0 1px 4px rgba(0,0,0,0.9)',
+    };
     const itemId=add('text',text,label?'cm-labels':'cm-title',start,n,{
-      props:{text,fontSize:Math.round((label?32:39)*width/720),paddingX:20,color:'#ffffff',fontWeight:700,
-        align:'center',backgroundColor:'#10101a',backgroundOpacity:.8},transform:{y:label?-30:-24}});
+      props:{text,...style},transform:{y:label?-30:-24}});
     if(label)editable.push({itemId,from:start,to:start+n});
   }
   async function replay(unit:View['packet']['units'][number],range:[number,number],n:number){

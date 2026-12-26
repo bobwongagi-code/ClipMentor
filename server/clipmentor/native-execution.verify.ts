@@ -64,7 +64,7 @@ const project=nativeFixture;
  const textBase={kind:'text' as const,track:'V2',startFrame:120,durationInFrames:90};
  tl.items.push({...textBase,id:'old-caption',props:{text:narration}},
   {...textBase,id:'old-partial-caption',props:{text:'Dia angkat barang itu perlahan,'}},
-  {...textBase,id:'key-label',durationInFrames:30,props:{text:'Fokus bahagian tepi'}});
+  {...textBase,id:'key-label',durationInFrames:30,transform:{y:-30},props:{text:'Fokus bahagian tepi'}});
  const visual=tl.items.find(item=>item.id==='ref')!;
  visual.transform={scale:1.1};
  tl.items.find(item=>item.id==='revisit1')!.durationInFrames=50;
@@ -99,7 +99,16 @@ const project=nativeFixture;
  assert.equal(placed.at(-1)!.startFrame+placed.at(-1)!.durationInFrames,210);
  assert(!items.some(i=>i.id==='old-caption'));
  assert(!items.some(i=>i.id==='old-partial-caption'));
- assert.equal(items.find(i=>i.id==='key-label')?.props?.backgroundColor,'#FFD861');
+ const keyLabel=items.find(i=>i.id==='key-label')!;
+ assert.deepEqual(keyLabel.transform,{y:-30});
+ assert.deepEqual(keyLabel.props,{text:'Fokus bahagian tepi',align:'center',fontSize:30,fontWeight:700,color:'#FFFFFF',
+  boxMode:'pill',backgroundColor:'#141821',backgroundOpacity:.82,borderRadius:14,paddingX:22,paddingY:10,shadow:0});
+ for(const position of [undefined,{x:8,y:-17,scale:.9}]){
+  const positioned=structuredClone(cut);
+  positioned.timelines[0].items.find(i=>i.id==='key-label')!.transform=position;
+  const styled=applyProductionCaptionCards(positioned,plans).timelines[0];
+  assert.deepEqual(styled.items.find(i=>i.id==='key-label')?.transform,position??{y:-30});
+ }
  assert.deepEqual(nativeExecutionMapping(next).issues,[]);
  const presentation=productionTeachingPresentation(next).units[0];
  assert.equal(presentation.matchedCaptionCards,cards.length);
@@ -506,6 +515,15 @@ assert.equal(checkSourceBreakdown(project,true).status,'structurally_ready',JSON
  second.viewer_stage_cues.layout={placement:'top_strip',height_fraction:.03,revisit:{text_color:'#222222'}};
  const before=JSON.stringify(authored),style=productionTeachingPresentation(authored,{apply:true});
  const get=(id:string)=>style.doc.timelines[0].items.find(item=>item.id===id)!;
+ const badge={placement:'top_strip',variant:'badge'};
+ assert.deepEqual(stageCueTopStripProps(badge,'original'),{
+  placement:'top_strip',stripVariant:'badge',color:'#FFFFFF',backgroundColor:'#163B63',backgroundOpacity:.8});
+ assert.deepEqual(stageCueTopStripProps(badge,'explanation'),{
+  placement:'top_strip',stripVariant:'badge',color:'#F3D27A',backgroundColor:'#1E232D',backgroundOpacity:.82});
+ assert.deepEqual(stageCueTopStripProps({...badge,height_fraction:.03,original:{color:'#123456'}},'original'),{
+  placement:'top_strip',stripVariant:'badge',color:'#FFFFFF',backgroundColor:'#123456',backgroundOpacity:.8,stripHeightFraction:.03});
+ assert.deepEqual(stageCueTopStripProps({placement:'top_strip'},'original'),{
+  placement:'top_strip',backgroundColor:'#0D5EA6',color:'#FFFFFF',backgroundOpacity:1});
  assert.deepEqual(stageCuePalette(undefined,'original'),{backgroundColor:'#0D5EA6',color:'#FFFFFF'});
  assert.deepEqual(stageCueTopStripProps({placement:'top_strip',height_fraction:.03},'explanation'),{
   color:'#2F261A',backgroundColor:'#E6C46F',placement:'top_strip',backgroundOpacity:1,stripHeightFraction:.03,
@@ -823,9 +841,22 @@ console.log('native execution mapping: shared original block, measured audio, dy
   Object.assign(intro,{assetId:'long-opening',durationSeconds:13});
   const layout=longView.packet.delivery_sections![0].picture.layout;
   assert(layout?.kind==='original_underlay');
+  layout.headline=['Headline'];
+  layout.transition=['Transition'];
   layout.range=[2,51];
   longer.assets.find(a=>a.id==='source')!.durationInFrames=51*30;
   const longOpening=await assembleV2Timeline(longer,longView,frame);
+  const titles=longOpening.doc.timelines[0].items.filter(item=>item.track==='cm-title');
+  assert.deepEqual(titles.map(item=>item.props?.text),['Headline','Transition']);
+  for(const item of titles){
+   assert.deepEqual(item.transform,{y:-24});
+   assert.equal(item.props?.backgroundColor,undefined);
+   assert.equal(item.props?.backgroundOpacity,0);
+   assert.equal(item.props?.textShadow,'0 4px 18px rgba(0,0,0,0.78), 0 1px 4px rgba(0,0,0,0.9)');
+  }
+  const label=items.find(item=>item.track==='cm-labels')!;
+  assert.equal(label.props?.boxMode,'pill');
+  assert.deepEqual(label.transform,{y:-30});
   assert(longOpening.doc.timelines[0].items.some(i=>i.kind==='video' && i.volume===0 && i.srcInFrame===60 && i.durationInFrames===390));
   layout.range=[0,12];
   longer.assets.find(a=>a.id==='source')!.durationInFrames=12*30;

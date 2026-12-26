@@ -1,5 +1,6 @@
 import './production-preview-callbacks.verify';
 import assert from 'node:assert/strict';
+import {nativeTextRendererVersion} from '../../shared/native-text-style';
 import {productionPreviewFacts} from './production-worker';
 import {projectDoc} from '../external-agent/offline-runtime.verify-fixtures';
 import {makeDraft} from '../../src/editor/store';
@@ -26,6 +27,12 @@ import type {ProjectDoc} from '../../src/editor/types';
 import saved from '../../src/clipmentor/fixtures/production-compositions-20261030.json';
 let checks=0;
 const test=(name:string,run:()=>void)=>{run();checks++;console.log(`ok ${checks} ${name}`);};
+test('renderer versions distinguish badge and pill without changing legacy text',()=>{
+ assert.equal(nativeTextRendererVersion(), 'native-text-style-v2');
+ assert.equal(nativeTextRendererVersion({boxMode:'pill'}), 'native-text-pill-v1');
+ assert.equal(nativeTextRendererVersion({placement:'top_strip'}), 'native-text-top-strip-v1');
+ assert.equal(nativeTextRendererVersion({placement:'top_strip',stripVariant:'badge'}), 'native-text-top-badge-v1');
+});
 const snapshot=JSON.stringify({doc,packet});
 const state=()=>makeDraft(doc).getState();
 const restore=()=>Object.assign(doc,JSON.parse(snapshot).doc);

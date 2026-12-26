@@ -622,7 +622,7 @@ const PLAN_FIELDS = {
   context_source_ranges: ['segment_id', 'source_range_seconds', 'purpose', 'short_label'],
   short_label: ['ms', 'zh'],
   viewer_stage_cues: ['scope', 'layout', 'original', 'revisit', 'handoff'],
-  layout: ['original', 'revisit', 'safe_area', 'placement', 'height_fraction'],
+  layout: ['original', 'revisit', 'safe_area', 'placement', 'height_fraction', 'variant'],
   original: ['text', 'zh', 'enter', 'exit'],
   revisit: ['line_ids', 'text', 'zh', 'enter', 'exit', 'meaning'],
   experience_group: ['line_ids', 'source_seconds', 'duration_frames', 'caption_frames', 'tail_without_caption_frames', 'audio_seconds'],
@@ -648,6 +648,7 @@ function reviewablePlan(value: unknown, container: PlanContainer = 'root', curre
     if (!allowed.includes(key)) return [];
     if(container==='layout'){
       if(key==='placement')return entry==='top_strip'?[[key,entry]]:[];
+      if(key==='variant')return value.placement==='top_strip'&&entry==='badge'?[[key,entry]]:[];
       if(key==='height_fraction')return value.placement==='top_strip'&&nativeTextTopStripHeightFraction(entry)!==undefined?[[key,entry]]:[];
       if((key==='original'||key==='revisit')&&value.placement==='top_strip'&&row(entry)){
         const colors=Object.fromEntries(Object.entries(entry).filter(([name,color])=>

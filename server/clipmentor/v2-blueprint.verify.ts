@@ -1552,7 +1552,7 @@ const preparation = await createProductionPreparation(bound.doc);
 assert.equal(preparation.reviewed.subject.digest,bound.digest);
 for (const unit of preparation.reviewed.packet.units) {
   assert.deepEqual(unit.picture_plan?.execution_plan?.content.viewer_stage_cues,{
-    layout:{placement:'top_strip'},
+    layout:{placement:'top_strip',variant:'badge'},
     original:{text:'Video asal',zh:'原片',enter:'start',exit:'end'},
     revisit:[{line_ids:unit.lines.map(line=>line.line_id),text:'Lihat semula',zh:'回看',enter:'start',exit:'end'}],
   });

@@ -21,6 +21,16 @@ export function productionDeadline(task: ProductionTask) {
   ? Math.max(regular, retry.authorizedAt + reviewWindowMs) : regular;
 }
 
+export function isRetryablePreviewSchemaFailure(receipt:unknown):boolean{
+ if(!receipt||typeof receipt!=='object'||Array.isArray(receipt))return false;
+ const row=receipt as Record<string,unknown>;
+ const gate=row.effective_review as {can_use_as_pass?:boolean}|undefined;
+ const finish=(row.result as {finish_reasons?:unknown}|undefined)?.finish_reasons;
+ return row.status==='completed'&&row.scope==='rendered_preview_continuous_review'&&row.full_film_accepted===false
+  &&gate?.can_use_as_pass===false&&previewReviewRepairBlock(row)==='preview_review_invalid_judgment_schema'
+  &&Array.isArray(finish)&&finish.length===1&&finish[0]==='STOP';
+}
+
 export function chargedPreviewOffer(task:ProductionTask){
  const saved=task.completed.export?.artifact;
  if(task.stage!=='self_check'||task.status!=='blocked'||task.completed.self_check||!saved||saved.revision!==task.projectRevision
@@ -29,8 +39,13 @@ export function chargedPreviewOffer(task:ProductionTask){
  if(existing?.renderId===saved.renderId&&(!existing.readOnly||Object.values(task.effects).some(e=>e.operationId===existing.operationId)))return;
  const prefix=`self_check:${task.feedbackUsed?'feedback':'initial'}:${task.repairs}:`;
  const prior=Object.entries(task.effects).filter(([k,e])=>k.startsWith(prefix)&&['preview_review','review'].includes(e.kind)).at(-1)?.[1];
- if(prior?.status!=='completed'||!uncertainPreviewSubmission((prior.result as {body?:unknown})?.body,prior.operationId,task.projectId,saved.videoSha256))return;
- return {priorOperationId:prior.operationId,videoSha256:saved.videoSha256,renderId:saved.renderId};
+ if(prior?.status!=='completed')return;
+ const body=(prior.result as {body?:Record<string,unknown>}|undefined)?.body;
+ const offer={priorOperationId:prior.operationId,videoSha256:saved.videoSha256,renderId:saved.renderId};
+ if(uncertainPreviewSubmission(body,prior.operationId,task.projectId,saved.videoSha256))
+  return {...offer,kind:'uncertain_submission' as const};
+ if(body?.projectId===task.projectId&&body.operationId===prior.operationId&&body.videoSha256===saved.videoSha256
+   &&isRetryablePreviewSchemaFailure(body))return {...offer,kind:'invalid_judgment_schema' as const};
 }
 
 export function authorizePreviewRetry(task: ProductionTask, request: Record<string, unknown>, videoSha256: string, now = Date.now()) {
@@ -84,6 +99,8 @@ export function previewRetryReadback(task:ProductionTask,readback:Record<string,
  }
  if(readback.status!=='completed')return 'stop';
  if((readback.effective_review as {can_use_as_pass?:boolean}|undefined)?.can_use_as_pass===true||!previewReviewRepairBlock(readback))return 'reuse';
+ if(!retry.readOnly&&retry.chargeConfirmed&&remainingProductionEffect(task,'preview_review')>0
+   &&isRetryablePreviewSchemaFailure(readback))return 'request';
  return 'stop';
 }
 

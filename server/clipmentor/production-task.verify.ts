@@ -3,7 +3,7 @@ import {readProductionRepairContext} from './production-repair-state';
 import assert from 'node:assert/strict';
 import * as production from './production-task';
 import {bindBlueprintFeedbackSummary,blueprintFeedbackPoints,captureBlueprintFeedbackSummary} from './production-feedback';
-import {authorizePreviewRetry,previewRetryReadback,productionDeadline,unavailablePreviewReceiptReason} from './production-preview-retry';
+import {authorizePreviewRetry,chargedPreviewOffer,isRetryablePreviewSchemaFailure,previewRetryReadback,productionDeadline,unavailablePreviewReceiptReason} from './production-preview-retry';
 import {PREVIEW_REVIEW_PROCESS_TIMEOUT_MS} from '../../shared/clipmentor-preview-deadline';
 import {canLaunchSharedFollower} from './production-shared-clock';
 import {matchingSharedPreviewProblem} from './production-shared-review';
@@ -1258,3 +1258,162 @@ assert(repeatedPictureRepair(repairB,repairA,pictureRepairCoverage(repairA)));
 assert(repeatedPictureRepair(repairB,repairB));
 assert.equal(repeatedPictureRepair(issues({...mismatched,targets:['revisit[0]','revisit[1]']}),
  issues({...mismatched,targets:['revisit[1]']})),undefined);
+
+function schemaReceipt(finish='STOP',issue='invalid_judgment_schema'){
+ return {status:'completed',scope:'rendered_preview_continuous_review',full_film_accepted:false,
+  result:{finish_reasons:[finish],issues:[issue]},effective_review:{can_use_as_pass:false,
+   manifest_binding:'frozen_at_request',blockers:[issue,'saved_review_not_passed']}};
+}
+{
+ const task=fresh(),videoSha256='d'.repeat(64),priorOperationId=crypto.randomUUID(),renderId='bound-render';
+ task.stage='self_check';task.status='blocked';task.projectRevision='bound';
+ task.input.budget.preview_review=2;task.attempts.preview_review=1;
+ task.completed.export={at:1,artifact:{revision:'bound',renderId,videoSha256}};
+ const binding={projectId:task.projectId,operationId:priorOperationId,videoSha256};
+ const offer={videoSha256,renderId,priorOperationId,kind:'invalid_judgment_schema'};
+ const request={videoSha256,renderId,priorOperationId,sequence:task.sequence,confirmed:true,chargeConfirmed:true,reason:'One new review'};
+ const receipt={...binding,...schemaReceipt()};
+ const effect=task.effects['self_check:initial:0:'+priorOperationId]={kind:'preview_review',operationId:priorOperationId,
+  status:'completed',result:{body:receipt}};
+ assert(isRetryablePreviewSchemaFailure(receipt));
+ assert.deepEqual(chargedPreviewOffer(task),offer);
+ const manual=authorizePreviewRetry(task,request,videoSha256);
+ assert.equal(previewRetryReadback(manual,receipt),'request');
+ assert.equal(previewRetryReadback(authorizePreviewRetry(task,{...request,chargeConfirmed:false},videoSha256),receipt),'stop');
+ assert.equal(previewRetryReadback({...manual,previewReviewRetry:{...manual.previewReviewRetry!,readOnly:true}},receipt),'stop');
+ for(const patch of [{operationId:'other'},{projectId:'other'},{videoSha256:'e'.repeat(64)}]){
+  const changed={...receipt,...patch};
+  task.effects['self_check:initial:0:'+priorOperationId].result={body:changed};
+  assert.equal(chargedPreviewOffer(task),undefined);
+  assert.equal(previewRetryReadback(manual,changed),'stop');
+ }
+ for(const rejected of [schemaReceipt('MAX_TOKENS'),schemaReceipt('STOP','invalid_coverage_row'),
+  schemaReceipt('STOP','group:teaching:not_supported'),{...receipt,result:{...receipt.result,finish_reasons:[]}},
+  {...receipt,result:{...receipt.result,finish_reasons:['STOP','STOP']}},{...receipt,scope:'other'},
+  {...receipt,full_film_accepted:true},{...receipt,effective_review:undefined},{...receipt,status:'reserved'}]){
+  assert.equal(isRetryablePreviewSchemaFailure(rejected),false);
+ }
+ for(const invalid of [schemaReceipt('MAX_TOKENS'),schemaReceipt('STOP','invalid_coverage_row')]){
+  const body={...binding,...invalid};
+  task.effects['self_check:initial:0:'+priorOperationId].result={body};
+  assert.equal(chargedPreviewOffer(task),undefined);
+  assert.throws(()=>authorizePreviewRetry(task,request,videoSha256),/charge_not_allowed/);
+  assert.equal(previewRetryReadback(manual,body),'stop');
+ }
+ effect.result={body:receipt};
+ task.attempts.preview_review=manual.attempts.preview_review=2;
+ assert.equal(chargedPreviewOffer(task),undefined);
+ assert.throws(()=>authorizePreviewRetry(task,request,videoSha256),/charge_not_allowed/);
+ assert.equal(previewRetryReadback(manual,receipt),'stop');
+ console.log('PASS preview schema predicate, paid consent, read-only, receipt identity, finish and budget guards');
+}
+{
+ const {mkdtemp,rm,writeFile}=await import('node:fs/promises');
+ const {tmpdir}=await import('node:os');
+ const {join}=await import('node:path');
+ const {seedKeystore}=await import('../keystore');
+ const {sha256File}=await import('../../shared/node-content-hash');
+ const {copyTeachingPacketFromDoc}=await import('../../src/clipmentor/production-gate');
+ const {productionPreviewFacts,previewFactsDigest,productionPreviewReviewInput}=await import('./production-preview-facts');
+ const {previewBlueprintAlignmentDigest}=await import('./preview-review');
+ const {createProductionGatewayEffects,productionGatewayDecisionArtifact}=await import('./production-gateway-effects');
+ const {runProductionPreviewReview}=await import('./stage-audio-edit-export');
+ const {createAgentRun,loadAgentArtifact}=await import('../../src/persist/agentRuntimeStore');
+ const {default:projects}=await import('../../src/clipmentor/fixtures/production-saved-projects-20261028.json',{with:{type:'json'}});
+ const doc=structuredClone(projects.cases[0].doc) as unknown as import('../../src/editor/types').ProjectDoc;
+ const timeline=doc.timelines.find(t=>t.id===doc.activeTimelineId)!;
+ const packet=await copyTeachingPacketFromDoc(doc);
+ const facts=productionPreviewFacts(doc,timeline,packet);
+ const alignment=previewBlueprintAlignmentDigest(productionPreviewReviewInput(doc,facts.input,packet));
+ const dir=await mkdtemp(join(tmpdir(),'preview-schema-'));
+ try{
+  seedKeystore({MEDIA_DIR:dir});
+  const path='/media/uploads/synthetic-preview.mp4',file=join(dir,'synthetic-preview.mp4');
+  await writeFile(file,'Offline binding fixture. No rendered media.');
+  const videoSha256=await sha256File(file);
+  for(const mode of ['success','rejected','first-only','exhausted','max-tokens','audit-failure','missing-audit','unavailable','stale-criteria','stale-alignment','manual'] as const){
+   const task=fresh(),revision='bound';
+   task.taskId=crypto.randomUUID();task.stage='self_check';task.projectRevision=revision;
+   task.input.budget.preview_review=mode==='exhausted'?1:2;
+   if(mode==='rejected')task.input.budget.preview_review=3; // A spare slot must not cause a third submission.
+   if(mode==='first-only')Object.assign(task.input.budget,{firstPassOnly:true,maxRepairs:0,routine:{...task.attempts,model:2}});
+   task.completed.export={at:1,artifact:{path,revision,videoSha256,renderId:'r',facts_digest:previewFactsDigest(facts),
+    blueprint_alignment_input_sha256:alignment}};
+   await createAgentRun({version:1,projectId:task.projectId,runId:task.taskId,status:'running',askOnly:false,
+    userInputPreview:'test',userInputDigest:'a'.repeat(64),createdAt:1,updatedAt:1,artifactIds:[],checkpointIds:[],proposalIds:[],events:[]});
+   const sent:string[]=[];
+   const decisions:string[]=[];
+   const prior=crypto.randomUUID();
+   if(mode==='manual')task.previewReviewRetry={operationId:crypto.randomUUID(),priorOperationId:prior,videoSha256,
+    renderId:'r',reason:'Confirmed',chargeConfirmed:true,authorizedAt:Date.now()};
+   let trace:unknown;
+   await advanceProductionTask(task,async(current,stage)=>{
+    assert.equal(current.stage,'self_check');
+    const editor={revision,context:{getState:()=>timeline},async execute(name:string,args:Record<string,unknown>,id:string){
+     assert.equal(name,'review_clipmentor_preview');
+     assert.equal(args.videoSha256,videoSha256);
+     if(args.action==='read'){
+      assert.equal(mode,'manual');assert.equal(args.operationId,prior);
+      return {...schemaReceipt(),projectId:task.projectId,operationId:prior,videoSha256};
+     }
+     assert.equal(args.action,'request');assert.equal(args.maxRequests,1);
+     assert.equal(args.src,path);assert.deepEqual(args.executionManifest,facts.executionManifest);
+     const op=String(args.operationId);
+     const response=await stage.effect('preview_review',op,async operationId=>{
+      assert.equal(operationId,op);
+      assert.equal(id,sent.length?'preview-review-schema-retry':'preview-review');
+      if(sent.length)assert.deepEqual(decisions,[op],'audit must be persisted before the second submission');
+      sent.push(op);
+      const receipt={...schemaReceipt(mode==='max-tokens'?'MAX_TOKENS':'STOP'),projectId:task.projectId,
+       operationId,videoSha256,visualCriteriaDigest:'visual'};
+      const pass=sent.length===2&&mode!=='rejected';
+      const body=pass&&mode==='unavailable'?{status:'failed'}:{...receipt,
+       visualCriteriaDigest:pass&&mode==='stale-criteria'?'changed':'visual',
+       result:pass?{finish_reasons:['STOP'],issues:[]}:receipt.result,
+       effective_review:{can_use_as_pass:pass,blueprint_alignment_input_sha256:pass&&mode==='stale-alignment'?'changed':alignment}};
+      return {status:200,body};
+     });
+     return response.body;
+    }} as unknown as Parameters<typeof runProductionPreviewReview>[0]['editor'];
+    const gateway=createProductionGatewayEffects(current,stage,editor);
+    const retryId=gateway.operation('independent-review-schema-retry');
+    const invoke=()=>runProductionPreviewReview({task:current,stage,editor,doc,policy:null,criteria:{digest:'visual'},...gateway,
+     recordGatewayDecision:mode==='missing-audit'?undefined:async(kind,decision)=>{
+      assert.deepEqual(decision,{operation_id:sent[0],action:'retry_charged',reason:'preview_review_invalid_judgment_schema_retry',next_operation_id:retryId});
+      if(mode==='audit-failure')throw Error('audit write failed');
+      const record=productionGatewayDecisionArtifact(current,revision,kind,decision,stage.remaining!(kind));
+      await gateway.recordGatewayDecision(kind,decision);
+      const persisted=await loadAgentArtifact(task.projectId,record.artifactId);
+      assert.equal(persisted?.body,record.body);
+      assert.equal(JSON.parse(persisted!.body).type,'clipmentor-gateway-recovery/v1');
+      decisions.push(retryId);
+     }});
+    const result=await invoke();
+    trace=result.artifact.schema_retry;
+    if(mode==='success'){
+     assert.equal(result.artifact.preview,path);
+     assert.equal(stage.remaining!('preview_review'),0);
+     assert.deepEqual(await invoke(),result,'checkpoint replay must reuse both operations');
+    }
+    return result;
+   },store);
+   const twice=['success','rejected','unavailable','stale-criteria','stale-alignment'].includes(mode);
+   assert.equal(sent.length,twice?2:1,mode+': '+task.error);
+   assert.equal(task.attempts.preview_review,sent.length);
+   assert.equal(Object.keys(task.effects).length,sent.length);
+   assert.equal(new Set(sent).size,sent.length);
+   assert.equal(decisions.length,twice?1:0);
+   assert.equal(task.status,mode==='success'?'awaiting_review':'blocked');
+   if(mode==='success'||mode==='rejected'||mode==='unavailable')assert.deepEqual(trace,{
+    prior_operation_id:sent[0],retry_operation_id:sent[1],reason:'preview_review_invalid_judgment_schema'});
+   if(mode!=='success'){
+    const reason={'audit-failure':'audit write failed','missing-audit':'gateway_recovery_decision_not_saved',
+     'max-tokens':'preview_review_incomplete_generation',
+     unavailable:'preview_review_receipt_unavailable','stale-alignment':'preview_blueprint_alignment_receipt_missing_or_stale',
+     'stale-criteria':'handoff_visual_criteria_preview_missing_or_stale'};
+    assert.equal(task.error,'Error: '+(mode in reason?reason[mode as keyof typeof reason]:'preview_review_invalid_judgment_schema'));
+   }
+   console.log('PASS preview schema',mode,'requests',sent.length,'decisions',decisions.length,task.status);
+  }
+ }finally{await rm(dir,{recursive:true,force:true});}
+}

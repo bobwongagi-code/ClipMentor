@@ -16,7 +16,7 @@ export function picturePlanStageCues(plan: Row, importOrigin: unknown): unknown 
   const lineIds = [...new Set(phases.filter(phase => phase.mode === 'explanation').flatMap(picturePhaseLineIds))];
   const timing = {enter:'start', exit:'end'};
   return {
-    layout: {placement:'top_strip'},
+    layout: {placement:'top_strip',variant:'badge'},
     ...(phases.some(phase => phase.mode === 'original') ? {original: {...originalPhaseLabel, ...timing}} : {}),
     revisit: lineIds.length ? [{line_ids: lineIds, text:'Lihat semula', zh:'回看', ...timing}] : [],
   };
@@ -28,14 +28,20 @@ const phasePalette = {
  explanation: {backgroundColor:'#E6C46F',color:'#2F261A'},
 } as const;
 
+const badgePhasePalette = {
+ original: {backgroundColor:'#163B63',color:'#FFFFFF'},
+ explanation: {backgroundColor:'#1E232D',color:'#F3D27A'},
+} as const;
+
 /** Preview and production use the same phase palette and explicit overrides. */
-export function stageCuePalette(style:unknown,phase:TeachingPhase){
+export function stageCuePalette(style:unknown,phase:TeachingPhase,variant?:'badge'){
+ const palette=variant==='badge'?badgePhasePalette:phasePalette;
  const colors=typeof style==='string'?[...style.matchAll(/#[a-fA-F0-9]{6}\b/g)].map(m=>m[0])
   :[text(obj(style).color),text(obj(style).text_color)];
  const valid = (color: string|undefined) => color && /^#[a-fA-F0-9]{6}$/.test(color) ? color : undefined;
  const backgroundColor=valid(colors[0]);
  const color=valid(colors[1]);
- if(!backgroundColor)return {...phasePalette[phase],color:color??phasePalette[phase].color};
+ if(!backgroundColor)return {...palette[phase],color:color??palette[phase].color};
  // An explicit background with no foreground should remain readable.
  const [red,green,blue]=[1,3,5].map(offset=>{
   const channel=parseInt(backgroundColor.slice(offset,offset+2),16)/255;
@@ -54,8 +60,11 @@ export function stageCueTopStripProps(layout:unknown,phase:TeachingPhase){
  const saved=obj(layout);
  if(saved.placement!=='top_strip')return undefined;
  const height=nativeTextTopStripHeightFraction(saved.height_fraction);
- return {...stageCuePalette(saved[phase==='original'?'original':'revisit'],phase),
-  placement:'top_strip' as const,backgroundOpacity:1,...(height===undefined?{}:{stripHeightFraction:height})};
+ const badge=saved.variant==='badge';
+ const palette=stageCuePalette(saved[phase==='original'?'original':'revisit'],phase,badge?'badge':undefined);
+ const badgeOpacity=phase==='original' ? 0.80 : 0.82;
+ return {...palette,placement:'top_strip' as const,...(badge?{stripVariant:'badge' as const}:{}),
+  backgroundOpacity:badge?badgeOpacity:1,...(height===undefined?{}:{stripHeightFraction:height})};
 }
 
 export const picturePhaseIssueCode={

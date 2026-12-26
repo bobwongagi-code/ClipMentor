@@ -162,6 +162,12 @@ assert.deepEqual(projectedLayout(),{placement:'top_strip',height_fraction:.03,or
   revisit:{color:'#E6C46F',text_color:'#2F261A'}},'the opted-in layout seen in review matches the saved renderer inputs');
 phaseCues.layout={placement:'top_strip',height_fraction:3};
 assert.deepEqual(projectedLayout(),{placement:'top_strip'},'invalid optional sizing falls back without blocking on visual preference');
+phaseCues.layout={placement:'top_strip',variant:'badge'};
+assert.deepEqual(projectedLayout(),{placement:'top_strip',variant:'badge'});
+phaseCues.layout={placement:'top_strip',variant:'other'};
+assert.deepEqual(projectedLayout(),{placement:'top_strip'});
+phaseCues.layout={variant:'badge',safe_area:'Keep clear'};
+assert.deepEqual(projectedLayout(),{safe_area:'Keep clear'});
 delete phaseCues.layout;
 phaseUnit.picture_plan.execution_plan!.content.composition={
  detail:'Fixture layout',

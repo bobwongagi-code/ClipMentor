@@ -54,7 +54,7 @@ export function creatorEditingFacts(doc:ProjectDoc) {
     const cues=record(picturePlanStageCues(operational,analysis?.import_origin)), layout=record(cues.layout);
     const stages={original:stageCueTopStripProps(layout,'original'),explanation:stageCueTopStripProps(layout,'explanation')};
     const validStage=(['original','explanation'] as const).every(stage=>{
-      const style=stages[stage], expected=stageCuePalette(undefined,stage);
+      const style=stages[stage], expected=stageCuePalette(undefined,stage,layout.variant==='badge'?'badge':undefined);
       return style&&style.backgroundColor.toUpperCase()===expected.backgroundColor
         &&style.color.toUpperCase()===expected.color;
     });

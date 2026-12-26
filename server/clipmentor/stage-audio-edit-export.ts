@@ -20,7 +20,8 @@ import {assertProductionCanvas,verifyProductionOutput} from './production-format
 import {
  assertPreviewExportBinding,productionPreviewFacts,productionPreviewReviewInput,previewFactsDigest,
 } from './production-preview-facts';
-import {previewRetryReadback,unavailablePreviewReceiptReason} from './production-preview-retry';
+import type {GatewayRecoveryDecision} from './production-recovery';
+import {isRetryablePreviewSchemaFailure,previewRetryReadback,unavailablePreviewReceiptReason} from './production-preview-retry';
 import {productionBlueprintReadiness,productionExecutionReport,verifyProductionNarrationFiles} from './production-readiness';
 import {localSharedEndingRepair,sharedPreviewReviewPause} from './production-shared-review';
 import {productionTeachingPresentation} from './production-teaching-presentation';
@@ -137,7 +138,7 @@ export async function assertProductionEditAudio(task:ProductionTask,doc:ProjectD
 }
 
 export async function runProductionPreviewReview({
- task,editor,doc,stage,policy,criteria,operation,executeWithRecovery,
+ task,editor,doc,stage,policy,criteria,operation,executeWithRecovery,recordGatewayDecision,
 }:{
  task:ProductionTask;
  editor:StageEditor;
@@ -146,6 +147,7 @@ export async function runProductionPreviewReview({
  policy:HandoffPolicy|null;
  criteria:{digest:string}|undefined;
  operation:(scope:string)=>string;
+ recordGatewayDecision?:(kind:'preview_review',decision:GatewayRecoveryDecision)=>Promise<void>;
  executeWithRecovery:(name:string,args:Record<string,unknown>,id:string)=>Promise<unknown>;
 }):Promise<StageResult>{
  const exported=task.completed.export?.artifact,src=exported?.path??exported?.downloadUrl;
@@ -176,15 +178,41 @@ export async function runProductionPreviewReview({
    if(readback==='reuse')reviewed=saved;
   }
  }
- reviewed??=await executeWithRecovery('review_clipmentor_preview',{action:'request',operationId:reviewOperation,maxRequests:1,src,videoSha256,input,
-  executionManifest},'preview-review') as Record<string,unknown>;
- if(reviewed.error||reviewed.status!=='completed')return {artifact:{receipt:reviewed,revision:editor.revision},pause:unavailablePreviewReceiptReason(reviewed)};
- if(criteria&&reviewed.visualCriteriaDigest!==criteria.digest)throw Error('handoff_visual_criteria_preview_missing_or_stale');
- const result=await collectSavedPreviewVisualEvidence(reviewed,args=>editor.execute('review_clipmentor_preview',args,'preview-visual-evidence'));
- const gate=result.effective_review as {can_use_as_pass?:boolean;blueprint_alignment_input_sha256?:string}|undefined;
- if(alignmentDigest!==undefined&&gate?.blueprint_alignment_input_sha256!==alignmentDigest)throw Error('preview_blueprint_alignment_receipt_missing_or_stale');
+ const request=async(operationId:string,id:string)=>await executeWithRecovery('review_clipmentor_preview',{
+  action:'request',operationId,maxRequests:1,src,videoSha256,input,executionManifest,
+ },id) as Record<string,unknown>;
+ const checkReceipt=async(receipt:Record<string,unknown>)=>{
+  if(receipt.error||receipt.status!=='completed')return {unavailable:receipt} as const;
+  if(criteria&&receipt.visualCriteriaDigest!==criteria.digest)throw Error('handoff_visual_criteria_preview_missing_or_stale');
+  const result=await collectSavedPreviewVisualEvidence(receipt,args=>editor.execute('review_clipmentor_preview',args,'preview-visual-evidence'));
+  const gate=result.effective_review as {can_use_as_pass?:boolean;blueprint_alignment_input_sha256?:string}|undefined;
+  if(alignmentDigest!==undefined&&gate?.blueprint_alignment_input_sha256!==alignmentDigest)
+   throw Error('preview_blueprint_alignment_receipt_missing_or_stale');
+  return {result,gate} as const;
+ };
+ let checked=await checkReceipt(reviewed??await request(reviewOperation,'preview-review'));
+ let schemaRetry:{prior_operation_id:string;retry_operation_id:string;reason:string}|undefined;
+ if(checked.result&&!checked.gate?.can_use_as_pass&&!retry&&!task.input.budget.firstPassOnly
+   &&isRetryablePreviewSchemaFailure(checked.result)&&!stage.signal.aborted){
+  const retryOperation=operation('independent-review-schema-retry');
+  const recorded=stage.hasEffect?.('preview_review',retryOperation)===true;
+  if(recorded||(stage.remaining?.('preview_review')??0)>0){
+   if(!recorded){
+    if(!recordGatewayDecision)throw Error('gateway_recovery_decision_not_saved');
+    await recordGatewayDecision('preview_review',{operation_id:reviewOperation,action:'retry_charged',
+     reason:'preview_review_invalid_judgment_schema_retry',next_operation_id:retryOperation});
+   }
+   stage.signal.throwIfAborted();
+   schemaRetry={prior_operation_id:reviewOperation,retry_operation_id:retryOperation,reason:'preview_review_invalid_judgment_schema'};
+   checked=await checkReceipt(await request(retryOperation,'preview-review-schema-retry'));
+  }
+ }
+ const trace=schemaRetry?{schema_retry:schemaRetry}:{};
+ if(checked.unavailable)return {artifact:{receipt:checked.unavailable,revision:editor.revision,...trace},
+  pause:unavailablePreviewReceiptReason(checked.unavailable)};
+ const {result,gate}=checked;
  if(!gate?.can_use_as_pass){
-  const artifact={receipt:result,revision:editor.revision};
+  const artifact={receipt:result,revision:editor.revision,...trace};
   const reason=previewReviewRepairBlock(result)??sharedPreviewReviewPause(task,result);
   if(reason==='preview_shared_ending_requires_local_repair'&&!retry){
    const scope=await localSharedEndingRepair(task,doc,result);
@@ -192,7 +220,7 @@ export async function runProductionPreviewReview({
   }
   return reason||retry?{artifact,pause:reason??'preview_retry_content_review_required'}:{artifact,repair:'edit'};
  }
- return {artifact:{receipt:result,preview:src,deliverables,requirementsDigest:digestValue(policy?.brief.doneCriteria??[]),...(criteria?{visualCriteriaDigest:criteria.digest}:{}),executionReport:task.completed.edit?.artifact.executionReport??null,language_review:'final_operator_required',complete_film_accepted:false}};
+ return {artifact:{receipt:result,...trace,preview:src,deliverables,requirementsDigest:digestValue(policy?.brief.doneCriteria??[]),...(criteria?{visualCriteriaDigest:criteria.digest}:{}),executionReport:task.completed.edit?.artifact.executionReport??null,language_review:'final_operator_required',complete_film_accepted:false}};
 }
 
 export async function prepareProductionEditParameters(

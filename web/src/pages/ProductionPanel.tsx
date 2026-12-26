@@ -26,7 +26,7 @@ export type Task = {
   stopReason?: 'materials' | 'limit' | 'service' | 'maintenance'; feedbackUsed: boolean; renderId?: string; hasBlueprintFeedback?:boolean; dualBlueprint?: boolean
   visualCriteria?: { digest: string }; downloadName?:string
   attachments?: {assetId:string;fileName:string}[]; attachmentUnavailable?:boolean; deliveryUnavailable?:boolean
-  retryOffer?:{renderId:string;videoSha256:string;priorOperationId:string}
+  retryOffer?:{kind?:'uncertain_submission'|'invalid_judgment_schema';renderId:string;videoSha256:string;priorOperationId:string}
   blueprintProgress?:BlueprintProgress
   viewingNotesDegraded?:boolean
   editUsage?:{turns:number;usageEvents:number;toolCalls:number;toolFailures:number;inputTokens:number;outputTokens:number}
@@ -688,8 +688,13 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
   async function action(name: string, opinions?:BlueprintOpinion[], opinionConfirmation?:string, keepPreviewDraft=false,groupEdit?:GroupEdit,choice?:string) {
     if (actionController.current || awaitingAcceptance) return
     if(editorDirty&&!groupEdit)return
-    if(name==='retry_preview_review'&&(!task?.retryOffer||task.retryOffer.renderId!==task.renderId||
-      !window.confirm(t('确认上次结果未知，仍使用一次新复核额度，可能重复计费。只复核当前已导出文件。'))))return
+    if(name==='retry_preview_review'){
+      if(!task?.retryOffer||task.retryOffer.renderId!==task.renderId)return
+      const prompt=task.retryOffer.kind==='invalid_judgment_schema'
+        ?t('上次复核返回格式错误，确认消耗一次新复核额度重新复核当前已导出文件？')
+        :t('确认上次结果未知，仍使用一次新复核额度，可能重复计费。只复核当前已导出文件。')
+      if(!window.confirm(prompt))return
+    }
     if(name==='accept'&&!canAccept)return
     if(name==='edit_blueprint_group'&&(!currentBoard||!groupEdit||!task?.taskId||!editorGroup||editorGroup.id!==groupEdit.unitId))return
     const latestFeedback=readFeedbackDraft()
@@ -724,7 +729,8 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
       const submit = () => requestApi(endpoint, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, signal:AbortSignal.any([signal,AbortSignal.timeout(30_000)]),
         body: JSON.stringify({action:name,revision,boardIdentity:identity,boardPresentation:currentBoard?.presentation,renderId:task?.renderId,
-          ...(name==='retry_preview_review'?{...task?.retryOffer,taskId:task?.taskId,sequence:task?.sequence,
+          ...(name==='retry_preview_review'?{taskId:task?.taskId,sequence:task?.sequence,
+            priorOperationId:task?.retryOffer?.priorOperationId,videoSha256:task?.retryOffer?.videoSha256,renderId:task?.retryOffer?.renderId,
             confirmed:true,chargeConfirmed:true,reason:'Operator authorized one additional review for the existing export'}:{}),
           ...(name==='edit_blueprint_group'?{taskId:task?.taskId,sequence:task?.sequence,...groupEdit}:{}),
           ...(name==='start'&&metrics?(metricsIdentity?{confirmOpeningMetrics:metricsIdentity}:{omitOpeningMetrics:true}):{}),

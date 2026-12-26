@@ -2,7 +2,7 @@ import { AbsoluteFill } from 'remotion';
 import { getCompiledTemplate } from '../template-host';
 import type { AspectFit, TimelineItem, Watermark } from './types';
 import { VisualClipSurface } from './TimelineMediaLayer';
-import {isNativeTextTopStrip,nativeTextStyle,nativeTextTopStripHeight} from '../../shared/native-text-style';
+import {isNativeTextTopStrip,isNativeTextTopStripBadge,nativeTextStyle,nativeTextTopStripHeight} from '../../shared/native-text-style';
 
 export function SolidLayer({ item, canvasW, canvasH, borderRadius }: {
   item: TimelineItem;
@@ -46,6 +46,15 @@ export function TextLayer({ item, canvasW, canvasH, fit }: {
   const props = item.props ?? {};
   if(isNativeTextTopStrip(props)){
     const h=nativeTextTopStripHeight(canvasH,props);
+    if(isNativeTextTopStripBadge(props)){
+      return <div style={{...nativeTextStyle(props),position:'absolute',top:Math.round(canvasH*.022),
+        left:Math.round(canvasW*.038),maxWidth:Math.round(canvasW*.58),borderRadius:999,
+        padding:`${Math.round(h*.16)}px ${Math.round(canvasW*.032)}px`,border:'1px solid rgba(255,255,255,0.16)',
+        display:'inline-flex',alignItems:'center',boxSizing:'border-box',fontSize:Math.round(h*.52),
+        fontWeight:600,letterSpacing:'0.01em',fontFamily:'Geist, system-ui, sans-serif',textShadow:'none'}}>
+        <span style={{overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{String(props.text??'')}</span>
+      </div>;
+    }
     const padding=Math.round(canvasW*.045);
     return <div style={{...nativeTextStyle(props),position:'absolute',top:0,left:0,right:0,height:h,padding:`0 ${padding}px`,
       boxSizing:'border-box',display:'flex',justifyContent:'center',alignItems:'center',fontSize:Math.round(h*.6),
@@ -58,12 +67,20 @@ export function TextLayer({ item, canvasW, canvasH, fit }: {
   const scale = fit === 'cover' ? Math.max(canvasW / dw, canvasH / dh) : Math.min(canvasW / dw, canvasH / dh);
   // New native-canvas text records its inset; old saved titles retain 96px.
   const paddingX = typeof props.paddingX === 'number' && Number.isFinite(props.paddingX) ? Math.max(0, props.paddingX) : 96;
+  const pill = props.boxMode === 'pill';
+  const dimension = (value: unknown, fallback: number) =>
+    typeof value === 'number' && Number.isFinite(value) ? Math.max(0, value) : fallback;
+  const pillStyle = pill ? {
+    width: 'fit-content', maxWidth: '100%', display: 'inline-block', boxSizing: 'border-box' as const,
+    borderRadius: dimension(props.borderRadius, 14),
+    padding: `${dimension(props.paddingY, 10)}px ${dimension(props.paddingX, 22)}px`,
+  } : { width: '100%' };
   const align = (props.align === 'left' || props.align === 'right' ? props.align : 'center') as 'left' | 'center' | 'right';
   const justify = align === 'left' ? 'flex-start' : align === 'right' ? 'flex-end' : 'center';
   return (
     <AbsoluteFill style={{ justifyContent: 'center', alignItems: 'center', overflow: 'hidden' }}>
-      <div style={{ width: dw, height: dh, flexShrink: 0, transform: `scale(${scale})`, display: 'flex', alignItems: 'center', justifyContent: justify, padding: `0 ${paddingX}px`, boxSizing: 'border-box' }}>
-        <div style={{ ...nativeTextStyle(props), textAlign: align, width: '100%', fontFamily: 'Geist, system-ui, -apple-system, sans-serif', whiteSpace: 'pre-wrap', lineHeight: 1.2 }}>{String(props.text ?? '文字')}</div>
+      <div style={{ width: dw, height: dh, flexShrink: 0, transform: `scale(${scale})`, display: 'flex', alignItems: 'center', justifyContent: justify, padding: `0 ${pill ? Math.round(dw * 0.06) : paddingX}px`, boxSizing: 'border-box' }}>
+        <div style={{ ...nativeTextStyle(props), textAlign: align, ...pillStyle, fontFamily: 'Geist, system-ui, -apple-system, sans-serif', whiteSpace: 'pre-wrap', lineHeight: 1.2 }}>{String(props.text ?? '文字')}</div>
       </div>
     </AbsoluteFill>
   );

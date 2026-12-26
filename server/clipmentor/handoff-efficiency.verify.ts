@@ -49,7 +49,7 @@ if(!scope.handoffEfficiencyTest){
   const {digestValue}=await import('../agent-runs/store-values');
   const measuredBaseline=(view:any,d:ProjectDoc)=>{
    // Deliberate capability-only handoff extension; all prior frozen facts remain compared.
-   view.native_text={renderer:'native-text-style-v2',supported_props:['text','fontSize','fontWeight','color','align','paddingX','backgroundColor','backgroundOpacity','textShadow','shadow'],evidence_scope:'capability_only_verify_actual_rendered_pixels'};
+   view.native_text={renderer:'native-text-style-v2',supported_props:['text','fontSize','fontWeight','color','align','paddingX','backgroundColor','backgroundOpacity','textShadow','shadow','boxMode','borderRadius','paddingY'],evidence_scope:'capability_only_verify_actual_rendered_pixels'};
    for(const section of view.packet.delivery_sections??[]){
     const a=view.audio.find((a:any)=>a.line_id===section.line.line_id&&a.status==='reusable');
     if(!a)continue;

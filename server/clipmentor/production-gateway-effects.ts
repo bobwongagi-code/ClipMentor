@@ -37,6 +37,8 @@ export async function persistProductionGatewayDecision(record:ReturnType<typeof 
 export function createProductionGatewayEffects(
  task:ProductionTask,stage:StageContext,editor:Awaited<ReturnType<typeof openHeadlessEditor>>,
 ){
+ const recordGatewayDecision=(kind:'review'|'preview_review'|'observation',decision:GatewayRecoveryDecision)=>
+  persistProductionGatewayDecision(productionGatewayDecisionArtifact(task,editor.revision,kind,decision,stage.remaining?.(kind)??0));
  const executeWithRecovery=(name:string,args:Record<string,unknown>,id:string)=>{
   const execute=(next:Record<string,unknown>)=>editor.execute(name,next,id);
   if(!task.input.humanBlueprintReview&&task.input.gatewayRecovery!=='bounded')return execute(args);
@@ -49,9 +51,7 @@ export function createProductionGatewayEffects(
      name==='observe_clipmentor_source_video'
       ?editor.execute('read_clipmentor_source_video',{operationId},'gateway-read:'+operationId)
       :editor.execute('review_clipmentor_preview',{action:'read',operationId,videoSha256:args.videoSha256},'gateway-read:'+operationId)}),
-    recordDecision:async decision=>{
-     await persistProductionGatewayDecision(productionGatewayDecisionArtifact(task,editor.revision,kind,decision,stage.remaining?.(kind)??0));
-    },
+    recordDecision:decision=>recordGatewayDecision(kind,decision),
    });
  };
  const operation=(scope:string)=>{
@@ -60,5 +60,5 @@ export function createProductionGatewayEffects(
   ).digest('hex');
   return `${hash.slice(0,8)}-${hash.slice(8,12)}-4${hash.slice(13,16)}-8${hash.slice(17,20)}-${hash.slice(20,32)}`;
  };
- return {executeWithRecovery,operation};
+ return {executeWithRecovery,operation,recordGatewayDecision};
 }

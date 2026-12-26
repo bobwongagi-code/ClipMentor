@@ -10,6 +10,12 @@ export type CaptionCard = {text: string; start_seconds: number; end_seconds: num
 export const productionCaptionTrack = 'clipmentor-mobile-captions';
 export const timelineTextKey = (text: unknown) => typeof text === 'string' ? text.replace(/\s+/gu,' ').trim() : '';
 
+export function teachingLabelStyle(scale:number){
+  return {align:'center',fontSize:Math.round(30*scale),fontWeight:700,color:'#FFFFFF',boxMode:'pill',
+    backgroundColor:'#141821',backgroundOpacity:.82,borderRadius:Math.round(14*scale),
+    paddingX:Math.round(22*scale),paddingY:Math.round(10*scale),shadow:0};
+}
+
 /** Times are relative to the measured voice, never an inferred word clock. */
 export function captionCardTiming(pages: string[], duration: number, anchors?: SpeechAnchors): CaptionCard[] {
   if (anchors?.status === 'ready' && anchors.caption_anchors.length === pages.length) {
@@ -226,9 +232,9 @@ export function applyProductionCaptionCards(doc: ProjectDoc, lines: PlannedCards
     }
     if (replaced.has(item.id)) return [];
     if (!callouts.has(item.id)) return [item];
-    return [{...item,width:timeline.width,height:timeline.height,transform:{y:11},
-      props:{...item.props,align:'center',fontSize:Math.round(34*scale),fontWeight:700,color:'#211A08',
-        backgroundColor:'#FFD861',backgroundOpacity:1,paddingX:Math.round(135*scale),shadow:0}}];
+    return [{...item,width:timeline.width,height:timeline.height,
+      transform:item.transform===undefined?{y:-30}:item.transform,
+      props:{...item.props,...teachingLabelStyle(scale)}}];
   });
   const updated = {...timeline,captionsHidden:false,items:[...items,...pending.values()],
     ...(!existing?{tracks:{...timeline.tracks,[track]:{name:'Mobile captions',kind:'video' as const}},
