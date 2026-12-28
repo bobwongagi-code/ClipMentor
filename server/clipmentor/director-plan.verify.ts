@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {once} from 'node:events';
+import {createServer} from 'node:http';
 import type {ProjectDoc,MediaAsset} from '../../src/editor/types';
 import type {ProductionTask,StageContext} from './production-types';
 import type {DirectorPlan} from './director-plan-types';
@@ -330,4 +333,124 @@ const stageFor=(task:ProductionTask):StageContext=>({signal,...createProductionS
   Object.assign(producer.directorPlanSummary,{label_alignment_note:internal});
   assert.equal(panelDirectorSummary(producer),undefined);
   console.log('PASS 6 panel projection, six scalar fields, historical absence and nested field exclusion');
+}
+
+{
+  const {doc,view}=fixture();
+  const key=randomUUID();
+  const jpeg=Uint8Array.of(0xff,0xd8,0xff,0xd9);
+  const loadUnitSheets=async()=>[jpeg];
+  const text=JSON.stringify({units:[{unit_id:'U0',beats:[{frame_ids:['F001']}]}]});
+  const candidate={finishReason:'STOP',content:{parts:[{thought:true,text:'{invalid thought'},
+    {text:text.slice(0,10)},{thoughtSignature:'ignored'},{text:text.slice(10)}]}};
+  const envelope={candidates:[candidate],usageMetadata:{promptTokenCount:321,candidatesTokenCount:123}};
+  const run=(fetch:typeof globalThis.fetch,abort=signal,timeoutMs?:number)=>planDirectorForV2(doc,view,author,abort,{
+    loadUnitSheets,credential:()=>key,fetch,timeoutMs,
+  });
+  const requests:Array<{url:string;init?:RequestInit}>=[];
+  const ready=await run(async(url,init)=>{
+    requests.push({url:String(url),init});
+    return Response.json(envelope);
+  });
+  assert.equal(requests.length,1);
+  const [{url,init}]=requests;
+  assert.equal(url,'https://rootifyaiapi.rootifyglobal.com/v1beta/models/gemini-3.8-flash:generateContent');
+  assert.equal(init?.method,'POST');
+  assert.equal(init.redirect,'error');
+  assert(init.signal instanceof AbortSignal);
+  const headers=new Headers(init.headers);
+  assert(headers.get('x-goog-api-key')===key);
+  assert.equal(headers.get('content-type'),'application/json');
+  assert(typeof init.body==='string'&&!init.body.includes(key));
+  const body=JSON.parse(init.body);
+  assert(body.systemInstruction.parts[0].text.length>0);
+  assert.equal(body.contents.length,1);
+  assert.equal(body.contents[0].role,'user');
+  const parts=body.contents[0].parts;
+  assert.equal(parts.length,2);
+  assert.equal(JSON.parse(parts[0].text).unit_id,'U0');
+  assert.deepEqual(parts[1],{inlineData:{mimeType:'image/jpeg',data:Buffer.from(jpeg).toString('base64')}});
+  assert.deepEqual(body.generationConfig,{responseMimeType:'application/json',temperature:0,maxOutputTokens:8192,
+    thinkingConfig:{thinkingLevel:'LOW'}});
+  assert.equal(ready.status,'ready');
+  assert.deepEqual(ready.usage,{inputTokens:321,outputTokens:123});
+  assert(!JSON.stringify(ready).includes('invalid thought'));
+  const rejectUpstream=async(response:Response)=>{
+    const result=await run(async()=>response);
+    assert(!JSON.stringify(result).includes(key));
+    assert.equal(result.status,'unavailable');
+    assert.equal(result.detail,'http');
+  };
+  for(const status of [201,401,500]){
+    let cancelled=false;
+    await rejectUpstream(new Response(new ReadableStream({cancel(){cancelled=true;}}),{status}));
+    assert(cancelled);
+  }
+  for(const candidates of [[],[candidate,candidate],[{...candidate,finishReason:'MAX_TOKENS'}]]){
+    await rejectUpstream(Response.json({candidates}));
+  }
+  await rejectUpstream(Response.json({...envelope,echo:key}));
+  await rejectUpstream(new Response(JSON.stringify(envelope).padEnd(1_000_001)));
+  await rejectUpstream(new Response('not json'));
+  for(const metadata of ['',',"usageMetadata":{"promptTokenCount":1e999,"candidatesTokenCount":-1}',
+    ',"usageMetadata":{"promptTokenCount":"321","candidatesTokenCount":1e999}']){
+    const result=await run(async()=>new Response(`{"candidates":[${JSON.stringify(candidate)}]${metadata}}`));
+    assert.equal(result.status,'ready');
+    assert.equal(result.usage?.inputTokens,undefined);
+    assert.equal(result.usage?.outputTokens,undefined);
+  }
+  const partial=await run(async()=>Response.json({...envelope,usageMetadata:{promptTokenCount:0,candidatesTokenCount:null}}));
+  assert.equal(partial.usage?.inputTokens,0);
+  assert.equal(partial.usage?.outputTokens,undefined);
+  const stop=new AbortController(),reason=Error('cancel director');
+  await assert.rejects(run(async(_url,init)=>{
+    stop.abort(reason);
+    init!.signal!.throwIfAborted();
+    throw Error('not cancelled');
+  },stop.signal),error=>error===reason);
+  const timeout=await run(async(_url,init)=>new Promise((_resolve,reject)=>{
+    init!.signal!.addEventListener('abort',()=>reject(init!.signal!.reason),{once:true});
+  }),signal,10);
+  assert.equal(timeout.detail,'timeout');
+  const overridden=await planDirectorForV2(doc,view,author,signal,{loadUnitSheets,
+    credential:()=>assert.fail('generate override must not access credentials'),generate:async()=>({text})});
+  assert.equal(overridden.status,'ready');
+  console.log('PASS Gemini wire format, thought filtering, usage, response guards, cancellation and override');
+
+  let fetchCalls=0;
+  const local:Array<{path?:string;method?:string;provider?:string|string[];identity:boolean;body:string}>=[];
+  const server=createServer(async(req,res)=>{
+    let body='';
+    for await(const chunk of req)body+=chunk;
+    local.push({path:req.url,method:req.method,provider:req.headers['x-openchatcut-provider'],
+      identity:!!req.headers['x-openchatcut-preparation-identity'],body});
+    res.writeHead(200,{'content-type':'application/json'});
+    res.end(JSON.stringify({id:'offline',model:author.model,output:[{id:'m1',type:'message',role:'assistant',
+      content:[{type:'output_text',text,annotations:[]}]}],usage:{input_tokens:7,output_tokens:3}}));
+  });
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  try{
+    const address=server.address();
+    assert(address&&typeof address==='object');
+    const origin=`http://127.0.0.1:${address.port}`;
+    const fallback=await planDirectorForV2(doc,view,{...author,origin},signal,{loadUnitSheets,credential:()=>'',
+      fetch:async()=>{fetchCalls++;throw Error('unexpected Gemini request');}});
+    assert.equal(fetchCalls,0);
+    assert.equal(local.length,1);
+    assert.equal(local[0].path,'/llm/responses');
+    assert.equal(local[0].method,'POST');
+    assert.equal(local[0].provider,author.provider);
+    assert(local[0].identity);
+    const request=JSON.parse(local[0].body);
+    assert.equal(request.store,false);
+    const user=request.input.find((item:{role:string})=>item.role==='user');
+    assert.equal(user.content[1].image_url,`data:image/jpeg;base64,${Buffer.from(jpeg).toString('base64')}`);
+    assert.equal(fallback.status,'ready');
+    assert.deepEqual(fallback.usage,{inputTokens:7,outputTokens:3});
+  }finally{
+    await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()));
+  }
+  assert(!server.listening);
+  console.log('PASS API-only fallback via loopback /llm/responses, zero Gemini requests');
 }
