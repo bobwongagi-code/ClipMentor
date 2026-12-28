@@ -116,6 +116,25 @@ function clock(doc:ProjectDoc,view:View,unit:Unit){
   if(!n||!Number.isSafeInteger(n)||n<1)throw Error('director_plan_voice_missing');
   return {voice:{...voice,text:unit.lines[0].narration_ms},n,...directorFrames(doc,unit)};
 }
+function ensurePrimaryFrame(beats:DirectorBeat[],main:string){
+  const bound=beats.filter(b=>b.frame_ids.includes(main));
+  if(bound.some(b=>b.role==='primary'))return;
+  if(bound.length){
+    bound[0].role='primary';
+    return;
+  }
+  const stills=beats.filter(b=>b.grammar!=='motion_to_freeze');
+  const primary=stills.filter(b=>b.role==='primary');
+  const duration=(beat:DirectorBeat)=>beat.end_frame-beat.start_frame;
+  const target=(primary.length?primary:stills).reduce((a,b)=>duration(a)>duration(b)?a:b);
+  target.frame_ids[0]=main;
+  target.role='primary';
+  if(target.grammar==='spotlight_zoom'){
+    target.grammar='still_push';
+    delete target.focus_roi;
+    delete target.spotlight_mode;
+  }
+}
 function solveUnit(doc:ProjectDoc,view:View,unit:Unit,proposal:Row|undefined,allowMotion:boolean):DirectorUnitPlan{
   const {voice,n,fps,v2,range,main,pool,priority}=clock(doc,view,unit);
   const primary_technique=emphasis(unit)!,split=primary_technique==='split_compare';
@@ -139,11 +158,13 @@ function solveUnit(doc:ProjectDoc,view:View,unit:Unit,proposal:Row|undefined,all
   const cues=Array.from({length:count},(_,i)=>trigger(voice,raw[i]?.trigger_span,n,moving+Math.round((n-moving)*i/count)));
   for(let i=1;i<count;i++)starts.push(Math.min(n-(count-i)*min,Math.max(starts[i-1]+min,cues[i].frame)));
   // Honor explicit in-window choices, then fall back to reviewed teaching frames.
-  const approved=priority.filter(id=>id===main||v2.teachingFrames?.some(f=>f.id===id));
+  const chronological=!proposal&&primary_technique==='action_steps';
+  const candidates=chronological?pool.map(f=>f.id):priority;
+  const approved=candidates.filter(id=>id===main||v2.teachingFrames?.some(f=>f.id===id));
   const used=new Set<string>();
   let last:string[]=[];
   function choose(wanted:string[]){
-    const order=[...wanted.filter(id=>approved.includes(id)),...wanted,...approved,...priority];
+    const order=[...wanted.filter(id=>approved.includes(id)),...wanted,...approved,...candidates];
     const id=order.find(x=>!used.has(x)&&!last.includes(x))??order.find(x=>!last.includes(x))??order[0];
     used.add(id);
     return id;
@@ -156,7 +177,11 @@ function solveUnit(doc:ProjectDoc,view:View,unit:Unit,proposal:Row|undefined,all
     const wanted=Array.isArray(row.frame_ids)?row.frame_ids.filter((f):f is string=>priority.includes(f)):[];
     for(let k=0;k<cuts;k++){
       const first=i===0&&k===0,start_frame=boundary(k),end_frame=boundary(k+1);
-      const ids=[choose(first?[main]:k?[]:wanted)];
+      const defaultFirst=first&&!chronological&&!wanted.length;
+      // Reserve the final slot if a narrow action sequence would otherwise omit a late main frame.
+      const reserveMain=chronological&&!moving&&end_frame===n&&!used.has(main);
+      const preferred=k?[]:wanted;
+      const ids=[choose(defaultFirst||reserveMain?[main]:preferred)];
       if(first&&split)ids.push(choose(wanted));
       ids.forEach(f=>used.add(f));
       last=ids;
@@ -164,7 +189,7 @@ function solveUnit(doc:ProjectDoc,view:View,unit:Unit,proposal:Row|undefined,all
       let beat_id=k?'':proposed;
       while(!beat_id||beats.some(b=>b.beat_id===beat_id))beat_id=`${beat_id}_b${beats.length}`;
       const zoom=!k&&(!wanted.length||wanted.includes(ids[0]))&&row.grammar==='spotlight_zoom'&&validBox(row.focus_roi);
-      const beat:DirectorBeat={beat_id,role:ids.includes(main)||row.role!=='secondary'?'primary':'secondary',
+      const beat:DirectorBeat={beat_id,role:row.role==='secondary'?'secondary':'primary',
         grammar:ids.length===2?'progressive_split':zoom?'spotlight_zoom':'still_push',
         start_frame,end_frame,frame_ids:ids,timing_basis:k?'uniform_fallback':cue.timing_basis,trigger_span:k?'':cue.trigger_span};
       if(beat.grammar==='spotlight_zoom'&&validBox(row.focus_roi)){
@@ -177,6 +202,7 @@ function solveUnit(doc:ProjectDoc,view:View,unit:Unit,proposal:Row|undefined,all
       beats.push(beat);
     }
   }
+  ensurePrimaryFrame(beats,main);
   // Only approved primary treatment may dominate. Drop conflicting secondary intent locally.
   const primaryFrames=beats.reduce((sum,b)=>sum+(b.role==='primary'?b.end_frame-b.start_frame:0),0);
   if(primaryFrames*2<=n){

@@ -3,6 +3,7 @@ import {solveDirectorPlan,verifySharedDirectorPlan} from './director-plan-solver
 import type {DirectorPlan} from './director-plan-types';
 import {productionTaskStore} from './production-task-store';
 import {assembleV2Timeline, normalizeFrameSamplingArgs} from './production-v2-assembly';
+import {withWordTiming} from '../../shared/voice-word-timing';
 import {handoffDigest} from '../../shared/clipmentor-handoff';
 import {currentAgentSessionGeneration} from '../../src/persist/agentSessionGeneration';
 import {copyTeachingPacketFromDoc} from '../../src/clipmentor/production-gate';
@@ -173,14 +174,18 @@ function applyMobileCaptions(editor:Editor, execution:Awaited<ReturnType<typeof 
     editor.context.commands.applyDoc(applyProductionCaptionCards(doc,captions,sharedEnd));
 }
 
+export function productionVoiceArgs(voice:NonNullable<ProductionTask['input']['voice']>,
+  line:{narration_ms:string;line_id:string}) {
+  return withWordTiming({...voice, text: line.narration_ms, name: line.line_id, speed: 1, languageBoost: 'Malay'});
+}
+
 async function synthesizeMissingAudio(task: ProductionTask, editor: Editor) {
   const voice = task.input.voice;
   if (!voice) throw Error('production_audio_voice_required');
   const packet = await copyTeachingPacketFromDoc(editor.getDoc());
   const lines = [...packet.units.flatMap(unit => unit.lines), ...(packet.delivery_sections ?? []).map(section => section.line)];
   for (const line of lines) {
-    const result = await editor.execute('submit_voice', {...voice, text: line.narration_ms, name: line.line_id,
-      speed: 1, languageBoost: 'Malay'}, 'voice-' + line.line_id);
+    const result = await editor.execute('submit_voice', productionVoiceArgs(voice, line), 'voice-' + line.line_id);
     if (result && typeof result === 'object' && 'error' in result) throw Error(String(result.error));
   }
   const doc = editor.getDoc();

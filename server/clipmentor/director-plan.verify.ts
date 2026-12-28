@@ -6,7 +6,7 @@ import type {ProjectDoc,MediaAsset} from '../../src/editor/types';
 import type {ProductionTask,StageContext} from './production-types';
 import type {DirectorPlan} from './director-plan-types';
 import {directorFrames,solveDirectorPlan,verifySharedDirectorPlan,bodyAudioDigest,summarizeDirectorPlan} from './director-plan-solver';
-import {planDirectorForV2,type DirectorResult} from './director-planner';
+import {planDirectorForV2,type DirectorLogEntry,type DirectorResult} from './director-planner';
 import {assembleV2Timeline} from './production-v2-assembly';
 import {applyProductionCaptionCards,mobileCaptionIssues} from './production-caption-cards';
 import {motionLabelCoverage,teachingPictureIssues} from './production-teaching-checks';
@@ -14,7 +14,7 @@ import {commonProductionDigest} from './production-continuation';
 import {withoutProductionStages} from './production-task-transition';
 import {createProductionStageEffects} from './production-stage-effects';
 import {feedbackProjectDigest} from './production-feedback';
-import {editDirectorPlan,recoverEditPublication} from './stage-output-execution';
+import {editDirectorPlan,productionVoiceArgs,recoverEditPublication} from './stage-output-execution';
 import {panelDirectorSummary} from './production-panel-get';
 
 type View=Parameters<typeof solveDirectorPlan>[1];
@@ -22,6 +22,17 @@ const fps=30,text='Lihat Mata dan warna ini sekarang';
 const author={provider:'openai',origin:'http://127.0.0.1',model:'offline',apiMode:'responses'} as const;
 const signal=new AbortController().signal;
 const unavailable={status:'unavailable',reason:'planner_unavailable'} as const;
+const offline={astra:()=>({key:'',base:'',model:''}),log:()=>{}};
+function sse(...packets:unknown[]){
+  const chunks=packets.map(packet=>Buffer.from(`data: ${JSON.stringify(packet)}\r\n\r\n`));
+  return new Response(new ReadableStream({start(controller){
+    for(const chunk of chunks){
+      controller.enqueue(chunk.subarray(0,7));
+      controller.enqueue(chunk.subarray(7));
+    }
+    controller.close();
+  }}),{headers:{'Content-Type':'text/event-stream'}});
+}
 const measure=async()=>({meanDb:-22,maxDb:-8});
 const mismatch=/director_plan_shared_digest_mismatch/;
 function fixture(techniques=['freeze_overlay'],duration=20){
@@ -153,7 +164,7 @@ async function assemble(doc:ProjectDoc,view:View,plan:DirectorPlan){
   assert.equal(local.beats[1].timing_basis,'word_anchor');
   const loadUnitSheets=async()=>[new Uint8Array([1])];
   const json=JSON.stringify({units:[row]});
-  const parse=(text:string)=>planDirectorForV2(doc,view,author,signal,{loadUnitSheets,generate:async()=>({text})});
+  const parse=(text:string)=>planDirectorForV2(doc,view,author,signal,{...offline,loadUnitSheets,generate:async()=>({text})});
   for(const text of [json,'\uFEFF  ```json\n'+json+'\n```  ', '```\n'+json+'\n```',json.padEnd(1_000_000)]){
     const ready=await parse(text);
     assert.equal(ready.status,'ready');
@@ -165,7 +176,7 @@ async function assemble(doc:ProjectDoc,view:View,plan:DirectorPlan){
   assert.equal((await parse('null')).detail,'invalid_units');
   const reasons={sheet:'sheet_error',timeout:'timeout',HTTP:'http',json:'invalid_json',shape:'invalid_units'};
   for(const [failure,detail] of Object.entries(reasons)){
-    const result=await planDirectorForV2(doc,view,author,signal,{
+    const result=await planDirectorForV2(doc,view,author,signal,{...offline,
       loadUnitSheets:failure==='sheet'?async()=>{throw Error('missing');}:loadUnitSheets,timeoutMs:10,
       generate:async(_a,_content,s)=>{
         if(failure==='HTTP')throw Error('503');
@@ -184,7 +195,7 @@ async function assemble(doc:ProjectDoc,view:View,plan:DirectorPlan){
     for(const item of stills)assert.deepEqual(item.zoom,{shape:'slow-push',magnification:1.06});
   }
   const stop=new AbortController(),reason=Error('operator pause');
-  await assert.rejects(planDirectorForV2(doc,view,author,stop.signal,{loadUnitSheets,generate:async()=>{
+  await assert.rejects(planDirectorForV2(doc,view,author,stop.signal,{...offline,loadUnitSheets,generate:async()=>{
     stop.abort(reason);throw Error('provider cancelled');
   }}),error=>error===reason);
   console.log('PASS 2 word/ratio/uniform clocks, missing sheets, timeout, HTTP, invalid JSON/shape, cancellation');
@@ -195,7 +206,7 @@ async function assemble(doc:ProjectDoc,view:View,plan:DirectorPlan){
   narrow.windowFrames=narrow.teachingFrames=[narrow.windowFrames[1]];
   many.windowFrames=many.teachingFrames=Array.from({length:9},(_,i)=>({id:`F10${i}`,seconds:10+i/2})).reverse();
   let calls=0;
-  const result=await planDirectorForV2(doc,view,author,signal,{
+  const result=await planDirectorForV2(doc,view,author,signal,{...offline,
     loadUnitSheets:async(_doc,groups)=>{
       assert.deepEqual(groups[0].frames,[{id:'F001',seconds:1}]);
       assert.deepEqual(groups[1].frames.map(f=>f.id),['F100','F101','F103','F105','F106','F108']);
@@ -241,6 +252,59 @@ async function assemble(doc:ProjectDoc,view:View,plan:DirectorPlan){
   assert.equal(shots.length,2);
   for(const shot of shots)assert(motionLabelCoverage(shot,labels,fps));
   console.log('PASS 4 late triggers, motion coverage, safe lanes and captions');
+}
+{
+  const {doc,view,blueprint}=fixture(['action_steps'],6);
+  const v2=blueprint[0].v2;
+  v2.visual_emphasis.detail='定格两步';
+  v2.frame_id='F004';
+  v2.teachingFrames=[v2.windowFrames[4],v2.windowFrames[2]];
+  const ordered=solveDirectorPlan(doc,view,proposal([{unit_id:'U0',beats:[
+    {frame_ids:['F002']},{frame_ids:['F004'],role:'secondary'},
+  ]}]));
+  for(const plan of [ordered,solveDirectorPlan(doc,view,unavailable)]){
+    verifySharedDirectorPlan(plan,doc,view);
+    const beats=plan.units[0].beats;
+    assert.deepEqual(beats.map(b=>b.frame_ids),[['F002'],['F004']]);
+    assert.equal(beats[1].role,'primary');
+  }
+  // With more teaching frames than beats, the longer first beat must stay chronological.
+  const short=fixture(['action_steps'],181/fps);
+  const narrow=short.blueprint[0].v2;
+  narrow.visual_emphasis.detail='定格两步';
+  narrow.frame_id='F004';
+  narrow.teachingFrames=[narrow.windowFrames[4],narrow.windowFrames[2],narrow.windowFrames[1]];
+  const limited=solveDirectorPlan(short.doc,short.view,unavailable);
+  assert.deepEqual(limited.units[0].beats.map(b=>b.frame_ids),[['F001'],['F004']]);
+  verifySharedDirectorPlan(limited,short.doc,short.view);
+  const roi={x:0,y:0,w:.5,h:.5};
+  const missing=solveDirectorPlan(doc,view,proposal([{unit_id:'U0',beats:[
+    {frame_ids:['F003'],role:'secondary'},
+    {frame_ids:['F002'],grammar:'spotlight_zoom',focus_roi:roi,spotlight_mode:'card',role:'primary'},
+  ]}]));
+  const rescued=missing.units[0].beats[1];
+  assert.deepEqual(rescued.frame_ids,['F004']);
+  assert.equal(rescued.role,'primary');
+  assert.equal(rescued.grammar,'still_push');
+  assert(!('focus_roi' in rescued||'spotlight_mode' in rescued));
+  verifySharedDirectorPlan(missing,doc,view);
+  rescued.frame_ids=['F002'];
+  assert.throws(()=>verifySharedDirectorPlan(missing,doc,view),mismatch);
+  const split=fixture(['split_compare'],3);
+  const pair=solveDirectorPlan(split.doc,split.view,proposal([{unit_id:'U0',beats:[{frame_ids:['F004','F003']}]}]));
+  assert.deepEqual(pair.units[0].beats[0].frame_ids,['F001','F003']);
+  verifySharedDirectorPlan(pair,split.doc,split.view);
+  console.log('PASS explicit first beat, chronological action fallback, primary recovery, split and ROI integrity');
+}
+{
+  const line={narration_ms:text,line_id:'L1'};
+  const args={text,name:'L1',voiceId:'v',speed:1,languageBoost:'Malay'};
+  const mini={provider:'minimax',voiceId:'v'};
+  assert.deepEqual(productionVoiceArgs(mini,line),{...args,provider:'minimax',subtitleEnable:true,subtitleType:'word'});
+  for(const options of [{...mini,provider:'another'},{...mini,stream:true},{...mini,subtitleEnable:false}]){
+    assert.deepEqual(productionVoiceArgs(options,line),{...args,...options});
+  }
+  console.log('PASS production voice arguments request word timing only for non-streaming MiniMax');
 }
 function task():ProductionTask{
   return {projectId:'offline',taskId:'job',input:{author,budget:{model:1}},stage:'edit',effects:{},attempts:{model:0},
@@ -344,21 +408,25 @@ const stageFor=(task:ProductionTask):StageContext=>({signal,...createProductionS
   const candidate={finishReason:'STOP',content:{parts:[{thought:true,text:'{invalid thought'},
     {text:text.slice(0,10)},{thoughtSignature:'ignored'},{text:text.slice(10)}]}};
   const envelope={candidates:[candidate],usageMetadata:{promptTokenCount:321,candidatesTokenCount:123}};
-  const run=(fetch:typeof globalThis.fetch,abort=signal,timeoutMs?:number)=>planDirectorForV2(doc,view,author,abort,{
+  const run=(fetch:typeof globalThis.fetch,abort=signal,timeoutMs?:number)=>planDirectorForV2(doc,view,author,abort,{...offline,
     loadUnitSheets,credential:()=>key,fetch,timeoutMs,
   });
   const requests:Array<{url:string;init?:RequestInit}>=[];
   const ready=await run(async(url,init)=>{
     requests.push({url:String(url),init});
-    return Response.json(envelope);
+    return sse({candidates:[{content:{parts:[{thought:true,text:'invalid thought'},{text:text.slice(0,3)},{text:12}]}}],
+      usageMetadata:{promptTokenCount:5,candidatesTokenCount:1}},
+      {candidates:[{finishReason:'STOP',content:{parts:[{text:text.slice(3)}]}}]},
+      {usageMetadata:envelope.usageMetadata},{usageMetadata:{promptTokenCount:-1}});
   });
   assert.equal(requests.length,1);
   const [{url,init}]=requests;
-  assert.equal(url,'https://rootifyaiapi.rootifyglobal.com/v1beta/models/gemini-3.8-flash:generateContent');
+  assert.equal(url,'https://rootifyaiapi.rootifyglobal.com/v1beta/models/gemini-3.8-flash:streamGenerateContent?alt=sse');
   assert.equal(init?.method,'POST');
   assert.equal(init.redirect,'error');
   assert(init.signal instanceof AbortSignal);
   const headers=new Headers(init.headers);
+  assert.equal(headers.get('accept'),'text/event-stream');
   assert(headers.get('x-goog-api-key')===key);
   assert.equal(headers.get('content-type'),'application/json');
   assert(typeof init.body==='string'&&!init.body.includes(key));
@@ -387,19 +455,27 @@ const stageFor=(task:ProductionTask):StageContext=>({signal,...createProductionS
     assert(cancelled);
   }
   for(const candidates of [[],[candidate,candidate],[{...candidate,finishReason:'MAX_TOKENS'}]]){
-    await rejectUpstream(Response.json({candidates}));
+    await rejectUpstream(sse({candidates}));
   }
-  await rejectUpstream(Response.json({...envelope,echo:key}));
+  await rejectUpstream(sse({...envelope,echo:key}));
   await rejectUpstream(new Response(JSON.stringify(envelope).padEnd(1_000_001)));
   await rejectUpstream(new Response('not json'));
+  await rejectUpstream(sse({candidates:[{content:candidate.content}]}));
+  await rejectUpstream(sse({error:{code:503}},envelope));
+  await rejectUpstream(sse({candidates:[{...candidate,index:1}]}));
+  await rejectUpstream(sse({candidates:[{content:{parts:[{text:key.slice(0,5)},{text:key.slice(5)}]}}]},envelope));
+  await rejectUpstream(sse({candidates:[{content:{parts:[{text:'a'.repeat(1_000_000)}]}}]},envelope));
+  for(const field of ['functionCall','functionResponse','executableCode','codeExecutionResult']){
+    await rejectUpstream(sse({candidates:[{content:{parts:[{[field]:{}}]}}]},envelope));
+  }
   for(const metadata of ['',',"usageMetadata":{"promptTokenCount":1e999,"candidatesTokenCount":-1}',
     ',"usageMetadata":{"promptTokenCount":"321","candidatesTokenCount":1e999}']){
-    const result=await run(async()=>new Response(`{"candidates":[${JSON.stringify(candidate)}]${metadata}}`));
+    const result=await run(async()=>new Response(`data: {"candidates":[${JSON.stringify(candidate)}]${metadata}}\n\n`));
     assert.equal(result.status,'ready');
     assert.equal(result.usage?.inputTokens,undefined);
     assert.equal(result.usage?.outputTokens,undefined);
   }
-  const partial=await run(async()=>Response.json({...envelope,usageMetadata:{promptTokenCount:0,candidatesTokenCount:null}}));
+  const partial=await run(async()=>sse({...envelope,usageMetadata:{promptTokenCount:0,candidatesTokenCount:null}}));
   assert.equal(partial.usage?.inputTokens,0);
   assert.equal(partial.usage?.outputTokens,undefined);
   const stop=new AbortController(),reason=Error('cancel director');
@@ -408,14 +484,130 @@ const stageFor=(task:ProductionTask):StageContext=>({signal,...createProductionS
     init!.signal!.throwIfAborted();
     throw Error('not cancelled');
   },stop.signal),error=>error===reason);
-  const timeout=await run(async(_url,init)=>new Promise((_resolve,reject)=>{
+  const timeout=await run(async(_url,init)=>new Promise<Response>((_resolve,reject)=>{
     init!.signal!.addEventListener('abort',()=>reject(init!.signal!.reason),{once:true});
   }),signal,10);
   assert.equal(timeout.detail,'timeout');
-  const overridden=await planDirectorForV2(doc,view,author,signal,{loadUnitSheets,
+  const overridden=await planDirectorForV2(doc,view,author,signal,{...offline,loadUnitSheets,
     credential:()=>assert.fail('generate override must not access credentials'),generate:async()=>({text})});
   assert.equal(overridden.status,'ready');
   console.log('PASS Gemini wire format, thought filtering, usage, response guards, cancellation and override');
+
+  const config={base:'https://astra.invalid/v1/',model:'gpt-6.3-astra',key:randomUUID()};
+  const delta=(delta:string)=>({type:'response.output_text.delta',delta});
+  const completed={type:'response.completed',response:{status:'completed',usage:{input_tokens:91,output_tokens:47},
+    output:[{type:'message',content:[{type:'output_text',text}]}]}};
+  const success=()=>sse(delta(text.slice(0,4)),delta(text.slice(4)),{type:'response.output_text.done',text},completed);
+  const output=(text:string)=>sse({candidates:[{finishReason:'STOP',content:{parts:[{text}]}}]});
+  const waiting=()=>new Promise<Response>(()=>{});
+  type Options=NonNullable<Parameters<typeof planDirectorForV2>[4]>;
+  const logs:DirectorLogEntry[]=[];
+  const log=(entry:DirectorLogEntry)=>logs.push(entry);
+  const launch=(fetch:typeof globalThis.fetch,options:Options={},abort=signal)=>planDirectorForV2(doc,view,author,abort,{
+    loadUnitSheets,credential:()=>key,astra:async()=>config,log,fetch,...options,
+  });
+  for(const primary of [waiting,()=>new Response(null,{status:500}),()=>output('{'),()=>output('{}'),
+    ()=>sse({candidates:[{content:candidate.content}]})]){
+    const calls:Array<{url:string;init?:RequestInit}>=[];
+    const result=await launch(async(url,init)=>{
+      calls.push({url:String(url),init});
+      return calls.length===1?primary():success();
+    },{timeoutMs:20});
+    assert.equal(calls.length,2);
+    const backup=calls[1];
+    assert.equal(backup.url,'https://astra.invalid/v1/responses');
+    assert.equal(backup.init?.method,'POST');
+    assert.equal(backup.init.redirect,'error');
+    assert.notEqual(calls[0].init?.signal,backup.init.signal);
+    const headers=new Headers(backup.init.headers);
+    assert(headers.get('authorization')===`Bearer ${config.key}`);
+    assert(!headers.has('x-goog-api-key'));
+    assert.equal(headers.get('accept'),'text/event-stream');
+    const bodyB=JSON.parse(String(backup.init.body));
+    assert.deepEqual(bodyB,{model:config.model,instructions:body.systemInstruction.parts[0].text,stream:true,store:false,
+      input:[{role:'user',content:[{type:'input_text',text:parts[0].text},
+        {type:'input_image',image_url:`data:image/jpeg;base64,${Buffer.from(jpeg).toString('base64')}`}]}],
+      text:{format:{type:'json_object'}}});
+    assert.equal(result.status,'ready');
+    assert.equal(result.requested,true);
+    assert.deepEqual(result.usage,{inputTokens:91,outputTokens:47});
+    assert.equal(logs.length,1);
+    const record=logs.pop()!;
+    assert.equal(record.provider,'astra');
+    assert.equal(record.fallbackTriggered,true);
+    assert.equal(record.httpStatus,200);
+    assert.equal(record.status,'ready');
+    assert.equal(record.unitsCount,1);
+    assert.equal(record.inputTokens,91);
+    assert.equal(record.outputTokens,47);
+    assert(record.sheetMs>=0&&record.primaryMs>=0&&record.standbyMs!>=0);
+    assert(![key,config.key,text,parts[0].text].some(value=>JSON.stringify(record).includes(value)));
+  }
+  for(const bad of [{key:''},{model:config.key},{key:config.key+'\ninvalid'},...['','not a url','http://astra.invalid/v1',
+    'https://user@astra.invalid/v1','https://astra.invalid/v1?','https://astra.invalid/v1#','https://astra.invalid/v2',
+    'https://astra.invalid/o/../v1'].map(base=>({base}))]){
+    let calls=0;
+    const result=await launch(async()=>{
+      calls++;
+      return output('{}');
+    },{astra:()=>({...config,...bad})});
+    assert.equal(calls,1);
+    assert.equal(result.status,'unavailable');
+    assert.equal(result.detail,'invalid_units');
+    assert.equal(logs.pop()?.fallbackTriggered,false);
+  }
+  const failed=async(backup:()=>Response|Promise<Response>,detail='http')=>{
+    let calls=0;
+    const result=await launch(async()=>++calls===1?new Response(null,{status:503}):backup(),{standbyTimeoutMs:30});
+    assert.equal(calls,2);
+    assert.equal(result.status,'unavailable');
+    assert.equal(result.detail,detail);
+    assert.equal(result.requested,true);
+    const record=logs.pop()!;
+    assert.equal(record.provider,'astra');
+    assert.equal(record.detail,detail);
+    assert(!JSON.stringify([result,record]).includes(config.key));
+  };
+  for(const type of ['error','response.failed','response.incomplete','response.cancelled','response.refusal.delta',
+    'response.function_call_arguments.delta'])await failed(()=>sse(delta(text),{type},completed));
+  await failed(()=>sse({type:'response.output_item.added',item:{type:'function_call'}},delta(text),completed));
+  await failed(()=>sse(delta(text),{type:'response.output_text.done',text:'wrong'},completed));
+  await failed(()=>sse(delta(text)));
+  await failed(()=>sse(delta(config.key.slice(0,9)),delta(config.key.slice(9)),completed));
+  await failed(()=>sse(delta('x'.repeat(1_000_001)),completed));
+  await failed(()=>sse(delta('{}'),{type:'response.completed',response:{status:'completed'}}),'invalid_units');
+  await failed(waiting,'timeout');
+  assert.equal(logs.length,0);
+  console.log('PASS Astra Responses SSE standby, token accounting, config guards, malformed streams and safe diagnostics');
+
+  let standbyReads=0;
+  const astra=()=>{standbyReads++;return config;};
+  const sheet=await launch(waiting,{astra,sheetTimeoutMs:10,loadUnitSheets:()=>new Promise(()=>{})});
+  assert.equal(sheet.requested,false);
+  assert.equal(sheet.detail,'timeout');
+  assert.equal(logs.pop()?.provider,'none');
+  const independent=await launch(async()=>sse(envelope),{astra,sheetTimeoutMs:500,timeoutMs:10,loadUnitSheets:async()=>{
+    await new Promise(resolve=>setTimeout(resolve,25));
+    return [jpeg];
+  }});
+  assert.equal(independent.status,'ready');
+  assert.equal(logs.pop()?.provider,'gemini');
+  const outer=new AbortController();
+  let cancelled=false;
+  const stream=new ReadableStream({cancel(){cancelled=true;}});
+  await assert.rejects(launch(async()=>{
+    setTimeout(()=>outer.abort(reason),5);
+    return new Response(stream);
+  },{astra},outer.signal),error=>error===reason);
+  assert(cancelled&&!stream.locked);
+  assert.equal(standbyReads,0);
+  const duringLookup=new AbortController();
+  await assert.rejects(launch(async()=>new Response(null,{status:500}),{astra:()=>{
+    duringLookup.abort(reason);
+    return new Promise(()=>{});
+  }},duringLookup.signal),error=>error===reason);
+  assert.equal(logs.length,0);
+  console.log('PASS isolated sheet, primary and standby deadlines, cancellation propagation and reader cleanup');
 
   let fetchCalls=0;
   const local:Array<{path?:string;method?:string;provider?:string|string[];identity:boolean;body:string}>=[];
@@ -434,7 +626,7 @@ const stageFor=(task:ProductionTask):StageContext=>({signal,...createProductionS
     const address=server.address();
     assert(address&&typeof address==='object');
     const origin=`http://127.0.0.1:${address.port}`;
-    const fallback=await planDirectorForV2(doc,view,{...author,origin},signal,{loadUnitSheets,credential:()=>'',
+    const fallback=await planDirectorForV2(doc,view,{...author,origin},signal,{...offline,loadUnitSheets,credential:()=>'',
       fetch:async()=>{fetchCalls++;throw Error('unexpected Gemini request');}});
     assert.equal(fetchCalls,0);
     assert.equal(local.length,1);
