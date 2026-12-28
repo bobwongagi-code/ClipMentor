@@ -105,8 +105,7 @@ async function assemble(doc:ProjectDoc,view:View,plan:DirectorPlan){
   return {...result,doc:painted,items:timeline.items};
 }
 {
-  const {doc,view,blueprint,units}=fixture();
-  const before=structuredClone({doc,view});
+  const {doc,view,blueprint,units}=fixture(),before=structuredClone({doc,view});
   const {pool}=directorFrames(doc,view.packet.units[0]);
   assert.deepEqual(pool.map(f=>f.seconds),[0,1,2,3,4,5]);
   for(const roi of [{x:0,y:0,w:.1,h:.1},{x:.7,y:.1,w:.6,h:.7}]){
@@ -133,8 +132,7 @@ async function assemble(doc:ProjectDoc,view:View,plan:DirectorPlan){
   console.log('PASS 1 approved text, primary, ROI, foreign and quantized end frames, narrow window and frame cache');
 }
 {
-  const {doc,view,audio}=fixture();
-  const roi={x:.1,y:.1,w:.5,h:.4};
+  const {doc,view,audio}=fixture(),roi={x:.1,y:.1,w:.5,h:.4};
   const row={unit_id:'U0',beats:[{beat_id:'a',trigger_span:'Lihat',grammar:'spotlight_zoom',spotlight_mode:'card',focus_roi:roi},
     {beat_id:'b',trigger_span:'WARNA ini',frame_ids:['F004'],grammar:'spotlight_zoom',focus_roi:roi}],
     label_triggers:[{label_index:0,trigger_span:'MATA'},{label_index:1,trigger_span:'missing'}]};
@@ -145,16 +143,12 @@ async function assemble(doc:ProjectDoc,view:View,plan:DirectorPlan){
   Object.assign(audio[0],{speech_anchors:{status:'ready',words:text.split(' ').map((text,i)=>({text,start_frame:i*36}))}});
   const aligned=plan(),unit=aligned.units[0];
   assert.deepEqual(unit.beats[0].focus_roi,roi);
-  assert.equal(unit.beats[0].spotlight_mode,'card');
-  assert.deepEqual(unit.beats[0].frame_ids,['F001']);
-  assert.deepEqual(unit.beats[1].frame_ids,['F004']);
-  assert.equal(unit.beats[1].grammar,'spotlight_zoom');
-  assert.deepEqual(unit.beats[1].focus_roi,roi);
-  assert.equal(unit.beats[1].start_frame,108);
-  assert.equal(unit.beats[1].timing_basis,'word_anchor');
+  const [first,second]=unit.beats;
+  assert.deepEqual([first.spotlight_mode,first.frame_ids],['card',['F001']]);
+  assert.deepEqual([second.frame_ids,second.grammar,second.focus_roi],[['F004'],'spotlight_zoom',roi]);
+  assert.deepEqual([second.start_frame,second.timing_basis],[108,'word_anchor']);
   assert.equal(unit.cue_labels[0].start_frame,36);
-  assert.equal(unit.cue_labels[0].timing_basis,'word_anchor');
-  assert.equal(unit.cue_labels[1].timing_basis,'uniform_fallback');
+  assert.deepEqual(unit.cue_labels.map(l=>l.timing_basis),['word_anchor','uniform_fallback']);
   assert.equal(aligned.summary.label_alignment_pct,50);
   const repeated=structuredClone(view);
   repeated.packet.units[0].lines[0].narration_ms+=' mata';
@@ -167,12 +161,10 @@ async function assemble(doc:ProjectDoc,view:View,plan:DirectorPlan){
   const parse=(text:string)=>planDirectorForV2(doc,view,author,signal,{...offline,loadUnitSheets,generate:async()=>({text})});
   for(const text of [json,'\uFEFF  ```json\n'+json+'\n```  ', '```\n'+json+'\n```',json.padEnd(1_000_000)]){
     const ready=await parse(text);
-    assert.equal(ready.status,'ready');
-    assert.equal(ready.detail,undefined);
+    assert.deepEqual([ready.status,ready.detail],['ready',undefined]);
   }
   const oversized=await parse(json.padEnd(1_000_001));
-  assert.equal(oversized.status,'unavailable');
-  assert.equal(oversized.detail,'invalid_json');
+  assert.deepEqual([oversized.status,oversized.detail],['unavailable','invalid_json']);
   assert.equal((await parse('null')).detail,'invalid_units');
   const reasons={sheet:'sheet_error',timeout:'timeout',HTTP:'http',json:'invalid_json',shape:'invalid_units'};
   for(const [failure,detail] of Object.entries(reasons)){
@@ -183,8 +175,7 @@ async function assemble(doc:ProjectDoc,view:View,plan:DirectorPlan){
         if(failure==='timeout')await new Promise((_,reject)=>s.addEventListener('abort',()=>reject(s.reason),{once:true}));
         return {text:failure==='json'?'{':'{}'};
       }});
-    assert.equal(result.status,'unavailable');
-    assert.equal(result.detail,detail);
+    assert.deepEqual([result.status,result.detail],['unavailable',detail]);
     const fallback=solveDirectorPlan(doc,view,result);
     assert(!('detail' in fallback)&&!('detail' in fallback.summary));
     assert.deepEqual(fallback.units[0].beats[1].frame_ids,['F002']);
@@ -218,8 +209,7 @@ async function assemble(doc:ProjectDoc,view:View,plan:DirectorPlan){
       return {text:JSON.stringify({units:blueprint.map(({unit_id})=>({unit_id,beats:[{}]}))})};
     },
   });
-  assert.equal(result.status,'ready');
-  assert.equal(calls,1);
+  assert.deepEqual([result.status,calls],['ready',1]);
   console.log('PASS single-frame and oversubscribed teaching windows in one request');
 }
 {
@@ -254,8 +244,7 @@ async function assemble(doc:ProjectDoc,view:View,plan:DirectorPlan){
   console.log('PASS 4 late triggers, motion coverage, safe lanes and captions');
 }
 {
-  const {doc,view,blueprint}=fixture(['action_steps'],6);
-  const v2=blueprint[0].v2;
+  const {doc,view,blueprint}=fixture(['action_steps'],6),v2=blueprint[0].v2;
   v2.visual_emphasis.detail='定格两步';
   v2.frame_id='F004';
   v2.teachingFrames=[v2.windowFrames[4],v2.windowFrames[2]];
@@ -269,8 +258,7 @@ async function assemble(doc:ProjectDoc,view:View,plan:DirectorPlan){
     assert.equal(beats[1].role,'primary');
   }
   // With more teaching frames than beats, the longer first beat must stay chronological.
-  const short=fixture(['action_steps'],181/fps);
-  const narrow=short.blueprint[0].v2;
+  const short=fixture(['action_steps'],181/fps),narrow=short.blueprint[0].v2;
   narrow.visual_emphasis.detail='定格两步';
   narrow.frame_id='F004';
   narrow.teachingFrames=[narrow.windowFrames[4],narrow.windowFrames[2],narrow.windowFrames[1]];
@@ -284,8 +272,7 @@ async function assemble(doc:ProjectDoc,view:View,plan:DirectorPlan){
   ]}]));
   const rescued=missing.units[0].beats[1];
   assert.deepEqual(rescued.frame_ids,['F004']);
-  assert.equal(rescued.role,'primary');
-  assert.equal(rescued.grammar,'still_push');
+  assert.deepEqual([rescued.role,rescued.grammar],['primary','still_push']);
   assert(!('focus_roi' in rescued||'spotlight_mode' in rescued));
   verifySharedDirectorPlan(missing,doc,view);
   rescued.frame_ids=['F002'];
@@ -314,8 +301,7 @@ const stageFor=(task:ProductionTask):StageContext=>({signal,...createProductionS
   check(){},async published(){},async checkPause(){},async save(){},
 })});
 {
-  const {doc,view}=fixture();
-  const producer=task(),stage=stageFor(producer);
+  const {doc,view}=fixture(),producer=task(),stage=stageFor(producer);
   let calls=0;
   const plan=async()=>{
     calls++;
@@ -398,10 +384,8 @@ const stageFor=(task:ProductionTask):StageContext=>({signal,...createProductionS
   assert.equal(panelDirectorSummary(producer),undefined);
   console.log('PASS 6 panel projection, six scalar fields, historical absence and nested field exclusion');
 }
-
 {
-  const {doc,view}=fixture();
-  const key=randomUUID();
+  const {doc,view}=fixture(),key=randomUUID();
   const jpeg=Uint8Array.of(0xff,0xd8,0xff,0xd9);
   const loadUnitSheets=async()=>[jpeg];
   const text=JSON.stringify({units:[{unit_id:'U0',beats:[{frame_ids:['F001']}]}]});
@@ -432,8 +416,7 @@ const stageFor=(task:ProductionTask):StageContext=>({signal,...createProductionS
   assert(typeof init.body==='string'&&!init.body.includes(key));
   const body=JSON.parse(init.body);
   assert(body.systemInstruction.parts[0].text.length>0);
-  assert.equal(body.contents.length,1);
-  assert.equal(body.contents[0].role,'user');
+  assert.deepEqual(body.contents.map((c:{role:string})=>c.role),['user']);
   const parts=body.contents[0].parts;
   assert.equal(parts.length,2);
   assert.equal(JSON.parse(parts[0].text).unit_id,'U0');
@@ -446,8 +429,7 @@ const stageFor=(task:ProductionTask):StageContext=>({signal,...createProductionS
   const rejectUpstream=async(response:Response)=>{
     const result=await run(async()=>response);
     assert(!JSON.stringify(result).includes(key));
-    assert.equal(result.status,'unavailable');
-    assert.equal(result.detail,'http');
+    assert.deepEqual([result.status,result.detail],['unavailable','http']);
   };
   for(const status of [201,401,500]){
     let cancelled=false;
@@ -472,8 +454,7 @@ const stageFor=(task:ProductionTask):StageContext=>({signal,...createProductionS
     ',"usageMetadata":{"promptTokenCount":"321","candidatesTokenCount":1e999}']){
     const result=await run(async()=>new Response(`data: {"candidates":[${JSON.stringify(candidate)}]${metadata}}\n\n`));
     assert.equal(result.status,'ready');
-    assert.equal(result.usage?.inputTokens,undefined);
-    assert.equal(result.usage?.outputTokens,undefined);
+    assert.deepEqual([result.usage?.inputTokens,result.usage?.outputTokens],[undefined,undefined]);
   }
   const partial=await run(async()=>sse({...envelope,usageMetadata:{promptTokenCount:0,candidatesTokenCount:null}}));
   assert.equal(partial.usage?.inputTokens,0);
@@ -501,8 +482,7 @@ const stageFor=(task:ProductionTask):StageContext=>({signal,...createProductionS
   const output=(text:string)=>sse({candidates:[{finishReason:'STOP',content:{parts:[{text}]}}]});
   const waiting=()=>new Promise<Response>(()=>{});
   type Options=NonNullable<Parameters<typeof planDirectorForV2>[4]>;
-  const logs:DirectorLogEntry[]=[];
-  const log=(entry:DirectorLogEntry)=>logs.push(entry);
+  const logs:DirectorLogEntry[]=[],log=(entry:DirectorLogEntry)=>logs.push(entry);
   const launch=(fetch:typeof globalThis.fetch,options:Options={},abort=signal)=>planDirectorForV2(doc,view,author,abort,{
     loadUnitSheets,credential:()=>key,astra:async()=>config,log,fetch,...options,
   });
@@ -528,18 +508,12 @@ const stageFor=(task:ProductionTask):StageContext=>({signal,...createProductionS
       input:[{role:'user',content:[{type:'input_text',text:parts[0].text},
         {type:'input_image',image_url:`data:image/jpeg;base64,${Buffer.from(jpeg).toString('base64')}`}]}],
       text:{format:{type:'json_object'}}});
-    assert.equal(result.status,'ready');
-    assert.equal(result.requested,true);
+    assert.deepEqual([result.status,result.requested],['ready',true]);
     assert.deepEqual(result.usage,{inputTokens:91,outputTokens:47});
     assert.equal(logs.length,1);
     const record=logs.pop()!;
-    assert.equal(record.provider,'astra');
-    assert.equal(record.fallbackTriggered,true);
-    assert.equal(record.httpStatus,200);
-    assert.equal(record.status,'ready');
-    assert.equal(record.unitsCount,1);
-    assert.equal(record.inputTokens,91);
-    assert.equal(record.outputTokens,47);
+    assert.deepEqual([record.provider,record.fallbackTriggered,record.httpStatus,record.status,record.unitsCount,
+      record.inputTokens,record.outputTokens],['astra',true,200,'ready',1,91,47]);
     assert(record.sheetMs>=0&&record.primaryMs>=0&&record.standbyMs!>=0);
     assert(![key,config.key,text,parts[0].text].some(value=>JSON.stringify(record).includes(value)));
   }
@@ -552,16 +526,14 @@ const stageFor=(task:ProductionTask):StageContext=>({signal,...createProductionS
       return output('{}');
     },{astra:()=>({...config,...bad})});
     assert.equal(calls,1);
-    assert.equal(result.status,'unavailable');
-    assert.equal(result.detail,'invalid_units');
+    assert.deepEqual([result.status,result.detail],['unavailable','invalid_units']);
     assert.equal(logs.pop()?.fallbackTriggered,false);
   }
   const failed=async(backup:()=>Response|Promise<Response>,detail='http')=>{
     let calls=0;
     const result=await launch(async()=>++calls===1?new Response(null,{status:503}):backup(),{standbyTimeoutMs:30});
     assert.equal(calls,2);
-    assert.equal(result.status,'unavailable');
-    assert.equal(result.detail,detail);
+    assert.deepEqual([result.status,result.detail],['unavailable',detail]);
     assert.equal(result.requested,true);
     const record=logs.pop()!;
     assert.equal(record.provider,'astra');
@@ -583,8 +555,7 @@ const stageFor=(task:ProductionTask):StageContext=>({signal,...createProductionS
   let standbyReads=0;
   const astra=()=>{standbyReads++;return config;};
   const sheet=await launch(waiting,{astra,sheetTimeoutMs:10,loadUnitSheets:()=>new Promise(()=>{})});
-  assert.equal(sheet.requested,false);
-  assert.equal(sheet.detail,'timeout');
+  assert.deepEqual([sheet.requested,sheet.detail],[false,'timeout']);
   assert.equal(logs.pop()?.provider,'none');
   const independent=await launch(async()=>sse(envelope),{astra,sheetTimeoutMs:500,timeoutMs:10,loadUnitSheets:async()=>{
     await new Promise(resolve=>setTimeout(resolve,25));
@@ -628,12 +599,9 @@ const stageFor=(task:ProductionTask):StageContext=>({signal,...createProductionS
     const origin=`http://127.0.0.1:${address.port}`;
     const fallback=await planDirectorForV2(doc,view,{...author,origin},signal,{...offline,loadUnitSheets,credential:()=>'',
       fetch:async()=>{fetchCalls++;throw Error('unexpected Gemini request');}});
-    assert.equal(fetchCalls,0);
-    assert.equal(local.length,1);
-    assert.equal(local[0].path,'/llm/responses');
-    assert.equal(local[0].method,'POST');
-    assert.equal(local[0].provider,author.provider);
-    assert(local[0].identity);
+    assert.deepEqual([fetchCalls,local.length],[0,1]);
+    assert.deepEqual([local[0].path,local[0].method,local[0].provider,local[0].identity],
+      ['/llm/responses','POST',author.provider,true]);
     const request=JSON.parse(local[0].body);
     assert.equal(request.store,false);
     const user=request.input.find((item:{role:string})=>item.role==='user');
@@ -645,4 +613,37 @@ const stageFor=(task:ProductionTask):StageContext=>({signal,...createProductionS
   }
   assert(!server.listening);
   console.log('PASS API-only fallback via loopback /llm/responses, zero Gemini requests');
+}
+{
+  function solve(seconds:number,ids:string[][],labels:number[]=[],technique='freeze_overlay'){
+    const {doc,view,blueprint,units}=fixture([technique],seconds);
+    blueprint[0].v2.visual_emphasis.detail='定格两步';
+    units[0].lines[0].labels=labels.map(String);
+    const beats=ids.map((frame_ids,i)=>({beat_id:`b${i+1}`,frame_ids,grammar:'spotlight_zoom',
+      focus_roi:{x:0,y:0,w:.5,h:.5},spotlight_mode:'card'}));
+    const label_triggers=labels.map((b,label_index)=>({label_index,beat_id:`b${b}`,trigger_span:'warna'}));
+    const plan=solveDirectorPlan(doc,view,proposal([{unit_id:'U0',beats,label_triggers}]));
+    verifySharedDirectorPlan(plan,doc,view);
+    return plan.units[0];
+  }
+  const repeat=solve(4,[['F001','F002'],['F001']],[2]);
+  assert.deepEqual(repeat.beats[1].frame_ids,['F001']);
+  assert.deepEqual(repeat.cue_labels.map(l=>[l.start_frame,l.end_frame]),[[60,120]]);
+  const long=solve(18,[['F001'],['F002','F003'],['F004']],[3]);
+  assert.deepEqual(long.beats.map(b=>b.frame_ids[0]),['F001','F001','F002','F003','F004','F004']);
+  const same=solve(8,[['F001']],[1]).cue_labels[0];
+  assert(same.start_frame<120&&same.end_frame>120&&same.end_frame-same.start_frame===60);
+  const changed=solve(8,[['F001','F002']],[1]).cue_labels[0];
+  assert.deepEqual([changed.start_frame,changed.end_frame],[60,120]);
+  const split=solve(4,[['F001'],['F002']],[],'split_compare');
+  assert(!split.beats[0].frame_ids.includes('F002'));
+  const reserved=solve(12,[[],['F002']]);
+  assert(!reserved.beats[1].frame_ids.includes('F002'));
+  const tight=solve(4,[['F001'],['F002'],['F003']],[2,2]);
+  assert(tight.cue_labels.every(l=>l.beat_id==='b2'&&l.end_frame<=80&&l.end_frame-l.start_frame>=12));
+  assert(tight.cue_labels[1].start_frame>=tight.cue_labels[0].end_frame+2);
+  const steps=solve(4,[['F001'],['F001']],[],'action_steps');
+  assert.equal(new Set(steps.beats.flatMap(b=>b.frame_ids)).size,2);
+  assert(steps.beats.some(b=>b.grammar==='still_push'&&!b.focus_roi&&!b.spotlight_mode));
+  console.log('PASS explicit frame reuse, reserved frames, split beats, cue limits and static action diversity');
 }

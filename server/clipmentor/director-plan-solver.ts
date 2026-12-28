@@ -87,24 +87,59 @@ function laneFor(zones:TextAvoidZone[]){
   if(!zones.includes('top'))return -30;
   return zones.includes('upper_mid')?-14:-20;
 }
-function cueLabels(labels:string[],requests:Row[],voice:Voice,beats:DirectorBeat[],fps:number,lane_y:number){
+type BeatFamily={start:number;end:number};
+function cueLabels(labels:string[],requests:Row[],voice:Voice,beats:DirectorBeat[],fps:number,lane_y:number,
+  families:Map<string,BeatFamily>){
   const min=Math.max(1,Math.round(fps*.4)),n=beats.at(-1)!.end_frame,count=labels.length;
-  if(count*min>n)throw Error('director_plan_label_capacity');
-  const gap=n>=count*min+2*(count-1)?2:0;
-  const target=Math.min(Math.round(2*fps),Math.floor((n+gap)/Math.max(1,count))-gap);
   const moving=beats[0].motion_source_range?beats[0].end_frame:0;
   const cover=Math.min(moving,Math.max(min,Math.round(moving/2)));
-  let earliest=0;
-  return labels.map((text,label_index)=>{
+  const required=Math.max(cover,min)+(count-1)*min;
+  if(required>n)throw Error('director_plan_label_capacity');
+  const gap=n>=required+2*(count-1)?2:0,target=Math.round(2*fps);
+  const slots=labels.map((text,label_index)=>{
     const req=requests.find(r=>r.label_index===label_index);
-    const t=trigger(voice,req?.trigger_span,n,Math.round(n*label_index/count));
-    const latest=n-(count-label_index-1)*(target+gap);
-    const length=Math.min(latest-earliest,Math.max(target,label_index===0?cover:0));
-    const start_frame=Math.max(earliest,Math.min(t.frame,latest-length,label_index===0&&moving?moving-cover:n));
+    const family=typeof req?.beat_id==='string'?families.get(req.beat_id):undefined;
+    return {text,label_index,family,t:trigger(voice,req?.trigger_span,n,Math.round(n*label_index/count))};
+  });
+  let earliest=0;
+  return slots.map(({text,label_index,family,t})=>{
+    const motion=label_index===0&&moving>0;
+    const latest=n-(count-label_index-1)*(min+gap);
+    let lo=earliest,hi=latest,length=Math.min(hi-lo,motion?Math.max(target,cover):target);
+    // Reserve room for all remaining cues in the requested source beat, including its cuts.
+    if(family&&!motion){
+      const start=Math.max(lo,family.start);
+      let remaining=1;
+      while(slots[label_index+remaining]?.family===family)remaining++;
+      const after=count-label_index-remaining;
+      const end=Math.min(family.end,n-after*(min+gap));
+      const share=Math.floor((end-start+gap)/remaining)-gap;
+      if(share>=min){
+        lo=start;
+        length=Math.min(target,share);
+        hi=end-(remaining-1)*(length+gap);
+      }
+      else if(Math.min(hi,end)-start>=min){
+        lo=start;
+        hi=Math.min(hi,end);
+        length=min;
+      }
+    }
+    let start_frame=Math.max(lo,Math.min(t.frame,hi-length,motion?moving-cover:n));
+    const index=beats.findIndex(b=>b.end_frame>start_frame),beat=beats[index];
+    let spanEnd=beat.end_frame;
+    for(let j=index+1;j<beats.length;j++){
+      const ids=beats[j].frame_ids;
+      if(ids.length!==beat.frame_ids.length||ids.some((id,k)=>id!==beat.frame_ids[k]))break;
+      spanEnd=beats[j].end_frame;
+    }
+    const lower=Math.max(lo,beat.start_frame),upper=Math.min(hi,spanEnd);
+    if(upper-lower>=min){
+      length=Math.min(length,upper-lower);
+      start_frame=Math.min(start_frame,upper-length);
+    }
     const end_frame=start_frame+length;
     earliest=end_frame+gap;
-    // Coverage and collision constraints may move the entry into another beat.
-    const beat=beats.find(b=>b.end_frame>start_frame)!;
     return {label_index,text,beat_id:beat.beat_id,trigger_span:t.trigger_span,timing_basis:t.timing_basis,
       start_frame,end_frame,lane_y,offset_frames_from_beat:start_frame-beat.start_frame};
   });
@@ -127,8 +162,11 @@ function ensurePrimaryFrame(beats:DirectorBeat[],main:string){
   const primary=stills.filter(b=>b.role==='primary');
   const duration=(beat:DirectorBeat)=>beat.end_frame-beat.start_frame;
   const target=(primary.length?primary:stills).reduce((a,b)=>duration(a)>duration(b)?a:b);
-  target.frame_ids[0]=main;
   target.role='primary';
+  replaceFrame(target,main);
+}
+function replaceFrame(target:DirectorBeat,id:string){
+  target.frame_ids[0]=id;
   if(target.grammar==='spotlight_zoom'){
     target.grammar='still_push';
     delete target.focus_roi;
@@ -161,32 +199,37 @@ function solveUnit(doc:ProjectDoc,view:View,unit:Unit,proposal:Row|undefined,all
   const chronological=!proposal&&primary_technique==='action_steps';
   const candidates=chronological?pool.map(f=>f.id):priority;
   const approved=candidates.filter(id=>id===main||v2.teachingFrames?.some(f=>f.id===id));
-  const used=new Set<string>();
+  const fallback=[...new Set([...approved,...candidates])];
+  const choices=raw.map(row=>Array.isArray(row.frame_ids)?row.frame_ids.filter((f):f is string=>priority.includes(f)):[]);
+  const lastRequest=new Map<string,number>();
+  choices.forEach((ids,i)=>ids.forEach(id=>lastRequest.set(id,i)));
+  const families=new Map<string,BeatFamily>(),used=new Set<string>();
   let last:string[]=[];
-  function choose(wanted:string[]){
-    const order=[...wanted.filter(id=>approved.includes(id)),...wanted,...approved,...candidates];
-    const id=order.find(x=>!used.has(x)&&!last.includes(x))??order.find(x=>!last.includes(x))??order[0];
-    used.add(id);
-    return id;
+  function choose(wanted:string[],i:number,exclude?:string){
+    const explicit=wanted.filter(id=>id!==exclude);
+    const pick=(ids:string[])=>ids.find(id=>!used.has(id)&&!last.includes(id))??ids.find(id=>!last.includes(id))??ids[0];
+    if(explicit.length)return pick(explicit);
+    const available=fallback.filter(id=>id!==exclude);
+    return pick(available.filter(id=>(lastRequest.get(id)??-1)<=i))??pick(available);
   }
   for(let i=0;i<count&&moving<n;i++){
     const start=starts[i],end=starts[i+1]??n,span=end-start;
     const cuts=1+Math.max(0,Math.ceil((span-(end===n?tail:cap))/cap));
     const boundary=(k:number)=>k===cuts?end:start+Math.min(cap*k,Math.round(span*k/cuts));
     const row:Row=raw[i]??{},cue=cues[i];
-    const wanted=Array.isArray(row.frame_ids)?row.frame_ids.filter((f):f is string=>priority.includes(f)):[];
+    const wanted=choices[i]??[];
+    const originBeatId=typeof row.beat_id==='string'&&/^[\w-]{1,50}$/.test(row.beat_id)?row.beat_id:'';
+    if(originBeatId&&!families.has(originBeatId))families.set(originBeatId,{start,end});
     for(let k=0;k<cuts;k++){
       const first=i===0&&k===0,start_frame=boundary(k),end_frame=boundary(k+1);
-      const defaultFirst=first&&!chronological&&!wanted.length;
       // Reserve the final slot if a narrow action sequence would otherwise omit a late main frame.
       const reserveMain=chronological&&!moving&&end_frame===n&&!used.has(main);
-      const preferred=k?[]:wanted;
-      const ids=[choose(defaultFirst||reserveMain?[main]:preferred)];
-      if(first&&split)ids.push(choose(wanted));
+      const preferred=cuts>1&&wanted.length?[wanted[Math.min(k,wanted.length-1)]]:wanted;
+      const ids=[choose(reserveMain?[main]:preferred,i)];
+      if(first&&split)ids.push(choose(wanted,i,ids[0]));
       ids.forEach(f=>used.add(f));
       last=ids;
-      const proposed=typeof row.beat_id==='string'&&/^[\w-]{1,50}$/.test(row.beat_id)?row.beat_id:'';
-      let beat_id=k?'':proposed;
+      let beat_id=k?'':originBeatId;
       while(!beat_id||beats.some(b=>b.beat_id===beat_id))beat_id=`${beat_id}_b${beats.length}`;
       const zoom=!k&&(!wanted.length||wanted.includes(ids[0]))&&row.grammar==='spotlight_zoom'&&validBox(row.focus_roi);
       const beat:DirectorBeat={beat_id,role:row.role==='secondary'?'secondary':'primary',
@@ -203,6 +246,13 @@ function solveUnit(doc:ProjectDoc,view:View,unit:Unit,proposal:Row|undefined,all
     }
   }
   ensurePrimaryFrame(beats,main);
+  if(steps){
+    const visible=beats.filter(b=>b.end_frame-b.start_frame>=min);
+    if(new Set(visible.flatMap(b=>b.frame_ids)).size<2){
+      const target=visible.findLast(b=>b.role!=='primary')??visible.at(-1)!;
+      replaceFrame(target,priority.find(id=>id!==target.frame_ids[0])!);
+    }
+  }
   // Only approved primary treatment may dominate. Drop conflicting secondary intent locally.
   const primaryFrames=beats.reduce((sum,b)=>sum+(b.role==='primary'?b.end_frame-b.start_frame:0),0);
   if(primaryFrames*2<=n){
@@ -212,7 +262,7 @@ function solveUnit(doc:ProjectDoc,view:View,unit:Unit,proposal:Row|undefined,all
   }
   const source_text_zones=zones.filter(z=>Array.isArray(proposal?.source_text_zones)&&proposal.source_text_zones.includes(z));
   const lane=laneFor(source_text_zones);
-  const cue_labels=cueLabels(unit.lines[0].labels,rows(proposal?.label_triggers),voice,beats,fps,lane);
+  const cue_labels=cueLabels(unit.lines[0].labels,rows(proposal?.label_triggers),voice,beats,fps,lane,families);
   const longest=Math.max(0,...beats.filter(b=>!b.motion_source_range).map(b=>b.end_frame-b.start_frame));
   return {unit_id:unit.unit_id,primary_technique,beats,cue_labels,source_text_zones,max_static_seconds:longest/fps,
     static_frame_warn:pool.length<2&&beats.filter(b=>!b.motion_source_range).length>1,degraded:!proposal,...(!proposal?{degraded_reason:'planner_unavailable'}:{})};

@@ -229,8 +229,10 @@ export async function openHeadlessEditor(options:HeadlessOptions) {
     if(reusable.status!=='missing')return{error:`voice_reuse_${reusable.status}:${reusable.reason}`,voice_reuse:reusable,production_approved:false};
     const obtainVoice=async(operationId:string,readOnly=false)=>{
     const request:Record<string,unknown>=before.timelines.some(t=>t.items.some(i=>i.props?.[phraseSwitchKey]))?withWordTiming({...args,provider:args.provider}):args;
-    const res=await local('/generate/voice',{method:'POST',headers:{'Content-Type':'application/json','X-ClipMentor-Project':options.projectId,'X-ClipMentor-Operation':operationId,...(readOnly?{'X-ClipMentor-Recover':'1'}:{})},body:JSON.stringify(request)}),data=await res.json();
-    if(!res.ok||!data.path||!Number.isFinite(data.durationSeconds))throw new Error('Voice result missing measured duration');
+    const res=await local('/generate/voice',{method:'POST',headers:{'Content-Type':'application/json','X-ClipMentor-Project':options.projectId,'X-ClipMentor-Operation':operationId,...(readOnly?{'X-ClipMentor-Recover':'1'}:{})},body:JSON.stringify(request)});
+    const data=await res.json().catch(()=>({}));
+    if(!res.ok&&typeof data?.error==='string'&&data.error.trim())throw new Error(data.error.trim());
+    if(!res.ok||!data?.path||!Number.isFinite(data.durationSeconds))throw new Error('Voice result missing measured duration');
     const provenance=voiceAssetProvenance(data,typeof request.subtitleType==='string'?request.subtitleType:undefined);
     const asset:MediaAsset={id:randomUUID(),name:String(args.name??'Reviewed voice'),kind:'audio',src:data.path,durationInFrames:Math.ceil(data.durationSeconds*ctx.getState().fps),...provenance,
      props:{...provenance.props,

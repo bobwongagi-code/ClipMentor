@@ -21,23 +21,33 @@ function checkOffsets(value:Row,begin:string,end:string,text:string,expected:str
 function normalizeProviderFragments(raw:unknown,text:string):unknown{
  if(!Array.isArray(raw)||!raw.some(e=>row(e)&&'pronounce_text' in e))return raw;
  let lastOffset=0;
- return raw.map(entry=>{
+ return raw.map((entry,si)=>{
   if(!row(entry)||Object.keys(entry).some(k=>!['text','pronounce_text','text_begin','text_end','pronounce_text_begin','pronounce_text_end','is_final_segment','time_begin','time_end','timestamped_words'].includes(k))
    ||typeof entry.text!=='string'||!Array.isArray(entry.timestamped_words))fail('word_subtitle_shape_unknown');
-  const fragments=entry.timestamped_words as Row[];
-  let previousEnd=Number(entry.time_begin);
-  for(const f of fragments){
+  // Provider offsets can drift across segments when the segment text drops whitespace.
+  // Consume the original exactly once, checking provider gaps within each segment.
+  let previousEnd=Number(entry.time_begin),segLastWordEnd=0;
+  const fragments=(entry.timestamped_words as Row[]).map((f,fi)=>{
    if(!row(f)||Object.keys(f).some(k=>!['word','word_begin','word_end','pronounce_word','pronounce_word_begin','pronounce_word_end','time_begin','time_end'].includes(k))
-    ||typeof f.word!=='string'||!Number.isSafeInteger(f.word_begin)||!Number.isSafeInteger(f.word_end))fail('subtitle_character_offset_conflict');
-   const begin=Number(f.word_begin),end=Number(f.word_end);
-   if(begin<lastOffset||end<=begin||end>text.length||text.slice(begin,end)!==f.word||text.slice(lastOffset,begin).trim())fail('subtitle_character_offset_conflict');
+    ||typeof f.word!=='string'||!f.word.length||!Number.isSafeInteger(f.word_begin)||!Number.isSafeInteger(f.word_end))
+    return fail('subtitle_character_offset_conflict');
+   const start=Number(f.word_begin),end=Number(f.word_end),provGap=start-segLastWordEnd;
+   if(start<0||end-start!==f.word.length||provGap<0)fail('subtitle_character_offset_conflict');
+   let begin=lastOffset;
+   if(!text.startsWith(f.word,begin)&&f.word.trim()){
+    while(begin<text.length&&/\s/.test(text[begin]))begin++;
+   }
+   if(!text.startsWith(f.word,begin)||(fi===0&&si>0?start>begin:provGap!==0&&provGap!==begin-lastOffset))
+    fail('subtitle_character_offset_conflict');
    if(typeof f.time_begin!=='number'||typeof f.time_end!=='number'||!Number.isFinite(f.time_begin)||!Number.isFinite(f.time_end)
     ||f.time_begin<previousEnd||f.time_end<=f.time_begin||f.time_end>Number(entry.time_end))fail('word_order_or_window_invalid');
-   previousEnd=Number(f.time_end);lastOffset=end;
-  }
+   previousEnd=Number(f.time_end);
+   segLastWordEnd=end;
+   lastOffset=begin+f.word.length;
+   return {...f,word_begin:begin,word_end:lastOffset};
+  });
   if(!fragments.length)fail('word_timestamps_missing');
-  const begin=Number(fragments[0].word_begin),end=Number(fragments.at(-1)!.word_end);
-  const segment=text.slice(begin,end);
+  const begin=fragments[0].word_begin,segment=text.slice(begin,lastOffset);
   if(!same(tokens(segment),tokens(entry.text)))fail('subtitle_segment_text_conflict');
   let fragmentIndex=0;
   const words=Array.from(voiceWordMatches(segment)).map(match=>{

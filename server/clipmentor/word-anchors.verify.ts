@@ -50,6 +50,38 @@ try{
   const replace=async(value:unknown)=>{const raw=JSON.stringify(value);await writeFile(join(uploadDir(),'word-fixture.minimax-subtitles.json'),raw);(asset.props!.minimaxSubtitleBinding as any).subtitleSha256=sha(raw);};
   return{doc,asset,line,duration,payload,words,tokens,anchors,replace};
  };
+ await test('provider whitespace drift resets at segment boundaries without changing observed times',async()=>{
+  const {createSpeechAnchorReader}=await import('./word-anchors');
+  const f=await fixture(),text='Satu. Dua tiga. Empat';
+  (f.asset.props!.generation as any).text=text;
+  (f.asset.props!.minimaxSubtitleBinding as any).textSha256=sha(text);
+  const part=(word:string,word_begin:number,time_begin:number)=>({word,word_begin,word_end:word_begin+word.length,
+   time_begin,time_end:time_begin+40});
+  const raw=[{text:'Satu.Dua tiga.',pronounce_text:'Satu.Dua tiga.',text_end:14,time_begin:0,time_end:500,
+   timestamped_words:[part('Sa',0,0),part('tu',2,50),part('.',4,100),part('Dua',6,150),part(' ',9,200),
+    part('tiga',10,250),part('.',14,300)]},
+   {text:'Empat',pronounce_text:'Empat',time_begin:500,time_end:800,timestamped_words:[part('Empat',14,550)]}];
+  const read=async(payload:typeof raw)=>{
+   await f.replace(payload);
+   return createSpeechAnchorReader()(f.asset,text,f.duration,f.doc.timelines[0],[text]);
+  };
+  const result=await read(raw);
+  assert(result?.status==='ready');
+  assert.deepEqual(result.words.map(w=>[w.text,w.start_seconds,w.end_seconds]),
+   [['Satu',0,.09],['Dua',.15,.19],['tiga',.25,.29],['Empat',.55,.59]]);
+  for(const mode of ['overlap','length','missing','jump','forward','empty']){
+   const broken=structuredClone(raw),parts=broken[0].timestamped_words;
+   if(mode==='overlap')parts[1]=part('tu',1,50);
+   if(mode==='length')parts[1].word_end++;
+   if(mode==='missing')parts.splice(2,1);
+   if(mode==='jump')parts[3]=part('Dua',7,150);
+   if(mode==='forward')broken[1].timestamped_words[0]=part('Empat',17,550);
+   if(mode==='empty')parts[4]=part('',9,200);
+   const rejected=await read(broken);
+   assert(rejected?.status==='unavailable',mode);
+   assert.equal(rejected.reason,'subtitle_character_offset_conflict',mode);
+  }
+ });
  await test('saved audio without subtitles never acquires measured word times',async()=>{
   const doc=structuredClone(saved.cases[0].doc) as unknown as ProjectDoc,before=JSON.stringify(doc);
   const view=await currentExecutionView(doc);

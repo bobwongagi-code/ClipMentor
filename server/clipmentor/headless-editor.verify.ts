@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import voiceFixture from '../../src/clipmentor/fixtures/production-saved-projects-20261028.json';
+import type {ProjectDoc} from '../../src/editor/types';
+import {copyReviewSubject,copyTeachingPacketFromDoc,checkCopyProduction} from '../../src/clipmentor/production-gate';
 import sharp from 'sharp';
 import {mkdtemp,writeFile,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';import {join} from 'node:path';import {execFileSync} from 'node:child_process';
@@ -26,6 +29,35 @@ try{
  const opts={projectId,runId:'fixture',origin:'http://127.0.0.1:5199',review:{provider:'openai' as const,model:'fixture',origin:'http://127.0.0.1:5199',apiMode:'responses' as const},
   persistence,browserConnected:()=>false,fetch:transport,effect};
  await assert.rejects(openHeadlessEditor({...opts,browserConnected:()=>true}),/busy_browser/);
+ // Start with reviewed copy, before the first measured narration is bound.
+ const doc=structuredClone(voiceFixture.cases[0].doc) as unknown as ProjectDoc;
+ const analysis=doc.clipMentorAnalysis!,receipt=analysis.production_copy_review!;
+ const firstUnit=analysis.blueprint[0];
+ assert('internal_review' in firstUnit);
+ const review=firstUnit.internal_review as Record<string,unknown>;
+ const plan=review[String(review.current_picture_plan)] as {composition:{detail:string}};
+ const detail=JSON.parse(plan.composition.detail);
+ delete detail.measured_audio_bindings;
+ plan.composition.detail=JSON.stringify(detail);
+ receipt.content_digest=(await copyReviewSubject(doc)).digest;
+ receipt.teaching_review!.packet=await copyTeachingPacketFromDoc(doc);
+ assert((await checkCopyProduction(doc,'clipmentor')).allowed);
+ const text=receipt.teaching_review!.packet.units[0].lines[0].narration_ms;
+ const voice={provider:'minimax',voiceId:'fixture'},voiceStore=new MemoryPersistence(doc);
+ const responses=[Response.json({error:' insufficient balance '},{status:400}),Response.json({path:'/media/uploads/x.mp3'}),
+  new Response('not JSON',{status:502})];
+ const speaker=await openHeadlessEditor({...opts,persistence:voiceStore,voice,fetch:async url=>{
+  assert.equal(new URL(String(url)).pathname,'/generate/voice');
+  return responses.shift()!;
+ }});
+ try{
+  const submit=(id:string)=>speaker.execute('submit_voice',{...voice,text},id);
+  await assert.rejects(submit('balance'),/^Error: insufficient balance$/);
+  await assert.rejects(submit('duration'),/Voice result missing measured duration/);
+  await assert.rejects(submit('invalid'),/Voice result missing measured duration/);
+  assert.equal(responses.length,0);
+  assert.equal(voiceStore.commitCount,0);
+ }finally{await speaker.close();}
  const editor=await openHeadlessEditor(opts),item=editor.getDoc().timelines[0].items[0];
  const selectionFile='references/short-form-selection.md';
  const selection=await editor.loadSkill('long-video-to-shorts',selectionFile);
