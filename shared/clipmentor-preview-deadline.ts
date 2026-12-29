@@ -1,5 +1,5 @@
 export const PREVIEW_REVIEW_PURPOSE = 'preview-continuous-review-v1';
-export const PREVIEW_REVIEW_PREPARATION_MS = 90_000;
+export const PREVIEW_REVIEW_PREPARATION_MS = 180_000;
 export const PREVIEW_REVIEW_TRANSPORT_SECONDS = 900;
 
 // Each outer boundary leaves time to settle and save the receipt from the inner one.

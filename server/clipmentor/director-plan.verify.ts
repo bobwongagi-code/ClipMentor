@@ -212,10 +212,38 @@ async function assemble(doc:ProjectDoc,view:View,plan:DirectorPlan){
   assert.deepEqual([result.status,calls],['ready',1]);
   console.log('PASS single-frame and oversubscribed teaching windows in one request');
 }
+for(const [moving,seconds,firstLength] of [[149,8,60],[160,14,80]]){
+  const {doc,view,blueprint}=fixture(['action_steps'],seconds);
+  blueprint[0].v2.visual_emphasis.detail=`连播 0–${moving/fps} 秒`;
+  const plan=solveDirectorPlan(doc,view,proposal([{unit_id:'U0',beats:[{beat_id:'still'}]}]));
+  const [first,second]=plan.units[0].cue_labels;
+  assert.equal(plan.units[0].beats[0].end_frame,moving);
+  assert.equal(first.end_frame-first.start_frame,firstLength);
+  assert.equal(second.start_frame<moving,moving===149);
+  verifySharedDirectorPlan(plan,doc,view);
+  const {items}=await assemble(doc,view,plan);
+  const shot=items.find(i=>i.kind==='video'&&i.volume===0&&i.startFrame>0);
+  assert(shot&&shot.durationInFrames===moving);
+  const labels=items.filter(i=>i.track==='cm-labels');
+  assert(motionLabelCoverage(shot,labels,fps));
+  assert(!motionLabelCoverage(shot,[{...labels[0],durationInFrames:60}],fps));
+  console.log(`PASS ${moving} motion frames, first cue ${firstLength} frames, cumulative coverage verified`);
+}
+{
+  const {doc,view}=fixture();
+  for(const [source_text_zones,y] of [
+    [['center','lower_mid'],35],[['top','lower_mid','bottom'],16],[['lower_mid','bottom'],16],
+  ] as const){
+    const plan=solveDirectorPlan(doc,view,proposal([{unit_id:'U0',source_text_zones}]));
+    assert.deepEqual(plan.units[0].cue_labels.map(l=>l.lane_y),[y,y]);
+    verifySharedDirectorPlan(plan,doc,view);
+  }
+}
 {
   const {doc,view}=fixture(['split_compare','action_steps','action_steps','action_steps'],19);
+  const zones=[[],['top'],['top','upper_mid'],['lower_mid']];
   const plan=solveDirectorPlan(doc,view,proposal(view.packet.units.map(({unit_id},i)=>({unit_id,
-    source_text_zones:i===1?['top']:i===2?['top','upper_mid']:[],beats:i===1?[{beat_id:'main'},{beat_id:'late',trigger_span:'sekarang'}]:[{beat_id:'main',split_reveal_frame:42}],
+    source_text_zones:zones[i],beats:i===1?[{beat_id:'main'},{beat_id:'late',trigger_span:'sekarang'}]:[{beat_id:'main',split_reveal_frame:42}],
     label_triggers:[{label_index:0,trigger_span:'sekarang',beat_id:'late'}]}))));
   const {items}=await assemble(doc,view,plan);
   const [split,one,two,three]=plan.units;
@@ -236,7 +264,12 @@ async function assemble(doc:ProjectDoc,view:View,plan:DirectorPlan){
   assert(new Set(three.beats.flatMap(b=>b.frame_ids)).size>=2);
   console.log('PASS 3 long-group partition, 4.5/5.5 limits, split without zoom, dynamic cap and static action fallback');
   const labels=items.filter(i=>i.track==='cm-labels');
-  assert.deepEqual(plan.units.map(u=>u.cue_labels[0].lane_y),[-38,16,16,-38]);
+  assert.deepEqual(plan.units.map(u=>u.cue_labels[0].lane_y),[16,16,16,35]);
+  assert.deepEqual(new Set(labels.map(l=>l.transform?.y)),new Set([16,35]));
+  verifySharedDirectorPlan(plan,doc,view);
+  const wrongLane=structuredClone(plan);
+  wrongLane.units[3].cue_labels[0].lane_y=16;
+  assert.throws(()=>verifySharedDirectorPlan(wrongLane,doc,view),mismatch);
   assert(labels.every(l=>l.durationInFrames>=60&&l.durationInFrames<=120));
   const shots=items.filter(i=>i.kind==='video'&&i.volume===0&&i.startFrame>0);
   assert.equal(shots.length,2);

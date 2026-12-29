@@ -238,7 +238,7 @@ export function applyProductionCaptionCards(doc: ProjectDoc, lines: PlannedCards
     if (!callouts.has(item.id)) return [item];
     const {boxMode,backgroundColor,borderRadius,paddingY,shadow,...props}=item.props??{};
     return [{...item,width:timeline.width,height:timeline.height,
-      transform:item.transform===undefined?{y:-38}:item.transform,
+      transform:item.transform===undefined?{y:16}:item.transform,
       props:{...props,...teachingLabelStyle(scale)}}];
   });
   const updated = {...timeline,captionsHidden:false,items:[...items,...pending.values()],

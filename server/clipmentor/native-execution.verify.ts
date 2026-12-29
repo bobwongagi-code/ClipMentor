@@ -101,7 +101,7 @@ const project=nativeFixture;
  assert(!items.some(i=>i.id==='old-caption'));
  assert(!items.some(i=>i.id==='old-partial-caption'));
  const keyLabel=items.find(i=>i.id==='key-label')!;
- assert.deepEqual(keyLabel.transform,{y:-38});
+ assert.deepEqual(keyLabel.transform,{y:16});
  assert.deepEqual(keyLabel.props,{text:'Fokus bahagian tepi',align:'center',fontSize:30,fontWeight:700,color:'#FFF4CC',
   backgroundOpacity:0,paddingX:28,textShadow:'-2px 0px 0 #000, 2px 0px 0 #000, 0px -2px 0 #000, 0px 2px 0 #000, '+
    '-2px -2px 0 #000, 2px -2px 0 #000, -2px 2px 0 #000, 2px 2px 0 #000, 0 3px 10px rgba(0,0,0,0.65)'});
@@ -114,7 +114,7 @@ const project=nativeFixture;
   const positioned=structuredClone(cut);
   positioned.timelines[0].items.find(i=>i.id==='key-label')!.transform=position;
   const styled=applyProductionCaptionCards(positioned,plans).timelines[0];
-  assert.deepEqual(styled.items.find(i=>i.id==='key-label')?.transform,position??{y:-38});
+  assert.deepEqual(styled.items.find(i=>i.id==='key-label')?.transform,position??{y:16});
  }
  assert.deepEqual(nativeExecutionMapping(next).issues,[]);
  const presentation=productionTeachingPresentation(next).units[0];
@@ -866,7 +866,7 @@ console.log('native execution mapping: shared original block, measured audio, dy
   assert.equal(label.props?.backgroundColor,undefined);
   assert.equal(label.props?.backgroundOpacity,0);
   assert.equal(label.props?.color,'#FFF4CC');
-  assert.deepEqual(label.transform,{y:-38});
+  assert.deepEqual(label.transform,{y:16});
   assert(longOpening.doc.timelines[0].items.some(i=>i.kind==='video' && i.volume===0 && i.srcInFrame===60 && i.durationInFrames===390));
   layout.range=[0,12];
   longer.assets.find(a=>a.id==='source')!.durationInFrames=12*30;

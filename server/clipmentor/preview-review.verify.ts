@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {
   assertExternalVideoUrlSize, buildPreviewReviewRequest, evaluatePreviewTeachingJudgment,
-  reviewClipMentorPreview, validatePreviewReviewInput, previewReceiptFailure, previewReviewRepairBlock, previewReviewIdentity,
+  reviewClipMentorPreview, validatePreviewReviewInput, previewReceiptFailure, previewReviewRepairBlock, previewReviewIdentity, previewReviewFormats,
 } from './preview-review.ts';
 import type { PreviewReviewInput, PreviewTeachingJudgment, ReviewReceipt } from './preview-review.ts';
 
@@ -72,12 +72,20 @@ assert.notEqual(savedClaimRequest.request_sha256,built.request_sha256);
 {
   const aligned:PreviewReviewInput={...input,check_blueprint_alignment:true,units:[{...input.units[0],
     output_range_seconds:[0,10],approved_cues:[{text:'Video asal',phase:'original'}]}]};
+  assert.equal(previewReviewFormats[0],'cue-channels-decimal-12288');
+  assert.equal(previewReviewFormats[1],'cue-channels-12288');
   const current=buildPreviewReviewRequest(video,aligned);
+  const channels=buildPreviewReviewRequest(video,aligned,'cue-channels-12288');
   const saved=buildPreviewReviewRequest(video,aligned,'claim-receipts-12288');
   const prompt=JSON.parse(current.body).contents[0].parts[1].text;
   assert.match(prompt,/严禁使用 channel:"annotation"，一律使用 channel:"visual_organization".*quote/);
   assert.match(prompt,/全部 approved_cues.*逐条填入对应组的 continuity\.teaching\.evidence.*不得只写在 coverage 或 continuity\.narrative/);
-  assert.equal(current.body,buildPreviewReviewRequest(video,aligned,'cue-channels-12288').body);
+  assert.equal(current.body,buildPreviewReviewRequest(video,aligned,'cue-channels-decimal-12288').body);
+  assert.match(prompt,/所有证据区间必须满足 end_seconds > start_seconds.*不足1秒.*实际小数秒.*31\.7 至 32\.5.*严禁把起止同时取整为相同整数/);
+  assert.doesNotMatch(channels.body,/所有证据区间必须满足|实际小数秒/);
+  assert.equal(channels.instruction_sha256,'799d66ca0e8562cae97af995c8eadb6817a6136b2a1a97326d15d34f23c0e040');
+  assert.equal(channels.request_sha256,'e03b2257a46560c81f51a137e9657c6adb2415bc4bbcde24778a459ce84ee221');
+  assert.notEqual(current.instruction_sha256,channels.instruction_sha256);
   assert.doesNotMatch(saved.body,/本次 reference_text 仅含 narration/);
   assert.equal(saved.instruction_sha256,'77026bb846cb9ae48f5bef49b206299fae12f875f7ba762aa2659db2d75d8258');
   assert.equal(saved.request_sha256,'abdda296222f9d3ba8aa201cf3e00e291b49a63353708c132cab5d8f0ab91b68');
@@ -136,6 +144,17 @@ const visual = good(); visual.coverage[0].teaching.evidence = [{ start_seconds: 
   channel: 'visual_organization', observed: '两侧在同一近镜中并置，可同时观察对应位置' }];
 assert.equal(evaluatePreviewTeachingJudgment(visual, input).status, 'pass'); // No mandatory spoken formula.
 
+{
+  const shortCue=good();
+  const evidence=shortCue.continuity[0].teaching.evidence;
+  evidence.push({channel:'visual_organization',start_seconds:6,end_seconds:6.5,observed:'两手同框短标'});
+  assert.equal(evaluatePreviewTeachingJudgment(shortCue,input).status,'pass');
+  evidence[1].end_seconds=6;
+  const result=evaluatePreviewTeachingJudgment(shortCue,input);
+  assert.equal(result.status,'review_required');
+  assert(result.issues.includes('invalid_continuity_row'));
+  assert(result.issues.includes('U1:missing_continuity'));
+}
 const emptyVisual=structuredClone(visual);emptyVisual.coverage[0].teaching.evidence[0].quote='';
 assert.equal(evaluatePreviewTeachingJudgment(emptyVisual,input).status,'pass','optional visual quote does not require invented speech');
 const emptySpoken=good();emptySpoken.coverage[0].teaching.evidence[0].quote='';

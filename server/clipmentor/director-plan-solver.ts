@@ -84,7 +84,7 @@ function trigger(voice:Voice,span:unknown,n:number,fallback:number):{frame:numbe
   return {frame:Math.min(n-1,Math.round(n*at/text.length)),timing_basis:'clause_ratio',trigger_span};
 }
 function laneFor(zones:TextAvoidZone[]){
-  return zones.includes('top') ? 16 : -38;
+  return zones.includes('lower_mid') && !zones.includes('bottom') ? 35 : 16;
 }
 type BeatFamily={start:number;end:number};
 function cueLabels(labels:string[],requests:Row[],voice:Voice,beats:DirectorBeat[],fps:number,lane_y:number,
@@ -100,48 +100,57 @@ function cueLabels(labels:string[],requests:Row[],voice:Voice,beats:DirectorBeat
     const family=typeof req?.beat_id==='string'?families.get(req.beat_id):undefined;
     return {text,label_index,family,t:trigger(voice,req?.trigger_span,n,Math.round(n*label_index/count))};
   });
-  let earliest=0;
-  return slots.map(({text,label_index,family,t})=>{
-    const motion=label_index===0&&moving>0;
-    const latest=n-(count-label_index-1)*(min+gap);
-    let lo=earliest,hi=latest,length=Math.min(hi-lo,motion?Math.max(target,cover):target);
-    // Reserve room for all remaining cues in the requested source beat, including its cuts.
-    if(family&&!motion){
-      const start=Math.max(lo,family.start);
-      let remaining=1;
-      while(slots[label_index+remaining]?.family===family)remaining++;
-      const after=count-label_index-remaining;
-      const end=Math.min(family.end,n-after*(min+gap));
-      const share=Math.floor((end-start+gap)/remaining)-gap;
-      if(share>=min){
-        lo=start;
-        length=Math.min(target,share);
-        hi=end-(remaining-1)*(length+gap);
+  function place(forceFirstCover:boolean){
+    let earliest=0;
+    return slots.map(({text,label_index,family,t})=>{
+      const motion=label_index===0&&moving>0;
+      const latest=n-(count-label_index-1)*(min+gap);
+      let lo=earliest,hi=latest,length=Math.min(hi-lo,motion&&forceFirstCover?Math.max(target,cover):target);
+      // Reserve room for all remaining cues in the requested source beat, including its cuts.
+      if(family&&!motion){
+        const start=Math.max(lo,family.start);
+        let remaining=1;
+        while(slots[label_index+remaining]?.family===family)remaining++;
+        const after=count-label_index-remaining;
+        const end=Math.min(family.end,n-after*(min+gap));
+        const share=Math.floor((end-start+gap)/remaining)-gap;
+        if(share>=min){
+          lo=start;
+          length=Math.min(target,share);
+          hi=end-(remaining-1)*(length+gap);
+        }
+        else if(Math.min(hi,end)-start>=min){
+          lo=start;
+          hi=Math.min(hi,end);
+          length=min;
+        }
       }
-      else if(Math.min(hi,end)-start>=min){
-        lo=start;
-        hi=Math.min(hi,end);
-        length=min;
+      let start_frame=Math.max(lo,Math.min(t.frame,hi-length,motion?moving-(forceFirstCover?cover:min):n));
+      const index=beats.findIndex(b=>b.end_frame>start_frame),beat=beats[index];
+      let spanEnd=beat.end_frame;
+      for(let j=index+1;j<beats.length;j++){
+        const ids=beats[j].frame_ids;
+        if(ids.length!==beat.frame_ids.length||ids.some((id,k)=>id!==beat.frame_ids[k]))break;
+        spanEnd=beats[j].end_frame;
       }
-    }
-    let start_frame=Math.max(lo,Math.min(t.frame,hi-length,motion?moving-cover:n));
-    const index=beats.findIndex(b=>b.end_frame>start_frame),beat=beats[index];
-    let spanEnd=beat.end_frame;
-    for(let j=index+1;j<beats.length;j++){
-      const ids=beats[j].frame_ids;
-      if(ids.length!==beat.frame_ids.length||ids.some((id,k)=>id!==beat.frame_ids[k]))break;
-      spanEnd=beats[j].end_frame;
-    }
-    const lower=Math.max(lo,beat.start_frame),upper=Math.min(hi,spanEnd);
-    if(upper-lower>=min){
-      length=Math.min(length,upper-lower);
-      start_frame=Math.min(start_frame,upper-length);
-    }
-    const end_frame=start_frame+length;
-    earliest=end_frame+gap;
-    return {label_index,text,beat_id:beat.beat_id,trigger_span:t.trigger_span,timing_basis:t.timing_basis,
-      start_frame,end_frame,lane_y,offset_frames_from_beat:start_frame-beat.start_frame};
-  });
+      const lower=Math.max(lo,beat.start_frame),upper=Math.min(hi,spanEnd);
+      if(upper-lower>=min){
+        length=Math.min(length,upper-lower);
+        start_frame=Math.min(start_frame,upper-length);
+      }
+      const end_frame=start_frame+length;
+      earliest=end_frame+gap;
+      return {label_index,text,beat_id:beat.beat_id,trigger_span:t.trigger_span,timing_basis:t.timing_basis,
+        start_frame,end_frame,lane_y,offset_frames_from_beat:start_frame-beat.start_frame};
+    });
+  }
+  // Later cues can satisfy the motion coverage floor without stretching the first cue.
+  if(moving>0&&cover>target&&count>1){
+    const attempt=place(false);
+    const covered=attempt.reduce((sum,l)=>sum+Math.max(0,Math.min(l.end_frame,moving)-l.start_frame),0);
+    if(covered>=cover)return attempt;
+  }
+  return place(true);
 }
 function clock(doc:ProjectDoc,view:View,unit:Unit){
   const voice=view.audio.find(a=>a.line_id===unit.lines[0].line_id);

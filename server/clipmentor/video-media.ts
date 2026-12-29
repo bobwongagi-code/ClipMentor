@@ -284,7 +284,7 @@ async function configuredStore(signal:AbortSignal):Promise<VideoObjectStore> {
   const agent=outboundHttpAgent();
   if(outboundProxyUrl()&&!agent)throw new VideoMediaError('r2_upload','invalid_proxy_configuration');
   const client=new S3Client({region:'auto',endpoint:`https://${account}.r2.cloudflarestorage.com`,credentials:{accessKeyId,secretAccessKey},
-    forcePathStyle:true,maxAttempts:1,requestHandler:new NodeHttpHandler({...(agent?{httpsAgent:agent}:{}),connectionTimeout:30_000,requestTimeout:60_000})});
+    forcePathStyle:true,maxAttempts:1,requestHandler:new NodeHttpHandler({...(agent?{httpsAgent:agent}:{}),connectionTimeout:30_000,requestTimeout:120_000})});
   const send=async(command:HeadObjectCommand|GetObjectCommand|CreateMultipartUploadCommand|ListPartsCommand|ListMultipartUploadsCommand|UploadPartCommand|CompleteMultipartUploadCommand,signal:AbortSignal):Promise<any>=>client.send(command as any,{abortSignal:signal});
   return {
     identity:JSON.stringify([account,bucket]),
