@@ -16,6 +16,8 @@ import {openHeadlessEditor} from './headless-editor';
 import {prepareTeachingEdit, teachingCaptionLines} from './production-teaching-edits';
 import {randomUUID} from 'node:crypto';
 import {mkdir, mkdtemp, rm} from 'node:fs/promises';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import sharp from 'sharp';
@@ -52,7 +54,10 @@ import {planReviewBoards} from './blueprint-review-board';
 import {panelOpeningComparison} from './production-panel-delivery';
 import {teachingMotionPlan} from './v2-teaching-motion';
 import {safeMaxNarrationWords} from '../../shared/clipmentor-picture-capacity';
-import {v2OpeningQuestion} from './v2-opening';
+import {
+  isAnomalousOpeningFrame, selectCleanOpeningStart, v2OpeningQuestion,
+} from './v2-opening';
+import {ffmpegBin} from '../media-binaries';
 
 function buildFakeSourceTranscript(): V2SourceDossier {
   const words = [{text:'Tengok sini.',start_seconds:.4,end_seconds:1.4},
@@ -74,6 +79,7 @@ function generateV2Blueprint(input:Parameters<typeof generate>[0]) {
   return generate({...input,copyOnly:!input.dossier.viewingMedia});
 }
 const dossier = buildFakeSourceTranscript();
+const execFileAsync = promisify(execFile);
 const delta = (point:string) => ({essentials:[point],before:'未看过',limit:'不代表所有人都能做到',contribution:'attribute',equivalent_to:0,loss:'distinction'});
 
 {
@@ -84,6 +90,31 @@ const delta = (point:string) => ({essentials:[point],before:'未看过',limit:'�
   assert.deepEqual(motionPeaks(ends,[sample(.3,20),sample(.7,100)]),[]);
   const many = Array.from({length:32},(_,i)=>sample(i,0));
   assert.equal(motionPeaks(many,many.map((_,i)=>sample(i+.5,50))).length,24);
+}
+{
+  const width=64,height=36;
+  const frame=(paint:(x:number,y:number)=>[number,number,number])=>{
+    const rgb=new Uint8Array(width*height*3);
+    for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+      const offset=(y*width+x)*3,[r,g,b]=paint(x,y);rgb[offset]=r;rgb[offset+1]=g;rgb[offset+2]=b;
+    }
+    return rgb;
+  };
+  const bars=[ [255,255,255],[255,255,0],[0,255,255],[0,255,0],[255,0,255],[255,0,0],[0,0,255] ] as const;
+  assert.equal(isAnomalousOpeningFrame(frame(x=>bars[Math.floor(x*bars.length/width)]!)),true);
+  assert.equal(isAnomalousOpeningFrame(frame(()=>[0,0,0])),true);
+  assert.equal(isAnomalousOpeningFrame(frame(()=>[255,255,255])),true);
+  assert.equal(isAnomalousOpeningFrame(frame((x,y)=>{const v=30+Math.round(100*x/(width-1)+110*y/(height-1));return [v,v,v];})),false);
+  const select=(flags:boolean[],duration=99.87,baseStart=0)=>selectCleanOpeningStart({
+    baseStart,durationSeconds:duration,fps:4,anomalousFlags:flags,
+  });
+  const teashell=Array(120).fill(false);for(let i=24;i<=28;i++)teashell[i]=true;
+  assert.equal(select(teashell),7.5);
+  assert.equal(select(Array(120).fill(false)),0);
+  const sugar=Array(120).fill(false);sugar[54]=true;assert.equal(select(sugar),0);
+  const insufficient=Array(112).fill(false);for(let i=24;i<=28;i++)insufficient[i]=true;
+  assert.equal(select(insufficient,28),0);
+  const truncated=Array(80).fill(false);truncated[36]=true;assert.equal(select(truncated,99.87),0);
 }
 const draft: V2Blueprint = {
   opening: {hook: {ms:'Jom tengok beza cara dia tunjuk barang ini.', zh:'看看原作者怎么让差异看得见。'}},
@@ -1995,6 +2026,41 @@ try {
       const layout=sections[0].picture.layout;
       assert(layout?.kind==='original_underlay');
       assert.deepEqual(layout.range,[expected,duration]);
+    }
+    {
+      const directory=uploadDir();
+      await mkdir(directory,{recursive:true});
+      const names=['opening-smpte-'+randomUUID()+'.mp4','opening-clean-'+randomUUID()+'.mp4'];
+      const paths=names.map(name=>join(directory,name));
+      try {
+        await execFileAsync(ffmpegBin(),[
+          '-nostdin','-hide_banner','-loglevel','error','-f','lavfi','-i','testsrc2=size=96x160:rate=10:duration=6',
+          '-f','lavfi','-i','smptebars=size=96x160:rate=10:duration=1',
+          '-f','lavfi','-i','testsrc2=size=96x160:rate=10:duration=28','-filter_complex',
+          '[0:v][1:v][2:v]concat=n=3:v=1:a=0,format=yuv420p[out]','-map','[out]','-c:v','libx264',
+          '-preset','ultrafast','-pix_fmt','yuv420p',paths[0]!,
+        ],{timeout:30_000,maxBuffer:4*1024*1024});
+        await execFileAsync(ffmpegBin(),[
+          '-nostdin','-hide_banner','-loglevel','error','-f','lavfi','-i','testsrc2=size=96x160:rate=10:duration=35',
+          '-c:v','libx264','-preset','ultrafast','-pix_fmt','yuv420p',paths[1]!,
+        ],{timeout:30_000,maxBuffer:4*1024*1024});
+        const testSources=await Promise.all(paths.map(async(path,pathIndex)=>({...source,name:names[pathIndex]!,
+          src:'/media/uploads/'+encodeURIComponent(names[pathIndex]!),sourceContentHash:await sha256File(path)})));
+        const timed={...dossier,transcription:{...dossier.transcription,duration_seconds:35}};
+        const [smpte,clean]=await Promise.all([
+          prepareV2Delivery(media,single,testSources[0]!,timed,{blueprint:result.blueprint}),
+          prepareV2Delivery(media,single,testSources[1]!,timed,{blueprint:{...result.blueprint,
+            groups:[{...result.blueprint.groups[0],replay_window:[2,4]},...result.blueprint.groups.slice(1)]}}),
+        ]);
+        const smpteLayout=smpte.sections[0]!.picture.layout;
+        const cleanLayout=clean.sections[0]!.picture.layout;
+        assert(smpteLayout?.kind==='original_underlay'&&smpteLayout.range[0]>=7.25&&smpteLayout.range[0]<=8);
+        assert.equal(smpteLayout.range[1],35);
+        assert(cleanLayout?.kind==='original_underlay'&&cleanLayout.range[0]===2);
+        assert.equal(cleanLayout.range[1],35);
+      } finally {
+        await Promise.all(paths.map(path=>rm(path,{force:true})));
+      }
     }
     const audience = panelDelivery.audience;
     const version = await adaptV2Blueprint({doc:media,task:single,source,dossier,result});

@@ -18,7 +18,7 @@ import type {V2Bilingual, V2Blueprint, V2Generation, V2Group, V2Revision} from '
 import {v2UploadPath, type V2DossierFacts} from './v2-source-dossier';
 import type {V2Window} from './v2-source-sentences';
 import {bindV2VisualPlan, type V2VisualPlanBinding} from './v2-visual-plan';
-import {v2OpeningQuestion} from './v2-opening';
+import {OPENING_UNDERLAY_MIN_SECONDS, resolveCleanOpeningStart, v2OpeningQuestion} from './v2-opening';
 import {v2ClaimErrors} from './v2-copy-claims';
 import {sentenceThrough} from './v2-replay-end';
 import {prepareV2StoryboardEnding} from './v2-storyboard';
@@ -149,7 +149,6 @@ export async function readV2Bookends(doc:ProjectDoc, scope:NonNullable<Productio
   const poster=scope.audience==='existing_partner' ? undefined : await imageBinding(doc,scope.ctaAssetId,scope.ctaAssetHash);
   return {product,sales,poster};
 }
-const OPENING_UNDERLAY_MIN_SECONDS = 24;
 type Bookends=Awaited<ReturnType<typeof readV2Bookends>>;
 
 async function buildV2Delivery(doc: ProjectDoc, task: ProductionTask, source: MediaAsset, dossier: V2DossierFacts,
@@ -175,9 +174,22 @@ async function buildV2Delivery(doc: ProjectDoc, task: ProductionTask, source: Me
   const clock = dossier.transcription.duration_seconds;
   const resultLine = v2OpeningQuestion(task.input.product, metrics, draft.opening.hook);
   const preferredStart = Math.max(0, Math.min(clock, draft.groups[0].replay_window[0]));
-  const start = clock - preferredStart >= OPENING_UNDERLAY_MIN_SECONDS
+  const baseStart = clock - preferredStart >= OPENING_UNDERLAY_MIN_SECONDS
     ? preferredStart
     : Math.max(0, clock - OPENING_UNDERLAY_MIN_SECONDS);
+  let start = baseStart;
+  try {
+    start = await resolveCleanOpeningStart({
+      filePath: v2UploadPath(source),
+      baseStart,
+      durationSeconds: clock,
+      signal,
+    });
+  } catch (error) {
+    if (signal.aborted || !(error instanceof Error && error.message.startsWith('blueprint_upload_missing:'))) {
+      throw error;
+    }
+  }
   const sections: DeliverySection[] = [
     {section_id: 'performance_opening', kind: 'performance_opening', line: line('opening', resultLine),
       evidence_ids: [openingEvidence.evidence_id], voice: {...voice, speed: 1},

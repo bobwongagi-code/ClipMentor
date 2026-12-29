@@ -151,6 +151,8 @@ test('layered opening reaches the preview request at its actual voice window',()
  const req=buildPreviewReviewRequest(new Uint8Array([1]),f.input);
  assert.deepEqual(req.input.units.at(-1),{unit_id:'delivery/opening',point_ids:['delivery/opening'],output_range_seconds:[1,2]});
  assert.match(req.body,/成绩截图完整可读并及时退出/);
+ assert.match(req.body,/原片自身携带短暂创作者剪辑转场且前后均为正常运动原片/);
+ assert.match(req.body,/实际运动原片底层与暗色蒙层/);
  const withReference={...f.input,points:[...f.input.points,{point_id:'delivery/criterion/opening',teaching_goal_zh:'同屏？',product_relevance:'用户要求'}],
   units:[...f.input.units,{unit_id:'delivery/criterion/opening',point_ids:['delivery/criterion/opening'],output_range_seconds:[1,2] as [number,number]}],
   visual_criteria:[{point_id:'delivery/criterion/opening',quote:'  用户原话。\n ',question:'同屏？',fileName:'NIUMO V7.mp4',seconds:1.5,base64:'aGVsbG8='}]};

@@ -116,7 +116,7 @@ export function productionPreviewFacts(doc:ProjectDoc,t:TimelineState,packet:Tea
      ...(layout.show_product?['前景显示绑定商品图并及时退出']:[])].join('；')
    :'';
   const goal=layout?.kind==='original_underlay'
-   ?`在导出画面核实际运动原片底层与暗色蒙层；${openingForeground}；开场过渡后切入清晰原片。`
+   ?`在导出画面核实际运动原片底层与暗色蒙层；${openingForeground}；开场过渡后切入清晰原片（若原片自身携带短暂创作者剪辑转场且前后均为正常运动原片、前景/蒙层/过渡均完整履约，不判为底层原片失效）。`
    :layout?.kind==='recruitment_card'?'核导出画面完整保留用户上传的招商卡且清晰可辨。原图印字仅作为素材。事实复核针对新增口播、字幕和短标，口播邀请联系合作。'
     :layout?.kind==='product_commission'?'在导出画面核商品与已确认佣金在同一屏可辨，且口播邀请联系合作。'
      :layout?.kind==='product_storyboard'?'在导出画面核独立商品图和本片 Rootify Storyboard 并排，以及到货后开拍邀请。'
