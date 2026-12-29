@@ -64,7 +64,8 @@ const project=nativeFixture;
  const textBase={kind:'text' as const,track:'V2',startFrame:120,durationInFrames:90};
  tl.items.push({...textBase,id:'old-caption',props:{text:narration}},
   {...textBase,id:'old-partial-caption',props:{text:'Dia angkat barang itu perlahan,'}},
-  {...textBase,id:'key-label',durationInFrames:30,transform:{y:-30},props:{text:'Fokus bahagian tepi'}});
+  {...textBase,id:'key-label',durationInFrames:30,props:{text:'Fokus bahagian tepi',
+   boxMode:'pill',backgroundColor:'#141821',borderRadius:14,paddingY:10,shadow:0}});
  const visual=tl.items.find(item=>item.id==='ref')!;
  visual.transform={scale:1.1};
  tl.items.find(item=>item.id==='revisit1')!.durationInFrames=50;
@@ -100,14 +101,20 @@ const project=nativeFixture;
  assert(!items.some(i=>i.id==='old-caption'));
  assert(!items.some(i=>i.id==='old-partial-caption'));
  const keyLabel=items.find(i=>i.id==='key-label')!;
- assert.deepEqual(keyLabel.transform,{y:-30});
- assert.deepEqual(keyLabel.props,{text:'Fokus bahagian tepi',align:'center',fontSize:30,fontWeight:700,color:'#FFFFFF',
-  boxMode:'pill',backgroundColor:'#141821',backgroundOpacity:.82,borderRadius:14,paddingX:22,paddingY:10,shadow:0});
+ assert.deepEqual(keyLabel.transform,{y:-38});
+ assert.deepEqual(keyLabel.props,{text:'Fokus bahagian tepi',align:'center',fontSize:30,fontWeight:700,color:'#FFF4CC',
+  backgroundOpacity:0,paddingX:28,textShadow:'-2px 0px 0 #000, 2px 0px 0 #000, 0px -2px 0 #000, 0px 2px 0 #000, '+
+   '-2px -2px 0 #000, 2px -2px 0 #000, -2px 2px 0 #000, 2px 2px 0 #000, 0 3px 10px rgba(0,0,0,0.65)'});
+ for(const key of ['boxMode','backgroundColor','borderRadius','paddingY','shadow']){
+  assert.equal(Object.hasOwn(keyLabel.props!,key),false,key);
+ }
+ assert.equal(nativeTextStyle(keyLabel.props!).backgroundColor,undefined);
+ assert.equal(nativeTextStyle(keyLabel.props!).textShadow,keyLabel.props!.textShadow);
  for(const position of [undefined,{x:8,y:-17,scale:.9}]){
   const positioned=structuredClone(cut);
   positioned.timelines[0].items.find(i=>i.id==='key-label')!.transform=position;
   const styled=applyProductionCaptionCards(positioned,plans).timelines[0];
-  assert.deepEqual(styled.items.find(i=>i.id==='key-label')?.transform,position??{y:-30});
+  assert.deepEqual(styled.items.find(i=>i.id==='key-label')?.transform,position??{y:-38});
  }
  assert.deepEqual(nativeExecutionMapping(next).issues,[]);
  const presentation=productionTeachingPresentation(next).units[0];
@@ -855,8 +862,11 @@ console.log('native execution mapping: shared original block, measured audio, dy
    assert.equal(item.props?.textShadow,'0 4px 18px rgba(0,0,0,0.78), 0 1px 4px rgba(0,0,0,0.9)');
   }
   const label=items.find(item=>item.track==='cm-labels')!;
-  assert.equal(label.props?.boxMode,'pill');
-  assert.deepEqual(label.transform,{y:-30});
+  assert.equal(label.props?.boxMode,undefined);
+  assert.equal(label.props?.backgroundColor,undefined);
+  assert.equal(label.props?.backgroundOpacity,0);
+  assert.equal(label.props?.color,'#FFF4CC');
+  assert.deepEqual(label.transform,{y:-38});
   assert(longOpening.doc.timelines[0].items.some(i=>i.kind==='video' && i.volume===0 && i.srcInFrame===60 && i.durationInFrames===390));
   layout.range=[0,12];
   longer.assets.find(a=>a.id==='source')!.durationInFrames=12*30;
@@ -916,8 +926,9 @@ console.log('native execution mapping: shared original block, measured audio, dy
  {
   const {measuredGain,playbackGain}=await import('./production-audio-loudness');
   assert.equal(playbackGain({meanDb:-10.7,maxDb:-.2}),.343);
-  assert.equal(playbackGain({meanDb:-25.2,maxDb:-6.8}),1.82);
-  assert.equal(playbackGain({meanDb:-25.2,maxDb:-5.3}),1.549,'peak ceiling overrides target mean');
+  assert.equal(playbackGain({meanDb:-25.2,maxDb:-7.5}),1.82);
+  assert.equal(playbackGain({meanDb:-25.2,maxDb:-6.8}),1.738);
+  assert.equal(playbackGain({meanDb:-25.2,maxDb:-5.3}),1.462,'peak ceiling overrides target mean');
   assert.equal(playbackGain({meanDb:-50,maxDb:-31}),2);
   assert.equal(playbackGain({meanDb:-1,maxDb:0}),.15);
   assert.equal(await measuredGain('/media/uploads/missing-volume-fixture.mp3'),1);
@@ -933,8 +944,8 @@ console.log('native execution mapping: shared original block, measured audio, dy
   });
   assert.deepEqual(cuts,[{start:0,duration:1},{start:1,duration:1}]);
   const clips=balanced.doc.timelines[0].items;
-  assert.deepEqual(clips.filter(i=>i.kind==='video').map(i=>i.volume),[0,.343,1.82,0]);
-  assert.deepEqual(clips.filter(i=>i.track==='cm-voice').map(i=>i.volume),[.861,.861,.861]);
+  assert.deepEqual(clips.filter(i=>i.kind==='video').map(i=>i.volume),[0,.343,1.738,0]);
+  assert.deepEqual(clips.filter(i=>i.track==='cm-voice').map(i=>i.volume),[.813,.813,.813]);
   const measured:string[]=[];
   const follow=await assembleV2Timeline(refined,view,frame,endingStart,async src=>{
    measured.push(src);

@@ -236,7 +236,7 @@ async function assemble(doc:ProjectDoc,view:View,plan:DirectorPlan){
   assert(new Set(three.beats.flatMap(b=>b.frame_ids)).size>=2);
   console.log('PASS 3 long-group partition, 4.5/5.5 limits, split without zoom, dynamic cap and static action fallback');
   const labels=items.filter(i=>i.track==='cm-labels');
-  assert.deepEqual(plan.units.map(u=>u.cue_labels[0].lane_y),[-30,-20,-14,-30]);
+  assert.deepEqual(plan.units.map(u=>u.cue_labels[0].lane_y),[-38,16,16,-38]);
   assert(labels.every(l=>l.durationInFrames>=60&&l.durationInFrames<=120));
   const shots=items.filter(i=>i.kind==='video'&&i.volume===0&&i.startFrame>0);
   assert.equal(shots.length,2);

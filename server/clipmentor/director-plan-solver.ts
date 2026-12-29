@@ -84,8 +84,7 @@ function trigger(voice:Voice,span:unknown,n:number,fallback:number):{frame:numbe
   return {frame:Math.min(n-1,Math.round(n*at/text.length)),timing_basis:'clause_ratio',trigger_span};
 }
 function laneFor(zones:TextAvoidZone[]){
-  if(!zones.includes('top'))return -30;
-  return zones.includes('upper_mid')?-14:-20;
+  return zones.includes('top') ? 16 : -38;
 }
 type BeatFamily={start:number;end:number};
 function cueLabels(labels:string[],requests:Row[],voice:Voice,beats:DirectorBeat[],fps:number,lane_y:number,

@@ -5,7 +5,7 @@ import {resolveUploadFile} from '../media-dir';
 
 const execute=promisify(execFile);
 const TARGET_MEAN_DB=-20;
-const MAX_PEAK_DB=-1.5;
+const MAX_PEAK_DB=-2.0;
 type Levels={meanDb:number; maxDb:number};
 type Slice={start:number; duration:number};
 export type MeasureLevels=(src:string,slice?:Slice)=>Promise<Levels|undefined>;

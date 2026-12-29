@@ -18,7 +18,7 @@ function checkOffsets(value:Row,begin:string,end:string,text:string,expected:str
 }
 /** Some MiniMax responses label subword/space fragments as timestamped_words.
  * Merge only exact original-text spans with observed endpoints; never interpolate. */
-function normalizeProviderFragments(raw:unknown,text:string):unknown{
+function normalizeProviderFragments(raw:unknown,text:string,durationMs:number):unknown{
  if(!Array.isArray(raw)||!raw.some(e=>row(e)&&'pronounce_text' in e))return raw;
  let lastOffset=0;
  return raw.map((entry,si)=>{
@@ -27,7 +27,9 @@ function normalizeProviderFragments(raw:unknown,text:string):unknown{
   // Provider offsets can drift across segments when the segment text drops whitespace.
   // Consume the original exactly once, checking provider gaps within each segment.
   let previousEnd=Number(entry.time_begin),segLastWordEnd=0;
-  const fragments=(entry.timestamped_words as Row[]).map((f,fi)=>{
+  const segEnd=entry.time_end,rawFragments=entry.timestamped_words as Row[];
+  if(typeof segEnd!=='number'||!Number.isFinite(segEnd))return fail('word_order_or_window_invalid');
+  const fragments=rawFragments.map((f,fi)=>{
    if(!row(f)||Object.keys(f).some(k=>!['word','word_begin','word_end','pronounce_word','pronounce_word_begin','pronounce_word_end','time_begin','time_end'].includes(k))
     ||typeof f.word!=='string'||!f.word.length||!Number.isSafeInteger(f.word_begin)||!Number.isSafeInteger(f.word_end))
     return fail('subtitle_character_offset_conflict');
@@ -39,12 +41,20 @@ function normalizeProviderFragments(raw:unknown,text:string):unknown{
    }
    if(!text.startsWith(f.word,begin)||(fi===0&&si>0?start>begin:provGap!==0&&provGap!==begin-lastOffset))
     fail('subtitle_character_offset_conflict');
-   if(typeof f.time_begin!=='number'||typeof f.time_end!=='number'||!Number.isFinite(f.time_begin)||!Number.isFinite(f.time_end)
-    ||f.time_begin<previousEnd||f.time_end<=f.time_begin||f.time_end>Number(entry.time_end))fail('word_order_or_window_invalid');
-   previousEnd=Number(f.time_end);
+   if(typeof f.time_begin!=='number'||typeof f.time_end!=='number'||!Number.isFinite(f.time_begin)||!Number.isFinite(f.time_end))
+    return fail('word_order_or_window_invalid');
+   let fragEnd=f.time_end;
+   // Only a trailing non-word can overhang its segment due to provider quantization.
+   if(fragEnd>segEnd&&fragEnd-segEnd<=100&&fi===rawFragments.length-1&&!tokens(f.word).length&&fragEnd<=durationMs){
+    const next=raw[si+1];
+    if(si+1===raw.length||(row(next)&&typeof next.time_begin==='number'&&Number.isFinite(next.time_begin)&&fragEnd<=next.time_begin))
+     fragEnd=segEnd;
+   }
+   if(f.time_begin<previousEnd||fragEnd<=f.time_begin||fragEnd>segEnd)fail('word_order_or_window_invalid');
+   previousEnd=fragEnd;
    segLastWordEnd=end;
    lastOffset=begin+f.word.length;
-   return {...f,word_begin:begin,word_end:lastOffset};
+   return {...f,word_begin:begin,word_end:lastOffset,time_end:fragEnd};
   });
   if(!fragments.length)fail('word_timestamps_missing');
   const begin=fragments[0].word_begin,segment=text.slice(begin,lastOffset);
@@ -64,7 +74,7 @@ function normalizeProviderFragments(raw:unknown,text:string):unknown{
 }
 /** No ASR, fuzzy alignment, missing-word interpolation or invented point times. */
 export function wordTimes(raw:unknown,text:string,duration:number,fps:number):Word[]{
- raw=normalizeProviderFragments(raw,text);
+ raw=normalizeProviderFragments(raw,text,duration*1000);
  if(!Array.isArray(raw)||!raw.length)fail('word_subtitle_shape_unknown');
  const expected=tokens(text),actual:string[]=[],segmentText:string[]=[],words:Word[]=[];
  // Character offsets must fall between complete tokens. Merely counting a prefix's

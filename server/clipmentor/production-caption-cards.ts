@@ -11,9 +11,10 @@ export const productionCaptionTrack = 'clipmentor-mobile-captions';
 export const timelineTextKey = (text: unknown) => typeof text === 'string' ? text.replace(/\s+/gu,' ').trim() : '';
 
 export function teachingLabelStyle(scale:number){
-  return {align:'center',fontSize:Math.round(30*scale),fontWeight:700,color:'#FFFFFF',boxMode:'pill',
-    backgroundColor:'#141821',backgroundOpacity:.82,borderRadius:Math.round(14*scale),
-    paddingX:Math.round(22*scale),paddingY:Math.round(10*scale),shadow:0};
+  const edge=Math.max(1,Math.round(2*scale));
+  const shadow=`0 ${Math.round(3*scale)}px ${Math.round(10*scale)}px rgba(0,0,0,0.65)`;
+  return {align:'center',fontSize:Math.round(30*scale),fontWeight:700,color:'#FFF4CC',
+    backgroundOpacity:0,paddingX:Math.round(28*scale),textShadow:`${outlineShadow(edge)}, ${shadow}`};
 }
 
 /** Times are relative to the measured voice, never an inferred word clock. */
@@ -114,17 +115,20 @@ function competingCaption(item:TimelineItem,voice:TimelineItem,line:PlannedCards
   return !line.labels.some(label=>timelineTextKey(label)===text)&&narrationText(text,line);
 }
 
-function captionCardStyle(canvasWidth: number) {
-  const scale = canvasWidth / 720;
-  const edge = captionOutline(canvasWidth);
+function outlineShadow(edge: number) {
   const offsets = [
     [-edge, 0], [edge, 0], [0, -edge], [0, edge],
     [-edge, -edge], [edge, -edge], [-edge, edge], [edge, edge],
   ];
+  return offsets.map(([x, y]) => `${x}px ${y}px 0 #000`).join(', ');
+}
+
+function captionCardStyle(canvasWidth: number) {
+  const scale = canvasWidth / 720;
   return {
     align: 'center', fontSize: Math.round(36 * scale), fontWeight: 700, color: '#FFFFFF',
     backgroundOpacity: 0, paddingX: Math.round(42 * scale),
-    textShadow: offsets.map(([x, y]) => `${x}px ${y}px 0 #000`).join(', '),
+    textShadow: outlineShadow(captionOutline(canvasWidth)),
   };
 }
 
@@ -232,9 +236,10 @@ export function applyProductionCaptionCards(doc: ProjectDoc, lines: PlannedCards
     }
     if (replaced.has(item.id)) return [];
     if (!callouts.has(item.id)) return [item];
+    const {boxMode,backgroundColor,borderRadius,paddingY,shadow,...props}=item.props??{};
     return [{...item,width:timeline.width,height:timeline.height,
-      transform:item.transform===undefined?{y:-30}:item.transform,
-      props:{...item.props,...teachingLabelStyle(scale)}}];
+      transform:item.transform===undefined?{y:-38}:item.transform,
+      props:{...props,...teachingLabelStyle(scale)}}];
   });
   const updated = {...timeline,captionsHidden:false,items:[...items,...pending.values()],
     ...(!existing?{tracks:{...timeline.tracks,[track]:{name:'Mobile captions',kind:'video' as const}},

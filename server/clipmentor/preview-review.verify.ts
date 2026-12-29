@@ -69,6 +69,24 @@ assert.equal(request.generationConfig.maxOutputTokens, 12_288);
 const savedClaimRequest=buildPreviewReviewRequest(video,input,'claim-receipts');
 assert.equal(JSON.parse(savedClaimRequest.body).generationConfig.maxOutputTokens,16_384);
 assert.notEqual(savedClaimRequest.request_sha256,built.request_sha256);
+{
+  const aligned:PreviewReviewInput={...input,check_blueprint_alignment:true,units:[{...input.units[0],
+    output_range_seconds:[0,10],approved_cues:[{text:'Video asal',phase:'original'}]}]};
+  const current=buildPreviewReviewRequest(video,aligned);
+  const saved=buildPreviewReviewRequest(video,aligned,'claim-receipts-12288');
+  const prompt=JSON.parse(current.body).contents[0].parts[1].text;
+  assert.match(prompt,/严禁使用 channel:"annotation"，一律使用 channel:"visual_organization".*quote/);
+  assert.match(prompt,/全部 approved_cues.*逐条填入对应组的 continuity\.teaching\.evidence.*不得只写在 coverage 或 continuity\.narrative/);
+  assert.equal(current.body,buildPreviewReviewRequest(video,aligned,'cue-channels-12288').body);
+  assert.doesNotMatch(saved.body,/本次 reference_text 仅含 narration/);
+  assert.equal(saved.instruction_sha256,'77026bb846cb9ae48f5bef49b206299fae12f875f7ba762aa2659db2d75d8258');
+  assert.equal(saved.request_sha256,'abdda296222f9d3ba8aa201cf3e00e291b49a63353708c132cab5d8f0ab91b68');
+  assert.notEqual(current.instruction_sha256,saved.instruction_sha256);
+  assert.equal(previewReviewIdentity(current.video_sha256,video.length,aligned).instruction_sha256,current.instruction_sha256);
+  const annotated:PreviewReviewInput={...aligned,reference_text:[...aligned.reference_text,
+    {channel:'annotation',start_seconds:0,end_seconds:4,text:'Video asal'}]};
+  assert.equal(buildPreviewReviewRequest(video,annotated).body,buildPreviewReviewRequest(video,annotated,'claim-receipts-12288').body);
+}
 assert.throws(() => buildPreviewReviewRequest(new Uint8Array(75_000_001), input), /size/);
 assert.throws(() => buildPreviewReviewRequest(new Uint8Array(), input), /size/);
 assert.throws(() => validatePreviewReviewInput({ ...input, points: [...input.points, ...input.points] }), /duplicate/);

@@ -104,7 +104,7 @@ export async function assembleV2Timeline(before:ProjectDoc, view:View,
       textShadow:'0 4px 18px rgba(0,0,0,0.78), 0 1px 4px rgba(0,0,0,0.9)',
     };
     const itemId=add('text',text,label?'cm-labels':'cm-title',start,n,{
-      props:{text,...style},transform:{y:label?-30:-24}});
+      props:{text,...style},transform:{y:label?-38:-24}});
     if(label)editable.push({itemId,from:start,to:start+n});
   }
   const cache=new Map<number,MediaAsset>();

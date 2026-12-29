@@ -82,6 +82,52 @@ try{
    assert.equal(rejected.reason,'subtitle_character_offset_conflict',mode);
   }
  });
+ await test('only final non-word fragments may overhang by up to 100ms within the audio and next segment',async()=>{
+  const {createSpeechAnchorReader}=await import('./word-anchors');
+  const f=await fixture(),text='Satu? Dua.',durationMs=f.duration*1000;
+  (f.asset.props!.generation as any).text=text;
+  (f.asset.props!.minimaxSubtitleBinding as any).textSha256=sha(text);
+  const part=(word:string,word_begin:number,time_begin:number,time_end:number)=>({
+   word,word_begin,word_end:word_begin+word.length,time_begin,time_end});
+  const raw=[{text:'Satu?',pronounce_text:'Satu?',time_begin:0,time_end:500,
+   timestamped_words:[part('Satu',0,10,400),part('?',4,420,600)]},
+   {text:'Dua.',pronounce_text:'Dua.',time_begin:600,time_end:durationMs-80,
+    timestamped_words:[part('Dua',6,610,800),part('.',9,810,durationMs)]}];
+  const read=async(payload:typeof raw)=>{
+   await f.replace(payload);
+   return createSpeechAnchorReader()(f.asset,text,f.duration,f.doc.timelines[0],[text]);
+  };
+  const result=await read(raw);
+  assert(result?.status==='ready');
+  assert.deepEqual(result.words.map(w=>[w.text,w.start_seconds,w.end_seconds]),[['Satu',.01,.4],['Dua',.61,.8]]);
+  const trailingSpace=structuredClone(raw);
+  trailingSpace[0].timestamped_words[1].time_end=460;
+  trailingSpace[0].timestamped_words.push(part(' ',5,460,600));
+  const spaced=await read(trailingSpace);
+  assert(spaced?.status==='ready');
+  assert.deepEqual(spaced.words,result.words);
+  const reject=async(reason:string,mutate:(first:typeof raw[number],next:typeof raw[number])=>void)=>{
+   const broken=structuredClone(raw);
+   mutate(broken[0],broken[1]);
+   const rejected=await read(broken);
+   assert(rejected?.status==='unavailable',reason);
+   assert.equal(rejected.reason,'word_order_or_window_invalid',reason);
+  };
+  await reject('real word +10ms',(_,next)=>{
+   next.time_end=790;
+   next.timestamped_words=[part('Dua',6,610,800)];
+  });
+  await reject('non-final punctuation +10ms',first=>{
+   first.timestamped_words[1].time_end=510;
+   first.timestamped_words.push(part(' ',5,510,520));
+  });
+  await reject('101ms overhang',first=>{first.time_end=499;});
+  await reject('outside audio',(_,next)=>{next.timestamped_words[1].time_end=durationMs+1;});
+  await reject('crosses next segment',(_,next)=>{next.time_begin=599;});
+  await reject('invalid next boundary',(_,next)=>{next.time_begin=NaN;});
+  await reject('empty after clipping',first=>{first.timestamped_words[1].time_begin=500;});
+  await reject('overlap with word',first=>{first.timestamped_words[1].time_begin=399;});
+ });
  await test('saved audio without subtitles never acquires measured word times',async()=>{
   const doc=structuredClone(saved.cases[0].doc) as unknown as ProjectDoc,before=JSON.stringify(doc);
   const view=await currentExecutionView(doc);
