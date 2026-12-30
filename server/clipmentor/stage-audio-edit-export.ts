@@ -22,7 +22,8 @@ import {
  assertPreviewExportBinding,productionPreviewFacts,productionPreviewReviewInput,previewFactsDigest,
 } from './production-preview-facts';
 import type {GatewayRecoveryDecision} from './production-recovery';
-import {isRetryablePreviewSchemaFailure,previewRetryReadback,unavailablePreviewReceiptReason} from './production-preview-retry';
+import {hasPreviewVideoTokens,previewRetryKind,previewRetryReadback,priorPreviewRetryKind,
+ unavailablePreviewReceiptReason} from './production-preview-retry';
 import {productionBlueprintReadiness,productionExecutionReport,verifyProductionNarrationFiles} from './production-readiness';
 import {localSharedEndingRepair,sharedPreviewReviewPause} from './production-shared-review';
 import {productionTeachingPresentation} from './production-teaching-presentation';
@@ -169,6 +170,7 @@ export async function runProductionPreviewReview({
  const retry=task.previewReviewRetry?.renderId===exported?.renderId?task.previewReviewRetry:undefined;
  const reviewOperation=retry?.operationId??operation('independent-review');
  let reviewed:Record<string,unknown>|undefined;
+ let mediaRetry=retry&&priorPreviewRetryKind(task,retry.priorOperationId)==='upstream_media_missing';
  if(retry){
   if(retry.videoSha256!==videoSha256)throw Error('preview_retry_export_changed');
   if(!stage.hasEffect?.('preview_review',reviewOperation)){
@@ -192,26 +194,32 @@ export async function runProductionPreviewReview({
   return {result,gate} as const;
  };
  let checked=await checkReceipt(reviewed??await request(reviewOperation,'preview-review'));
- let schemaRetry:{prior_operation_id:string;retry_operation_id:string;reason:string}|undefined;
- if(checked.result&&!checked.gate?.can_use_as_pass&&!retry&&!task.input.budget.firstPassOnly
-   &&isRetryablePreviewSchemaFailure(checked.result)&&!stage.signal.aborted){
-  const retryOperation=operation('independent-review-schema-retry');
+ let reviewRetry:{prior_operation_id:string;retry_operation_id:string;reason:string}|undefined;
+ const kind=previewRetryKind(checked.result);
+ if(kind&&!retry&&!task.input.budget.firstPassOnly&&!stage.signal.aborted){
+  const suffix=kind==='upstream_media_missing'?'media':'schema';
+  const retryOperation=operation(`independent-review-${suffix}-retry`);
   const recorded=stage.hasEffect?.('preview_review',retryOperation)===true;
   if(recorded||(stage.remaining?.('preview_review')??0)>0){
    if(!recorded){
     if(!recordGatewayDecision)throw Error('gateway_recovery_decision_not_saved');
     await recordGatewayDecision('preview_review',{operation_id:reviewOperation,action:'retry_charged',
-     reason:'preview_review_invalid_judgment_schema_retry',next_operation_id:retryOperation});
+     reason:`preview_review_${kind}_retry`,next_operation_id:retryOperation});
    }
    stage.signal.throwIfAborted();
-   schemaRetry={prior_operation_id:reviewOperation,retry_operation_id:retryOperation,reason:'preview_review_invalid_judgment_schema'};
-   checked=await checkReceipt(await request(retryOperation,'preview-review-schema-retry'));
+   reviewRetry={prior_operation_id:reviewOperation,retry_operation_id:retryOperation,reason:`preview_review_${kind}`};
+   mediaRetry=kind==='upstream_media_missing';
+   checked=await checkReceipt(await request(retryOperation,`preview-review-${suffix}-retry`));
   }
  }
- const trace=schemaRetry?{schema_retry:schemaRetry}:{};
+ const trace=reviewRetry?{schema_retry:reviewRetry}:{};
  if(checked.unavailable)return {artifact:{receipt:checked.unavailable,revision:editor.revision,...trace},
   pause:unavailablePreviewReceiptReason(checked.unavailable)};
  const {result,gate}=checked;
+ // A retry without video cannot justify either acceptance or an edit.
+ if(mediaRetry&&!hasPreviewVideoTokens(result)){
+  return {artifact:{receipt:result,revision:editor.revision,...trace},pause:'preview_review_evidence_unverified'};
+ }
  if(!gate?.can_use_as_pass){
   const artifact={receipt:result,revision:editor.revision,...trace};
   const reason=previewReviewRepairBlock(result)??sharedPreviewReviewPause(task,result);

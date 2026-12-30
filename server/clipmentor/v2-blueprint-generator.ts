@@ -2,7 +2,7 @@ import {productAstra} from '../astra-credentials';
 import {v2PeerVoiceErrors,v2TeachingErrors,v2GroupErrors} from './v2-copy-validation';
 import {assertShape, examples, list, object, polishCopy, styleAnchor, text, type Schema} from './v2-copy-polish';
 import {selectValues} from './v2-value-selection';
-import {adjudicateValues, decisionSchema, valueReasonGuide, protectsDraft, reviewStructureErrors, splitValueDecisions, valueQuestions,
+import {adjudicateValues, decisionSchema, valueReasonGuide, protectsDraft, valueGroupErrors, reviewStructureErrors, splitValueDecisions, valueQuestions,
   type ValueDecision, type ValueRecord} from './v2-value-decisions';
 import {teachingMotionPlan} from './v2-teaching-motion';
 import {estimateLongestCut, modelReplayCut, modelReplayStartCut, replayFrameStart, locateExchangePayoff, reviewReplayContext, narrationWindow,
@@ -89,7 +89,7 @@ const boundary = '同组声画能定位的试探、调侃和预期反差可保�
   + '价格或促销只引同组画面或原话明确给出的信息。成分、功效与因果不得超出核实事实。分镜 shot_ms 只描述绑定帧内肉眼可见的物件、动作和状态。单个动作或个例不能写成“直接证明”、terus buktikan 或“受众很广”。禁止把未呈现或未证实的功效、清洁因果写成事实。';
 const phrasing = '句式随拍法自然变化，不复述动作流水账，不贴空洞效果标签。旁白与片尾禁用破折号“—”拼接，用自然断句留出配音停顿。'
   + '用自然的大马口语，避开“垫高预期”“一下就立住了”“biar satu pihak”这类书面分析腔。';
-const peerVoice = '达人刚看完原片，别按时间轴复述动作和台词。删掉讲解，同行少学什么？'
+const peerVoice = '先用一句话收束核心拍法主线。达人刚看完原片，别按时间轴复述动作和台词。删掉讲解，同行少学什么？'
   + '从 buyer_delta 里找同组声画能核实的前后变化，如状态切换、换人上手、预期落差或前后参照。一句点破这一拍高明在哪，帮买家打消什么具体顾虑。'
   + '先用地道大马同行口语构思，再自然写出对应中文，不把中文分析句逐字翻成马来语。' + phrasing
   + '写透本组卖点、达人学哪个具体拍法、粉丝看什么做判断。不为短窗删关键信息，不为长窗凑字。多细节或有先后顺序时，尽量在 visual_emphasis.detail 点明同窗内可切换的 2–3 张关键帧 Fxxx。';
@@ -100,10 +100,10 @@ function sceneDirection(hook:string | undefined) {
   return hook ? '只在 uses_scene 为真且场景改变购买判断时点明它的作用，融入同一拍法。' : '只讲商品证据与拍法。';
 }
 
-const coreHighlights = '按买家对卖点的新增理解选2–4组，必要时5组。动作、互动或音乐本身不算增量。'
+const coreHighlights = '按买家对卖点的新增理解选2–4组，必要时5组。B 级补充项不得单独开组。动作、互动或音乐本身不算增量。'
   + '主观体验与形象联想只归当事人，不能写成商品属性或实测效果。保留判断变化的收句，按时序留白。';
 const valueDirection = '逐项填 value_decisions。卖点由原声、画面、短标和旁白共同承担。viewingNotes 仅是初看草稿，事实只认同组原片帧拼图和转写原话。'
-  + '非核心补充项只有改变达人下一条的拍摄决定才保留或合并，否则用 dropped + secondary 引锚点舍弃，不为覆盖单开一组。'
+  + '有 A 级候选时，除末组 advanced_cta 外每组须保留 A 项。非核心补充项仅在改变拍摄决定时并入相邻组，否则用 dropped + secondary 引锚点舍弃。'
   + valueReasonGuide
   + '不凭同框猜关系、语气猜情绪、沉默推同意、反应推性能。笔记有无据细节或过度归因，全部字段删掉并标 corrected，说明依据，即使正文已避开也标。'
   + '从终稿本组中马旁白各摘1–3条定位卖点的最短连续短语填 evidence 和 evidence_ms，勿凑引文。evidence 只摘 narration_zh，evidence_ms 只摘 narration_ms，严禁复制原片 ASR。组号从1计。dropped 填原因，重复引等价组，否则组号0、前数组只填源锚点、后数组空。';
@@ -448,8 +448,7 @@ export async function generateV2Blueprint(input: {
   }));
   const opening = v2OpeningQuestion(product,dossier.metrics).ms;
   const turns = viewingNotes?.teaching_turns ?? [];
-  const required_values = turns.length && !revision
-    ? selectValues(turns,dossier.sentences,dossier.transcription.fps,opening) : [];
+  const required_values = !revision && turns.length ? selectValues(turns,dossier.sentences,dossier.transcription.fps,opening) : [];
   const required = required_values.flatMap(span=>span.ids).filter(id=>turns.some(t=>t.candidate_id===id && t.priority==='A'));
   const scene = sceneDirection(viewingNotes?.format_hook);
   const omitted = revision ? undefined : unreadExchange(turns,dossier.sentences,words);
@@ -478,6 +477,7 @@ export async function generateV2Blueprint(input: {
   const assess = (copy:V2Blueprint, choices:ValueDecision[], prior?:V2Group[]) => adjudicateValues(
     reviewedTurns,choices,copy.groups,words,dossier.sentences,required,prior);
   const draftValues = assess(original.blueprint,draft.decisions);
+  const draftErrors = valueGroupErrors(draft.decisions,original.blueprint.groups,reviewedTurns);
   const visual = await input.visualReview?.({blueprint:original.blueprint,storyboard:draftStoryboard});
   const {checked,unpolished} = saved?.polish ? {
     checked:saved.polish.checkedBlueprint ? validate('polish',saved.polish.checkedBlueprint,dossier,product,revision,words,edge) : undefined,
@@ -534,7 +534,7 @@ export async function generateV2Blueprint(input: {
       const responseSchema = object({...schema.properties,...decisionSchema(reviewedTurns.length)});
       const ordered = frozenBlueprint ? responseSchema : {...responseSchema,propertyOrdering:responseSchema.required};
       const response = await requestV2Review(scoped, instruction, {...reviewCopy,
-        首稿代码校验问题:initial.errors,visual_stages:visual?.stages,
+        首稿代码校验问题:[...initial.errors,...draftErrors],visual_stages:visual?.stages,
         ...(storyboardPlan?{storyboard_frames:storyboardFrames,storyboard_shots:storyboard!.shots}:{}),
       },ordered,visual?.images,signal,input.policy?.allowRetry);
       const {copy:result, decisions:choices, targetRows} = splitValueDecisions(response,reviewedTurns.length);
@@ -559,7 +559,8 @@ export async function generateV2Blueprint(input: {
       const recovery = proposed?.errors.length && blueprint ? restoreSecondaryFields(initial,proposed,blueprint) : undefined;
       if (recovery) proposed = validate('review',recovery.copy,dossier,product,revision,words,edge);
       if (proposed) proposed.errors.push(...reviewStructureErrors(targetRows, proposed.blueprint.groups, note,
-        !revision && viewingNotes?.closing_cta.kind === 'crafted' && initial.blueprint.groups.some(g => g.stage === 'advanced_cta')));
+        !revision && viewingNotes?.closing_cta.kind === 'crafted' && initial.blueprint.groups.some(g => g.stage === 'advanced_cta'),reviewedTurns));
+      const retainedErrors = targetRows.length ? valueGroupErrors(targetRows,initial.blueprint.groups,reviewedTurns) : draftErrors;
       const acceptsPicture = async (candidate:V2Blueprint) => {
         if (!visual) return true;
         const previous = observation.reason;
@@ -570,7 +571,7 @@ export async function generateV2Blueprint(input: {
       };
       if (proposed && !proposed.errors.length && await acceptsPicture(proposed.blueprint)) {
         const revised = assess(proposed.blueprint,choices,initial.blueprint.groups);
-        const keep = !original.errors.length && !original.needsLabelReview
+        const keep = !draftErrors.length && !original.errors.length && !original.needsLabelReview
           && protectsDraft(draftValues,revised)
           && estimateLongestCut(original.blueprint.groups,opening,endings) <= 180
           && await acceptsPicture(original.blueprint);
@@ -590,14 +591,14 @@ export async function generateV2Blueprint(input: {
           throw new V2PayloadError('blueprint_storyboard_visual_plan_changed');
         }
         if (frozenBlueprint) review = frozenBlueprint.review;
-        else if (verdict === 'retain' && !initial.errors.length) {
+        else if (verdict === 'retain' && !initial.errors.length && !retainedErrors.length) {
           values = assess(initial.blueprint,choices);
           review = {status:'retained',note};
         }
         else {
-          if (!proposed) observation.reason = 'initial_invalid';
+          if (!proposed && !retainedErrors.length) observation.reason = 'initial_invalid';
           const rejection = proposed && !proposed.errors.length ? '改稿与已审视觉计划不一致' : '首稿仍有校验问题';
-          review = {status:'unavailable',issue:proposed?'revision_rejected':'invalid_response',note:proposed?.errors.join('，') || rejection};
+          review = {status:'unavailable',issue:proposed?'revision_rejected':'invalid_response',note:(proposed?.errors ?? retainedErrors).join('，') || rejection};
         }
       }
       if (review.status==='unavailable') {
@@ -617,7 +618,7 @@ export async function generateV2Blueprint(input: {
       signal.throwIfAborted();
       if (observation.reason!=='visual_check_failed') reviewFailure(error,decline,original.errors);
       const interrupted = error instanceof V2TransportError || error instanceof TypeError && observation.reason==='request_failed';
-      if (storyboardPlan && interrupted && !initial.errors.length && !initial.needsLabelReview && !frozenBlueprint) {
+      if (storyboardPlan && interrupted && !draftErrors.length && !initial.errors.length && !initial.needsLabelReview && !frozenBlueprint) {
         throw new InterruptedStoryboardReview(error,initial.blueprint);
       }
       if (storyboardPlan || error instanceof V2JournalError || error instanceof Error && error.message === 'blueprint_unexpected_model_tool') throw error;
@@ -634,10 +635,9 @@ export async function generateV2Blueprint(input: {
       if (!initial.errors.length && !initial.needsLabelReview) values = assess(initial.blueprint,draft.decisions);
       else if (!original.errors.length && !original.needsLabelReview) final = original;
     }
-    if (final.errors.length) throw new V2PayloadError('blueprint_v2_validation:' + final.errors.join('，'));
-    if (final.needsLabelReview && review.status === 'unavailable') {
-      throw new V2PayloadError('blueprint_numeric_callout_visual_review_required');
-    }
+    const errors = review.status==='unavailable' ? [...final.errors,...draftErrors] : final.errors;
+    if (errors.length) throw new V2PayloadError('blueprint_v2_validation:' + errors.join('，'));
+    if (final.needsLabelReview && review.status === 'unavailable') throw new V2PayloadError('blueprint_numeric_callout_visual_review_required');
     if (reviewedTurns.length) {
       review = {...review,values,valueQuestions:valueQuestions(values)};
       logValueDecisions(values);

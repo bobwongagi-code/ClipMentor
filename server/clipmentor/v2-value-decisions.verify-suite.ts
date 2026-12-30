@@ -5,7 +5,8 @@ import {needsPicturePlan, safeMaxNarrationWords} from '../../shared/clipmentor-p
 import {valueCoverage} from './v2-viewing-evidence';
 import {strictResponseSchema} from './v2-astra-responses';
 import {selectValues} from './v2-value-selection';
-import {adjudicateValues, missingValues, protectsDraft, reviewStructureErrors, decisionSchema, splitValueDecisions, valueQuestions} from './v2-value-decisions';
+import {adjudicateValues, missingValues, protectsDraft, reviewStructureErrors, decisionSchema,
+  splitValueDecisions, valueGroupErrors, valueQuestions} from './v2-value-decisions';
 import type {ValueCandidate} from './v2-viewing-notes';
 
 export function teachingChecks(copy:V2Blueprint) {
@@ -187,6 +188,35 @@ export function verifyValueDecisions({groups}:V2Blueprint) {
     assert.equal(run(elsewhere,joined,proof)[1].result,'evidence_missing');
     assert.equal(run(drop,joined,proof)[1].result,'disputed_loss');
   }
+  const solo = {...two,target_group:2};
+  const errors = (rows:unknown[],turns:ValueCandidate[],copy=groups) => reviewStructureErrors(rows,copy,'',false,turns);
+  assert.deepEqual(errors([one,solo],[first,detail]),[]);
+  assert.deepEqual(errors([one],[first]),[]);
+  assert.equal(errors([{...drop,candidate_id:'T01'},solo],[first,detail]).length,2);
+  const thirdDetail = {...detail,candidate_id:'T03'};
+  assert.match(errors([one,solo,{...solo,candidate_id:'T03',target_group:3}],
+    [first,detail,thirdDetail],[...groups,groups[1]]).join(),/第 2 组.*第 3 组/u);
+  for (const target_group of [6,1.5]) {
+    const missing = valueGroupErrors([{...one,target_group},solo],groups,[first,detail]);
+    assert.match(missing.join(),/第 1 组.*第 2 组/u);
+  }
+  const otherA = {...first,candidate_id:'T03'};
+  const keptA = {...one,candidate_id:'T03'};
+  for (const priority of ['B','C'] as const) {
+    const extra = {...detail,priority};
+    assert.match(errors([one,solo,keptA],[first,extra,otherA]).join(),/第 2 组缺少保留的 A 级候选/u);
+    assert.deepEqual(errors([one,two],[first,extra],groups.slice(0,1)),[]);
+    assert.deepEqual(errors([one,solo],[first,extra],[groups[0],{...groups[1],stage:'advanced_cta'}]),[]);
+    assert.deepEqual(errors([one,solo],[{...first,priority:'B'},extra]),[]);
+  }
+  assert.match(errors([one,{...drop,reason:'duplicate',target_group:2}],[first,second]).join(),/第 2 组/u);
+  assert.match(errors([one],[first,second]).join(),/第 2 组/u);
+  assert.match(errors([one,{...one,target_group:2}],[first,second]).join(),/第 2 组/u);
+  assert.match(errors([solo,{...one,target_group:2}],[first,second],[{...groups[0],stage:'advanced_cta'},groups[1]]).join(),/第 1 组/u);
+  assert.deepEqual(errors([],[first,second]),[]);
+  const compactPlan = choose(...[0,4,8].map((start,i)=>({...first,candidate_id:String(i),window:[start,start+1] as const})));
+  assert.deepEqual(compactPlan.flatMap(s=>s.ids),['0','1','2']);
+  assert.equal(compactPlan.length,2);
   const paired = choose(first,detail);
   assert.deepEqual(paired[0].ids,['T01','T02']);
   assert.equal(paired[0].uses_scene,true);
@@ -220,6 +250,11 @@ export async function verifyActiveSelection(source:V2SourceDossier, plain:V2Blue
   }))};
   const retain = {candidate_id:'T01',decision:'faithful',reason:'merge',target_group:1,
     evidence:['举起杯子'],evidence_ms:['angkat gelas'],explanation:'看清杯身'};
+  // The second group teaches a distinct proof. The optional detail still belongs to the first group.
+  notes.teaching_turns.push({...notes.teaching_turns[0],setup_anchor:'F002',turn_anchor:'F002',payoff_anchor:'F002',
+    observation:'她喝水后展示杯缘',buyer_delta:{...notes.teaching_turns[0].buyer_delta,essentials:['喝水后看清杯缘']}});
+  const proof = {...retain,candidate_id:'T03',target_group:2,reason:'separate',explanation:'展示喝水后的杯缘',
+    evidence:['她喝水'],evidence_ms:['Dia minum']};
   const run = async (initial:V2Blueprint, revised:V2Blueprint, reason='secondary')=>{
     const phases:string[]=[];
     let clean:{groups:{fact_notes:unknown[]}[]}|undefined;
@@ -234,14 +269,14 @@ export async function verifyActiveSelection(source:V2SourceDossier, plain:V2Blue
         if (phase==='notes') return notes;
         const plan = input as {required_values:{ids:string[]}[]};
         if (phase==='draft') {
-          assert.deepEqual(plan.required_values.flatMap(span=>span.ids),['T01','T02']);
-          if (notes.teaching_turns[1].buyer_delta.loss==='detail') assert.equal(plan.required_values.length,1);
+          assert.deepEqual(plan.required_values.flatMap(span=>span.ids),['T01','T02','T03']);
+          if (notes.teaching_turns[1].buyer_delta.loss==='detail') assert.equal(plan.required_values.length,2);
         }
         const blueprint=phase==='draft'?initial:revised;
         const item=blueprint===combined
           ? {...retain,decision:phase==='review' && initial!==combined?'restored':'faithful',evidence:['像丝绸'],evidence_ms:['macam sutera']}
           : {decision:'dropped',reason,target_group:0,evidence:['F004'],evidence_ms:[],explanation:'节奏紧凑'};
-        const rows = [retain,{...item,candidate_id:'T02'}];
+        const rows = [retain,{...item,candidate_id:'T02'},proof];
         if (phase==='draft') return {...blueprint,value_decisions:rows};
         const facts = (input as {viewingNotes:{teaching_turns:{essentials:string[];limit:string}[]}}).viewingNotes;
         assert.ok(!('unmarked' in facts) && !('required_values' in plan) && !('missing_required' in plan));
@@ -255,13 +290,13 @@ export async function verifyActiveSelection(source:V2SourceDossier, plain:V2Blue
     assert.ok(clean);
     assert.doesNotMatch(JSON.stringify(clean),/viewingNotes|essentials|before|不清楚触感|"limit"|手感不能证明材质|storyboard|value_decisions/u);
     assert.deepEqual(clean.groups.map(g=>g.fact_notes),[
-      Array.from({length:initial===combined?2:1},()=>({explanation:retain.explanation})),[]]);
+      Array.from({length:initial===combined?2:1},()=>({explanation:retain.explanation})),[{explanation:proof.explanation}]]);
     assert.ok(!('value_decisions' in result.blueprint));
     return result;
   };
   const optional = await run(combined,plain);
   assert.equal(optional.review.status,'revised');
-  assert.deepEqual(optional.review.values?.map(v=>[v.planned,v.result]),[[true,'accepted'],[false,'accepted']]);
+  assert.deepEqual(optional.review.values?.map(v=>[v.planned,v.result]),[[true,'accepted'],[false,'accepted'],[true,'accepted']]);
   assert.deepEqual(optional.review.valueQuestions,[]);
   assert.equal(optional.blueprint.groups[0].narration_ms,plain.groups[0].narration_ms);
   // A core fact still protects the full draft when the same removal loses it.
@@ -292,13 +327,13 @@ export async function verifyActiveSelection(source:V2SourceDossier, plain:V2Blue
         mistaken.teaching_turns[1].buyer_delta.essentials = quote.evidence;
         return mistaken;
       }
-      if (phase==='draft') return {...combined,value_decisions:[retain,quote]};
+      if (phase==='draft') return {...combined,value_decisions:[retain,quote,proof]};
       assert.match(prompt,/corrected.*revise.*不明说话人.*中性话序.*过度归因.*corrected/u);
       assert.deepEqual((input as {viewingNotes:{teaching_turns:{essentials:string[]}[]}})
         .viewingNotes.teaching_turns[1].essentials,quote.evidence);
       return {teaching_checks:teachingChecks(combined),verdict:'revise',note:'说话人未确认',blueprint:neutral,value_decisions:[retain,
         {...quote,decision:'corrected',explanation:'不推断说话者',
-          evidence:['随后有人形容触感像丝绸'],evidence_ms:['kedengaran komen bahawa rasanya macam sutera']}]};
+          evidence:['随后有人形容触感像丝绸'],evidence_ms:['kedengaran komen bahawa rasanya macam sutera']},proof]};
     }});
   assert.equal(correction.review.status,'revised');
   assert.equal(correction.review.values?.[1].choice?.decision,'corrected');

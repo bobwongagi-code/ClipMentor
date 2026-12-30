@@ -37,7 +37,7 @@ type Provider = 'astra'|'gemini';
 const primaryCaps = {
   draft: {gemini:180_000, astra:80_000},
   review: {gemini:160_000, astra:75_000},
-  polish: {gemini:72_000, astra:40_000},
+  polish: {gemini:72_000, astra:60_000},
 } satisfies Record<Exclude<RequestPhase,'notes'>,Record<Provider,number>>;
 type StageRecord = {
   stage:RequestPhase; provider:Provider; stage_model_used:string; fallback_triggered:boolean;

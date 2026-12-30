@@ -9,7 +9,7 @@ type Plan = {spans:Span[]; primary:number; details:number; seconds:number; overl
 function compare(a:Plan,b:Plan) {
   return a.primary-b.primary || a.details-b.details
     || Math.min(2,a.spans.length)-Math.min(2,b.spans.length)
-    || b.overlap-a.overlap || a.spans.length-b.spans.length || b.seconds-a.seconds;
+    || b.overlap-a.overlap || b.spans.length-a.spans.length || b.seconds-a.seconds;
 }
 
 // At most eight observations. Compare feasible consecutive passages, without scoring scene or camera style.

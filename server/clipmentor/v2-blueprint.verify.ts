@@ -849,13 +849,17 @@ try {
   const wordEnd = await readViewingNotes(listeningDossier,async()=>({...notes,
     closing_cta:{...crafted,setup_anchor:'W1',payoff_anchor:'F001'}}));
   assert.deepEqual(wordEnd.closing_cta,{...crafted,setup_anchor:'W1',payoff_anchor:'F001',window:[1,1.6]});
+  const drinkTurn = {...notes.teaching_turns[0],setup_anchor:'F002',turn_anchor:'F002',payoff_anchor:'F002',
+    uses_scene:false,observation:'她喝水后展示杯缘',buyer_delta:delta('喝水后看清杯缘')};
+  const drinkDecision = {candidate_id:'T02',decision:'faithful',reason:'separate',target_group:2,
+    evidence:['她喝水'],evidence_ms:['Dia minum'],explanation:'展示喝水后的杯缘'};
   // A separate closing hypothesis never becomes a required product claim, even when review rejects it.
   for (const kind of ['crafted','plain']) {
     const initial = structuredClone(draft);
     if (kind === 'crafted') initial.groups.push({...draft.groups[1],stage:'advanced_cta',frame_id:'F003'});
     const expected = kind === 'crafted' ? {...crafted,window:[5,6]} : {kind};
     const value_decisions = [{candidate_id:'T01',decision:'faithful',reason:'separate',target_group:1,
-      evidence:['举起杯子'],evidence_ms:['angkat gelas'],explanation:'看清杯身'}];
+      evidence:['举起杯子'],evidence_ms:['angkat gelas'],explanation:'看清杯身'},drinkDecision];
     logs.length = 0;
     console.info = (tag,line) => { if (tag === '[clipmentor-viewing]') logs.push(line); };
     const result = await generateV2Blueprint({...base,dossier:{...dossier,viewingMedia:media},
@@ -867,14 +871,14 @@ try {
           assert.deepEqual(spec.properties.closing_cta.required,Object.keys(crafted));
           assert.deepEqual(spec.properties.closing_cta.properties.kind.enum,['none','plain','crafted']);
           return {...notes,closing_cta:{...crafted,kind},teaching_turns:[{...notes.teaching_turns[0],
-            turn_anchor:'F001',payoff_anchor:'F001',observation:'举起杯子',buyer_delta:delta('看清杯身')}]};
+            turn_anchor:'F001',payoff_anchor:'F001',observation:'举起杯子',buyer_delta:delta('看清杯身')},drinkTurn]};
         }
         if (phase === 'polish') return unchanged;
         const data = input as {viewingNotes:{closing_cta:unknown};required_values:{ids:string[]}[];
           closing_cta_window?:unknown;首稿代码校验问题?:string[]};
         assert.deepEqual(data.viewingNotes.closing_cta,expected);
         if (phase === 'draft') {
-          assert.deepEqual(data.required_values.flatMap(v=>v.ids),['T01']);
+          assert.deepEqual(data.required_values.flatMap(v=>v.ids),['T01','T02']);
           assert.equal('closing_cta_window' in data,kind === 'crafted');
           if (kind === 'crafted') assert.deepEqual(data.closing_cta_window,{window_seconds:1,min_words:4});
           return {...initial,value_decisions};
@@ -890,7 +894,7 @@ try {
     assert.equal(events('notes_result')[0].closingCta,kind);
     assert.equal(result.review.status,'revised');
     assert.deepEqual(result.blueprint.groups.map(g=>g.stage),['hook','core_proof']);
-    assert.deepEqual(result.review.values?.map(v=>v.result),['accepted']);
+    assert.deepEqual(result.review.values?.map(v=>v.result),['accepted','accepted']);
     assert.deepEqual(result.review.valueQuestions,[]);
   }
   const gapNotes = {closing_cta,format_hook:'当面借用让单手开合的需要具体可见。',teaching_turns:[
@@ -968,9 +972,9 @@ try {
         }
         assert.match(instruction,/同条件.*惯用款.*proof.*质疑者.*亲试.*substantiate/u);
         assert.match(instruction,/decision.*deepen.*同立场重复自试.*none/u);
-        if (!secondary) return gapNotes;
         const optional = structuredClone(gapNotes);
-        optional.teaching_turns[1].buyer_delta.loss='detail';
+        optional.teaching_turns.push(drinkTurn);
+        if (secondary) optional.teaching_turns[1].buyer_delta.loss='detail';
         return optional;
       }
       assert.match(instruction,/只在 uses_scene 为真且场景改变购买判断/u);
@@ -979,7 +983,7 @@ try {
       assert.match(instruction,/事实只认同组原片帧拼图和转写原话.*corrected/u);
       assert.match(instruction,/稀疏帧.*接触部位或完整过程.*退回直接可见.*visible_action/u);
       assert.match(instruction,/本组中马旁白各摘.*最短连续短语.*evidence 和 evidence_ms.*勿凑引文/u);
-      assert.deepEqual((input as {viewingNotes:typeof gapNotes}).viewingNotes.teaching_turns.map(t=>t.uses_scene),[true,false,false]);
+      assert.deepEqual((input as {viewingNotes:typeof gapNotes}).viewingNotes.teaching_turns.map(t=>t.uses_scene),[true,false,false,false]);
       const plan = (input as {required_values:{ids:string[]}[]}).required_values;
       if (phase==='draft') {
         assert.ok(plan.flatMap(span=>span.ids).includes('T01'));
@@ -1010,7 +1014,7 @@ try {
       assert.deepEqual(checks.items.required,['group','filming_decision','preserves_contrast','copy_check']);
       const decisions = (schema as {properties:{value_decisions:{minItems:number;maxItems:number;items:{properties:{decision:{enum:string[]}}}}}}).properties.value_decisions;
       assert.deepEqual(decisions.items.properties.decision.enum,['faithful','corrected','restored','dropped']);
-      assert.deepEqual([decisions.minItems,decisions.maxItems],[3,3]);
+      assert.deepEqual([decisions.minItems,decisions.maxItems],[4,4]);
       const checked=input as {value_gaps:ReturnType<typeof valueGaps>;exchange_read:{payoff:{id:string;window:number[]}};
         source:{frames:{id:string;seconds:number}[]}; viewingNotes:{teaching_turns:{observation:string}[]};
         replay_context:ReturnType<typeof reviewReplayContext>};
@@ -1040,12 +1044,12 @@ try {
       const changed=structuredClone(scopedDraft);
       changed.groups[0].replay_window=[0,3.5];
       return {teaching_checks,verdict:'revise',note:'补回原声回答',blueprint:changed,
-        value_decisions:gapNotes.teaching_turns.map((turn,i)=>({
+        value_decisions:[...gapNotes.teaching_turns.map((turn,i)=>({
           candidate_id:'T0'+(i+1),decision:i===0?'faithful':'dropped',target_group:i===0?1:0,
           reason:i===0?'separate':secondary?'secondary':'unsupported',evidence:[i===0?changed.groups[0].narration_zh:turn.payoff_anchor],
           evidence_ms:i===0?[changed.groups[0].narration_ms]:[],
           explanation:'请确认手部操作。',
-        })),
+        })),{...drinkDecision,candidate_id:'T04'}],
         storyboard_checks:[{id:'R1',frame_ids:['F001'],verdict:'visible',replacement_ms:[]}]};
     },
   });
@@ -1058,13 +1062,13 @@ try {
   assert.ok(!('buyer_delta' in events('notes_result')[0].candidates[0]));
   assert.deepEqual(repairedGap.blueprint.groups[0].replay_window,[0,3.5]);
   assert.deepEqual(repairedGap.storyboard?.shots,storyboardShots);
-  assert.deepEqual(repairedGap.review.values?.map(v=>v.result),['accepted','disputed_loss','disputed_loss']);
+  assert.deepEqual(repairedGap.review.values?.map(v=>v.result),['accepted','disputed_loss','disputed_loss','accepted']);
   assert.ok(!('value_decisions' in repairedGap.blueprint));
   assert.equal(repairedGap.review.valueQuestions?.length,2);
   assert.deepEqual(events('value_coverage')[0].teaching_checks,teaching_checks);
   assert.ok(!JSON.stringify(repairedGap).includes('teaching_checks'));
   const optional = await reviewGap(true);
-  assert.deepEqual(optional.review.values?.map(v=>[v.priority,v.result]),[['A','accepted'],['B','accepted'],['A','disputed_loss']]);
+  assert.deepEqual(optional.review.values?.map(v=>[v.priority,v.result]),[['A','accepted'],['B','accepted'],['A','disputed_loss'],['A','accepted']]);
   const logged = events('value_coverage')[1].decisions;
   assert.equal(logged[1].result,'disputed_loss');
   assert.ok(!('evidence' in logged[1]) && !('explanation' in logged[1]));

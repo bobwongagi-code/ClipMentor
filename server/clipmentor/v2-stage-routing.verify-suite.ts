@@ -126,7 +126,10 @@ export async function verifyStageRouting(dossier:V2SourceDossier,draft:V2Bluepri
       closing_cta:{kind:'crafted',setup_anchor:'F002',payoff_anchor:'F003',technique:'举杯后指向购物袋',limit:'不猜关系'},
       teaching_turns:[{setup_anchor:'F001',turn_anchor:'F001',payoff_anchor:'F001',observation:'举起杯子',
         uses_scene:false,value_relation:'new',buyer_delta:{before:'没看清杯身',essentials:['看清杯身'],
-          limit:'只看外形',contribution:'attribute',equivalent_to:0,loss:'distinction'}}]}));
+          limit:'只看外形',contribution:'attribute',equivalent_to:0,loss:'distinction'}},
+        {setup_anchor:'F002',turn_anchor:'F002',payoff_anchor:'F002',observation:'喝水后展示杯缘',uses_scene:false,
+          value_relation:'new',buyer_delta:{before:'没看清杯缘',essentials:['看清杯缘'],limit:'只看本次',
+            contribution:'attribute',equivalent_to:0,loss:'distinction'}}]}));
     const original=structuredClone(draft);
     original.groups[1].stage='advanced_cta';
     const checkpoints:StageCheckpoints={bindCopy(){},async save(){},saved:{schemaVersion:1,operationId:'test',
@@ -135,7 +138,9 @@ export async function verifyStageRouting(dossier:V2SourceDossier,draft:V2Bluepri
       polish:{checkedBlueprint:null,unpolished:[]}}};
     const revision=(note:string,target_group=1)=>({...review,verdict:'revise',note,blueprint:draft,
       value_decisions:[{candidate_id:'T01',decision:'faithful',target_group,reason:'separate',explanation:'看清杯身',
-        evidence:['举起杯子'],evidence_ms:['angkat gelas']}]});
+        evidence:['举起杯子'],evidence_ms:['angkat gelas']},
+        {candidate_id:'T02',decision:'faithful',target_group:2,reason:'separate',explanation:'看清杯缘',
+          evidence:['她喝水'],evidence_ms:['Dia minum']}]});
     for (const [invalid,issue] of [
       [revision('无购买入口，保留两组',6),/target_group=6/],
       [revision('保留原片优惠承接小黄车的拍法'),/促单末组/],
@@ -152,6 +157,25 @@ export async function verifyStageRouting(dossier:V2SourceDossier,draft:V2Bluepri
     for (const note of ['无购买入口，保留两组','明显干喊已删末组']) {
       assert.equal((await run([revision(note)],true,[],checkpoints)).review.status,'revised');
       assert.deepEqual(sent,['gemini']);
+    }
+    // With 2A + 1B, a B-only G2 must trigger fallback for both retain and revise.
+    const supplement=structuredClone(notes);
+    supplement.teaching_turns[1].priority='B';
+    supplement.teaching_turns.push({...structuredClone(notes.teaching_turns[0]),candidate_id:'T03',priority:'A'});
+    const focused:StageCheckpoints={...checkpoints,saved:{...checkpoints.saved,notes:supplement,
+      draft:{...checkpoints.saved.draft!,raw:draft}}};
+    const detached=structuredClone(revision('保留两组'));
+    detached.value_decisions.push({candidate_id:'T03',decision:'faithful',target_group:1,reason:'merge',
+      explanation:'举杯引导观众看哪里',evidence:['举起杯子'],evidence_ms:['angkat gelas']});
+    const merged=structuredClone(detached);
+    merged.note='保留促单末组';
+    merged.blueprint=original;
+    merged.value_decisions[1].target_group=1;
+    for(const verdict of ['retain','revise']){
+      const recovered=await run([{...detached,verdict},merged],true,[],focused);
+      assert.deepEqual(sent,['gemini','astra']);
+      assert.equal(recovered.stage_trace?.[1].fallback_reason,'validation_errors');
+      assert.equal(recovered.review.status,'revised');
     }
     const badPolish=structuredClone(polish);
     badPolish.groups.forEach(row=>row.narration_zh+='—');
@@ -203,7 +227,9 @@ export async function verifyStageRouting(dossier:V2SourceDossier,draft:V2Bluepri
     const checkedBlueprint=structuredClone(repaired.blueprint);
     const saved:StageCheckpoints={...checkpoints,saved:{...checkpoints.saved,
       draft:{...checkpoints.saved.draft!,raw:long,decisions:[{candidate_id:'T01',target_group:1,
-        decision:'faithful',reason:'separate',explanation:'看清杯身',evidence:['举起杯子'],evidence_ms:['angkat gelas']}]},
+        decision:'faithful',reason:'separate',explanation:'看清杯身',evidence:['举起杯子'],evidence_ms:['angkat gelas']},
+        {candidate_id:'T02',target_group:2,decision:'faithful',reason:'separate',explanation:'看清杯缘',
+          evidence:['喝前喝后'],evidence_ms:['dia minum']}]},
       polish:{checkedBlueprint,unpolished:[]}}};
     const resumed=await run([rejected,rejected],true,[],saved);
     assert.deepEqual(sent,['gemini','astra']);
@@ -288,7 +314,7 @@ async function verifyCircuits(config:Record<string,string>) {
       return provider===primaryProvider ? primary() : success(provider);
     };
     for (const [stage,provider,standby,cap] of [
-      ['draft','gemini','astra',180_000], ['polish','astra','gemini',40_000], ['review','gemini','astra',160_000],
+      ['draft','gemini','astra',180_000], ['polish','astra','gemini',60_000], ['review','gemini','astra',160_000],
     ] as const) {
       primaryProvider=provider;
       resetCircuitBreakerForTests();
@@ -414,7 +440,7 @@ async function verifyPrimaryCaps(config:Record<string,string>) {
     for (const [stage,provider,cap,total] of [
       ['draft','gemini',180_000,260_000],['draft','astra',80_000,260_000],
       ['review','gemini',160_000,240_000],['review','astra',75_000,240_000],
-      ['polish','astra',40_000,120_000],['polish','gemini',72_000,120_000],
+      ['polish','astra',60_000,120_000],['polish','gemini',72_000,120_000],
     ] as const) {
       const standby=provider==='astra'?'gemini':'astra';
       seedKeystore({...config,['CLIPMENTOR_STAGE_MODEL_'+stage.toUpperCase()]:provider,
@@ -462,26 +488,26 @@ async function verifyPolishTimeout() {
       const active=init!.signal!;
       calls.push(active);
       if (String(url).includes('astra.invalid')) {
-        mock.timers.tick(39_999);
+        mock.timers.tick(59_999);
         assert.equal(active.aborted,false);
         mock.timers.tick(1);
         active.throwIfAborted();
-        assert.fail('Astra must time out at 40s');
+        assert.fail('Astra must time out at 60s');
       }
       // Finish just before the original phase deadline, not 120s after switching.
-      mock.timers.tick(79_999);
+      mock.timers.tick(59_999);
       active.throwIfAborted();
       return streamReply({ok:true});
     };
     const result=await runStageStructuredCall('polish',request,signal,send=>requestV2Polish(send,'',{},schema,signal));
     assert.deepEqual(result,{ok:true});
-    assert.deepEqual(limits,[120_000,40_000]);
+    assert.deepEqual(limits,[120_000,60_000]);
     assert.deepEqual(request.routing!.trace.map(t=>[t.provider,t.validation_outcome,t.fallback_reason]),
       [['astra','timeout',undefined],['gemini','accepted','timeout']]);
     assert.equal(calls.length,2);
     mock.timers.tick(1);
     assert.ok(calls[1].aborted,'Gemini shares the original deadline at 120s');
-    console.log('Polish routing PASS · Astra 40s → Gemini, shared 120s, rollback 72s, no standby 120s');
+    console.log('Polish routing PASS · Astra 60s → Gemini, shared 120s, rollback 72s, no standby 120s');
   } finally {
     mock.timers.reset();
     resetCircuitBreakerForTests();

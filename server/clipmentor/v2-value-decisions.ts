@@ -61,8 +61,28 @@ export function splitValueDecisions(result:unknown, count:number) {
   return {copy,decisions,targetRows};
 }
 
-export function reviewStructureErrors(rows:readonly unknown[], groups:readonly V2Group[], note:string, hadCraftedCta:boolean) {
-  const errors:string[] = [];
+export function valueGroupErrors(rows:readonly unknown[], groups:readonly V2Group[], turns:readonly ValueCandidate[]) {
+  const primary = new Set(turns.filter(t=>t.priority==='A').map(t=>t.candidate_id));
+  if (!rows.length || !primary.size) return [];
+  const choices = rows.filter(isDecision);
+  const covered = new Set<number>();
+  for (const id of primary) {
+    const matches = choices.filter(row=>row.candidate_id===id);
+    if (matches.length!==1 || matches[0].decision==='dropped') continue;
+    const group = matches[0].target_group;
+    if (Number.isInteger(group) && group>=1 && group<=groups.length) covered.add(group);
+  }
+  // 提示词仍要求有 A 必留 A，这里只为单 A 蓝图的两组下限兜底。
+  if (primary.size===1 && groups.length===2 && groups[1].stage!=='advanced_cta' && covered.size===1) return [];
+  return groups.flatMap(({stage},i)=>{
+    if (covered.has(i+1) || (i===groups.length-1 && stage==='advanced_cta')) return [];
+    return [`value_decisions 第 ${i+1} 组缺少保留的 A 级候选，B/C 级补充项请并入相邻 A 级组或用 dropped + secondary 舍弃`];
+  });
+}
+
+export function reviewStructureErrors(rows:readonly unknown[], groups:readonly V2Group[], note:string, hadCraftedCta:boolean,
+  turns:readonly ValueCandidate[] = []) {
+  const errors = valueGroupErrors(rows,groups,turns);
   for (const [i,row] of rows.entries()) {
     if (!row || typeof row !== 'object' || !('target_group' in row) || typeof row.target_group !== 'number') continue;
     const dropped = 'decision' in row && row.decision === 'dropped' && !('reason' in row && row.reason === 'duplicate');

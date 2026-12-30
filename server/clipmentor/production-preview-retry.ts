@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { ProductionTask } from './production-task';
-import { previewReviewRepairBlock } from './preview-review';
+import { parsePreviewTeachingJudgment, previewReviewRepairBlock } from './preview-review';
 import {remainingProductionEffect} from './production-budget';
 import { confirmedUnsubmittedGateway, uncertainPreviewSubmission } from './production-recovery';
 import { PREVIEW_REVIEW_PROCESS_TIMEOUT_MS } from '../../shared/clipmentor-preview-deadline';
@@ -21,14 +21,79 @@ export function productionDeadline(task: ProductionTask) {
   ? Math.max(regular, retry.authorizedAt + reviewWindowMs) : regular;
 }
 
+function record(value:unknown):Record<string,unknown>|undefined{
+ return value && typeof value==='object' && !Array.isArray(value) ? value as Record<string,unknown> : undefined;
+}
+
+function completedRejection(receipt:unknown){
+ const row=record(receipt),result=record(row?.result),gate=record(row?.effective_review);
+ const finish=result?.finish_reasons;
+ if(row?.status==='completed'&&row.scope==='rendered_preview_continuous_review'&&row.full_film_accepted===false
+  &&gate?.can_use_as_pass===false&&Array.isArray(finish)&&finish.length===1&&finish[0]==='STOP')return result;
+}
+
 export function isRetryablePreviewSchemaFailure(receipt:unknown):boolean{
- if(!receipt||typeof receipt!=='object'||Array.isArray(receipt))return false;
- const row=receipt as Record<string,unknown>;
- const gate=row.effective_review as {can_use_as_pass?:boolean}|undefined;
- const finish=(row.result as {finish_reasons?:unknown}|undefined)?.finish_reasons;
- return row.status==='completed'&&row.scope==='rendered_preview_continuous_review'&&row.full_film_accepted===false
-  &&gate?.can_use_as_pass===false&&previewReviewRepairBlock(row)==='preview_review_invalid_judgment_schema'
-  &&Array.isArray(finish)&&finish.length===1&&finish[0]==='STOP';
+ return !!completedRejection(receipt)&&previewReviewRepairBlock(receipt)==='preview_review_invalid_judgment_schema';
+}
+
+// Malformed counts do not authorize another charge. A single positive VIDEO entry rules out this failure.
+function videoUsage(result:Record<string,unknown>|undefined){
+ const usage=record(result?.usage);
+ if(!usage)return 'unknown';
+ const details=usage.promptTokensDetails;
+ if(details===undefined)return 'missing';
+ if(!Array.isArray(details))return 'unknown';
+ for(const item of details){
+  const part=record(item);
+  if(typeof part?.modality!=='string')return 'unknown';
+  if(part.modality!=='VIDEO')continue;
+  if(typeof part.tokenCount!=='number'||!Number.isFinite(part.tokenCount))return 'unknown';
+  if(part.tokenCount>0)return 'present';
+ }
+ return 'missing';
+}
+
+export function hasPreviewVideoTokens(receipt:Record<string,unknown>){
+ return videoUsage(record(receipt.result))==='present';
+}
+
+function hasContentNegative(value:unknown):boolean{
+ if(Array.isArray(value))return value.some(hasContentNegative);
+ const row=record(value);
+ if(!row)return false;
+ return Object.entries(row).some(([key,v])=>{
+  if(key==='issues'||key==='blockers')return Array.isArray(v)&&v.some(i=>typeof i==='string'&&/(?:^|:)not_supported$/u.test(i));
+  if(key==='status'||key==='model_narrative'||key==='model_teaching'||key==='teaching_status')return v==='not_supported';
+  return hasContentNegative(v);
+ });
+}
+
+export function isRetryablePreviewMediaMissingFailure(receipt:unknown):boolean{
+ const result=completedRejection(receipt);
+ if(!result||videoUsage(result)!=='missing')return false;
+ const transfer=record(result.media_transfer);
+ const positiveBytes=(n:unknown)=>typeof n==='number'&&Number.isSafeInteger(n)&&n>0;
+ if(transfer?.mode!=='r2'||![transfer.confirmed_part_bytes,transfer.bytes].some(positiveBytes))return false;
+ const issues=result.issues;
+ if(!Array.isArray(issues)||!issues.some(i=>typeof i==='string'&&/(?:^|:)(?:insufficient_evidence|missing_front_back_evidence)$/u.test(i)))return false;
+ const raw=typeof result.raw_public_judgment==='string'?parsePreviewTeachingJudgment(result.raw_public_judgment):undefined;
+ return !hasContentNegative(raw)&&!hasContentNegative(result)&&!hasContentNegative(record(receipt)?.effective_review);
+}
+
+export function previewRetryKind(receipt:unknown){
+ if(isRetryablePreviewSchemaFailure(receipt))return 'invalid_judgment_schema';
+ if(isRetryablePreviewMediaMissingFailure(receipt))return 'upstream_media_missing';
+}
+
+function reviewEffects(task:ProductionTask){
+ const prefix=`self_check:${task.feedbackUsed?'feedback':'initial'}:${task.repairs}:`;
+ return Object.entries(task.effects).filter(([k,e])=>k.startsWith(prefix)&&['preview_review','review'].includes(e.kind));
+}
+
+// Recover the cause from the original saved effect even when the retry itself is checkpointed.
+export function priorPreviewRetryKind(task:ProductionTask,operationId:string){
+ const effect=reviewEffects(task).find(([,e])=>e.operationId===operationId)?.[1];
+ return previewRetryKind(record(effect?.result)?.body);
 }
 
 export function chargedPreviewOffer(task:ProductionTask){
@@ -37,15 +102,18 @@ export function chargedPreviewOffer(task:ProductionTask){
    ||typeof saved.videoSha256!=='string'||typeof saved.renderId!=='string'||remainingProductionEffect(task,'preview_review')<1)return;
  const existing=task.previewReviewRetry;
  if(existing?.renderId===saved.renderId&&(!existing.readOnly||Object.values(task.effects).some(e=>e.operationId===existing.operationId)))return;
- const prefix=`self_check:${task.feedbackUsed?'feedback':'initial'}:${task.repairs}:`;
- const prior=Object.entries(task.effects).filter(([k,e])=>k.startsWith(prefix)&&['preview_review','review'].includes(e.kind)).at(-1)?.[1];
+ const effects=reviewEffects(task);
+ const prior=effects.at(-1)?.[1];
  if(prior?.status!=='completed')return;
  const body=(prior.result as {body?:Record<string,unknown>}|undefined)?.body;
  const offer={priorOperationId:prior.operationId,videoSha256:saved.videoSha256,renderId:saved.renderId};
+ if(body?.projectId!==task.projectId||body.operationId!==prior.operationId||body.videoSha256!==saved.videoSha256)return;
+ // A completed automatic retry consumes the same opportunity as a paid manual retry.
+ if(effects.slice(0,-1).some(([,e])=>previewRetryKind(record(e.result)?.body)))return;
  if(uncertainPreviewSubmission(body,prior.operationId,task.projectId,saved.videoSha256))
   return {...offer,kind:'uncertain_submission' as const};
- if(body?.projectId===task.projectId&&body.operationId===prior.operationId&&body.videoSha256===saved.videoSha256
-   &&isRetryablePreviewSchemaFailure(body))return {...offer,kind:'invalid_judgment_schema' as const};
+ const kind=previewRetryKind(body);
+ if(kind)return {...offer,kind};
 }
 
 export function authorizePreviewRetry(task: ProductionTask, request: Record<string, unknown>, videoSha256: string, now = Date.now()) {
@@ -58,9 +126,7 @@ export function authorizePreviewRetry(task: ProductionTask, request: Record<stri
   ||request.sequence!==task.sequence||!/^[a-f0-9]{64}$/.test(videoSha256)||request.videoSha256!==videoSha256
   ||typeof request.reason!=='string'||!request.reason.trim()||request.reason.length>500)
   throw Error('preview_retry_authority_mismatch');
- const prefix=`self_check:${task.feedbackUsed?'feedback':'initial'}:${task.repairs}:`;
- const previous=Object.entries(task.effects).filter(([key,effect])=>
-  key.startsWith(prefix)&&['preview_review','review'].includes(effect.kind)).at(-1)?.[1];
+ const previous=reviewEffects(task).at(-1)?.[1];
  const body=(previous?.result as {body?:Record<string,unknown>}|undefined)?.body;
  const interrupted=previous&&['reserved','failed'].includes(previous.status)&&previous.result===undefined;
  if(!previous||previous.operationId!==request.priorOperationId
@@ -99,9 +165,11 @@ export function previewRetryReadback(task:ProductionTask,readback:Record<string,
  }
  if(readback.status!=='completed')return 'stop';
  if((readback.effective_review as {can_use_as_pass?:boolean}|undefined)?.can_use_as_pass===true||!previewReviewRepairBlock(readback))return 'reuse';
- if(!retry.readOnly&&retry.chargeConfirmed&&remainingProductionEffect(task,'preview_review')>0
-   &&isRetryablePreviewSchemaFailure(readback))return 'request';
- return 'stop';
+ if(retry.readOnly||!retry.chargeConfirmed||remainingProductionEffect(task,'preview_review')<1)return 'stop';
+ const kind=previewRetryKind(readback);
+ const previous=priorPreviewRetryKind(task,retry.priorOperationId);
+ if(!kind||previous!==kind)return 'stop';
+ return 'request';
 }
 
 export function unavailablePreviewReceiptReason(receipt:Record<string,unknown>){
