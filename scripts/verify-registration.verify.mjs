@@ -20,10 +20,14 @@ import ts from 'typescript';
  * here is a decision to stop testing it — say why.
  */
 const EXCLUDED = new Map([]);
+const PRODUCTION_MODULES = new Map([
+  ['server/clipmentor/preview-director-audit.ts', 'server/clipmentor/production-preview-facts.ts'],
+]);
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const tracked = execFileSync('git', ['ls-files'], { cwd: root, encoding: 'utf8' })
-  .split('\n')
+const allTracked = execFileSync('git', ['ls-files'], { cwd: root, encoding: 'utf8' })
+  .split('\n');
+const tracked = allTracked
   .filter((file) => /\.verify\.(ts|tsx|mjs)$/.test(file));
 
 assert.ok(tracked.length > 100, `expected the repo to track many verifies, found ${tracked.length}`);
@@ -81,7 +85,12 @@ assert.deepEqual(suiteImports('parent.verify.ts', `
   if (false) await import('./orphan.verify');
 `), []);
 
-const trackedFiles = new Set(tracked);
+const trackedFiles = new Set(allTracked);
+for (const [module, entrypoint] of PRODUCTION_MODULES) {
+  assert.ok(trackedFiles.has(entrypoint), `${entrypoint} must remain tracked for ${module}`);
+  const entrySource = readFileSync(posix.join(root, entrypoint), 'utf8');
+  assert.match(entrySource, /preview-director-audit/u, `${module} is not registered from ${entrypoint}`);
+}
 const reachable = new Set(registered);
 // Set iteration includes newly reached suites, and visits cyclic imports only once.
 for (const file of reachable) {

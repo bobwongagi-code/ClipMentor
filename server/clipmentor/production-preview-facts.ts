@@ -227,3 +227,4 @@ export function assertFinalPreviewEvidence(task:Pick<import('./production-task')
   ||(exported.blueprint_alignment_input_sha256!==undefined&&gate.blueprint_alignment_input_sha256!==exported.blueprint_alignment_input_sha256)
   ||gate.manifest_binding!=='frozen_at_request'||timeline.status!=='no_detected_conflict')throw Error('final_output_evidence_missing_or_stale');
 }
+export {createDirectorAuditPreview} from './preview-director-audit';

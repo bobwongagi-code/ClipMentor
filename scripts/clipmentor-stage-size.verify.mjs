@@ -2,7 +2,11 @@ import {readdirSync, readFileSync} from 'node:fs';
 
 const directory = new URL('../server/clipmentor/', import.meta.url);
 const stageFiles = readdirSync(directory).filter(name => /^stage-[\w-]+\.ts$/u.test(name));
-const limits = new Map([['production-worker.ts', 150], ...stageFiles.map(name => [name, 500])]);
+const limits = new Map([
+  ['production-worker.ts', 150],
+  ['preview-director-audit.ts', 500],
+  ...stageFiles.map(name => [name, 500]),
+]);
 
 for (const [name, limit] of limits) {
   const source = readFileSync(new URL(name, directory), 'utf8');
