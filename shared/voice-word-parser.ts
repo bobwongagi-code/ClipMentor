@@ -26,21 +26,19 @@ function normalizeProviderFragments(raw:unknown,text:string,durationMs:number):u
    ||typeof entry.text!=='string'||!Array.isArray(entry.timestamped_words))fail('word_subtitle_shape_unknown');
   // Provider offsets can drift across segments when the segment text drops whitespace.
   // Consume the original exactly once, checking provider gaps within each segment.
-  let previousEnd=Number(entry.time_begin),segLastWordEnd=0;
+  let previousEnd=Number(entry.time_begin),segLastWordStart=0,segLastWordEnd=0,segLastWord='';
   const segEnd=entry.time_end,rawFragments=entry.timestamped_words as Row[];
   if(typeof segEnd!=='number'||!Number.isFinite(segEnd))return fail('word_order_or_window_invalid');
-  const fragments=rawFragments.map((f,fi)=>{
+  const fragments=rawFragments.flatMap((f,fi)=>{
    if(!row(f)||Object.keys(f).some(k=>!['word','word_begin','word_end','pronounce_word','pronounce_word_begin','pronounce_word_end','time_begin','time_end'].includes(k))
     ||typeof f.word!=='string'||!f.word.length||!Number.isSafeInteger(f.word_begin)||!Number.isSafeInteger(f.word_end))
     return fail('subtitle_character_offset_conflict');
    const start=Number(f.word_begin),end=Number(f.word_end),provGap=start-segLastWordEnd;
-   if(start<0||end-start!==f.word.length||provGap<0)fail('subtitle_character_offset_conflict');
-   let begin=lastOffset;
-   if(!text.startsWith(f.word,begin)&&f.word.trim()){
-    while(begin<text.length&&/\s/.test(text[begin]))begin++;
-   }
-   if(!text.startsWith(f.word,begin)||(fi===0&&si>0?start>begin:provGap!==0&&provGap!==begin-lastOffset))
-    fail('subtitle_character_offset_conflict');
+   // A pronunciation space can repeat the preceding punctuation span without consuming more text.
+   const repeatedNonWord=fi>0&&start===segLastWordStart&&end===segLastWordEnd&&f.word===segLastWord
+    &&!tokens(f.word).length&&(f.pronounce_word===undefined||
+     (typeof f.pronounce_word==='string'&&!tokens(f.pronounce_word).length));
+   if(start<0||end-start!==f.word.length||(provGap<0&&!repeatedNonWord))fail('subtitle_character_offset_conflict');
    if(typeof f.time_begin!=='number'||typeof f.time_end!=='number'||!Number.isFinite(f.time_begin)||!Number.isFinite(f.time_end))
     return fail('word_order_or_window_invalid');
    let fragEnd=f.time_end;
@@ -52,7 +50,16 @@ function normalizeProviderFragments(raw:unknown,text:string,durationMs:number):u
    }
    if(f.time_begin<previousEnd||fragEnd<=f.time_begin||fragEnd>segEnd)fail('word_order_or_window_invalid');
    previousEnd=fragEnd;
+   if(repeatedNonWord)return [];
+   let begin=lastOffset;
+   if(!text.startsWith(f.word,begin)&&f.word.trim()){
+    while(begin<text.length&&/\s/.test(text[begin]))begin++;
+   }
+   if(!text.startsWith(f.word,begin)||(fi===0&&si>0?start>begin:provGap!==0&&provGap!==begin-lastOffset))
+    fail('subtitle_character_offset_conflict');
+   segLastWordStart=start;
    segLastWordEnd=end;
+   segLastWord=f.word;
    lastOffset=begin+f.word.length;
    return {...f,word_begin:begin,word_end:lastOffset,time_end:fragEnd};
   });

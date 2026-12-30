@@ -32,13 +32,14 @@ function pickPlan(audit: JsonObject, task: JsonObject, arm: string): JsonObject 
   throw new Error('director_plan_missing');
 }
 
-function buildFrames(plan: JsonObject, audit: JsonObject, arm: string, fps: number) {
+export function buildFrames(plan: JsonObject, audit: JsonObject, arm: string) {
   const archived = object(object(audit.arms)?.[arm]);
   const groups = new Map(list(archived?.groups).map(value => {
     const group = object(value);
     return [String(group?.unit_id ?? ''), group];
   }));
   const frames: Frame[] = [];
+  const unmatched = new Map<string, {unit_id: string; id: string; seconds: number}>();
   const units = list(plan.units);
   for (const value of units) {
     const unit = object(value);
@@ -53,13 +54,15 @@ function buildFrames(plan: JsonObject, audit: JsonObject, arm: string, fps: numb
     const teachingFrames = list(group?.teachingFrames);
     for (const frame of teachingFrames) {
       const teaching = object(frame);
-      if (!finite(teaching?.seconds) || teaching.seconds < 0) continue;
+      if (typeof teaching?.id !== 'string' || !finite(teaching.seconds) || teaching.seconds < 0) continue;
       const matchingBeat = list(group?.beats).map(object).find(beat =>
-        list(beat?.frame_ids).includes(teaching?.id) && finite(beat?.absoluteFrame));
-      const voiceStart = finite(group?.voiceStart) ? group.voiceStart : 0;
-      const center = finite(matchingBeat?.absoluteFrame)
-        ? matchingBeat.absoluteFrame
-        : voiceStart + Math.round(teaching.seconds * fps);
+        list(beat?.frame_ids).includes(teaching.id) && finite(beat?.absoluteFrame) && beat.absoluteFrame >= 0);
+      // Source seconds cannot locate a frame on the edited timeline.
+      const center = matchingBeat?.absoluteFrame;
+      if (!finite(center)) {
+        unmatched.set(`${unitId}:${teaching.id}`, {unit_id: unitId, id: teaching.id, seconds: teaching.seconds});
+        continue;
+      }
       frames.push({unitId, frame: center, reason: 'teaching frame', cues: cueLabels});
     }
     for (const beatValue of beats) {
@@ -79,6 +82,7 @@ function buildFrames(plan: JsonObject, audit: JsonObject, arm: string, fps: numb
   const selected = [...unique.values()].sort((a, b) => a.frame - b.frame);
   return {
     selected,
+    unmatchedTeachingFrames: [...unmatched.values()],
     windows: selected.map(item => ({
       unitId: item.unitId,
       centerFrame: item.frame,
@@ -119,7 +123,7 @@ export async function createDirectorAuditPreview(
   const plan = pickPlan(audit, task, arm);
   const fpsValue = object(audit.arms)?.[arm];
   const fps = finite(object(fpsValue)?.fps) ? object(fpsValue)!.fps as number : 30;
-  const {selected, windows} = buildFrames(plan, audit, arm, fps);
+  const {selected, windows, unmatchedTeachingFrames} = buildFrames(plan, audit, arm);
   if (!selected.length) throw new Error('director_audit_has_no_preview_frames');
 
   const previews: Buffer[] = [];
@@ -177,6 +181,7 @@ export async function createDirectorAuditPreview(
         return row?.grammar === 'motion_to_freeze' || Array.isArray(row?.motion_source_range);
       }).map(beat => ({unit_id: unit?.unit_id, ...object(beat)}));
     }),
+    unmatchedTeachingFrames,
     previewFrames: windows,
     previewPath,
   };

@@ -6,6 +6,7 @@ import {join} from 'node:path';
 import {promises as fs} from 'node:fs';
 import {syncBuiltinESMExports} from 'node:module';
 import saved from '../../src/clipmentor/fixtures/production-saved-projects-20261028.json';
+import {wordTimes} from '../../shared/voice-word-parser';
 import type {ProjectDoc} from '../../src/editor/types';
 
 // Contract-shaped synthetic provider payloads, NOT observations of the saved production audio.
@@ -81,6 +82,25 @@ try{
    assert(rejected?.status==='unavailable',mode);
    assert.equal(rejected.reason,'subtitle_character_offset_conflict',mode);
   }
+ });
+ await test('repeated punctuation consumes time once per fragment and text only once',async()=>{
+  const text='“Kata je.”';
+  const part=(word:string,word_begin:number,time_begin:number,time_end:number,pronounce_word?:string)=>({
+   word,word_begin,word_end:word_begin+word.length,time_begin,time_end,pronounce_word});
+  const prefix=[part('“',0,0,20),part('Kata',1,20,300),part(' ',5,300,320),part('je',6,320,500)];
+  const dot=part('.',8,500,550),repeat=part('.',8,550,600,' '),quote=part('”',9,600,650);
+  const parse=(...tail:ReturnType<typeof part>[])=>wordTimes([{text,pronounce_text:'“Kata je. ”',
+   time_begin:0,time_end:650,timestamped_words:[...prefix,...tail]}],text,1,30);
+  const words=parse(dot,repeat,quote);
+  assert.deepEqual(words.map(w=>[w.text,w.start_seconds,w.end_seconds]),[['Kata',.02,.3],['je',.32,.5]]);
+  assert.deepEqual(parse(dot,{...repeat,pronounce_word:undefined},quote),words);
+  assert.throws(()=>parse(part('je',6,500,550,' '),part('.',8,550,600),quote),/subtitle_character_offset_conflict/);
+  assert.throws(()=>parse(dot,{...repeat,pronounce_word:'je'},quote),/subtitle_character_offset_conflict/);
+  assert.throws(()=>parse(dot,{...repeat,word:'!'},quote),/subtitle_character_offset_conflict/);
+  assert.throws(()=>parse(dot,{...repeat,time_begin:549},quote),/word_order_or_window_invalid/);
+  assert.throws(()=>parse(dot,repeat,{...quote,time_begin:599}),/word_order_or_window_invalid/);
+  assert.throws(()=>parse(dot,{...repeat,time_end:550},quote),/word_order_or_window_invalid/);
+  assert.throws(()=>parse(dot,{...repeat,time_end:NaN},quote),/word_order_or_window_invalid/);
  });
  await test('only final non-word fragments may overhang by up to 100ms within the audio and next segment',async()=>{
   const {createSpeechAnchorReader}=await import('./word-anchors');

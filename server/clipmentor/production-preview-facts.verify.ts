@@ -2,6 +2,7 @@ import './production-preview-callbacks.verify';
 import assert from 'node:assert/strict';
 import {nativeTextRendererVersion} from '../../shared/native-text-style';
 import {productionPreviewFacts} from './production-worker';
+import {buildFrames} from './preview-director-audit';
 import {projectDoc} from '../external-agent/offline-runtime.verify-fixtures';
 import {makeDraft} from '../../src/editor/store';
 import {checkTransitionManifest} from '../../src/clipmentor/transition-check';
@@ -187,5 +188,18 @@ for(const entry of saved.cases)test(`saved ${entry.case_id}: all 38 native items
  assert(all.some(l=>l.kind==='motion-graphic'&&l.render_state.code_sha256));
  assert.equal(f.input.units[0].output_range_seconds[1],f.input.duration_seconds);
  assert.equal(JSON.stringify(entry),before);
+});
+test('teaching previews require a scheduled beat, never a source timestamp',()=>{
+ const plan={units:[{unit_id:'U'}]},unused={id:'unused',seconds:29.133};
+ const expected=[{unit_id:'U',...unused}];
+ for(const absoluteFrame of [undefined,-1,NaN,Infinity]){
+  const beats=[{frame_ids:['used'],absoluteFrame:120}];
+  if(absoluteFrame!==undefined)beats.push({frame_ids:['unused'],absoluteFrame});
+  const group={unit_id:'U',voiceStart:120,teachingFrames:[{id:'used',seconds:1},unused,unused],beats};
+  const {selected,windows,unmatchedTeachingFrames}=buildFrames(plan,{arms:{test:{groups:[group]}}},'test');
+  assert.deepEqual(selected.map(f=>f.frame),[120]);
+  assert.deepEqual(windows.map(w=>w.centerFrame),[120]);
+  assert.deepEqual(unmatchedTeachingFrames,expected);
+ }
 });
 console.log(`${checks} composition regressions passed; synthetic receipts are test data only; zero provider calls, renders or production writes`);
