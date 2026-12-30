@@ -96,6 +96,18 @@ export async function assembleV2Timeline(before:ProjectDoc, view:View,
     media(m.assetId,'cm-voice',cursor,n,{volume:voiceVolumes.get(m.assetId)!,srcInFrame:0});
     return n;
   }
+  function spotlightMagnification(roi:NonNullable<DirectorUnitPlan['beats'][number]['focus_roi']>){
+    const area=roi.w*roi.h;
+    return area<=.15?1.55:area<=.2?1.45:1.35;
+  }
+  function spotlightCrop(roi:NonNullable<DirectorUnitPlan['beats'][number]['focus_roi']>){
+    return {
+      left:roi.x,
+      top:roi.y,
+      right:Math.max(0,1-roi.x-roi.w),
+      bottom:Math.max(0,1-roi.y-roi.h),
+    };
+  }
   function title(text:string,start:number,n:number,label=false){
     if(!text)return;
     const style=label?teachingLabelStyle(width/720):{
@@ -122,8 +134,49 @@ export async function assembleV2Timeline(before:ProjectDoc, view:View,
         cache.set(seconds,asset);
         if(!doc.assets.some(a=>a.id===asset.id))doc.assets.push(asset);
         const split=beat.frame_ids.length===2;
-        media(asset.id,i?'cm-compare':'cm-source',start,duration,split
-          ?{transform:{x:i?25:-25,scale:.49}}:{zoom:{shape:'slow-push',magnification:1.06}});
+        const roi=beat.focus_roi;
+        if(beat.grammar==='spotlight_zoom'&&roi&&!split){
+          const focalPointX=roi.x+roi.w/2;
+          const focalPointY=roi.y+roi.h/2;
+          const magnification=spotlightMagnification(roi);
+          const mode=beat.spotlight_mode??(plan.primary_technique==='closeup_focus'?'push':'card');
+          if(mode==='push'){
+            media(asset.id,'cm-source',start,duration,{
+              zoom:{shape:'ease-in',focalPointX,focalPointY,magnification},
+            });
+          }else{
+            const maxFitScale=Math.min(.90/roi.w,.56/roi.h);
+            if(maxFitScale<1.05){
+              media(asset.id,'cm-source',start,duration,{
+                zoom:{shape:'slow-push',magnification:1.06},
+              });
+              continue;
+            }
+            const scale=Math.min(magnification,maxFitScale);
+            const loY=.06+(scale*roi.h)/2;
+            const hiY=.62-(scale*roi.h)/2;
+            const targetY=Math.max(loY,Math.min(hiY,.34));
+            const tx=scale*(.5-focalPointX);
+            const ty=(targetY-.5)+scale*(.5-focalPointY);
+            media(asset.id,'cm-source',start,duration);
+            add('solid','Spotlight shade','cm-shade',start,duration,{
+              props:{color:'#000000'},
+              transform:{opacity:.55},
+            });
+            media(asset.id,'cm-card',start,duration,{
+              transform:{
+                scale,
+                x:100*tx,
+                y:100*ty,
+                borderRadius:16,
+                crop:spotlightCrop(roi),
+              },
+            });
+          }
+        }else{
+          media(asset.id,i?'cm-compare':'cm-source',start,duration,split
+            ?{transform:{x:i?25:-25,scale:.49}}:{zoom:{shape:'slow-push',magnification:1.06}});
+        }
       }
     }
     for(const label of plan.cue_labels){

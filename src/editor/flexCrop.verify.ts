@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { appearanceAt } from './clipFade';
 import {
   flexCropClipPath,
   flexCropEdgeMax,
@@ -48,6 +49,44 @@ assert.equal(
   'inset(0px 0px 100px 0px)',
   'Crop Bottom 100px is 100 canvas pixels, not a percent of the letterboxed video box',
 );
+assert.equal(
+  flexCropClipPath({ left: .1, top: .1, right: .1, bottom: .1 }, 1080, 1920, 16),
+  'inset(192px 108px 192px 108px round 16px)',
+);
+assert.equal(
+  flexCropClipPath({ left: .45, top: .45, right: .45, bottom: .45 }, 1080, 1920, 1000),
+  'inset(864px 486px 864px 486px round 54px)',
+  'large rounded crops clamp radius to half the smaller remaining dimension',
+);
+assert.equal(
+  flexCropClipPath({ left: .1, top: .1, right: .1, bottom: .1 }, 1080, 1920, 0),
+  'inset(192px 108px 192px 108px)',
+);
+assert.equal(
+  flexCropClipPath({ left: .1, top: .1, right: .1, bottom: .1 }, 1080, 1920, 0.1),
+  'inset(192px 108px 192px 108px)',
+  'rounded radius that rounds to zero keeps the legacy inset syntax',
+);
+{
+  const appearance = appearanceAt({
+    id: 'rounded-card',
+    name: 'Rounded card',
+    kind: 'image',
+    track: 'cm-card',
+    startFrame: 0,
+    durationInFrames: 1,
+    transform: {
+      scale: 1.4,
+      borderRadius: 16,
+      crop: { left: .1, top: .1, right: .1, bottom: .1 },
+    },
+  }, 0, false, { width: 1080, height: 1920 });
+  assert.equal(
+    appearance.foregroundStyle.clipPath,
+    'inset(192px 108px 192px 108px round 11px)',
+    'appearanceAt emits valid inset round syntax after scale compensation',
+  );
+}
 assert.deepEqual(flexCropRect({ bottom: 100 / 1920, left: 40 / 1080 }, 1080, 1920), {
   x: 40, y: 0, width: 1040, height: 1820,
 });

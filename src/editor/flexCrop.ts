@@ -122,6 +122,7 @@ export function flexCropClipPath(
   crop: FlexCrop | undefined,
   width: number,
   height: number,
+  borderRadius = 0,
 ): string | undefined {
   if (!hasFlexCrop(crop) || !(width > 0) || !(height > 0)) return undefined;
   const rect = flexCropRect(crop, width, height);
@@ -130,6 +131,10 @@ export function flexCropClipPath(
   const right = Math.max(0, width - rect.x - rect.width);
   const bottom = Math.max(0, height - rect.y - rect.height);
   if (top + right + bottom + left <= 0) return undefined;
+  const radius = borderRadius > 0
+    ? Math.round(Math.min(borderRadius, rect.width / 2, rect.height / 2))
+    : 0;
+  if (radius > 0) return `inset(${top}px ${right}px ${bottom}px ${left}px round ${radius}px)`;
   return `inset(${top}px ${right}px ${bottom}px ${left}px)`;
 }
 

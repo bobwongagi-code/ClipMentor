@@ -51,16 +51,19 @@ export function appearanceAt(
     || transform?.scale !== undefined || transform?.scaleX !== undefined || transform?.scaleY !== undefined;
   const hasTransform = transform || keyframeValue('x') !== undefined || keyframeValue('y') !== undefined
     || keyframeValue('rotation') !== undefined || hasScale;
+  const borderRadius = Math.max(0, keyframeValue('borderRadius') ?? transform?.borderRadius ?? 0);
   const cssTransform = hasTransform
     ? `translate(${keyframeValue('x') ?? transform?.x ?? 0}%, ${keyframeValue('y') ?? transform?.y ?? 0}%) rotate(${keyframeValue('rotation') ?? transform?.rotation ?? 0}deg) scale(${scaleX}, ${scaleY})`
     : undefined;
   const crop = transform?.crop;
-  const clipPath = hasFlexCrop(crop) ? flexCropClipPath(crop, canvas.width, canvas.height) : undefined;
+  const cropBorderRadius = borderRadius / Math.max(scaleX, scaleY, 1);
+  const clipPath = hasFlexCrop(crop)
+    ? flexCropClipPath(crop, canvas.width, canvas.height, cropBorderRadius) : undefined;
   const opacity = clipOpacityAt(item, frame, hiddenByCaptions);
   const filters = item.filters;
   return {
     opacity,
-    borderRadius: Math.max(0, keyframeValue('borderRadius') ?? transform?.borderRadius ?? 0),
+    borderRadius,
     foregroundStyle: {
       transform: cssTransform,
       transformOrigin: '50% 50%',

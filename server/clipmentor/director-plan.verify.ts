@@ -146,6 +146,80 @@ async function assemble(doc:ProjectDoc,view:View,plan:DirectorPlan){
   const [first,second]=unit.beats;
   assert.deepEqual([first.spotlight_mode,first.frame_ids],['card',['F001']]);
   assert.deepEqual([second.frame_ids,second.grammar,second.focus_roi],[['F004'],'spotlight_zoom',roi]);
+  const cardOutput=await assembleV2Timeline(doc,view,save,0,measure,aligned);
+  const cardStart=cardOutput.placement.U0.explanation[0];
+  const cardItems=cardOutput.doc.timelines[0].items.filter(item=>item.track==='cm-card'
+    &&item.startFrame>=cardStart);
+  const shadeItems=cardOutput.doc.timelines[0].items.filter(item=>item.track==='cm-shade'
+    &&item.name==='Spotlight shade'&&item.startFrame>=cardStart);
+  assert(cardItems.length>0);
+  assert.equal(shadeItems.length,cardItems.length);
+  const sourceItems=cardOutput.doc.timelines[0].items.filter(item=>item.track==='cm-source'
+    &&item.kind==='image'&&cardItems.some(card=>card.startFrame===item.startFrame
+      &&card.durationInFrames===item.durationInFrames));
+  assert.equal(sourceItems.length,cardItems.length);
+  assert(sourceItems.every(item=>item.zoom===undefined));
+  assert.deepEqual(cardItems[0].transform?.crop,{left:.1,top:.1,right:.4,bottom:.5});
+  assert.equal(cardItems[0].transform?.borderRadius,16);
+  assert(Math.abs((cardItems[0].transform?.scale??0)-1.4)<1e-10);
+  assert(Math.abs((cardItems[0].transform?.x??0)-21)<1e-10);
+  assert(Math.abs((cardItems[0].transform?.y??0)-12)<1e-10);
+  async function cardGeometry(roi:{x:number;y:number;w:number;h:number}){
+    const sample=fixture(['freeze_overlay']);
+    const candidate=solveDirectorPlan(sample.doc,sample.view,proposal([{
+      unit_id:'U0',beats:[{beat_id:'card',grammar:'spotlight_zoom',spotlight_mode:'card',focus_roi:roi}],
+    }]));
+    const assembled=await assembleV2Timeline(sample.doc,sample.view,save,0,measure,candidate);
+    const start=assembled.placement.U0.explanation[0];
+    return {
+      plan:candidate,
+      card:assembled.doc.timelines[0].items.find(item=>item.track==='cm-card'&&item.startFrame>=start),
+      shade:assembled.doc.timelines[0].items.find(item=>item.track==='cm-shade'
+        &&item.name==='Spotlight shade'&&item.startFrame>=start),
+      source:assembled.doc.timelines[0].items.find(item=>item.track==='cm-source'
+        &&item.kind==='image'&&item.startFrame>=start),
+    };
+  }
+  for(const roiCase of [
+    {name:'upper left',roi:{x:.05,y:.08,w:.4,h:.35}},
+    {name:'lower right',roi:{x:.55,y:.6,w:.4,h:.3}},
+    {name:'large fit clamp',roi:{x:.2,y:.2,w:.42,h:.4}},
+  ]){
+    const result=await cardGeometry(roiCase.roi);
+    assert(result.card&&result.shade,roiCase.name);
+    const transform=result.card.transform!;
+    const scale=transform.scale!;
+    const centerX=.5+(transform.x??0)/100+scale*((roiCase.roi.x+roiCase.roi.w/2)-.5);
+    const centerY=.5+(transform.y??0)/100+scale*((roiCase.roi.y+roiCase.roi.h/2)-.5);
+    const left=centerX-scale*roiCase.roi.w/2,right=centerX+scale*roiCase.roi.w/2;
+    const top=centerY-scale*roiCase.roi.h/2,bottom=centerY+scale*roiCase.roi.h/2;
+    assert(Math.abs(centerX-.5)<1e-9,`${roiCase.name} horizontal center`);
+    assert(left>=.05&&right<=.95,`${roiCase.name} horizontal bounds`);
+    assert(top>=.06-1e-9&&bottom<=.62+1e-9,`${roiCase.name} vertical bounds`);
+    const maxFitScale=Math.min(.90/roiCase.roi.w,.56/roiCase.roi.h);
+    const area=roiCase.roi.w*roiCase.roi.h;
+    const requested=area<=.15?1.55:area<=.2?1.45:1.35;
+    assert(Math.abs(scale-Math.min(requested,maxFitScale))<1e-9);
+  }
+  const oversizedRoi={x:.05,y:.12,w:.9,h:.7};
+  const fallback=await cardGeometry(oversizedRoi);
+  assert.equal(fallback.card,undefined);
+  assert.equal(fallback.shade,undefined);
+  assert.equal(fallback.plan.units[0].beats[0].grammar,'spotlight_zoom');
+  assert.equal(fallback.source?.zoom?.shape,'slow-push');
+  assert.equal(fallback.source?.zoom?.magnification,1.06);
+  const pushFixture=fixture(['closeup_focus']);
+  const pushPlan=solveDirectorPlan(pushFixture.doc,pushFixture.view,proposal([{
+    unit_id:'U0',beats:[{beat_id:'push',grammar:'spotlight_zoom',spotlight_mode:'push',focus_roi:roi}],
+  }]));
+  const pushOutput=await assembleV2Timeline(pushFixture.doc,pushFixture.view,save,0,measure,pushPlan);
+  const pushItem=pushOutput.doc.timelines[0].items.find(item=>item.track==='cm-source'
+    &&item.kind==='image'&&item.zoom?.shape==='ease-in');
+  assert(pushItem);
+  assert.equal(pushItem.zoom?.shape,'ease-in');
+  assert.equal(pushItem.zoom?.focalPointX,.35);
+  assert(Math.abs((pushItem.zoom?.focalPointY??0)-.3)<1e-12);
+  assert.equal(pushItem.zoom?.magnification,1.45);
   assert.deepEqual([second.start_frame,second.timing_basis],[108,'word_anchor']);
   assert.equal(unit.cue_labels[0].start_frame,36);
   assert.deepEqual(unit.cue_labels.map(l=>l.timing_basis),['word_anchor','uniform_fallback']);
