@@ -492,6 +492,36 @@ try {
   const oversized=await fetch(`${origin}/api/clipmentor/review-preview`,{method:'POST',headers:{'Content-Type':'application/json'},body:' '.repeat(2*1024*1024)+JSON.stringify(body())});
   assert.equal(oversized.status,413);const limitReply=await oversized.json() as any;assert.equal(limitReply.requestsAttempted,0);assert.equal(calls,beforeLarge+1,'oversized requests never enter the provider');
   const {requestPreviewReview}=await import('../../src/clipmentor/request-preview-review');
+  const {assertFinalPreviewEvidence}=await import('../clipmentor/production-preview-facts');
+  for (const staticClaim of [false,true]) {
+    const wordingInput={...cleanInput,reference_text:[{channel:'narration',start_seconds:5,end_seconds:8,text:'kulit basah'}]};
+    const original=structuredClone(judgment);
+    original.continuity[0].current=[evidence(5,6,staticClaim?'洗净手肘定格图':'洗净手肘')];
+    const operation={...body(),input:wordingInput,executionManifest:manifest};
+    await previewBridge(operation,{...deps,run:async(args:string[])=>{
+      calls++;
+      const result={...makeResult(original),input_sha256:createHash('sha256').update(JSON.stringify(wordingInput)).digest('hex')};
+      await writeFile(args[args.indexOf('--out')+1],JSON.stringify(result));
+    }});
+    const read=await requestPreviewReview({action:'read',operationId:operation.operationId},ctx);
+    assert.equal(read.ok,true);
+    assert.equal(read.requestsSent,0);
+    assert.deepEqual(read.result.judgment,original);
+    const {timeline_check:timeline,effective_review:gate}=read;
+    assert.deepEqual(timeline.units[0].issues.find((i:{code:string})=>i.code==='wording_requires_evidence')?.observations,['current[0]']);
+    assert.equal(timeline.status,staticClaim?'review_required':'no_detected_conflict');
+    assert.equal(gate.status,staticClaim?'review_required':'pass');
+    assert.equal(gate.can_use_as_pass,!staticClaim);
+    assert.deepEqual(gate.blockers,staticClaim?['transition-1:static_description_over_video']:[]);
+    assert.deepEqual(gate.unit_results[0].issues,staticClaim?['static_description_over_video']:[]);
+    const task={projectId:operation.projectId,projectRevision:'saved',completed:{
+      export:{at:1,artifact:{revision:'saved',path:operation.src,videoSha256}},
+      self_check:{at:2,artifact:{preview:operation.src,receipt:read}},
+    }} as Parameters<typeof assertFinalPreviewEvidence>[0];
+    const check=()=>assertFinalPreviewEvidence(task,'saved',videoSha256);
+    if(staticClaim)assert.throws(check,/final_output_evidence_missing_or_stale/);
+    else assert.doesNotThrow(check);
+  }
   const rawRound='{"coverage":[],"continuity":[]}';
   const roundReceipt={operationId:randomUUID(),projectId:'project-a',full_film_accepted:false,scope:'rendered_preview_continuous_review',status:'completed',
     result:{status:'review_required',issues:['invalid_coverage_row'],raw_public_judgment:rawRound},timeline_check:{status:'no_detected_conflict'},

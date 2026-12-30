@@ -8,6 +8,11 @@ type Observation = ReviewReceipt & { path: string };
 type IssueCode = 'static_description_over_video' | 'possible_dynamic_omission' | 'pause_not_separately_described'
   | 'pause_used_in_positive_evidence' | 'wording_requires_evidence';
 
+// The execution manifest cannot establish whether a rinse occurred. Keep this wording cue for audit.
+export function isBlockingTimelineIssue(issue: {code: IssueCode}) {
+  return issue.code !== 'wording_requires_evidence';
+}
+
 /** Teaching spans are saved output positions, not mechanically generated transition IDs.
  * Legacy transition reviews keep their original computed grouping and immutable receipts. */
 export function previewReviewWindows(manifest: unknown, inputValue: unknown) {
@@ -98,7 +103,8 @@ export function checkPreviewTimelineObservations(manifestValue: unknown, resultV
         '静态描述的证据范围含动态素材；混合区间可能只是概括不全，只有排他性静态断言或全动态区间才构成明确类型冲突。多轨仅能确认安排了动态层，可能被遮挡，不能据此证明实际可见。均不等于像素/观感验收。', [r.path], substantialVideos.map(s => s.scene_index));
       if (imageSummary && substantialVideos.length) issue('possible_dynamic_omission', 'needs_semantic_check',
         '“两张回顾画面”未交代区间内的动态素材；可能是概括，不能单凭“张”断言模型没看到视频。', [r.path], substantialVideos.map(s => s.scene_index));
-      const references = input.reference_text.filter(t => overlaps(r.start_seconds, r.end_seconds, t.start_seconds, t.end_seconds));
+      const references = input.reference_text.filter(t =>
+        Math.min(r.end_seconds, t.end_seconds) - Math.max(r.start_seconds, t.start_seconds) > .005 + Number.EPSILON * 16);
       if (/(?:洗净|洗后|清洗后|冲洗后|冲干净)/.test(r.observed)
         && references.some(t => /\bbasah\b|湿润|湿肤/i.test(t.text))
         && !references.some(t => /洗净|洗后|清洗后|冲洗后|冲干净|\b(?:bilas|dibilas|cuci|dicuci)\b/i.test(t.text))) {
@@ -129,14 +135,14 @@ export function checkPreviewTimelineObservations(manifestValue: unknown, resultV
         && r.end_seconds >= cut.at_seconds - .005).map(r => r.path),
       timestamp_check: 'range_context_only_exact_cut_not_asserted',
     }));
-    return { unit_id: unit.unit_id, status: issues.length ? 'review_required' : 'no_detected_conflict',
+    return { unit_id: unit.unit_id, status: issues.some(isBlockingTimelineIssue) ? 'review_required' : 'no_detected_conflict',
       model_verdict_preserved: { relation: unit.relation, narrative: unit.narrative, teaching: unit.teaching },
       actual_segments: facts, cut_checks: cutChecks,
       scheduled_audio_gaps: structural.audio_gaps.filter(g => overlaps(start, end, g.start_seconds, g.end_seconds)),
       observation_checks: checks, issues };
   });
   return { scope: 'offline_preview_observation_timeline_check', version: 1,
-    status: units.some(u => u.issues.length) || validation.issues.length ? 'review_required' : 'no_detected_conflict',
+    status: units.some(u => u.status === 'review_required') || validation.issues.length ? 'review_required' : 'no_detected_conflict',
     existing_review_issues: validation.issues, units, full_film_accepted: false, new_model_calls: 0,
     limits: ['执行清单不是成片像素核验；源时间与成片时间分开列出。',
       '正则只定位明确中文静态/两张/清洗措辞；未解析内容不能算描述准确或语义通过。',

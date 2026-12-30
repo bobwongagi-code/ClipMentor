@@ -103,6 +103,23 @@ assert.throws(() => checkPreviewTimelineObservations(discontinuous, saved, input
 assert.throws(() => checkPreviewTimelineObservations(manifest, saved, { ...input, duration_seconds: 21 }));
 assert.throws(() => checkPreviewTimelineObservations(manifest, { ...saved, full_film_accepted: true }, input));
 
+// Reference text begins at 10.27s. Rounding to centiseconds can cross that boundary by up to 5ms.
+for (const end of [10.273333, 10.275, 10.275001]) {
+  const rounded = structuredClone(accurate);
+  rounded.judgment.continuity[1].current = [receipt(10, end, '冲洗后的手肘，气口保留画面')];
+  const check = checkPreviewTimelineObservations(manifest, rounded, input);
+  const unit = check.units[1];
+  assert.deepEqual(unit.issues.map(i => i.code), end > 10.275 ? ['wording_requires_evidence'] : []);
+  assert.equal(unit.status, 'no_detected_conflict');
+  assert.equal(check.status, 'no_detected_conflict');
+}
+const mixedIssues = structuredClone(accurate);
+mixedIssues.judgment.continuity[1].current = [receipt(10.27, 12, '洗净手肘定格图')];
+const mixedReport = checkPreviewTimelineObservations(manifest, mixedIssues, input);
+assert.deepEqual(mixedReport.units[1].issues.map(i => i.code), ['static_description_over_video', 'wording_requires_evidence']);
+assert.equal(mixedReport.units[1].status, 'review_required');
+assert.equal(mixedReport.status, 'review_required');
+
 // Real local files, operation/video/input/raw-response binding; never sends requests.
 const directory = await mkdtemp(join(tmpdir(), 'clipmentor-observation-check-'));
 const digest = (v: string) => createHash('sha256').update(v).digest('hex');

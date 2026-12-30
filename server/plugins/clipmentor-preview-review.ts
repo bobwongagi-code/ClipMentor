@@ -22,7 +22,7 @@ import { sha256File } from '../../shared/node-content-hash';
 import { safeSourceTransportDiagnostic } from '../../shared/clipmentor-source-video';
 import { readJson } from '../agent-runs/request';
 import { PREVIEW_REVIEW_ENDPOINT, previewBoundaryRevalidation, interpretPreviewResponse, previewReviewFormats, previewReviewIdentity, evaluatePreviewTeachingJudgment, parsePreviewTeachingJudgment, validatePreviewReviewInput, previewBlueprintAlignmentDigest, previewReceiptFailure } from '../clipmentor/preview-review';
-import { checkPreviewTimelineObservations, previewReviewWindows } from '../clipmentor/preview-timeline-check';
+import { checkPreviewTimelineObservations, isBlockingTimelineIssue, previewReviewWindows } from '../clipmentor/preview-timeline-check';
 import { boundVisualCriteria,visualReferenceFrames,type BoundVisualCriteria } from '../clipmentor/visual-done-criteria';
 import { productionReviewRequirements } from '../clipmentor/production-review-requirements';
 import { copyReviewDependencies } from '../clipmentor/copy-review';
@@ -162,7 +162,9 @@ export async function previewBridge(body: Record<string, unknown>, deps: Preview
         else {
           timelineCheck = checkPreviewTimelineObservations(manifest, result, input);
           if(input.speech_windows && manifestBinding==='frozen_at_request')onsetBindings=previewOnsetBindings(result.judgment,input,manifest);
-          for (const u of timelineCheck.units) blockers.push(...u.issues.map(i => `${u.unit_id}:${i.code}`));
+          for (const u of timelineCheck.units) {
+            blockers.push(...u.issues.filter(isBlockingTimelineIssue).map(i => `${u.unit_id}:${i.code}`));
+          }
         }
       } catch { blockers.push('saved_evidence_invalid_or_binding_mismatch'); }
     }
@@ -177,7 +179,7 @@ export async function previewBridge(body: Record<string, unknown>, deps: Preview
         return { unit_id: u.unit_id, model_narrative: u.model_narrative,
           model_teaching: object(original) && object(original.teaching) ? original.teaching.status : 'not_validated',
           status: canUse ? 'pass' : 'review_required', issues: [...new Set([...u.issues,
-            ...(timelineCheck?.units.find(t => t.unit_id === u.unit_id)?.issues.map(i => i.code) ?? [])])] };
+            ...(timelineCheck?.units.find(t => t.unit_id === u.unit_id)?.issues.filter(isBlockingTimelineIssue).map(i => i.code) ?? [])])] };
       }),
       full_film_accepted: false };
     // Do not duplicate every raw observation's clipped scene table: it can push
