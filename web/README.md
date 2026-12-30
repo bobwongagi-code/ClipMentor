@@ -16,7 +16,9 @@ The Vite development proxy serves ClipMentor's business API only on loopback. Th
 
 On macOS, open **全部任务 → 模型设置** to save, replace or remove an independent ClipMentor API key. The backend stores it in macOS Keychain for the current profile and data directory. Changing either requires separate setup. Saving verifies storage locally and makes no billable model call. The local key is bound to `https://rootifyaiapi.rootifyglobal.com/v1/responses` and `gpt-6.3-astra`. Keep `/api/clipmentor/astra-settings` private to the local workspace.
 
-By default Gemini handles all four stages. Only draft, polish and review can switch to Astra. For managed deployments, inject `CLIPMENTOR_ASTRA_API_KEY` and `CLIPMENTOR_ASTRA_BASE_URL` together from a server secret manager. Supplying either setting takes precedence over local Keychain and disables editing in the workspace. Keep keys out of frontend variables, settings files and source control.
+Without Astra, all four blueprint stages default to Gemini. With Astra configured, source viewing notes remain Gemini-only. Draft and review start with Gemini and can fall back to Astra. Polish starts with Astra and can fall back to Gemini. The director planner separately tries Gemini first when a gateway credential is available, then configured Astra if that attempt fails. Without that credential, the planner uses the task’s author model directly. See [provider routing](../DEVELOPMENT.md#provider-routing) for overrides and fallback conditions.
+
+For managed deployments, inject `CLIPMENTOR_ASTRA_API_KEY` and `CLIPMENTOR_ASTRA_BASE_URL` together from a server secret manager. Use an HTTPS base ending in `/v1` for director fallback. Supplying either setting takes precedence over local Keychain and disables editing in the workspace. Keep keys out of frontend variables, settings files and source control.
 
 ## Production API
 
