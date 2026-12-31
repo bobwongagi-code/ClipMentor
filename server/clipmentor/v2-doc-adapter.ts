@@ -29,11 +29,12 @@ type Line = {
   source_seconds: V2Window; labels: string[];
 };
 type V2Unit = AnalysisUnit & {
-  v2: Pick<V2Group, 'stage' | 'sentence_ids' | 'quote_zh' | 'frame_id' | 'visible_action' | 'claim_boundary' | 'visual_emphasis'> & {
+  v2: Pick<V2Group, 'mainline_role' | 'stage' | 'sentence_ids' | 'quote_zh' | 'frame_id' | 'visible_action' | 'claim_boundary' | 'visual_emphasis'> & {
     teachingFrames?: WindowFrameRef[];
     windowFrames?: WindowFrameRef[];
   };
   v2OpeningHook?: V2Bilingual;
+  v2MainlineZh?: string;
   internal_review: {
     current_script_candidate: 'copy'; current_picture_plan: 'picture';
     copy: {lines: Line[]};
@@ -106,6 +107,7 @@ function mapGroup(group: V2Group, index: number, dossier: V2DossierFacts, source
   const named = new Set([group.frame_id, ...(group.visual_emphasis.detail.match(/F\d+/gu) ?? [])]);
   const v2: V2Unit['v2'] = {stage: group.stage, sentence_ids: group.sentence_ids, quote_zh: group.quote_zh,
     frame_id: group.frame_id, visible_action: group.visible_action, claim_boundary: group.claim_boundary,
+    ...(group.mainline_role!==undefined ? {mainline_role:group.mainline_role} : {}),
     visual_emphasis: group.visual_emphasis,
     teachingFrames: inWindow.filter(f => named.has(f.id)),
     windowFrames: [...new Map(inWindow.map(f => [f.id, f])).values()].sort((a, b) => a.seconds - b.seconds),
@@ -232,6 +234,7 @@ function adaptPreviewGroups(doc: ProjectDoc, draft: V2Blueprint, revision: V2Rev
   const analysis = next.clipMentorAnalysis!;
   const breakdown = analysis.source_breakdown!;
   if (draft.groups.length !== analysis.blueprint.length) throw Error('blueprint_final_feedback_group_count');
+  const mainline = (analysis.blueprint[0] as V2Unit).v2MainlineZh ?? revision.current.mainline_zh ?? draft.mainline_zh;
   const replaceEvidence = new Set<string>();
   const updatedEvidence: AnalysisEvidence[] = [];
   for (const [index, unit] of analysis.blueprint.entries()) {
@@ -257,6 +260,7 @@ function adaptPreviewGroups(doc: ProjectDoc, draft: V2Blueprint, revision: V2Rev
     replaceV2Row(breakdown.points, entry.point, 'point_id');
     replaceV2Row(analysis.points, entry.analysisPoint, 'point_id');
   }
+  if (mainline!==undefined) (analysis.blueprint[0] as V2Unit).v2MainlineZh = mainline;
   analysis.evidence = [...analysis.evidence.filter(item => !replaceEvidence.has(item.evidence_id)), ...updatedEvidence];
   analysis.revision++;
   return next;
@@ -312,6 +316,8 @@ export async function adaptV2Blueprint(input: {
       evidence: previous.evidence.filter(item => analysisPoint.evidence_ids.includes(item.evidence_id))};
   });
   groups[0].unit.v2OpeningHook = result.blueprint.opening.hook;
+  const mainline = input.revision?.current.mainline_zh ?? result.blueprint.mainline_zh;
+  if (mainline!==undefined) groups[0].unit.v2MainlineZh = mainline;
   if (sections.length) {
     const review = groups[0].unit.internal_review;
     review[review.current_picture_plan].delivery_sections = sections;
@@ -339,7 +345,8 @@ export async function readV2Blueprint(doc: ProjectDoc): Promise<V2Blueprint> {
   const {units: subject} = await copyReviewSubject(doc);
   const hook = units[0].v2OpeningHook;
   if (!hook) throw Error('blueprint_v2_opening_missing');
-  return {opening: {hook}, groups: units.map(unit => {
+  const mainline = units[0].v2MainlineZh;
+  return {...(mainline!==undefined ? {mainline_zh:mainline} : {}),opening: {hook}, groups: units.map(unit => {
     const {narration_ms, meaning_zh, labels} = subject.find(row => row.unit_id === unit.unit_id)!.lines[0];
     const window = analysis.source_breakdown!.units.find(row => row.unit_id === unit.unit_id)!.original_source_ranges![0];
     const {windowFrames: _windowFrames, ...group} = unit.v2;

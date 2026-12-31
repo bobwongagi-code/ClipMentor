@@ -12,7 +12,7 @@ type View=Awaited<ReturnType<typeof currentExecutionView>>;
 type Unit=View['packet']['units'][number];
 type Voice=Extract<View['audio'][number],{status:'reusable'}>;
 type V2={frame_id?:string;visual_emphasis:{detail:string};windowFrames?:WindowFrameRef[];teachingFrames?:WindowFrameRef[];
-  visible_action?:string;stage?:string;design_why_zh?:string};
+  visible_action?:string;stage?:string;design_why_zh?:string;mainline_role?:string};
 type Row=Record<string,unknown>;
 export type DirectorProposal={status:'ready';units:Row[]}|{status:'unavailable';reason:'planner_unavailable'};
 const rows=(value:unknown):Row[]=>Array.isArray(value)?value.filter(x=>x&&typeof x==='object'&&!Array.isArray(x)):[];

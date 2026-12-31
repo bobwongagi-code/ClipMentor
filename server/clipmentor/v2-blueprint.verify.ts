@@ -117,15 +117,16 @@ const delta = (point:string) => ({essentials:[point],before:'未看过',limit:'�
   const truncated=Array(80).fill(false);truncated[36]=true;assert.equal(select(truncated,99.87),0);
 }
 const draft: V2Blueprint = {
+  mainline_zh:'先拍杯缘作参照，喝水后再拍同一处让买家核对唇印。',
   opening: {hook: {ms:'Jom tengok beza cara dia tunjuk barang ini.', zh:'看看原作者怎么让差异看得见。'}},
   endings: {existing_partner:{ms:'Kongsi cara sendiri dengan kami.',zh:'和我们分享你的版本。'},
     new_contact:{ms:'Hubungi kami untuk bincang kerjasama.',zh:'联系我们聊聊合作。'}},
   groups: [
-    {stage:'hook', replay_window:[0,2], sentence_ids:['S01'], quote_zh:'看这里。', frame_id:'F001',
+    {stage:'hook', mainline_role:'先标清要核对的杯缘', replay_window:[0,2], sentence_ids:['S01'], quote_zh:'看这里。', frame_id:'F001',
       visible_action:'手拿着透明杯。', design_why_zh:'她用杯口留住想看痕迹的人。', claim_boundary:'只描述这只杯。',
       callout_labels:['Fokus tepi gelas'], visual_emphasis:{technique:'closeup_focus',detail:'定格透明杯边缘。'},
       narration_ms:'Dia angkat gelas supaya orang tahu bahagian mana nak diperiksa.', narration_zh:'她举起杯子，让大家知道可以看哪里。'},
-    {stage:'core_proof', replay_window:[4,7.1], sentence_ids:['S02'], quote_zh:'我试一次。', frame_id:'F002',
+    {stage:'core_proof', mainline_role:'喝水后对照同一处杯缘', replay_window:[4,7.1], sentence_ids:['S02'], quote_zh:'我试一次。', frame_id:'F002',
       visible_action:'杯子靠近嘴边。', design_why_zh:'她用日常动作回应沾杯顾虑。', claim_boundary:'只比较杯缘这一处。',
       callout_labels:['Tepi gelas jernih'], visual_emphasis:{technique:'freeze_overlay',detail:'停留在杯缘可辨的画面。'},
       narration_ms:'Dia minum dan biar penonton nampak tepi gelas dengan jelas.', narration_zh:'她喝水，让观众看清杯缘。'},
@@ -166,7 +167,7 @@ await verifyActiveSelection(dossier,draft);
   assert.match(plan('连播 0–3 秒，再连播 4–5 秒。')?.error ?? '',/一段/u);
 
   const three = structuredClone(draft);
-  three.groups.push(structuredClone(three.groups[1]));
+  three.groups.push({...structuredClone(three.groups[1]),mainline_role:'回看杯缘核对痕迹'});
   for (const g of three.groups) g.visual_emphasis={technique:'action_steps',
     detail:g===three.groups[0]?'连播 0–1 秒：手的动作。':'连播 5–6 秒：手的动作。'};
   await assert.rejects(generateV2Blueprint({dossier,product:{name:'',category:''},brief:'',signal:new AbortController().signal,
@@ -333,6 +334,8 @@ const polishReply = {groups:draft.groups.map((_,i)=>({group:i+1,diagnosis:'改�
   const original=await run(Error('polish unavailable'));
   assert.equal(original.log.outcome,'failed');
   const applied=await run(polishReply);
+  assert.equal(applied.result.blueprint.mainline_zh,draft.mainline_zh);
+  assert.deepEqual(applied.result.blueprint.groups.map(g=>g.mainline_role),draft.groups.map(g=>g.mainline_role));
   const maxTitle=structuredClone(polishReply);
   maxTitle.groups[0].design_why_zh=` ${'𠮷'.repeat(20)} `;
   assert.equal((await run(maxTitle)).log.outcome,'applied');
@@ -469,6 +472,10 @@ try {
     if (polish) {
       const instruction = body.systemInstruction.parts[0].text;
       assert.ok(instruction.length <= 480);
+      assert.match(instruction,/mainline_zh.*mainline_role.*收紧口播.*组数.*顺序/u);
+      const polishInput = JSON.parse(body.contents[0].parts[0].text);
+      assert.equal(polishInput.mainline_zh,draft.mainline_zh);
+      assert.deepEqual(polishInput.groups.map((g:V2Blueprint['groups'][number])=>g.mainline_role),draft.groups.map(g=>g.mainline_role));
       assert.match(instruction,/大马同行口语.*保住卖点和具体拍法.*买家.*删繁就简.*流水账.*抒情.*禁破折号/);
       assert.doesNotMatch(instruction,/safe_max_words|needsPicturePlan|60/);
       assert.match(instruction, /先选 angle 再写口播.*相邻不得相同.*dont_do 全片最多一组/);
@@ -489,6 +496,12 @@ try {
         const count=ms.split(/\s+/u).length;
         assert.ok(count>=16 && count<=23);
       }
+    }
+    if (!polish) {
+      const schema = body.generationConfig.responseSchema;
+      const copy = schema.properties.blueprint ?? schema;
+      assert.ok(copy.required.includes('mainline_zh'));
+      assert.ok(copy.properties.groups.items.required.includes('mainline_role'));
     }
     assert.equal(body.generationConfig.maxOutputTokens, polish?4096:12288);
     modelInputs.push(JSON.parse(body.contents[0].parts[0].text));
@@ -658,6 +671,8 @@ try {
         [['unknown','kept_initial',reason]]);
     }
     for (const checks of [undefined,teaching_checks.slice(1),teaching_checks.toReversed(),
+      [teaching_checks[0],{...teaching_checks[1],mainline_fit:undefined}],
+      [teaching_checks[0],{...teaching_checks[1],mainline_fit:' '}],
       [teaching_checks[0],{...teaching_checks[1],copy_check:''}]]) {
       const malformed = await generateV2Blueprint({...base,request:async (_p,_i,_s,_f,phase)=>phase==='draft'?scopedDraft:
         {teaching_checks:checks,verdict:'retain',note:'checked',blueprint:scopedDraft}});
@@ -856,7 +871,7 @@ try {
   // A separate closing hypothesis never becomes a required product claim, even when review rejects it.
   for (const kind of ['crafted','plain']) {
     const initial = structuredClone(draft);
-    if (kind === 'crafted') initial.groups.push({...draft.groups[1],stage:'advanced_cta',frame_id:'F003'});
+    if (kind === 'crafted') initial.groups.push({...draft.groups[1],stage:'advanced_cta',frame_id:'F003',mainline_role:'承接对照引出购买入口'});
     const expected = kind === 'crafted' ? {...crafted,window:[5,6]} : {kind};
     const value_decisions = [{candidate_id:'T01',decision:'faithful',reason:'separate',target_group:1,
       evidence:['举起杯子'],evidence_ms:['angkat gelas'],explanation:'看清杯身'},drinkDecision];
@@ -1011,7 +1026,7 @@ try {
       const checks = review.properties.teaching_checks;
       assert.deepEqual([checks.minItems,checks.maxItems],[2,2]);
       assert.equal(checks.items.properties.group.type,'INTEGER');
-      assert.deepEqual(checks.items.required,['group','filming_decision','preserves_contrast','copy_check']);
+      assert.deepEqual(checks.items.required,['group','filming_decision','preserves_contrast','copy_check','mainline_fit']);
       const decisions = (schema as {properties:{value_decisions:{minItems:number;maxItems:number;items:{properties:{decision:{enum:string[]}}}}}}).properties.value_decisions;
       assert.deepEqual(decisions.items.properties.decision.enum,['faithful','corrected','restored','dropped']);
       assert.deepEqual([decisions.minItems,decisions.maxItems],[4,4]);
@@ -1509,6 +1524,16 @@ const mapped = await adaptV2Blueprint({doc:project,task,source:project.assets[0]
   assert.deepEqual(first.teachingFrames,[{id:'F001',seconds:1},{id:'F004',seconds:0}]);
   assert.deepEqual(second.teachingFrames,[{id:'F002',seconds:5}]);
   const current = await readV2Blueprint(pooled);
+  assert.equal(current.mainline_zh,named.mainline_zh);
+  assert(!Object.hasOwn(pooled.clipMentorAnalysis!.blueprint[1],'v2MainlineZh'));
+  assert.deepEqual(current.groups.map(g=>g.mainline_role),named.groups.map(g=>g.mainline_role));
+  const oldCopy = structuredClone(named);
+  delete oldCopy.mainline_zh;
+  for (const g of oldCopy.groups) delete g.mainline_role;
+  const oldDoc = await adaptV2Blueprint({doc:project,task,source,dossier,result:{blueprint:oldCopy}});
+  const oldRead = await readV2Blueprint(oldDoc);
+  assert.equal(oldRead.mainline_zh,undefined);
+  assert(oldRead.groups.every(g=>g.mainline_role===undefined));
   assert(current.groups.every(group => !Object.hasOwn(group,'windowFrames')));
   const legacy = structuredClone(pooled);
   for(const unit of framesOf(legacy))delete unit.windowFrames;
@@ -1516,7 +1541,15 @@ const mapped = await adaptV2Blueprint({doc:project,task,source:project.assets[0]
   assert((await bindV2CopyReceipt({doc:legacy,taskId:'fixture',now:0,review:'revised'})).gate.allowed);
   for(const preserveDelivery of [true,undefined] as const){
     const revision = {feedback:'只改第二组',current,locked:[0],preserveDelivery};
-    const revised = await adaptV2Blueprint({doc:pooled,task,source,dossier,result,revision});
+    const changed = structuredClone(result.blueprint);
+    changed.mainline_zh = '改成单独展示杯子外形的拍法。';
+    changed.groups[0].mainline_role = '尝试改写锁定组内容';
+    changed.groups[1].mainline_role = '对照杯口核实水迹';
+    const revised = await adaptV2Blueprint({doc:pooled,task,source,dossier,result:{blueprint:changed},revision});
+    const roundTrip = await readV2Blueprint(revised);
+    assert.equal(roundTrip.mainline_zh,current.mainline_zh);
+    assert.equal(roundTrip.groups[0].mainline_role,current.groups[0].mainline_role);
+    assert.equal(roundTrip.groups[1].mainline_role,changed.groups[1].mainline_role);
     const [locked,updated] = framesOf(revised);
     assert.deepEqual(locked.windowFrames,first.windowFrames);
     assert.notEqual(locked.windowFrames,first.windowFrames);
@@ -1638,6 +1671,7 @@ const peerVoice = await generateV2Blueprint({dossier,product:task.input.product,
     assert.doesNotMatch(instruction,/14–34|直接动作提示.*一句|体验、价差、实物结构或使用场景|外化无形体验|用画面反差、动作结果/u);
     assert.match(instruction,/只讲商品证据与拍法/u);
     if(!('首稿代码校验问题' in (input as object))) {
+      assert.match(instruction,/mainline_zh.*mainline_role.*抓大放小.*2–3组.*相邻 A.*第4组.*第5组/u);
       assert.match(instruction,/句式随拍法自然变化.*流水账.*空洞效果标签.*旁白与片尾禁用破折号.*断句/u);
       assert.match(instruction,/大马口语.*垫高预期.*一下就立住了.*biar satu pihak/u);
       assert.match(instruction,/design_why_zh.*审稿卡片标题.*stage.*8–14 字.*本片的特色做法.*具体拍法.*不复述口播.*泛空标签.*套壳长句/u);
@@ -1670,6 +1704,7 @@ const peerVoice = await generateV2Blueprint({dossier,product:task.input.product,
       return reportVoice;
     }
     assert.doesNotMatch(instruction,/value_decisions/u);
+    assert.match(instruction,/mainline_fit.*删掉这一组.*断在哪一环.*并入相邻组或舍弃/u);
     assert.match(instruction,/teaching_checks.*filming_decision.*报幕.*preserves_contrast.*before.*essentials.*copy_check.*单帧画面位置、持物和事实边界偏差.*材质.*blueprint.*revise/u);
     assert.doesNotMatch(instruction,/句式随拍法自然变化|垫高预期|一下就立住了/u);
     assert.match(instruction,/终审.*保留自然大马口语.*达人下一条少学.*同组原帧原话.*删丢关键拍法或前后对照.*事实偏差.*残留空话.*不因口播长于原片窗而削词/u);
@@ -2162,6 +2197,7 @@ try {
       revision:wholeRevision,signal:AbortSignal.timeout(5000),request:async (_prompt,input) => '首稿代码校验问题' in (input as object)
         ? {teaching_checks,verdict:'retain',note:'按整片范围修订。',blueprint:attempt} : attempt});
     const wholeVersion = await adaptV2Blueprint({doc:version,task:whole,source,dossier,result:wholeResult,revision:wholeRevision});
+    assert.equal((await readV2Blueprint(wholeVersion)).mainline_zh,wholeRevision?.current.mainline_zh);
     const wholePacket = await copyTeachingPacketFromDoc(wholeVersion);
     assert.equal(wholePacket.units[0].lines[0].narration_ms,attempt.groups[0].narration_ms);
     assert.deepEqual(wholePacket.units[1].picture_plan?.original_source_ranges,[[3,6.7]]);

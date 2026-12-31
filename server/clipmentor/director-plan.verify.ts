@@ -527,6 +527,26 @@ const stageFor=(task:ProductionTask):StageContext=>({signal,...createProductionS
   const parts=body.contents[0].parts;
   assert.equal(parts.length,2);
   assert.equal(JSON.parse(parts[0].text).unit_id,'U0');
+  assert(!Object.hasOwn(JSON.parse(parts[0].text),'mainline_role'));
+  const focused=fixture(['closeup_focus','freeze_overlay']);
+  const mainline='先拍杯缘作参照，喝水后再对照同一处。';
+  const roles=['标明杯缘参照位置','喝水后对照杯缘'];
+  Object.assign(focused.blueprint[0],{v2MainlineZh:mainline});
+  focused.blueprint.forEach((unit,i)=>Object.assign(unit.v2,{mainline_role:roles[i]}));
+  const inputs:string[]=[];
+  const planned=await planDirectorForV2(focused.doc,focused.view,author,signal,{...offline,loadUnitSheets:async()=>[jpeg,jpeg],
+    generate:async(_,content)=>{
+      for(const part of content)inputs.push(part.type==='text'?part.text:part.type);
+      const units=focused.blueprint.map(({unit_id,v2})=>({unit_id,beats:[{frame_ids:[v2.frame_id]}]}));
+      return {text:JSON.stringify({units})};
+    }});
+  assert.equal(planned.status,'ready');
+  assert.equal(inputs.length,5);
+  assert.deepEqual(JSON.parse(inputs[0]),{blueprint_mainline_zh:mainline});
+  for(const [i,role] of roles.entries()){
+    const group=JSON.parse(inputs[1+i*2]);
+    assert.deepEqual([group.unit_id,group.mainline_role,inputs[2+i*2]],[`U${i}`,role,'image']);
+  }
   assert.deepEqual(parts[1],{inlineData:{mimeType:'image/jpeg',data:Buffer.from(jpeg).toString('base64')}});
   assert.deepEqual(body.generationConfig,{responseMimeType:'application/json',temperature:0,maxOutputTokens:8192,
     thinkingConfig:{thinkingLevel:'LOW'}});

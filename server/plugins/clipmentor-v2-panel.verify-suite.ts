@@ -81,13 +81,14 @@ export async function verifyV2PanelReview() {
       audio_sha256:'a'.repeat(64),words,display_sentences:words,detected_language:'ms'}],words,conflicts:[],issues:[]},
   sentences:v2SourceSentences(words,duration),
   frames,sheets:[],metrics:null};
-  const firstGroup:V2Group = {stage:'hook',replay_window:[0,2],sentence_ids:['S01'],quote_zh:'看这个颜色。',
+  const firstGroup:V2Group = {stage:'hook',mainline_role:'用布面占满画面展示颜色',replay_window:[0,2],sentence_ids:['S01'],quote_zh:'看这个颜色。',
     frame_id:'F01',visible_action:'红色布面充满画面。',design_why_zh:'先让观众看清颜色。',claim_boundary:'只讲这张画面。',
     callout_labels:['Fokus pada warna'],visual_emphasis:{technique:'closeup_focus',detail:'定格布面和颜色。'},
     narration_ms:'Dia tunjuk warna itu dulu supaya penonton nampak warnanya.',narration_zh:'她先让观众看清颜色。'};
   const blueprint:V2Blueprint = {
+    mainline_zh:'先让布面占满画面展示颜色，再重复展示让买家核对。',
     opening:{hook:{ms:'Nampak macam mana dia tunjuk warna ini?',zh:'看她怎么把这个颜色亮出来。'}},
-    groups:[firstGroup,{...firstGroup,stage:'core_proof',replay_window:[4,6],sentence_ids:['S02'],frame_id:'F03',
+    groups:[firstGroup,{...firstGroup,stage:'core_proof',mainline_role:'再次展示供买家核对颜色',replay_window:[4,6],sentence_ids:['S02'],frame_id:'F03',
       quote_zh:'我再示范一次。',design_why_zh:'再示范一次，让观众自己确认颜色。',
       narration_ms:'Dia ulang tunjuk warna itu supaya penonton dapat tengok sendiri.',narration_zh:'她又展示了一次这个颜色。'}],
     endings:{existing_partner:{ms:'Kongsi versi sendiri dengan kami.',zh:'和我们分享你自己拍的版本。'},
@@ -97,7 +98,8 @@ export async function verifyV2PanelReview() {
   const storyboard_shots=storyboardPlan.map(({id,frames})=>({id,frame_ids:frames.map(frame=>frame.id),
     shot_ms:'Warna merah memenuhi bingkai.'}));
   const storyboard_checks=storyboard_shots.map(({id,frame_ids})=>({id,frame_ids,verdict:'visible',replacement_ms:[]}));
-  const teaching_checks=blueprint.groups.map((_,i)=>({group:i+1,filming_decision:'展示颜色',preserves_contrast:'保留对照',copy_check:'ok'}));
+  const teaching_checks=blueprint.groups.map((g,i)=>({group:i+1,filming_decision:'展示颜色',preserves_contrast:'保留对照',
+    copy_check:'ok',mainline_fit:`缺少这一步就无法${g.mainline_role}`}));
   const validReview={teaching_checks,verdict:'retain',note:'fixture',blueprint,storyboard_checks};
   const baseGeneration={copyOnly:true,storyboardPlan,dossier,signal:AbortSignal.timeout(10000),
     product:{name:'Fixture',category:'fixture'},brief:'fixture'};

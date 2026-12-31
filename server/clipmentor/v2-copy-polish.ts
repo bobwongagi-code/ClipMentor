@@ -55,11 +55,11 @@ export const examples = polishExamples.map(({zh,ms})=>({zh,ms}));
 export const styleAnchor='用 Tak nampak macam menjual，避开 iklan keras；用 Tengok ni，避开 Berdasarkan analisis。';
 const instruction = '大马同行口语，diagnosis中文或ok。先选 angle 再写口播，相邻不得相同，dont_do 全片最多一组。'
   + 'design_why_zh 卡片标题按stage写特色做法，8–14 字，限20字，不复述口播。'
-  + '口播保住卖点和具体拍法，讲改哪一拍、买家据什么判断。lebih yakin等泛评换成具体判断，不能只留动作。勿反复用Baru nampak收尾。' + styleAnchor
-  + 'advanced_cta 保留自然引导点击购买入口/小黄车的教学，勿删成闲聊或虚构原片图标。'
-  + '仅据本组原话原帧，守claim_boundary、fact_notes，删除项不写回。不猜接触、材质、素颜、说话人，不外推。中文等义。'
-  + '删繁就简，删掉画面已讲清的动作流水账、替氛围抒情的句子和空泛评价。禁破折号。'
-  + '短标只标可见对象或变化，不重复口播与字幕。每组1–2条，每条2–5马来语词、≤36字符，禁价格折扣功效业绩。';
+  + '保住卖点和具体拍法，口播讲改哪一拍、买家判断依据。lebih yakin等泛评换成具体判断，不能只留动作。勿反复用Baru nampak收尾。' + styleAnchor
+  + 'advanced_cta 教人自然引出购买入口/小黄车，勿改闲聊或虚构图标。'
+  + '仅据本组原话原帧，守claim_boundary、fact_notes，不恢复删项。不猜接触、材质、素颜、说话人，不外推。中文等义。'
+  + '围绕 mainline_zh 和本组 mainline_role 收紧口播，组数顺序不变。删繁就简，删无关铺垫、流水账、抒情与泛评。禁破折号。'
+  + '短标指可见对象或变化，不抄口播字幕。每组1–2条，各2–5马来语词≤36字符，禁价格折扣功效业绩。';
 
 const row = object({group:{type:'INTEGER'}, diagnosis:text, angle:{...text,enum:angles}, design_why_zh:text,
   narration_ms:text, narration_zh:text, callout_labels:list(text,1,2)});
@@ -84,10 +84,10 @@ function copyInput({reviewed,dossier,values}:Context<Checked>) {
       .flatMap(s=>sentenceThrough(s,to,dossier.transcription.words,from)?.text ?? []);
     const fact_notes = values.flatMap(({choice})=>choice?.target_group===i+1 && choice.decision!=='dropped'
       ? [{explanation:choice.explanation}] : []);
-    return {group:i+1,stage,replay_window,...narrationWindow(replay_window),sentences,frame_id,visible_action,
+    return {group:i+1,stage,mainline_role:g.mainline_role,replay_window,...narrationWindow(replay_window),sentences,frame_id,visible_action,
       claim_boundary,visual_emphasis,design_why_zh,narration_ms,narration_zh,callout_labels,fact_notes};
   });
-  return {groups,examples:polishExamples};
+  return {mainline_zh:reviewed.mainline_zh,groups,examples:polishExamples};
 }
 
 type PolishResult<T>={checked?:T;unpolished:number[]};

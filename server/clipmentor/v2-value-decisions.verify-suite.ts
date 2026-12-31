@@ -10,7 +10,8 @@ import {adjudicateValues, missingValues, protectsDraft, reviewStructureErrors, d
 import type {ValueCandidate} from './v2-viewing-notes';
 
 export function teachingChecks(copy:V2Blueprint) {
-  return copy.groups.map((_,i)=>({group:i+1,filming_decision:'对照杯缘',preserves_contrast:'保留前后变化',copy_check:'ok'}));
+  return copy.groups.map((g,i)=>({group:i+1,filming_decision:'对照杯缘',preserves_contrast:'保留前后变化',
+    copy_check:'ok',mainline_fit:`缺少这一步就无法${g.mainline_role}`}));
 }
 
 export function verifyValueDecisions({groups}:V2Blueprint) {
@@ -235,6 +236,7 @@ export function verifyValueDecisions({groups}:V2Blueprint) {
 
 // Identical evidence and buyer need. Only the approved bilingual copy and the reason for dropping it vary.
 export async function verifyActiveSelection(source:V2SourceDossier, plain:V2Blueprint) {
+  await verifyMainline(source,plain);
   await verifyFieldRecovery(source,plain);
   const combined = structuredClone(plain);
   combined.groups[0].narration_zh += ' 她形容触感像丝绸。';
@@ -342,6 +344,53 @@ export async function verifyActiveSelection(source:V2SourceDossier, plain:V2Blue
   assert.equal(correction.blueprint.groups[0].narration_ms,neutral.groups[0].narration_ms);
 }
 
+async function verifyMainline(dossier:V2SourceDossier, plain:V2Blueprint) {
+  const run = (draft:V2Blueprint, reviewed?:V2Blueprint, revision?:Parameters<typeof generateV2Blueprint>[0]['revision']) =>
+    generateV2Blueprint({dossier,brief:'',product:{name:'',category:''},copyOnly:true,revision,
+      signal:AbortSignal.timeout(5000),request:async (_prompt,_input,_schema,_frames,phase)=>{
+        if (phase==='draft') return draft;
+        if (phase==='polish') throw Error('skip polish in validation fixture');
+        return {teaching_checks:teachingChecks(draft),verdict:reviewed?'revise':'retain',note:'核对主线',blueprint:reviewed??draft};
+      }});
+  for (const [length,roleLength] of [[12,6],[50,30]]) {
+    const valid = structuredClone(plain);
+    valid.mainline_zh = '拍'.repeat(length);
+    valid.groups[0].mainline_role = '𠮷'.repeat(roleLength);
+    assert.equal((await run(valid)).review.status,'retained');
+  }
+  for (const field of ['mainline_zh','mainline_role'] as const) {
+    const global = field==='mainline_zh';
+    const invalid = [undefined,'','  ','短'.repeat(global?11:5),'长'.repeat(global?51:31),
+      '先拍杯缘作参照—再喝水检查痕迹','先举起杯子。再对照杯口痕迹。','举起杯子拍杯口能制造强烈共鸣'];
+    if (!global) invalid.push(plain.groups[0].mainline_role);
+    for (const value of invalid) {
+      const broken = structuredClone(plain);
+      const target = global ? broken : broken.groups[1];
+      if (value===undefined) Reflect.deleteProperty(target,field);
+      else Object.assign(target,{[field]:value});
+      await assert.rejects(run(broken),new RegExp(field));
+      const rejected = await run(plain,broken);
+      assert.equal(rejected.review.status,'unavailable');
+      assert.match(rejected.review.note,new RegExp(field));
+      assert.equal(rejected.blueprint.mainline_zh,plain.mainline_zh);
+      assert.equal(rejected.blueprint.groups[1].mainline_role,plain.groups[1].mainline_role);
+    }
+  }
+  const prior = structuredClone(plain);
+  const changed = structuredClone(plain);
+  changed.mainline_zh = '把杯子举到镜头前展示杯子的外形。';
+  changed.groups[0].mainline_role = '尝试改写锁定组分工';
+  changed.groups[1].mainline_role = '对照杯缘寻找残留的痕迹';
+  for (const scope of [{},{preserveDelivery:true},{groupOpinionsOnly:true}] as const) {
+    const result = await run(changed,changed,{current:plain,feedback:'只修第二组',locked:[0],...scope});
+    assert.equal(result.review.status,'revised');
+    assert.deepEqual(plain,prior,'revision must not mutate the source blueprint');
+    assert.equal(result.blueprint.mainline_zh,plain.mainline_zh);
+    assert.equal(result.blueprint.groups[0].mainline_role,plain.groups[0].mainline_role);
+    assert.equal(result.blueprint.groups[1].mainline_role,changed.groups[1].mainline_role);
+  }
+}
+
 async function verifyFieldRecovery(dossier:V2SourceDossier, plain:V2Blueprint) {
   const run = (draft:V2Blueprint, blueprint:V2Blueprint, veto=false) => generateV2Blueprint({
     dossier,copyOnly:true,product:{name:'',category:''},brief:'',signal:new AbortController().signal,
@@ -389,12 +438,13 @@ async function verifyFieldRecovery(dossier:V2SourceDossier, plain:V2Blueprint) {
   // Insert two earlier segments and drop the swatches and CTA. G3 no longer teaches the glass shot.
   const five=structuredClone(plain);
   const [hook,drink]=five.groups;
-  const swatches={...drink,frame_id:'F003',visible_action:'展示手臂上的试色。'};
-  five.groups=[hook,{...hook,stage:'core_proof'},drink,swatches,{...drink,stage:'advanced_cta'}];
+  const swatches={...drink,mainline_role:'用手臂试色补充对照',frame_id:'F003',visible_action:'展示手臂上的试色。'};
+  five.groups=[hook,{...hook,stage:'core_proof',mainline_role:'展示喝水前的杯缘'},drink,swatches,
+    {...drink,stage:'advanced_cta',mainline_role:'由对照引出购买入口'}];
   const swapped=structuredClone(five);
   swapped.groups.splice(3,2);
-  swapped.groups.splice(2,0,{...hook,stage:'core_proof',visible_action:'手举瓶子。',callout_labels:['Botol']},
-    {...hook,stage:'core_proof',visible_action:'转动瓶身。'});
+  swapped.groups.splice(2,0,{...hook,stage:'core_proof',mainline_role:'展示手持瓶身的角度',visible_action:'手举瓶子。',callout_labels:['Botol']},
+    {...hook,stage:'core_proof',mainline_role:'转动瓶身核对背面',visible_action:'转动瓶身。'});
   const mismatch=await run(five,swapped);
   assert.equal(mismatch.review.issue,'revision_rejected');
   assert.match(mismatch.review.note,/第 3 组/);
@@ -417,6 +467,6 @@ async function verifyFieldRecovery(dossier:V2SourceDossier, plain:V2Blueprint) {
   changed.groups[0].frame_id='F001';
   assert.equal((await run(wide,changed)).review.status,'revised');
   const extra = structuredClone(revised);
-  extra.groups.push(plain.groups[1]);
+  extra.groups.push({...plain.groups[1],mainline_role:'回到最初的参照位置'});
   assert.equal((await run(plain,extra)).review.issue,'revision_rejected');
 }

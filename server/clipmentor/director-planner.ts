@@ -106,11 +106,14 @@ async function generateLocal(author:ReviewApiConfig,content:DirectorContent,abor
     providerOptions:serverProviderOptions(author.provider,author.apiMode,'short')});
 }
 async function prepareSheets(doc:ProjectDoc,view:View,signal:AbortSignal,deps:Dependencies){
+  const first=doc.clipMentorAnalysis?.blueprint[0] as {v2MainlineZh?:string}|undefined;
   const groups=view.packet.units.filter(u=>u.lines.length===1).map(unit=>{
-    const info=directorFrames(doc,unit),{stage,visual_emphasis,visible_action,design_why_zh,teachingFrames}=info.v2;
+    const info=directorFrames(doc,unit);
+    const {stage,mainline_role,visual_emphasis,visible_action,design_why_zh,teachingFrames}=info.v2;
     const {line_id,narration_ms,labels}=unit.lines[0];
     const voice=view.audio.find(a=>a.line_id===line_id);
-    return {unit_id:unit.unit_id,stage,visual_emphasis,visible_action,design_why_zh:design_why_zh??unit.intent_zh,
+    return {unit_id:unit.unit_id,stage,mainline_role,visual_emphasis,visible_action,
+      design_why_zh:design_why_zh??unit.intent_zh,
       narration_ms,labels,seconds:voice?.status==='reusable'?voice.durationSeconds:undefined,
       frame_id:info.main,teachingFrames,frames:representative(info)};
   });
@@ -119,6 +122,7 @@ async function prepareSheets(doc:ProjectDoc,view:View,signal:AbortSignal,deps:De
   signal.throwIfAborted();
   if(sheets.length!==groups.length)throw Error('director_sheets_missing');
   const content:DirectorContent=[];
+  if(first?.v2MainlineZh)content.push({type:'text',text:JSON.stringify({blueprint_mainline_zh:first.v2MainlineZh})});
   groups.forEach((g,i)=>content.push({type:'text',text:JSON.stringify(g)},{type:'image',image:sheets[i],mediaType:'image/jpeg'}));
   return {groups,content};
 }
