@@ -8,7 +8,7 @@ export function sameBlueprintMode(a:BlueprintBinding,b:BlueprintBinding) {
   return validBlueprintBinding(a)&&validBlueprintBinding(b)&&(a.blueprintMode??'v2')===(b.blueprintMode??'v2');
 }
 export function requestedBlueprintMode(value:unknown) {
-  if(value===undefined||value==='v2')return 'v2';
-  if(value==='v3')return 'v3';
+  if(value===undefined||value==='v3')return 'v3';
+  if(value==='v2')return 'v2';
   throw Error('blueprint_mode_invalid');
 }

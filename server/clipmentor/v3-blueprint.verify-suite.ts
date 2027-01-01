@@ -139,7 +139,9 @@ function protocolChecks() {
   Object.values(standardEndings).forEach(validateV3Ending);
   const clips=plan.selected_clips.map(({id,window},i)=>({id,window,coordinates:[0,1,2,3,4].map(j=>({id:`F00${i*5+j+1}`,seconds:window[0]+j*.8,clip_s:j*.8}))}));
   assert.equal(protocolHash,V3_PROTOCOL_HASH);
-  assert.equal(requestedBlueprintMode(undefined),'v2');
+  assert.equal(requestedBlueprintMode(undefined),'v3');
+  assert.equal(requestedBlueprintMode('v2'),'v2');
+  assert.equal(requestedBlueprintMode('v3'),'v3');
   assert.throws(()=>requestedBlueprintMode('v4'));
   assert.throws(()=>checkPlan({...plan,dropped_clips:[{...plan.dropped_clips[0],window:[3.9,5]}]},12));
   assert.throws(()=>checkPlan({...plan,core_move:'固定机位'},12));
