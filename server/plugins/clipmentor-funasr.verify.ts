@@ -35,8 +35,21 @@ const deps = {
   }) as typeof fetch,
 };
 const args = () => ({ src: '/media/uploads/master.mp4', expectedSourceHash: hash, language: 'auto', operationId: randomUUID(), maxRequests: 10 });
+function verifyChunkTail() {
+  const response = { output: { sentence: { text: 'akhir.', words: [
+    { text: 'akhir', punctuation: '.', begin_time: 1000, end_time: 1050 },
+  ] } } };
+  const parse = (limit?: number) => parseFunAsrResponse(response, 9, limit);
+  for (const limit of [undefined, NaN, Infinity, 9, 9.999, 10.05, 11]) {
+    assert.equal(parse(limit).words[0].end_seconds, 10.05);
+  }
+  const boundary = parse(10);
+  assert.deepEqual(boundary.words, [{ text: 'akhir', start_seconds: 10, end_seconds: 10 }]);
+  assert.deepEqual(boundary.sentences, [{ text: 'akhir.', start_seconds: 10, end_seconds: 10 }]);
+}
 try {
   await verifyAsrCrashRecovery(directory);
+  verifyChunkTail();
   {
     let submissions=0,status=200;
     const scoped={...deps,directory:join(directory,'capability'),
@@ -174,7 +187,7 @@ try {
   const configure = clipMentorFunAsrPlugin(deps).configureServer;
   assert.equal(typeof configure, 'function');
   if (typeof configure !== 'function') throw new Error('Missing route');
-  configure({ middlewares: { use: (_path: string, fn: typeof handler) => { handler = fn; } } } as never);
+  configure.call({} as never, { middlewares: { use: (_path: string, fn: typeof handler) => { handler = fn; } } } as never);
   const server = createServer((req, res) => handler!(req, res));
   server.listen(0, '127.0.0.1'); await once(server, 'listening');
   const address = server.address(); assert(address && typeof address === 'object');

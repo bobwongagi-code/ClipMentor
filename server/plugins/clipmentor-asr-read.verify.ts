@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {mkdtemp,mkdir,readFile,writeFile,readdir,rm} from 'node:fs/promises';
+import {mkdtemp,readFile,writeFile,readdir,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {randomUUID,createHash} from 'node:crypto';
@@ -22,7 +22,54 @@ const readRequest=(id=request.operationId)=>({action:'read',src:request.src,expe
 const readDeps={directory,key:fail,endpoint:fail,probe:fail,encode:fail,fetch:fail as unknown as typeof fetch,
  resolve:()=> '/test/master.mp4',hash:async()=>{hashes++;return currentHash;}};
 const sha=(value:string)=>createHash('sha256').update(value).digest('hex');
+async function verifyTailLedger(begin_time:number,end_time:number,expectedState:'completed'|'invalid'){
+ const duration=99.866667,operationId=randomUUID();
+ const dir=join(directory,operationId),ledger=join(dir,operationId+'.json');
+ const read=()=>readClipMentorSourceAsr(readRequest(operationId),{...readDeps,directory:dir});
+ const sentence={text:'Akhir.',words:[{text:'Akhir',punctuation:'.',begin_time,end_time}]};
+ const result=await transcribeClipMentorSource({...request,operationId},{
+  ...submitDeps,directory:dir,probe:async()=>({duration,fps:30,bytes:123}),
+  fetch:async()=>Response.json({request_id:'tail-test',output:{sentence}}),
+ });
+ const saved=JSON.parse(await readFile(ledger,'utf8'));
+ assert.deepEqual(saved.result,result);
+ const receipt=await read();
+ assert.equal(receipt.state,expectedState);
+ assert.equal(receipt.requestsSent,0);
+ const expectedEnd=expectedState==='completed'?duration:end_time/1000;
+ const word={text:'Akhir',start_seconds:begin_time/1000,end_seconds:expectedEnd};
+ assert.deepEqual(result.words,[word]);
+ assert.deepEqual(result.chunks[0].words,[word]);
+ assert.deepEqual(result.chunks[0].display_sentences,[{...word,text:'Akhir.'}]);
+ if(expectedState==='invalid'){
+  assert.deepEqual(result.issues,['chunk-1:word_outside_chunk','source_time_out_of_bounds']);
+  return;
+ }
+ assert.deepEqual(result.issues,[]);
+ assert.deepEqual(receipt.result,result);
+ // Simulate a failure after the raw response was archived, before timestamps were saved.
+ const failed=structuredClone(result);
+ failed.status='failed';
+ failed.words=[];
+ failed.issues=['chunk-1:provider_request_failed_or_invalid_timestamps'];
+ const chunk=failed.chunks[0];
+ chunk.status='failed';
+ chunk.failure_stage='timestamps';
+ chunk.words=[];
+ delete chunk.display_sentences;
+ const original=JSON.stringify({...saved,result:failed});
+ await writeFile(ledger,original);
+ const recovered=await read();
+ assert.equal(recovered.state,'completed');
+ assert.equal(recovered.recovered_from_raw,true);
+ assert.equal(recovered.requestsSent,0);
+ assert.deepEqual(recovered.result,result);
+ assert.equal(await readFile(ledger,'utf8'),original);
+}
 try{
+ await verifyTailLedger(99191,99870,'completed');
+ await verifyTailLedger(99191,99930,'invalid');
+ await verifyTailLedger(99867,99870,'invalid');
  await transcribeClipMentorSource(request,submitDeps);assert.equal(providers,1);
  const original=await readFile(join(directory,request.operationId+'.json'),'utf8');
  const cancelled=new AbortController();cancelled.abort();await assert.rejects(readClipMentorSourceAsr(readRequest(),readDeps,cancelled.signal),{name:'AbortError'});

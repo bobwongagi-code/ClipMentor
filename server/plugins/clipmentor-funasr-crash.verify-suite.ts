@@ -60,7 +60,7 @@ async function verifyAsrHostRecovery(deps:ReturnType<typeof dependencies>) {
   let handler:((req:IncomingMessage,res:ServerResponse)=>void)|undefined;
   const configure=clipMentorFunAsrPlugin(deps).configureServer;
   if(typeof configure!=='function')throw Error('Missing ASR route');
-  configure({middlewares:{use:(_path:string,fn:typeof handler)=>{handler=fn;}}} as never);
+  configure.call({} as never,{middlewares:{use:(_path:string,fn:typeof handler)=>{handler=fn;}}} as never);
   const server=createServer((req,res)=>handler!(req,res));
   await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
   const origin=`http://127.0.0.1:${(server.address() as {port:number}).port}`;

@@ -82,9 +82,14 @@ function alignedAsrSentences(surface:unknown, tokens:SourceWord[]):SourceWord[] 
   return sentences;
 }
 
-/** Keep the existing timestamp tokens and separately preserve the provider's text boundaries. */
-export function parseFunAsrResponse(value: unknown, offset: number) {
+// One 16 kHz MP3 frame (36 ms) plus provider timestamp rounding.
+const ASR_TAIL_EPSILON_SECONDS = 0.05;
+
+/** Normalize word times once before deriving the provider's display sentences. */
+export function parseFunAsrResponse(value: unknown, offset: number, maxEndSeconds?: number) {
   if (!object(value) || value.code || !object(value.output)) throw new Error('Invalid Fun-ASR response');
+  const limit = maxEndSeconds !== undefined && Number.isFinite(maxEndSeconds) && maxEndSeconds > offset
+    ? maxEndSeconds : undefined;
   const output = object(value.output.output) ? value.output.output : value.output;
   const sentences = Array.isArray(output.sentence) ? output.sentence : object(output.sentence) ? [output.sentence] : [];
   const words: SourceWord[] = [];
@@ -103,6 +108,10 @@ export function parseFunAsrResponse(value: unknown, offset: number) {
       if (typeof word.begin_time !== 'number' || !Number.isFinite(word.begin_time) || word.begin_time < 0
         || typeof word.end_time !== 'number' || !Number.isFinite(word.end_time) || word.end_time < word.begin_time) throw new Error('Invalid Fun-ASR word timestamps');
       const timed={text:word.text.trim(),start_seconds:offset+word.begin_time/1000,end_seconds:offset+word.end_time/1000};
+      if (limit !== undefined && timed.start_seconds <= limit && timed.end_seconds > limit
+        && timed.end_seconds <= limit + ASR_TAIL_EPSILON_SECONDS) {
+        timed.end_seconds = limit;
+      }
       words.push(timed);
       tokens.push({...timed,text:word.text+(typeof word.punctuation==='string'?word.punctuation:'')});
     }
@@ -225,7 +234,8 @@ async function runSourceTranscription(request:SourceRequest,deps:Dependencies,si
         chunk.http_status = response.status; stage = 'http';
         if (!response.ok) throw new Error('Provider HTTP failure');
         stage = 'json'; const body: unknown = await response.json();
-        stage = 'timestamps'; const parsed = parseFunAsrResponse(body, chunk.offset_seconds);
+        stage = 'timestamps';
+        const parsed = parseFunAsrResponse(body, chunk.offset_seconds, chunk.end_seconds);
         chunk.words = parsed.words; chunk.detected_language = parsed.language; chunk.request_id = parsed.requestId;
         if(parsed.sentences)chunk.display_sentences=parsed.sentences;
         chunk.separator_entries_skipped = parsed.separators;
@@ -299,7 +309,7 @@ async function recoverSavedAsr(original:SourceTranscription,ledger:string,origin
     {...READ_LIMITS,requireOriginalRequestId:!boundArchive});
    if(!object(saved)||saved.status!==200||typeof saved.text!=='string')continue;
    if(boundArchive&&saved.scope_sha256!==chunkArchiveScope(parent.configuration,original,chunk))continue;
-   const parsed=parseFunAsrResponse(JSON.parse(saved.text),chunk.offset_seconds);
+   const parsed=parseFunAsrResponse(JSON.parse(saved.text),chunk.offset_seconds,chunk.end_seconds);
    chunk.words=parsed.words;chunk.detected_language=parsed.language;chunk.request_id=parsed.requestId;chunk.separator_entries_skipped=parsed.separators;
    if(parsed.sentences)chunk.display_sentences=parsed.sentences;
    chunk.status='completed';delete chunk.error;delete chunk.failure_stage;
