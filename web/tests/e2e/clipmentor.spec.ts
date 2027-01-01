@@ -322,6 +322,48 @@ test('one confirmation starts both outputs without an audience choice',async({pa
 })
 
 
+test('V3 preview limits saved and new feedback to execution even without a blueprint revision',async({page})=>{
+  let executionOnly=false
+  const posts:unknown[]=[]
+  await page.route('**/api/clipmentor/production*',async route=>{
+    const request=route.request()
+    if(request.method()==='POST'){
+      posts.push(request.postDataJSON())
+      await route.fulfill({json:{accepted:true}});return
+    }
+    if(new URL(request.url()).searchParams.has('view')){
+      await route.fulfill({body:Buffer.alloc(0),contentType:'video/mp4'});return
+    }
+    await route.fulfill({json:{task:{taskId:'saved',status:'awaiting_review',stage:'self_check',active:false,
+      renderId:'preview',sequence:1,canAcceptPreview:true,previewExecutionOnly:executionOnly,
+      reviewGroups:[{id:'U01',label:'第 1 组'}]}}})
+  })
+  await page.goto('/')
+  const whole=page.getByRole('radio',{name:'整体'})
+  const group=page.locator('input[value="group:U01"]')
+  const submit=page.getByRole('button',{name:'提交修改'})
+  await whole.check()
+  await page.getByLabel('这条意见针对整支视频').check()
+  await page.getByRole('textbox',{name:'修改意见'}).fill('调整标注')
+  executionOnly=true
+  await page.reload()
+  await expect(whole).toHaveCount(0)
+  await expect(submit).toBeDisabled()
+  await group.check()
+  const kind=page.getByLabel('改什么')
+  await expect(kind).toHaveValue('execution')
+  await expect(kind.locator('option[value="content"]')).toHaveCount(0)
+  executionOnly=false
+  await page.reload()
+  await kind.selectOption('content')
+  executionOnly=true
+  await page.reload()
+  await expect(kind).toHaveValue('execution')
+  await submit.click()
+  await expect.poll(()=>posts.length).toBe(1)
+  expect(posts[0]).toMatchObject({action:'revise_preview',feedbackTarget:{scope:'group',unitId:'U01',kind:'execution'}})
+})
+
 test('both previews keep feedback, approval and downloads bound to their own ending',async({page})=>{
   await page.route('**/api/clipmentor/intake',route=>route.fulfill({json:{receipt:{projectId:'fixture',assets:['source.mp4','product.png','sales.png','cta.png'].map((name,index)=>fixtureAsset(name,index))}}}))
   const accepted=new Set<string>(),actions:string[]=[]

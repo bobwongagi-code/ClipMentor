@@ -1,4 +1,3 @@
-import {reviewMessages} from '../../shared/clipmentor-review-feedback';
 import type {
   EntryPreconditions, ProductionTask, TaskStore,
 } from './production-types';
@@ -17,7 +16,7 @@ import {loadOfflineStoredProject} from '../external-agent/offline-project-store'
 import {assertFinalPreviewEvidence} from './production-preview-facts';
 import {matchingSharedPreviewProblem} from './production-shared-review';
 import {productionDeliverables} from './production-deliverables';
-import {feedbackProjectDigest,matchesExportedPreviewProject,sharedContentFeedbackLocked} from './production-feedback';
+import {feedbackProjectDigest,matchesExportedPreviewProject,previewFeedbackIssue} from './production-feedback';
 import {sha256File} from '../../shared/node-content-hash';
 import {verifyProductionOutput} from './production-format';
 import {resolveUploadFile,isSafeUploadName} from '../media-dir';
@@ -192,7 +191,8 @@ export async function saveProductionControl(base:ProductionTask,next:ProductionT
   }
   const current=await productionTaskStore.load(base.projectId,base.taskId);
   if((expectedSequence!==undefined&&current.sequence!==expectedSequence)||subject(current)!==subject(base))throw Error('production_control_subject_changed');
-  if(sharedContentFeedbackLocked(current,feedbackKind))throw Error(reviewMessages.sharedContentFeedbackLocked);
+  const issue=previewFeedbackIssue(current,feedbackKind);
+  if(issue)throw Error(issue);
   const a=base.sharedProduction,b=current.sharedProduction;
   if(a&&b&&(a.projectId!==b.projectId||a.taskId!==b.taskId||a.prepared&&b.prepared&&(a.endFrame!==b.endFrame||a.digest!==b.digest)))throw Error('shared_producer_binding_changed');
   const marker=b?.prepared?b:a?.prepared?a:b??a;

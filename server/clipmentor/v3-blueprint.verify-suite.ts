@@ -7,6 +7,8 @@ import {setStoredEntry} from '../plugins/project-store';
 import {loadOfflineStoredProject} from '../external-agent/offline-project-store';
 import {productionStageWorker} from './production-worker';
 import {alignUnstartedSharedBlueprint,sharedProductionDocument} from './production-continuation';
+import {verifyV2StoryboardRows} from './creator-storyboard-document';
+import {storyboardRows} from './v2-storyboard';
 import {planV2Storyboard} from './v2-storyboard-plan';
 import {encodeMovie, prepareClips} from './v3-media';
 import {ffmpegBin,ffprobeBin} from '../media-binaries';
@@ -159,6 +161,15 @@ function protocolChecks() {
     assert.throws(() => checkFinal({...final, uncertainties:[{...speechNote, ...bad}]}, draft, clips), /v3_audit_invalid/);
   }
   const state={window:clips[0].window,frames:[{seconds:2,observation:'型号 A1'}]};
+  for(const label of ['Toleh kiri dengar harga','Belek botol semak harga','Tanya harga','Tengok harga',
+    'Baca harga','Tunjuk harga','Cek harga'])assert.equal(checkCalloutEvidence(label,[],'').kind,'supported',label);
+  for(const label of ['Harga murah gila','Harga promosi','Harga RM19','Diskaun 20%','100 jualan','Tontonan 1M',
+    'Cerita harga','harga','Tanya pasal harga','Semak harga harga','Dengar harga dua','Dua botol semak harga',
+    'Kod 05 semak harga','Baca harga RM','Promo dengar harga','Tengok harga murah','Tanya harga tinggi',
+    'Semak harga d u a','Tunjuk harga jualan','Cek harga tontonan','Dengar harga $']){
+    assert.deepEqual(checkCalloutEvidence(label,['kod 05'],''),{kind:'invalid',
+      message:'画面短标签不可含业绩、价格、折扣或无对象的数字'},label);
+  }
   assert.equal(checkCalloutEvidence('model A1',[],'',state).kind,'review_frame');
   assert.equal(checkCalloutEvidence('model A1',[],'',{...state,window:clips[1].window}).kind,'invalid');
   assert.equal(checkCalloutEvidence('model A1',[],'型号 A1',{...state,window:clips[1].window}).kind,'invalid');
@@ -222,7 +233,37 @@ async function integrationChecks(root:string) {
   const long={...previous,chunks:[{...previous.chunks[0],display_sentences:[{start_seconds:2,end_seconds:9,text:'Ayat panjang.'}]}]};
   const longRows=planV2Storyboard({transcription:long,frames:d.frames},5);
   assert.equal(longRows.length,5);
-  assert.deepEqual(longRows.flatMap(r=>r.sentences.map(s=>s.text)),['Ayat panjang.']);
+  assert.deepEqual(longRows.flatMap(r=>r.sentences.map(s=>s.text)),d.sentences.map(s=>s.text));
+  for(const pauses of [true,false]){
+    const timed=Array.from({length:30},(_,i)=>{
+      const start=pauses?Math.floor(i/6)*2.4+i%6*.2:i*.4;
+      return {text:`w${i}`,start_seconds:start,end_seconds:start+(pauses ? .2 : .4)};
+    });
+    const display_sentences=[{start_seconds:0,end_seconds:12,text:timed.map(w=>w.text).join(' ')}];
+    const asr:SourceTranscription={...previous,words:timed,chunks:[{...previous.chunks[0],words:timed,display_sentences}]};
+    const makeRows=()=>planV2Storyboard({transcription:asr,frames:d.frames},5);
+    const rows=makeRows();
+    assert.deepEqual(rows.map(r=>r.id),['S1','S2','S3','S4','S5']);
+    assert.equal(rows.flatMap(r=>r.sentences.map(s=>s.text)).join(' '),display_sentences[0].text);
+    assert(rows.every(r=>r.frames.length&&r.sentences.length));
+    const sourceInfo={asset_id:'source',sourceContentHash:hash,duration_seconds:12,fps:30} as Parameters<typeof storyboardRows>[0];
+    for(const disputed of [false,true]){
+      if(disputed)asr.conflicts=[{range_seconds:[0,.1],chunk_ids:['one','two']}];
+      const current=makeRows();
+      assert.equal(current[0].uncertain,disputed);
+      assert(current.slice(1).every(r=>!r.uncertain));
+      const result=storyboardRows(sourceInfo,hostStoryboard(current));
+      const analysis={source:sourceInfo,blueprintMode:'v3',source_transcription:asr,evidence:result.evidence} as Parameters<typeof verifyV2StoryboardRows>[0];
+      const document={title:'Produk',source_sha256:hash,rows:result.rows};
+      verifyV2StoryboardRows(analysis,document);
+      const wrong=structuredClone(document);
+      wrong.rows[0].claim_evidence_ids=wrong.rows[1].claim_evidence_ids;
+      assert.throws(()=>verifyV2StoryboardRows(analysis,wrong),/sentence_binding_changed/);
+      const claim=analysis.evidence.find(e=>e.evidence_id===document.rows[1].claim_evidence_ids[0])!;
+      claim.source_range_seconds=rows[0].range;
+      assert.throws(()=>verifyV2StoryboardRows(analysis,document),/original_excerpt_changed/);
+    }
+  }
   assert(!d.viewingMedia&&!d.sheets.length);
   assert.deepEqual(hostStoryboard(d.storyboardPlan).shots.map(s=>s.id),['S1','S2','S3','S4','S5']);
   assert.deepEqual(hostStoryboard(d.storyboardPlan),hostStoryboard(structuredClone(d.storyboardPlan)));

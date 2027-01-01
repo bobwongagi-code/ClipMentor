@@ -8,7 +8,7 @@ import {createPanelStoryboard, preparePanelPartnerCard} from './production-panel
 import type {ProductionTask} from './production-types';
 import {sameStoryboardFrameIds, type V2Storyboard} from './v2-storyboard-plan';
 
-function storyboardRows(source:ClipMentorAnalysis['source'], storyboard:V2Storyboard){
+export function storyboardRows(source:ClipMentorAnalysis['source'], storyboard:V2Storyboard){
   const {asset_id:sourceId}=source;
   const evidence:AnalysisEvidence[]=[];
   const rows:CreatorStoryboardDocument['rows']=storyboard.rows.map(({id,range,frames,sentences,uncertain},index)=>{

@@ -417,6 +417,7 @@ export async function handlePanelGet(
       } : {}),
       ...(blueprintChoice ? { blueprintChoice } : choicePending && !operatorPause ? { blueprintMessage: blueprintNotices.directionsUnavailable } : {}),
       ...(!operatorPause && !choicePending && !running && !queued && (repairReady || canResumeFirstGlanceReview(task)) ? { canContinueBlueprintReview: true } : {}),
+      ...(task.input.blueprintMode==='v3'?{previewExecutionOnly:true}:{}),
       hasBlueprintFeedback: !!task.blueprintFeedback,
       ...(dualBlueprint && draft && draft.doc.clipMentorAnalysis?.import_origin !== 'blueprint_v2' && delivery?.creatorReference
         && draft.doc.clipMentorAnalysis?.source.sourceContentHash === delivery.creatorReference.originalSha256

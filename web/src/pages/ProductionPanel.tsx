@@ -37,6 +37,7 @@ export type Task = {
   canSubmitBlueprintOpinions?: boolean
   blueprintOpinionDifferences?:{overall?:BlueprintOpinionDifference;groups:BlueprintOpinionDifference[]}
   productionDifferences?:Task['blueprintOpinionDifferences']
+  previewExecutionOnly?:boolean
   localBlueprintEditsOnly?:boolean
   editableEndings?:Array<{audience:string;ms:string;zh:string}>
   editorGroups?:EditorGroup[]
@@ -433,7 +434,12 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
     draftProject,`preview:${outputAudience??'single'}`,task?.renderId?feedbackKey:undefined,validFeedbackDraft)
   const [opinionDraft,setOpinionDraft,readOpinionDraft,opinionsInMemory,externalOpinions]=useReviewDraft<OpinionDraft>(
     draftProject,`blueprint:${outputAudience??'shared'}`,boardRevision?boardKey:undefined,validOpinionDraft)
-  const draft:FeedbackDraft=typeof feedbackDraft?.text==='string'?feedbackDraft:{key:feedbackKey,text:''}
+  const executionOnly=task?.previewExecutionOnly===true
+  const savedDraft:FeedbackDraft=typeof feedbackDraft?.text==='string'?feedbackDraft:{key:feedbackKey,text:''}
+  // Preserve the text of a retired whole-film draft, but require a new target.
+  const draft:FeedbackDraft=executionOnly?{...savedDraft,kind:'execution',confirmed:false,
+    target:savedDraft.target==='whole'?undefined:savedDraft.target}:savedDraft
+  const groupKind=executionOnly?'execution':draft.kind??'content'
   const feedback=draft.text
   const groups=task?.reviewGroups??noGroups
   const opinionEntries=Array.isArray(opinionDraft?.entries)?opinionDraft.entries:undefined
@@ -477,7 +483,7 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
     :draft.target==='range'&&startEntered&&endEntered&&!rangeIssue
       ?{scope:'range',start,end}
       :groups.some(group=>group.id===draft.target?.slice(6))&&draft.target?.startsWith('group:')
-        ?{scope:'group',unitId:draft.target.slice(6),kind:draft.kind??'content'}:undefined
+        ?{scope:'group',unitId:draft.target.slice(6),kind:groupKind}:undefined
   const reviewIssue=(actionIssue?.key===actionKey?actionIssue.issue:undefined)??task?.reviewIssue
   const currentAction=useRef({key:actionKey,sequence:task?.sequence})
   currentAction.current={key:actionKey,sequence:task?.sequence}
@@ -1284,8 +1290,9 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
           {canWritePreviewOpinion&&
             <form id={`${tabsId}-preview-form`} className="cm-preview-card cm-preview-feedback" onSubmit={revise}>
               <h2><label htmlFor={`${tabsId}-feedback`}>修改意见</label></h2>
+              {executionOnly&&<p>请选一组或一个时间段，调整画面或标注。</p>}
               <fieldset className="cm-preview-scope-choices" aria-label="意见针对哪里" disabled={pending}>
-                {[{value:'whole',label:'整体'},{value:'range',label:startEntered&&Number.isFinite(start)&&start>=0?`当前时间点 ${playbackTime(start)}`:'时间段'},
+                {[...(executionOnly?[]:[{value:'whole',label:'整体'}]),{value:'range',label:startEntered&&Number.isFinite(start)&&start>=0?`当前时间点 ${playbackTime(start)}`:'时间段'},
                   ...groups.map(group=>({value:`group:${group.id}`,label:group.label}))].map(({value,label})=>
                   <label key={value}>
                     <input type="radio" name={`${tabsId}-scope`} value={value} checked={draft.target===value}
@@ -1305,9 +1312,9 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
                 {startEntered&&!endEntered&&<p className="cm-range-hint">请填写结束时间。</p>}
                 <button type="button" className="cm-button secondary" disabled={loadedVideo!==videoKey||videoFailure===videoKey} onClick={()=>setRangeFromPlayback('end')}>用当前时间作结束</button>
               </fieldset>}
-              {draft.target?.startsWith('group:')&&<label className="cm-preview-scope"><span>改什么</span><select disabled={pending} value={draft.kind??'content'}
+              {draft.target?.startsWith('group:')&&<label className="cm-preview-scope"><span>改什么</span><select disabled={pending} value={groupKind}
                 onChange={event=>setFeedbackDraft({...draft,kind:event.target.value as 'content'|'execution'})}>
-                <option value="content">改讲解和画面安排</option>
+                {!executionOnly&&<option value="content">改讲解和画面安排</option>}
                 <option value="execution">改成片里的画面或标注</option>
               </select></label>}
               <textarea id={`${tabsId}-feedback`} disabled={pending} value={feedback} onChange={event=>setFeedbackDraft({...draft,text:event.target.value})}

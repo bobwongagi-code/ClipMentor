@@ -61,18 +61,21 @@ type FrameRange=[number,number];
 const contained=(ranges:FrameRange[],item:{startFrame:number;durationInFrames:number})=>
  ranges.some(([start,end])=>item.startFrame>=start&&item.startFrame+item.durationInFrames<=end);
 
-export function sharedContentFeedbackLocked(task: ProductionTask, kind: unknown) {
- return kind==='content' && task.sharedProduction?.prepared===true;
+export function previewFeedbackIssue(task: ProductionTask, kind: unknown) {
+ if(kind!=='content')return;
+ if(task.input.blueprintMode==='v3')return reviewMessages.v3PreviewExecutionOnly;
+ if(task.sharedProduction?.prepared)return reviewMessages.sharedContentFeedbackLocked;
 }
 
 /** Bind once against the actual exported snapshot, before a feedback checkpoint is changed. */
 export async function bindProductionFeedback(task:ProductionTask,doc:ProjectDoc,input:unknown){
  if(!row(input)||Object.keys(input).some(k=>!['text','kind','preview','unit_ids','item_ids','output_range_seconds'].includes(k))||typeof input.text!=='string'||!input.text.trim()||input.text.length>8000
-  ||!['content','execution'].includes(String(input.kind))||!row(input.preview)
+  ||(input.kind!=='content'&&input.kind!=='execution')||!row(input.preview)
   ||!Array.isArray(input.unit_ids)||!Array.isArray(input.item_ids)
   ||![...input.unit_ids,...input.item_ids].every(x=>typeof x==='string'&&x.trim())
   ||new Set(input.unit_ids).size!==input.unit_ids.length||new Set(input.item_ids).size!==input.item_ids.length)throw new Error('feedback_binding_required');
- if(sharedContentFeedbackLocked(task,input.kind))throw Error(reviewMessages.sharedContentFeedbackLocked);
+ const issue=previewFeedbackIssue(task,input.kind);
+ if(issue)throw Error(issue);
  const bound=await productionFeedbackAnchor(task,doc);
  const preview=input.preview;
  if(Object.keys(preview).length!==4||Object.entries(bound.preview).some(([k,v])=>preview[k]!==v))throw new Error('feedback_preview_stale');

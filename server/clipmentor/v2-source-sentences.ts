@@ -4,6 +4,23 @@ export type V2Window = [number, number];
 export type V2Sentence = {id: string; window: V2Window; text: string};
 export const speechOverlaps = ([start,end]:V2Window,[left,right]:V2Window) => start<right&&end>left;
 
+/** V3 uses word timing. A fallback frame cut can bisect a word: assign it once
+ * by midpoint and bind only the part of its time range inside that row. */
+export function v3StoryboardSpeech(asr: SourceTranscription) {
+  const unavailable = asr.conflicts.map(conflict => conflict.range_seconds);
+  const sentences = v2SourceSentences(asr.words, asr.duration_seconds);
+  function inRow([start, end]: V2Window, index: number) {
+    const words = asr.words.filter(word => {
+      const middle = (word.start_seconds + Math.min(word.end_seconds, asr.duration_seconds)) / 2;
+      return middle >= start && middle < end && !unavailable.some(range =>
+        speechOverlaps(range, [word.start_seconds, word.end_seconds]));
+    }).map(word => ({...word, start_seconds: Math.max(start, word.start_seconds), end_seconds: Math.min(end, word.end_seconds)}));
+    if (!words.length) return [];
+    return v2SourceSentences(words, end).map(sentence => ({...sentence, id: `S${index + 1}-${sentence.id}`}));
+  }
+  return {sentences, unavailable, inRow};
+}
+
 export function verifiedStoryboardSpeech(asr:SourceTranscription) {
   const candidates=storyboardSourceSentences(asr);
   const unavailable=asr.conflicts.map(conflict=>conflict.range_seconds);

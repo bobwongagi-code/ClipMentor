@@ -153,6 +153,19 @@ const selection=structuredClone(project);selection.timelines[0].selectedId=t.ite
 assert.deepEqual((await productionFeedbackAnchor(finished,selection)).preview,anchor.preview,'selection-only changes are not new rendered content');
 const changed=structuredClone(project);changed.timelines[0].items[0].transform={x:9};await assert.rejects(productionFeedbackAnchor(finished,changed),/stale/);
 const feedback={text:'Move this one object',kind:'execution',preview:anchor.preview,unit_ids:[],item_ids:[target]};
+const {panelReviewIssue,panelFeedbackTarget,blueprintReviewGroups,bindBlueprintReview}=await import('./production-panel-review');
+const v3=structuredClone(finished);
+v3.input.blueprintMode='v3';
+const beforeFeedback=structuredClone(v3);
+const group={id:'U01',label:'第 1 组'};
+for(const selection of [{scope:'whole',confirmed:true},{scope:'group',unitId:'U01'},{scope:'group',unitId:'U01',kind:'content'}]){
+ const normalized=panelFeedbackTarget(selection,[group],true);
+ assert.equal(normalized.kind,'content');
+ await assert.rejects(productionFeedback(v3,{...feedback,kind:normalized.kind,unit_ids:normalized.unitIds??[],item_ids:[]},
+  {save:async()=>assert.fail('must not persist rejected feedback'),load:async()=>v3},project),/V3 暂未开放成片内容返修/);
+ assert.deepEqual(v3,beforeFeedback);
+}
+assert.deepEqual((await bindProductionFeedback(v3,project,feedback)).item_ids,[target]);
 const bound=await bindProductionFeedback(finished,project,feedback);assert.deepEqual(bound.item_ids,[target]);
 for(const patch of [{preview:{...anchor.preview,revision:'stale'}},{preview:{...anchor.preview,renderId:'other'}},{item_ids:['missing']},{unit_ids:['missing']},{item_ids:[]}])await assert.rejects(bindProductionFeedback(finished,project,{...feedback,...patch}));
 let persisted:ProductionTask|undefined;
@@ -165,12 +178,12 @@ finishForRange.status='awaiting_review';finishForRange.completed.export={at:1,ar
  facts_digest:anchor.preview.facts_digest,feedback_project_digest:feedbackProjectDigest(project)}};
 const selectedItem=t.items[0];
 const selectedOutput=[selectedItem.startFrame/t.fps,(selectedItem.startFrame+selectedItem.durationInFrames)/t.fps];
+assert((await bindProductionFeedback(v3,project,{...feedback,item_ids:[],output_range_seconds:selectedOutput})).item_ids.includes(target));
 const boundedRange=await bindProductionFeedback(finishForRange,project,{...feedback,item_ids:[],output_range_seconds:selectedOutput});
 assert(boundedRange.item_ids.includes(target),'output-time feedback binds items in the actual preview timeline');
 await assert.rejects(bindProductionFeedback(finishForRange,project,{...feedback,item_ids:[],output_range_seconds:[0,999999]}),/range_binding/);
 const escapedRange=structuredClone(project);escapedRange.timelines[0].items[0].startFrame=selectedItem.startFrame+1;
 assert.throws(()=>assertLocalFeedbackPreservation(project,escapedRange,boundedRange),/feedback_scope_item_moved_outside/);
-const {panelReviewIssue,panelFeedbackTarget,blueprintReviewGroups,bindBlueprintReview}=await import('./production-panel-review');
 for(const [reason,kind] of [['suspected_gate_defect','gate'],['feedback_unit_placement_missing','binding'],['teaching_final_narration_repair_no_progress','content']])
  assert.equal(panelReviewIssue(reason)?.kind,kind);
 const fixtureGroup={id:'fixture-group',label:'第 1 组'};

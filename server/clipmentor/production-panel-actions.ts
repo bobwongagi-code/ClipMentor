@@ -26,7 +26,7 @@ import { canResumeFirstGlanceReview, resumeFirstGlanceReview } from './productio
 import { panelProductionBudget } from './production-budget';
 import { createBlueprintContinuations } from './production-continuation';
 import { assertEditorLocks, blueprintEditorLines, editedGroupAwaitingReview, editorGroupFingerprint, editorWriteUnpublished, undoEditorLine, replaceEditorLine, retainedEditorDisposition } from './production-editor-groups';
-import { productionFeedbackAnchor, sharedContentFeedbackLocked } from './production-feedback';
+import { productionFeedbackAnchor, previewFeedbackIssue } from './production-feedback';
 import {sha256File} from '../../shared/node-content-hash';
 import {resolveUploadFile} from '../media-dir';
 import {authorizePreviewRetry} from './production-preview-retry';
@@ -557,7 +557,8 @@ export async function handlePanelPost(
         } else {
           if (existing.feedbackUsed) throw new PanelReviewIssue('content', reviewMessages.feedbackUsed);
           const target = panelFeedbackTarget(body.feedbackTarget, blueprintReviewGroups(saved.doc), true);
-          if (sharedContentFeedbackLocked(existing, target.kind)) throw new PanelReviewIssue('content', reviewMessages.sharedContentFeedbackLocked);
+          const issue = previewFeedbackIssue(existing, target.kind);
+          if (issue) throw new PanelReviewIssue('content', issue);
           if (!previewReviewCredential()) throw Error(missingPreviewReviewCredential);
           const anchor = await productionFeedbackAnchor(existing, saved.doc);
           releaseSlot = reserveSlot(existing.blueprintApproval?.sourceProjectId ?? projectId);

@@ -1,6 +1,6 @@
 import type {StoryboardFrameSample} from './storyboard-frame-samples';
 import type {V2DossierFacts, V2SourceFrame} from './v2-source-dossier';
-import {speechOverlaps, verifiedStoryboardSpeech, type V2Sentence, type V2Window} from './v2-source-sentences';
+import {speechOverlaps, v3StoryboardSpeech, verifiedStoryboardSpeech, type V2Sentence, type V2Window} from './v2-source-sentences';
 
 type SampledFrame = V2SourceFrame & {sample:StoryboardFrameSample};
 type StoryboardRow = {id:string; range:V2Window; frames:SampledFrame[]; sentences:V2Sentence[]; uncertain:boolean};
@@ -29,7 +29,8 @@ export function planV2Storyboard(dossier: Pick<V2DossierFacts, 'transcription' |
   const frames=dossier.frames.filter((frame):frame is SampledFrame=>!!frame.sample&&frame.sample.seconds>=0
     &&frame.sample.seconds<duration).sort((a,b)=>a.sample.pts-b.sample.pts);
   if (!frames.length) throw Error('storyboard_document_v2_frames_missing');
-  const {sentences,unavailable}=verifiedStoryboardSpeech(dossier.transcription);
+  const singleTrack=targetRows?v3StoryboardSpeech(dossier.transcription):undefined;
+  const {sentences,unavailable}=singleTrack??verifiedStoryboardSpeech(dossier.transcription);
   const count = Math.min(24, frames.length, targetRows??Math.ceil(duration / 8));
   const targets=Array.from({length:count-1},(_,i)=>(i+1)*duration/count);
   const safeCuts=[...sentences.map(sentence=>sentence.window[1]),...targets]
@@ -44,6 +45,13 @@ export function planV2Storyboard(dossier: Pick<V2DossierFacts, 'transcription' |
     for(const cut of [...safeCuts,...gaps]){
       const at=frames.findIndex(f=>f.sample.seconds>=cut);
       if(at>0)slots.set(at,[...slots.get(at)??[],cut]);
+    }
+    // If whole-sentence slots cannot cover all rows, use the nearest distinct frame boundaries.
+    if(slots.size<targets.length){
+      slots.clear();
+      for(const [index,{sample}] of frames.entries()){
+        if(index>0&&sample.seconds>frames[index-1].sample.seconds)slots.set(index,[sample.seconds]);
+      }
     }
     let choices=[...slots.keys()].sort((a,b)=>a-b);
     for(const [index,target] of targets.entries()){
@@ -67,7 +75,7 @@ export function planV2Storyboard(dossier: Pick<V2DossierFacts, 'transcription' |
     const range:V2Window=[boundaries[index],end];
     const inside=frames.filter(({sample})=>sample.seconds>=range[0]&&sample.seconds<end);
     return {id:(targetRows?'S':'R')+(index+1),range,frames:representativeFrames(inside,range,index===0),
-      sentences:sentences.filter(({window})=>window[0]>=range[0]&&window[1]<=end),
+      sentences:singleTrack?.inRow(range,index)??sentences.filter(({window})=>window[0]>=range[0]&&window[1]<=end),
       uncertain:unavailable.some(window=>speechOverlaps(window,range))};
   });
 }

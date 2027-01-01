@@ -4,12 +4,20 @@ import {malayDigits, malayWholeNumber} from '../../src/clipmentor/opening-spoken
 // the same phrase so "dua puluh tiga" cannot certify "3 warna".
 const asrWord = (word: string) => [...word].join('\\s*');
 const sale = `(?:${asrWord('terjual')}|sold)`;
-const commercialLabel = new RegExp(String.raw`[%$€£¥]|\b(?:rm|myr)(?:\b|(?=\d))|\b(?:juta|ribu|${sale}|tontonan|harga|diskaun|jualan|rebat|views?|sales|gmv|ringgit|percent|peratus|discount)\b|(?<!cut[- ])\boff\b|\d\s*(?:[km]|juta|ribu)\b`, 'iu');
+const commercialLabel = new RegExp(String.raw`[%$€£¥]|\b(?:rm|myr)(?:\b|(?=\d))|\b(?:juta|ribu|${sale}|tontonan|diskaun|jualan|rebat|views?|sales|gmv|ringgit|percent|peratus|discount)\b|(?<!cut[- ])\boff\b|\d\s*(?:[km]|juta|ribu)\b`, 'iu');
 const saleBefore = new RegExp(`(?:\\b${sale}(?:\\s+${asrWord('sebanyak')})?|销量|已售)\\s*$`, 'u');
 const saleAfter = new RegExp(`^\\s*(?:(?:${['sudah','telah','dah'].map(asrWord).join('|')})\\s+)?${sale}\\b`, 'u');
 const numberWords = [...malayDigits,'sepuluh','sebelas','belas','puluh','seratus','ratus','seribu','ribu',
   'juta','bilion','trilion','perpuluhan','titik','setengah'].map(asrWord).join('|');
 const numeralWord = `(?:${numberWords})\\b`;
+const priceNumber = new RegExp(`\\b${numeralWord}`, 'iu');
+const priceModifier = /\b(?:murah|promosi|promo|turun|jimat|percuma|best|runtuh|gila|rendah|tinggi|mahal|sale|offer|free|deal|cashback|bonus|istimewa|berbaloi|terbaik|terendah|termurah|usd|sgd|eur|idr|gbp|yuan|dolar)\b/iu;
+
+function invalidPriceLabel(label: string) {
+  if (!label.includes('harga')) return false;
+  const rest = label.replace(/\b(?:dengar|semak|tanya|tengok|baca|tunjuk|cek)\s+harga\b/gu, '');
+  return rest.includes('harga') || /[\p{N}\p{Sc}]/u.test(label) || priceNumber.test(label) || priceModifier.test(label);
+}
 const phrase = `${numeralWord}(?:\\s+${numeralWord})*`;
 const numberOnly = new RegExp(`^${phrase}$`, 'u');
 const code = `(kod|code|shade|model)\\s+([a-z]*\\d+[a-z\\d]*(?:[.-][a-z\\d]+)*|${phrase})`;
@@ -55,7 +63,7 @@ type CalloutEvidence = {kind: 'supported' | 'review_frame'} | {kind: 'invalid'; 
 export function checkCalloutEvidence(normalized: string, quotes: string[], visibleAction: string,
   state?:{window:readonly [number,number];frames:readonly {seconds:number;observation:string}[]}): CalloutEvidence {
   const label = identifierText(normalized);
-  if (commercialLabel.test(normalized) || numberOnly.test(label.trim())
+  if (commercialLabel.test(normalized) || invalidPriceLabel(label) || numberOnly.test(label.trim())
     || /\p{N}/u.test(label.replace(objectiveIdentifier, ''))) {
     return {kind: 'invalid', message: '画面短标签不可含业绩、价格、折扣或无对象的数字'};
   }

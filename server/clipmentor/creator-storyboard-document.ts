@@ -4,7 +4,7 @@ import {join} from 'node:path';
 import type {AnalysisEvidence,ClipMentorAnalysis} from '../../src/clipmentor/analysis';
 import type {ProjectDoc} from '../../src/editor/types';
 import {runtimeProfile} from '../runtime-profile';
-import {speechOverlaps,storyboardSourceSentences,v2SourceSentences,verifiedStoryboardSpeech} from './v2-source-sentences';
+import {speechOverlaps,storyboardSourceSentences,v2SourceSentences,v3StoryboardSpeech,verifiedStoryboardSpeech} from './v2-source-sentences';
 import type {StoryboardFrameSample} from './storyboard-frame-samples';
 
 /** Content of the separate creator-facing document, never an editable timeline. */
@@ -88,13 +88,16 @@ export function verifyV2StoryboardRows(analysis:ClipMentorAnalysis,document:Crea
   throw Error('storyboard_document_v2_transcript_binding_changed');
  const fullSentences=document.title!==undefined;
  const signedSamples=!!document.rows[0].source_samples;
- const speech=signedSamples?verifiedStoryboardSpeech(asr):undefined;
+ const singleTrack=analysis.blueprintMode==='v3'?v3StoryboardSpeech(asr):undefined;
+ if(singleTrack&&(!fullSentences||!signedSamples))throw Error('storyboard_document_v2_sentence_binding_changed');
+ const speech=singleTrack??(signedSamples?verifiedStoryboardSpeech(asr):undefined);
  const sentences=speech?.sentences??(fullSentences?storyboardSourceSentences(asr):v2SourceSentences(asr.words,asr.duration_seconds));
  const evidence=new Map(analysis.evidence.map(entry=>[entry.evidence_id,entry]));
- for(const row of document.rows){
+ for(const [index,row] of document.rows.entries()){
+  const rowSentences=singleTrack?.inRow(row.source_range_seconds,index);
   if(fullSentences){
    const [start,end]=row.source_range_seconds;
-   const inRow=sentences.filter(sentence=>storyboardEvidenceInRow(sentence.window,row.source_range_seconds));
+   const inRow=rowSentences??sentences.filter(sentence=>storyboardEvidenceInRow(sentence.window,row.source_range_seconds));
    if(inRow.some(({window})=>window[0]<start||window[1]>end)
     ||JSON.stringify(row.claim_evidence_ids)!==JSON.stringify(inRow.map(sentence=>'V2-storyboard-'+sentence.id)))
     throw Error('storyboard_document_v2_sentence_binding_changed');
@@ -117,7 +120,8 @@ export function verifyV2StoryboardRows(analysis:ClipMentorAnalysis,document:Crea
   if(frameKeys.some(frame=>!frames.has(frame)))throw Error('storyboard_document_v2_frame_binding_changed');
   const claims=row.claim_evidence_ids.map(id=>{
    const entry=evidence.get(id);
-   const sentence=sentences.find(sentence=>sentence.text===entry?.text&&sentence.window[0]===entry.source_range_seconds?.[0]
+   const sentence=(rowSentences??sentences).find(sentence=>(!singleTrack||id==='V2-storyboard-'+sentence.id)
+    &&sentence.text===entry?.text&&sentence.window[0]===entry.source_range_seconds?.[0]
     &&sentence.window[1]===entry.source_range_seconds[1]);
    if(!entry||entry.status!=='source_asr_not_listening_verified'||!entry.source_ids.includes(source.asset_id)
     ||!sentence)throw Error('storyboard_original_excerpt_changed:'+id);
