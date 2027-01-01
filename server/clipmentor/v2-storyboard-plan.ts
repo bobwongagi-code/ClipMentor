@@ -12,7 +12,9 @@ export function sameStoryboardFrameIds(first: readonly string[], second: readonl
   return first.length === second.length && first.every((id, index) => id === second[index]);
 }
 
-function representativeFrames(inside: SampledFrame[], [start, end]: V2Window, opening: boolean) {
+function representativeFrames(row: SampledFrame[], [start, end]: V2Window, opening: boolean, unusableIds?:ReadonlySet<string>) {
+  const clean=unusableIds?row.filter(f=>!unusableIds.has(f.id)):row;
+  const inside=clean.length?clean:row;
   const cutoff = start + (end - start) / (opening ? 3 : 2);
   // The opening can start with a sub-quarter-second insert before its sustained visual hook.
   const sustained = opening ? inside.filter(({sample}, index) => {
@@ -24,7 +26,8 @@ function representativeFrames(inside: SampledFrame[], [start, end]: V2Window, op
   return [sustained[0] ?? inside[0]];
 }
 
-export function planV2Storyboard(dossier: Pick<V2DossierFacts, 'transcription' | 'frames'>,targetRows?:5): V2StoryboardPlan {
+export function planV2Storyboard(dossier: Pick<V2DossierFacts, 'transcription' | 'frames'>,
+  targetRows?:5, unusableIds?:ReadonlySet<string>): V2StoryboardPlan {
   const {duration_seconds:duration}=dossier.transcription;
   const frames=dossier.frames.filter((frame):frame is SampledFrame=>!!frame.sample&&frame.sample.seconds>=0
     &&frame.sample.seconds<duration).sort((a,b)=>a.sample.pts-b.sample.pts);
@@ -74,7 +77,7 @@ export function planV2Storyboard(dossier: Pick<V2DossierFacts, 'transcription' |
   return boundaries.slice(1).map((end,index)=>{
     const range:V2Window=[boundaries[index],end];
     const inside=frames.filter(({sample})=>sample.seconds>=range[0]&&sample.seconds<end);
-    return {id:(targetRows?'S':'R')+(index+1),range,frames:representativeFrames(inside,range,index===0),
+    return {id:(targetRows?'S':'R')+(index+1),range,frames:representativeFrames(inside,range,index===0,unusableIds),
       sentences:singleTrack?.inRow(range,index)??sentences.filter(({window})=>window[0]>=range[0]&&window[1]<=end),
       uncertain:unavailable.some(window=>speechOverlaps(window,range))};
   });

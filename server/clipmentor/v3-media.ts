@@ -64,8 +64,9 @@ function label(text:string,width:number) {
   return Buffer.from(`<svg width="${width}" height="22"><rect width="100%" height="100%"/><text x="4" y="16" font-size="14" fill="white">${text}</text></svg>`);
 }
 // Inspect the unlabelled thumbnails only. These flags never enter model evidence.
-async function unsuitableForDirector(file:string) {
-  const {data,info:{width,height}}=await sharp(file).removeAlpha().toColourspace('srgb').raw().toBuffer({resolveWithObject:true});
+export async function unsuitableForDirector(input:string|Buffer) {
+  const {data,info:{width,height}}=await sharp(input).resize(171,304,{fit:'fill'})
+    .removeAlpha().toColourspace('srgb').raw().toBuffer({resolveWithObject:true});
   const size=width*height;
   let sum=0,squares=0,dark=0;
   for(let i=0;i<data.length;i+=3){
@@ -76,26 +77,32 @@ async function unsuitableForDirector(file:string) {
   }
   const mean=sum/size;
   if(mean<14||dark>.9*size||squares/size-mean*mean<64)return true;
-  // Test cards have several separated, vertically constant bands. Use RGB so
-  // equally bright colours count, and ignore the surrounding matte and footer.
+  // Compare both neighbouring rows and the top of each column. Gradual shading on
+  // packaging and curtains can look flat locally but varies over the full band.
   const top=Math.floor(height*.15),bottom=Math.floor(height*.5);
-  let vertical=0,columns=0,edges=0,lastEdge=-10;
+  let vertical=0,drift=0,columns=0,edges=0,strongest=0,lastEdge=-10;
   for(let x=Math.floor(width*.15);x<width*.85;x++){
     let across=0;
     for(let y=top;y<bottom;y++){
       const i=3*(y*width+x);
       for(let k=i;k<i+3;k++){
         vertical+=Math.abs(data[k]-data[k-3*width]);
+        drift+=Math.abs(data[k]-data[k-3*width*(y-top)]);
         across+=Math.abs(data[k]-data[k-9]);
       }
     }
     columns++;
-    if(across>8*3*(bottom-top)&&x-lastEdge>=10){
+    across/=3*(bottom-top);
+    strongest=Math.max(strongest,across);
+    if(across>8&&x-lastEdge>=10){
       lastEdge=x;
       edges++;
     }
   }
-  return edges>=4&&vertical<2*3*columns*(bottom-top);
+  const channels=3*columns*(bottom-top);
+  // A wide test card may expose just one strong RGB boundary in the central band.
+  if(edges>=1&&strongest>30&&vertical<.5*channels&&drift<3*channels)return true;
+  return edges>=4&&vertical<2*channels&&drift<8*channels;
 }
 export function sheet(bytes:Buffer,indices:number[],ids:string[],signal:AbortSignal) {
   return scratch(async dir=>{

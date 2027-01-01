@@ -149,6 +149,15 @@ async function frameSheets(captures: Capture[], signal:AbortSignal, plan?: V2Sto
   return sheets;
 }
 
+async function storyboardPlan(transcription:SourceTranscription,base:Capture[],singleTrack?:boolean) {
+  const facts={transcription,frames:base.map(c=>c.frame)};
+  if(!singleTrack)return planV2Storyboard(facts);
+  const {unsuitableForDirector}=await import('./v3-media');
+  const excluded=await drain(base.map(c=>unsuitableForDirector(c.bytes)));
+  const unusableIds=new Set(facts.frames.filter((_,i)=>excluded[i]).map(f=>f.id));
+  return planV2Storyboard(facts,5,unusableIds);
+}
+
 // The stage owns close() even if reservation fails before the generator can start.
 function dossierBackground(scratch:string, external:AbortSignal, work:(signal:AbortSignal)=>Promise<void>) {
   const controller=new AbortController();
@@ -233,7 +242,7 @@ export async function prepareV2SourceDossier(input: {
       frames,sheets:[],viewingMedia:media.value,metrics};
     const background=dossierBackground(scratch,signal,async active=>{
       const assemble=async()=>{
-        const plan=input.needsStoryboard ? planV2Storyboard({transcription,frames:base.map(c=>c.frame)},input.singleTrack?5:undefined) : undefined;
+        const plan=input.needsStoryboard?await storyboardPlan(transcription,base,input.singleTrack):undefined;
         const sheets=input.singleTrack?[]:await frameSheets(captures,active,plan);
         active.throwIfAborted();
         dossier.storyboardPlan=plan;

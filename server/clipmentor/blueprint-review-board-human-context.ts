@@ -42,6 +42,23 @@ export function v2TeachingFrame(analysis:ClipMentorAnalysis|undefined,unitId:str
  if(typeof frame==='number'&&Number.isSafeInteger(frame)&&frame>=0&&typeof seconds==='number'
   &&(from===to?seconds===from:seconds+1e-7>=from&&seconds<to))return {frame,seconds};
 }
+export function v3ReviewFrames(analysis:ClipMentorAnalysis|undefined,unitId:string,[from,to]:[number,number],
+ fps:number,duration:number){
+ if(analysis?.blueprintMode!=='v3')return;
+ const unit=analysis.blueprint.find(u=>u.unit_id===unitId);
+ const meta=object(object(unit).v2);
+ const anchors=new Set([string(meta.frame_id),string(meta.secondary_frame_id)]);
+ const pool=array(meta.windowFrames).map(object).flatMap(({id,seconds})=>
+  typeof id==='string'&&id.trim()&&typeof seconds==='number'&&Number.isFinite(seconds)&&seconds>=from&&seconds<to
+   ?[{id,seconds}]:[]).sort((a,b)=>a.seconds-b.seconds);
+ const selected=[...anchors].flatMap(id=>pool.find(f=>f.id===id)??[]);
+ const extras=pool.filter(f=>!anchors.has(f.id));
+ const count=Math.min(4-selected.length,extras.length);
+ for(let i=0;i<count;i++)selected.push(extras[Math.round(i*(extras.length-1)/Math.max(1,count-1))]);
+ selected.sort((a,b)=>a.seconds-b.seconds);
+ const last=Math.max(0,frameFloor(duration*fps-1));
+ return selected.map(({seconds})=>({frame:Math.min(last,Math.max(0,Math.round(seconds*fps))),seconds}));
+}
 export const frameFloor=(value:number)=>
  Math.abs(value-Math.round(value))<=4*Number.EPSILON*Math.max(1,Math.abs(value))?Math.round(value):Math.floor(value);
 export function movingWindowFrameBounds([from,to]:[number,number],fps:number){

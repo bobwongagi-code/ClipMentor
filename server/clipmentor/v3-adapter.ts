@@ -83,7 +83,7 @@ export function anchorFrames(clip:Selected,segment:Segment,fps:number,alternate=
     throw Error('v3_secondary_outside');
   return [main,second];
 }
-function directorPool(clip:Selected,pair:ReturnType<typeof anchorFrames>,fps:number) {
+export function directorPool(clip:Selected,pair:ReturnType<typeof anchorFrames>,fps:number) {
   const seen=new Set(pair.map(f=>Math.round(f.seconds*fps)));
   const extra=clip.coordinates.filter(f=>{
     const tick=Math.round(f.seconds*fps);
@@ -91,8 +91,11 @@ function directorPool(clip:Selected,pair:ReturnType<typeof anchorFrames>,fps:num
     seen.add(tick);
     return true;
   });
-  const count=Math.min(4,extra.length);
-  const spread=Array.from({length:count},(_,i)=>extra[Math.round(i*(extra.length-1)/Math.max(1,count-1))]);
+  const [a,b]=clip.window;
+  const interior=extra.filter(f=>f.seconds>=a+.25&&f.seconds<=b-.25);
+  const candidates=interior.length?interior:extra;
+  const count=Math.min(4,candidates.length);
+  const spread=Array.from({length:count},(_,i)=>candidates[Math.round(i*(candidates.length-1)/Math.max(1,count-1))]);
   return [...pair,...spread];
 }
 function clearObservation(text: string) {

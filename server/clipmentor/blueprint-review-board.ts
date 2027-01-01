@@ -23,7 +23,7 @@ import {revisionOf} from '../../src/agent/external-edit-session';
 import {blueprintReviewBoardPage} from './blueprint-review-board-page';
 import {humanBoardGroupVisibility,humanReviewBoardPage,type HumanReviewBoardOptions} from './blueprint-review-board-human';
 import {contextReviewFrame,frameFloor,matchingContextLabel,inspectReviewReplay,matchesRequiredReviewView,
- movingWindowFrameBounds,translatedLabels,v2TeachingFrame} from './blueprint-review-board-human-context';
+ movingWindowFrameBounds,translatedLabels,v2TeachingFrame,v3ReviewFrames} from './blueprint-review-board-human-context';
 import {deliveryLayoutStages,renderDeliveryLayoutFrames} from './delivery-layout-frames';
 import type {VisualReferenceFrame} from './visual-done-criteria';
 import type {PublishedNarrationDecision} from './teaching-baseline-validator';
@@ -252,18 +252,21 @@ export function planReviewBoards(input:BoardInput,variant?:string):{plans:Review
    for(const finding of pictureNotices.filter(f=>f.row_keys.includes(`${txt(selected.unit.unit_id)}/${index}`)))notices.push(finding.message);
    if(!colors.length)notices.push('未声明可显示的阶段标识色值');
    for(const group of lint.groups.filter(g=>ids.some(id=>g.line_ids.includes(id))))notices.push(`B05 整组参考（估算）：${group.group_id}，${group.estimated_seconds===null?'声长未知':group.estimated_seconds.toFixed(2)+'秒声音'} / ${group.picture_seconds===null?'画面时长未知':group.picture_seconds.toFixed(2)+'秒计划画面'}；不能当实测或承载通过。`);
-   const evidenceFrame=stage==='explanation'?v2TeachingFrame(currentDoc.clipMentorAnalysis,txt(selected.unit.unit_id),range):undefined;
+   const unitId=txt(selected.unit.unit_id);
+   const review=v3ReviewFrames(currentDoc.clipMentorAnalysis,unitId,range,fps,duration);
+   const usePool=!!review?.length;
+   const evidenceFrame=!usePool&&stage==='explanation'?v2TeachingFrame(currentDoc.clipMentorAnalysis,unitId,range):undefined;
    const last=Math.max(0,frameFloor(duration*fps-1));
    const at=(seconds:number)=>Math.min(last,frameFloor(seconds*fps));
-   const frames=[...new Set(range[0]===range[1]?[at(range[0])]:[
+   const frames=usePool?[]:[...new Set(range[0]===range[1]?[at(range[0])]:[
     at(range[0]),evidenceFrame?.frame??at((range[0]+range[1])/2),at(Math.max(range[0],range[1]-1/fps)),
    ])];
-   const samples=(frames:number[])=>frames.map(frame=>{
-    const nominalSeconds=frame/fps;
-    const seconds=frame===evidenceFrame?.frame?evidenceFrame.seconds:nominalSeconds;
-    const key=hash(seconds===nominalSeconds?`${sourceHash}:${frame}`:`${sourceHash}:${frame}:${seconds}`);
+   const sample=(frame:number,seconds:number)=>{
+    const key=hash(seconds===frame/fps?`${sourceHash}:${frame}`:`${sourceHash}:${frame}:${seconds}`);
     return {key,frame,seconds,label:formatFrameLabel(frame,fps)};
-   });
+   };
+   const samples=(indices:number[])=>indices.map(frame=>sample(frame,frame===evidenceFrame?.frame?evidenceFrame.seconds:frame/fps));
+   const rowFrames=usePool?review.map(f=>sample(f.frame,f.seconds)):samples(frames);
    const breakdown=rootDoc.clipMentorAnalysis?.source_breakdown;
    const explicitRanges=arr(phase.context_source_ranges);
    const detailRanges=arr(phase.detail_source_ranges);
@@ -288,7 +291,7 @@ export function planReviewBoards(input:BoardInput,variant?:string):{plans:Review
     const slice=window(obj(value).source_range_seconds);
     return slice?.[0]!==range[0]||slice?.[1]!==range[1];
    });
-   const picks=binding&&useScopedRanges?selectedRanges.flatMap(value=>{
+   const picks=!usePool&&binding&&useScopedRanges?selectedRanges.flatMap(value=>{
     const entry=obj(value),slice=window(entry.source_range_seconds);
     if(!slice||slice[1]>duration)return [];
     // Historical windows predate explicit label bindings. New unlabeled windows store null.
@@ -304,10 +307,10 @@ export function planReviewBoards(input:BoardInput,variant?:string):{plans:Review
    // Read separately registered excerpts from their own frames, never from the gap in the phase envelope.
    let replayFrames:ReviewBoardRow['frames']|undefined;
    let replayIncomplete:true|undefined;
-   if(binding&&useScopedRanges){
+   if(!usePool&&binding&&useScopedRanges){
     replayFrames=picks;
     if(picks.length!==selectedRanges.length)replayIncomplete=true;
-   }else if(stage==='explanation'){
+   }else if(!usePool&&stage==='explanation'){
     if(range[0]===range[1]){
      const frame=contextReviewFrame(range,fps,duration,false);
      replayFrames=frame===undefined?[]:[{...samples([frame])[0],seekSeconds:range[0]}];
@@ -325,7 +328,7 @@ export function planReviewBoards(input:BoardInput,variant?:string):{plans:Review
     !first||item.source_range_seconds[0]<first.source_range_seconds[0]?item:first,undefined);
    const claimEntry=input.claimReview&&stage==='explanation'
     ?(binding?(explicitEntry??window(firstBound?.source_range_seconds)??range):range):undefined;
-   body.push({...(claimEntry?{claimEntry}:{}),key:`${txt(selected.unit.unit_id)}/${index}`,unit_id:txt(selected.unit.unit_id),stage,line_ids:ids,lines,range,asset_id:txt(source.asset_id),asset_hash:sourceHash,picture,stage_text:cueRows.map(r=>txt(r.text)).filter(Boolean).join(' / ')||'未登记阶段标识',colors,notices,lint:lint.findings.filter(f=>['B04','B05','B07'].includes(f.rule_id)&&(ids.some(id=>f.location.includes(id))||f.location.includes(selected.path)||f.location.includes(txt(selected.unit.unit_id)))),frames:samples(frames),...(replayFrames?{replayFrames,replayIncomplete}:{}),reuse:[]});
+   body.push({...(claimEntry?{claimEntry}:{}),key:`${txt(selected.unit.unit_id)}/${index}`,unit_id:txt(selected.unit.unit_id),stage,line_ids:ids,lines,range,asset_id:txt(source.asset_id),asset_hash:sourceHash,picture,stage_text:cueRows.map(r=>txt(r.text)).filter(Boolean).join(' / ')||'未登记阶段标识',colors,notices,lint:lint.findings.filter(f=>['B04','B05','B07'].includes(f.rule_id)&&(ids.some(id=>f.location.includes(id))||f.location.includes(selected.path)||f.location.includes(txt(selected.unit.unit_id)))),frames:rowFrames,...(replayFrames?{replayFrames,replayIncomplete}:{}),reuse:[]});
   }
  }
  if(!body.length)fail('没有可读的阶段');
@@ -389,8 +392,11 @@ export async function blueprintReviewPictures(doc:ProjectDoc,signal?:AbortSignal
   const asset=assets.get(source.asset_id);
   const name=asset?.src.startsWith('/media/uploads/')?asset.src.slice('/media/uploads/'.length):'';
   const file=isSafeUploadName(name)?resolveUploadFile(name):null;
-  if(!file||await sha256File(file).catch(()=>undefined)!==source.sourceContentHash)
-   throw new BlueprintReviewSourceError('审核画面的原片缺失或已变化');
+  const checkSource=async(message:string)=>{
+   if(!file||await sha256File(file).catch(()=>undefined)!==source.sourceContentHash)throw new BlueprintReviewSourceError(message);
+   return file;
+  };
+  const verifiedFile=await checkSource('审核画面的原片缺失或已变化');
   const selected=new Map<string,{unit:string;lineIds:string[];row:string;window:[number,number];frame:ReviewBoardRow['frames'][number];contextOnly?:true}>();
   const units=new Map<string,ReviewBoardRow[]>();
   for(const row of rows){
@@ -449,7 +455,7 @@ export async function blueprintReviewPictures(doc:ProjectDoc,signal?:AbortSignal
   const batch:FrameBatch=new Map();
   try{
    const requests=orderedFrameBatches([...required,...context],({frame})=>
-    sourceFrameBytes(batch,frame.key,file,frame.seekSeconds??frame.seconds,temp,undefined,signal));
+    sourceFrameBytes(batch,frame.key,verifiedFile,frame.seekSeconds??frame.seconds,temp,undefined,signal));
    for await(const {item:{frame,...selection},result} of requests){
     if(result.status==='rejected'){if(!selection.contextOnly||signal?.aborted)throw result.reason;continue;}
     const bytes=result.value;
@@ -460,8 +466,7 @@ export async function blueprintReviewPictures(doc:ProjectDoc,signal?:AbortSignal
      sha256:hash(bytes),base64:bytes.toString('base64')});
    }
   }finally{
-   if(await sha256File(file).catch(()=>undefined)!==source.sourceContentHash)
-    throw new BlueprintReviewSourceError('审核取帧期间原片已变化');
+   await checkSource('审核取帧期间原片已变化');
   }
   await publishSourceFrames(batch);
   return pictures.length>=required.length?pictures:[];

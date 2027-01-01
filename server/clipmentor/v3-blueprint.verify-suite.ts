@@ -10,7 +10,9 @@ import {alignUnstartedSharedBlueprint,sharedProductionDocument} from './producti
 import {verifyV2StoryboardRows} from './creator-storyboard-document';
 import {storyboardRows} from './v2-storyboard';
 import {planV2Storyboard} from './v2-storyboard-plan';
-import {encodeMovie, finalBody, prepareClips, sheetIndices, strips} from './v3-media';
+import {encodeMovie, finalBody, prepareClips, sheetIndices, strips, unsuitableForDirector} from './v3-media';
+import {planReviewBoards} from './blueprint-review-board';
+import {v3ReviewFrames} from './blueprint-review-board-human-context';
 import {ffmpegBin,ffprobeBin} from '../media-binaries';
 import {uploadDir} from '../media-dir';
 import {sha256File} from '../../shared/node-content-hash';
@@ -45,7 +47,7 @@ import {runSingleTrack} from './v3-blueprint';
 import {GatewayFailure,serialTransport} from './v3-transport';
 import {detectCuts} from './v3-cut-sensor';
 import {checkPlan,checkMentor,checkFinal,type Mentor,type Final,protocolHash,hashBody} from './v3-protocol';
-import {anchorFrames, compileBlueprint, hostStoryboard, standardEndings, translateQuotes, requireSource} from './v3-adapter';
+import {anchorFrames, directorPool, compileBlueprint, hostStoryboard, standardEndings, translateQuotes, requireSource} from './v3-adapter';
 
 const signal=new AbortController().signal;
 const ok=(value:unknown)=>new Response('data: '+JSON.stringify({modelVersion:'fixture-model',usageMetadata:{thoughtsTokenCount:14},
@@ -193,6 +195,14 @@ function protocolChecks() {
     assert.throws(()=>anchorFrames({...clip,coordinates,sourcePTS:coordinates.map(f=>f.seconds)},first,30),/v3_secondary_outside/);
   }
   assert.throws(()=>anchorFrames({...clip,window:[.001,2],coordinates:[{id:'F001',seconds:.002,clip_s:0}],sourcePTS:[.002]},first,30),/v3_primary_outside/);
+  const poolAt=(end:number,times:number[])=>{
+    const coordinates=times.map((seconds,i)=>({id:`F${i}`,seconds,clip_s:seconds}));
+    const pair=coordinates.slice(0,2);
+    return directorPool({...clip,window:[0,end],coordinates,directorExclude:['F0','F1','F2']},pair,30).map(f=>f.seconds);
+  };
+  assert.deepEqual(poolAt(4,[0,3.9,1,.2,.25,3.75,3.8]),[0,3.9,.25,3.75]);
+  assert.deepEqual(poolAt(4,[0,3.9,1,.2,.3,3.8]),[0,3.9,.3]);
+  assert.deepEqual(poolAt(.4,[0,.1,.2,.3]),[0,.1,.3]);
   const grid=Array.from({length:40},(_,i)=>i/5);
   const indices=sheetIndices(grid,[0,8],[7.77,3.8,3,3].map(original_s=>({original_s})));
   assert(indices.includes(17)&&indices.includes(39));
@@ -280,6 +290,26 @@ async function integrationChecks(root:string) {
   assert(bars.coordinates.some(f=>f.seconds>=1&&f.seconds<2));
   assert(bars.coordinates.some(f=>f.seconds>=2));
   assert.deepEqual(bars.directorExclude,bars.coordinates.map(f=>f.id));
+  const wideBars=join(dir,'wide-bars.mp4');
+  const blocks=['green','magenta','red','blue'].map((color,i)=>`drawbox=x=${i*46}:w=46:c=${color}:t=fill`);
+  ff(['-f','lavfi','-i','color=black:s=184x320:r=30:d=4','-f','lavfi','-i','sine=duration=4',
+    '-vf',blocks.join(','),'-c:v','libx264','-c:a','aac',wideBars]);
+  const [wideCard]=await prepareClips(wideBars,{...plan,selected_clips:plan.selected_clips.slice(0,1)},d,signal);
+  assert(wideCard.coordinates.length>0);
+  assert.deepEqual(wideCard.directorExclude,wideCard.coordinates.map(f=>f.id));
+  const card=Buffer.from('<svg width="300" height="450"><path fill="red" d="M0 0h300v450H0z"/>'+
+    '<path fill="blue" d="M100 0h100v450H100z"/></svg>');
+  assert(await unsuitableForDirector(await sharp(card).png().toBuffer()));
+  assert(await unsuitableForDirector(await sharp(card).jpeg().toBuffer()));
+  const bright=Buffer.from('<svg width="240" height="400"><rect width="240" height="400" fill="white"/>'+
+    '<circle cx="120" cy="160" r="48" fill="orange"/></svg>');
+  assert(!await unsuitableForDirector(await sharp(bright).jpeg().toBuffer()));
+  // Shaded vertical stripes have strong edges but are not a flat test card.
+  const shaded=Buffer.from(`<svg width="171" height="304"><linearGradient id="g" x2="0" y2="1">
+    <stop stop-color="white"/><stop offset="1" stop-color="#444"/></linearGradient>
+    <rect width="171" height="304" fill="url(#g)"/>
+    ${Array.from({length:6},(_,i)=>`<rect x="${30+20*i}" width="9" height="304" opacity="0.4"/>`).join('')}</svg>`);
+  assert(!await unsuitableForDirector(await sharp(shaded).png().toBuffer()));
   const reversed=structuredClone(draft.segments[0]);
   reversed.frame_id=short.coordinates.at(-1)!.id;
   reversed.secondary_frame_id=short.coordinates[0].id;
@@ -291,6 +321,14 @@ async function integrationChecks(root:string) {
   const long={...previous,chunks:[{...previous.chunks[0],display_sentences:[{start_seconds:2,end_seconds:9,text:'Ayat panjang.'}]}]};
   const longRows=planV2Storyboard({transcription:long,frames:d.frames},5);
   assert.equal(longRows.length,5);
+  const available=d.frames.filter(f=>f.seconds<longRows[0].range[1]);
+  const last=available.at(-1)!;
+  assert(!longRows[0].frames.some(f=>f.id===last.id));
+  const excluded=new Set(d.frames.filter(f=>f!==last).map(f=>f.id));
+  const cleanRows=planV2Storyboard({transcription:long,frames:d.frames},5,excluded);
+  assert.deepEqual(cleanRows[0].frames,[last]);
+  assert.deepEqual(cleanRows.slice(1),longRows.slice(1));
+  assert.deepEqual(cleanRows.map(r=>r.range),longRows.map(r=>r.range));
   assert.deepEqual(longRows.flatMap(r=>r.sentences.map(s=>s.text)),d.sentences.map(s=>s.text));
   for(const pauses of [true,false]){
     const timed=Array.from({length:30},(_,i)=>{
@@ -541,9 +579,30 @@ async function integrationChecks(root:string) {
   unbound.clipMentorAnalysis.source_transcription!.provider='fake' as 'fun-asr';
   await assert.rejects(checkedV2CopySubject(unbound),/formal_asr/);
   for(const unit of packet.units){
-    const {pool,range}=directorFrames(bound.doc,unit);
-    assert(pool.length===5&&pool.every(f=>f.seconds>=range[0]&&f.seconds<range[1]));
+    const {pool,range,v2}=directorFrames(bound.doc,unit);
+    assert(pool.length>=2&&pool.length<=5&&pool.every(f=>f.seconds>=range[0]&&f.seconds<range[1]));
+    const anchors=v2.stateAnchors!;
+    assert(anchors.every(a=>pool.some(f=>f.id===a.id)));
+    assert(pool.filter(f=>!anchors.some(a=>a.id===f.id)).every(f=>f.seconds>=range[0]+.25&&f.seconds<=range[1]-.25));
   }
+  const reviewDoc=structuredClone(bound.doc);
+  const meta=(reviewDoc.clipMentorAnalysis.blueprint[0] as unknown as {v2:object}).v2;
+  const points=[.301,.502,1.103,2.104,3.005,3.985];
+  const windowFrames=points.map((seconds,i)=>({id:`F${i}`,seconds})).reverse();
+  Object.assign(meta,{frame_id:'F4',secondary_frame_id:'F2',windowFrames});
+  const expected=[.301,1.103,3.005,3.985];
+  const board=planReviewBoards({value:reviewDoc,sha256:hash,hashMode:'project',assertUnchanged:async()=>{}});
+  const rows=board.plans[0].rows.filter(r=>r.unit_id==='U01');
+  assert.deepEqual(rows.map(r=>r.stage),['original','explanation']);
+  for(const row of rows){
+    assert.equal(row.replayFrames,undefined);
+    assert.deepEqual(row.frames.map(f=>f.seconds),expected);
+    for(const {key,seconds,frame} of row.frames){
+      assert.equal(frame,Math.round(seconds*30));
+      assert.equal(key,hashBody(`${hash}:${frame}:${seconds}`));
+    }
+  }
+  assert.equal(v3ReviewFrames(otherMode.clipMentorAnalysis,'U01',[0,4],30,12),undefined);
   const altered=structuredClone(bound.doc);
   const first=altered.clipMentorAnalysis.blueprint[0] as unknown as {v2:{stateAnchors:{seconds:number}[]}};
   first.v2.stateAnchors[1].seconds+=.1;
