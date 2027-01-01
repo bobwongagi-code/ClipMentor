@@ -10,7 +10,7 @@ import {alignUnstartedSharedBlueprint,sharedProductionDocument} from './producti
 import {verifyV2StoryboardRows} from './creator-storyboard-document';
 import {storyboardRows} from './v2-storyboard';
 import {planV2Storyboard} from './v2-storyboard-plan';
-import {encodeMovie, prepareClips} from './v3-media';
+import {encodeMovie, finalBody, prepareClips, sheetIndices} from './v3-media';
 import {ffmpegBin,ffprobeBin} from '../media-binaries';
 import {uploadDir} from '../media-dir';
 import {sha256File} from '../../shared/node-content-hash';
@@ -99,10 +99,11 @@ const plan=checkPlan({conventional_trap:'只展示成品',core_move:'把两个�
 const ms='Biar dua gambar sama besar supaya orang boleh banding sendiri. '.repeat(7).trim();
 const draft:Mentor={segments:plan.selected_clips.map(({id},i)=>({segment_id:id,filming_shift:'别只拍结果，把两边都拍清。',
   viewer_doubt_cleared:'差异能否看清',narration_zh:'用同样的构图让人一眼看见区别。',narration_ms:ms,frame_id:i?'F006':'F001',
+  secondary_frame_id:i?'F007':'F005',
   visual_emphasis:{technique:'action_steps',focus_note:'留意两边变化'},callout_labels:['Sebelum perubahan','Selepas perubahan']}))};
 const final:Final={...structuredClone(draft),uncertainties:[],fact_edits:[{segment_id:'P1',field:'callout_labels[0]',
   before:'Sebelum',after:'Awal',reason:'画面可见'}],segment_audit:draft.segments.map(s=>({segment_id:s.segment_id,
-    main_frame_check:'画面中是纯色背景。',continuity_and_cuts_check:'背景有变化。',p0_action_and_occlusion_check:'颜色可辨。',
+    main_frame_check:'画面中是纯色背景。',secondary_frame_check:'备帧为纯色。',continuity_and_cuts_check:'背景有变化。',p0_action_and_occlusion_check:'颜色可辨。',
     has_conflict:false,conflict_note:''}))};
 final.segments[0].callout_labels[0]='Awal perubahan';
 const speechNote = {segment_id:'P1', field:'narration_ms', claim:'口述词组', reason:'转写断词待核'};
@@ -136,7 +137,7 @@ function protocolChecks() {
       zh:'欢迎一起合作，直接看画面里的招募海报联系我们。'},
   });
   Object.values(standardEndings).forEach(validateV3Ending);
-  const clips=plan.selected_clips.map(({id,window},i)=>({id,window,coordinates:[0,1].map(j=>({id:`F00${i*5+j+1}`,seconds:window[0]+j,clip_s:j}))}));
+  const clips=plan.selected_clips.map(({id,window},i)=>({id,window,coordinates:[0,1,2,3,4].map(j=>({id:`F00${i*5+j+1}`,seconds:window[0]+j*.8,clip_s:j*.8}))}));
   assert.equal(protocolHash,V3_PROTOCOL_HASH);
   assert.equal(requestedBlueprintMode(undefined),'v2');
   assert.throws(()=>requestedBlueprintMode('v4'));
@@ -147,16 +148,19 @@ function protocolChecks() {
   assert.throws(()=>checkPlan({...plan,dropped_clips:[...plan.dropped_clips,...plan.dropped_clips]},12));
   checkMentor(draft,clips);
   checkFinal(final,draft,clips);
-  for(const patch of [{frame_id:'F006'},{narration_zh:'看三秒'},{narration_ms:'kamera tetap'},
+  for(const patch of [{frame_id:'F006'},{secondary_frame_id:'F006'},{secondary_frame_id:'F001'},{secondary_frame_id:undefined},{narration_zh:'看三秒'},{narration_ms:'kamera tetap'},
     {callout_labels:['one']},{callout_labels:['a b c d e f']},{visual_emphasis:{technique:'x',focus_note:'错'}}])
     assert.throws(()=>checkMentor({segments:[{...draft.segments[0],...patch},draft.segments[1]]},clips));
-  for(const patch of [{frame_id:'F002'},{visual_emphasis:{technique:'split_compare',focus_note:'留意两边变化'}},{narration_ms:'Baru'}])
+  for(const patch of [{frame_id:'F002'},{secondary_frame_id:'F002'},{visual_emphasis:{technique:'split_compare',focus_note:'留意两边变化'}},{narration_ms:'Baru'}])
     assert.throws(()=>checkFinal({...final,segments:[{...final.segments[0],...patch},final.segments[1]]},draft,clips),/undeclared/);
+  for(const secondary_frame_check of ['',undefined,'字'.repeat(51)])
+    assert.throws(()=>checkFinal({...final,segment_audit:[{...final.segment_audit[0],secondary_frame_check},final.segment_audit[1]]},draft,clips));
+  assert.throws(()=>checkFinal({...final,fact_edits:[{...final.fact_edits[0],field:'secondary_frame_id'}]},draft,clips),/schema_invalid/);
   assert.throws(()=>checkFinal({...final,segment_audit:[{...final.segment_audit[0],has_conflict:'no'},final.segment_audit[1]]},draft,clips));
   assert.throws(()=>checkFinal({...final,fact_edits:[{...final.fact_edits[0],field:'narration_ms',before:'Biar'}]},draft,clips),/not_unique/);
   assert.throws(()=>checkFinal({...final,uncertainties:[{segment_id:'P1',field:'frame_id',claim:'遮挡',reason:'无法确认'}]},draft,clips));
   for (const bad of [{segment_id:'P9'}, {claim:'画面看不清'}, {reason:'镜头有硬切'},
-    ...['frame_id','visual_emphasis','visual_emphasis.focus_note','technique','focus_note','callout_labels[0]']
+    ...['frame_id','secondary_frame_id','visual_emphasis','visual_emphasis.focus_note','technique','focus_note','callout_labels[0]']
       .map(field => ({field}))]) {
     assert.throws(() => checkFinal({...final, uncertainties:[{...speechNote, ...bad}]}, draft, clips), /v3_audit_invalid/);
   }
@@ -177,11 +181,21 @@ function protocolChecks() {
   assert.equal(checkCalloutEvidence('model A1',[],'',state).kind,'review_frame');
   assert.equal(checkCalloutEvidence('model A1',[],'',{...state,window:clips[1].window}).kind,'invalid');
   assert.equal(checkCalloutEvidence('model A1',[],'型号 A1',{...state,window:clips[1].window}).kind,'invalid');
-  const clip={...clips[0],cuts:[{original_s:.5}],sourcePTS:[0,.2,.4,.6,.8,1]};
-  assert.equal(anchorFrames(clip,draft.segments[0],30)[1].seconds,1);
-  assert.equal(anchorFrames({...clip,sourcePTS:clip.sourcePTS.slice(0,-1)},draft.segments[0],30)[1].seconds,.6);
-  assert.equal(anchorFrames(clip,{...draft.segments[0],frame_id:'F002'},30)[1].seconds,0);
-  assert.throws(()=>anchorFrames({...clip,window:[.001,2],coordinates:[{id:'F001',seconds:.002,clip_s:0}],sourcePTS:[.002]},draft.segments[0],30));
+  const clip={...clips[0],sourcePTS:clips[0].coordinates.map(f=>f.seconds)};
+  const first=draft.segments[0];
+  assert.deepEqual(anchorFrames(clip,first,30),[{id:'F001',seconds:0},{id:'F005',seconds:3.2}]);
+  for(const id of ['F001','F006','',undefined])
+    assert.throws(()=>anchorFrames(clip,{...first,secondary_frame_id:id!},30),/v3_secondary_outside/);
+  for(const seconds of [-.1,.001,3.999,4]){
+    const coordinates=clip.coordinates.map(f=>f.id==='F005'?{...f,seconds}:f);
+    assert.throws(()=>anchorFrames({...clip,coordinates,sourcePTS:coordinates.map(f=>f.seconds)},first,30),/v3_secondary_outside/);
+  }
+  assert.throws(()=>anchorFrames({...clip,window:[.001,2],coordinates:[{id:'F001',seconds:.002,clip_s:0}],sourcePTS:[.002]},first,30),/v3_primary_outside/);
+  const grid=Array.from({length:40},(_,i)=>i/5);
+  const indices=sheetIndices(grid,[0,8],[7.77,3.8,3,3].map(original_s=>({original_s})));
+  assert(indices.includes(17)&&indices.includes(39));
+  assert.deepEqual(indices,[...new Set(indices)].sort((a,b)=>a-b));
+  assert.deepEqual(sheetIndices([0,.2],[0,.3],[]),[0,1]);
   assert.throws(()=>validateV3Ending({ms:'Kalau anda dah bekerjasama',zh:'合作'}));
 }
 async function integrationChecks(root:string) {
@@ -235,6 +249,21 @@ async function integrationChecks(root:string) {
     chunks:[{chunk_id:'one',offset_seconds:0,end_seconds:12,status:'completed',audio_bytes:10,audio_sha256:'a'.repeat(64),words,
       display_sentences:sentences,detected_language:'ms'}],words,conflicts:[],issues:[]};
   const d=await prepareV2SourceDossier({taskId:'fixture',projectId,previous,source,metrics:null,signal,needsStoryboard:true,singleTrack:true});
+  const shortPath=join(dir,'short-shots.mp4');
+  ff(['-f','lavfi','-i','color=black:s=180x320:r=30:d=8','-f','lavfi','-i','sine=duration=8',
+    '-vf',"drawbox=c=white:t=fill:enable='between(t,3,3.799)+gte(t,7.767)'",'-c:v','libx264','-c:a','aac',shortPath]);
+  const [short]=await prepareClips(shortPath,{...plan,selected_clips:[{...plan.selected_clips[0],window:[0,8]}]},d,signal);
+  assert.equal(short.cuts.length,3);
+  assert(short.coordinates.some(f=>f.seconds===3.4)&&short.coordinates.some(f=>f.seconds===7.8));
+  assert.equal(short.coordinates.length,9);
+  const reversed=structuredClone(draft.segments[0]);
+  reversed.frame_id=short.coordinates.at(-1)!.id;
+  reversed.secondary_frame_id=short.coordinates[0].id;
+  const body=JSON.parse(await finalBody(shortPath,[short],{segments:[reversed]},signal));
+  const parts=body.contents[0].parts.slice(-4);
+  assert(parts[0].text.includes('主帧 '+reversed.frame_id)&&parts[2].text.includes('备帧 '+reversed.secondary_frame_id));
+  const brightness=async(i:number)=>(await sharp(Buffer.from(parts[i].inlineData.data,'base64')).stats()).channels[0].mean;
+  assert(await brightness(1)>240&&await brightness(3)<15);
   const long={...previous,chunks:[{...previous.chunks[0],display_sentences:[{start_seconds:2,end_seconds:9,text:'Ayat panjang.'}]}]};
   const longRows=planV2Storyboard({transcription:long,frames:d.frames},5);
   assert.equal(longRows.length,5);
@@ -311,7 +340,8 @@ async function integrationChecks(root:string) {
       if(i===1)assert(!/window|original_s|clip_s|dropped_clips/u.test(parts[0].text));
       if(i===2){
         assert.deepEqual(payload.mentor,draft);
-        for(const part of parts.slice(-4).filter((p:{inlineData?:unknown})=>p.inlineData)){
+        assert.equal(payload.hires.length,4);
+        for(const part of parts.slice(-8).filter((p:{inlineData?:unknown})=>p.inlineData)){
           const m=await sharp(Buffer.from(part.inlineData.data,'base64')).metadata();
           assert.deepEqual([m.width,m.height,m.chromaSubsampling],[576,1024,'4:4:4']);
         }
@@ -403,12 +433,16 @@ async function integrationChecks(root:string) {
     const initial = structuredClone(draft);
     initial.segments[0].callout_labels = labels;
     const raw = {...structuredClone(final), segments:initial.segments, fact_edits:[], uncertainties:[speechNote]};
-    raw.segment_audit[0].p0_action_and_occlusion_check = note;
-    raw.segment_audit[1].p0_action_and_occlusion_check = '型号 A1，色号 05'; // Never borrow from P2.
+    raw.segment_audit[0].secondary_frame_check = note;
+    raw.segment_audit[0].p0_action_and_occlusion_check = '型号 A1，色号 05'; // No fallback to action notes.
+    raw.segment_audit[1].secondary_frame_check = '型号 A1，色号 05'; // Never borrow from P2.
     const checked = checkFinal(raw, checkMentor(initial, clips24), clips24);
     return compileBlueprint(plan24, clips24, checked, quotes, d24, fps, input.product);
   }
   const clear = '型号 A1 无明显遮挡，色号 05 未见冲突';
+  const blocked=compile('无明显遮挡，型号 A1 被遮挡',['Lihat botol']).generation.blueprint.groups[0];
+  assert.match(blocked.claim_boundary,/型号 A1 被遮挡/);
+  assert(!blocked.stateAnchors![1].observation.includes('A1'));
   const adapted = compile(clear);
   const group24 = adapted.generation.blueprint.groups[0];
   assert.equal(group24.claim_boundary, speechNote.reason);
@@ -430,6 +464,13 @@ async function integrationChecks(root:string) {
   const view24 = await currentExecutionView(candidate24);
   const directed = directorFrames(candidate24, view24.packet.units[1]);
   assert.equal(directed.pool.find(f=>f.id===directed.main)?.seconds, 184 / 30);
+  const reverse=structuredClone(final);
+  Object.assign(reverse.segments[0],{frame_id:'F005',secondary_frame_id:'F001'});
+  const flipped=compileBlueprint(plan24,clips24,reverse,quotes,d24,fps,input.product);
+  const reverseDoc=await adaptV2Blueprint({task,doc:doc24,source:source24,...flipped,result:flipped.generation,signal});
+  await checkedV2CopySubject(reverseDoc);
+  assert.deepEqual(directorFrames(reverseDoc,(await currentExecutionView(reverseDoc)).packet.units[0]).v2
+    .teachingFrames?.map(f=>f.id),['F005','F001']);
   const candidate=await adaptV2Blueprint({task,doc,source,dossier,result:generation,signal});
   const attempt=v2CopyAttempt(task);
   const bound=await bindV2CopyReceipt({doc:candidate,taskId:task.taskId,attempt,now:Date.now(),review:'revised'});
@@ -448,7 +489,22 @@ async function integrationChecks(root:string) {
   assert((await translateQuotes(plan,d,otherMode,async()=>{throw new GatewayFailure();})).degraded);
   const {packet}=await currentExecutionView(bound.doc);
   assert.notEqual(bodyBlueprintDigest(otherMode,packet),bodyBlueprintDigest(bound.doc,packet));
-  for(const patch of [{sentence_ids:[]},{mainline_role:''},{quote_zh:''},{windowFrames:[]}]){
+  const pair=g.stateAnchors!.map(({id,seconds})=>({id,seconds}));
+  const extras=Array.from({length:5},(_,i)=>({id:`F10${i}`,seconds:.2+i*.4}));
+  for(let count=2;count<=6;count++){
+    const valid=structuredClone(bound.doc);
+    const windowFrames=[...pair,...extras.slice(0,count-2)].sort((a,b)=>a.seconds-b.seconds);
+    Object.assign((valid.clipMentorAnalysis.blueprint[0] as unknown as {v2:object}).v2,{windowFrames});
+    await checkedV2CopySubject(valid);
+  }
+  for(const windowFrames of [pair.slice(0,1),[...pair,...extras],[...pair,{...pair[0],seconds:.4}],
+    [...pair,{id:'F200',seconds:pair[0].seconds+.001}],extras,[...pair,{id:'F201',seconds:4}],
+    [...pair,{id:'F202',seconds:3.999}],[...pair,{id:'F203',seconds:-.1}]]){
+    const invalid=structuredClone(bound.doc);
+    Object.assign((invalid.clipMentorAnalysis.blueprint[0] as unknown as {v2:object}).v2,{windowFrames});
+    await assert.rejects(checkedV2CopySubject(invalid),/状态帧未绑定/);
+  }
+  for(const patch of [{secondary_frame_id:g.frame_id},{teachingFrames:[...pair].reverse()},{teachingFrames:extras},{sentence_ids:[]},{mainline_role:''},{quote_zh:''},{windowFrames:[]}]){
     const inconsistent=structuredClone(bound.doc);
     Object.assign((inconsistent.clipMentorAnalysis.blueprint[0] as unknown as {v2:object}).v2,patch);
     await assert.rejects(checkedV2CopySubject(inconsistent),/copy_validation/);
@@ -459,7 +515,7 @@ async function integrationChecks(root:string) {
   await assert.rejects(checkedV2CopySubject(unbound),/formal_asr/);
   for(const unit of packet.units){
     const {pool,range}=directorFrames(bound.doc,unit);
-    assert(pool.length===2&&pool.every(f=>f.seconds>=range[0]&&f.seconds<range[1]));
+    assert(pool.length===5&&pool.every(f=>f.seconds>=range[0]&&f.seconds<range[1]));
   }
   const altered=structuredClone(bound.doc);
   const first=altered.clipMentorAnalysis.blueprint[0] as unknown as {v2:{stateAnchors:{seconds:number}[]}};
@@ -526,7 +582,7 @@ async function integrationChecks(root:string) {
   }finally{await editor.close();}
 }
 export async function verifyV3(scratch:string) {
-  assert.equal(hashBody(await readFile(new URL('./protocol-v3.6r.json',import.meta.url))),protocolHash);
+  assert.equal(hashBody(await readFile(new URL('./protocol-v3.7.json',import.meta.url))),protocolHash);
   protocolChecks();
   await transportChecks();
   await integrationChecks(scratch);

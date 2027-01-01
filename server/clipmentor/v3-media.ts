@@ -110,21 +110,40 @@ export function localSpeech(d:V2DossierFacts,[a,b]:V2Window) {
     return text?[{id,text}]:[];
   });
 }
+// Reserve the middle source frame of every nonempty shot before filling the grid.
+export function sheetIndices(pts:number[],[a,b]:V2Window,cuts:readonly {original_s:number}[]) {
+  const n=Math.min(pts.length,Math.max(4,Math.min(16,Math.ceil(b-a)+1)));
+  const edges=[...new Set(cuts.map(c=>c.original_s).filter(t=>t>a&&t<b))].sort((x,y)=>x-y);
+  const selected=new Set<number>();
+  if(edges.length){
+    let first=0;
+    for(const edge of [...edges,b]){
+      let next=first;
+      while(next<pts.length&&pts[next]<edge)next++;
+      if(next>first)selected.add(Math.floor((first+next)/2));
+      first=next;
+    }
+  }
+  // With dense cuts, coverage wins over the nominal count (sensor cap: eight cuts).
+  const remaining=pts.map((_,i)=>i).filter(i=>!selected.has(i));
+  const slots=n-selected.size;
+  for(let i=0;i<slots;i++){
+    const index=slots===1?Math.floor(remaining.length/2):Math.round(i*(remaining.length-1)/(slots-1));
+    selected.add(remaining[index]);
+  }
+  return [...selected].sort((x,y)=>x-y);
+}
 export async function prepareClips(path:string,plan:CutPlan,d:V2DossierFacts,signal:AbortSignal) {
   const clips=[];
   let count=0;
   for(const {id,window} of plan.selected_clips) {
     const {pts,bytes}=await encodeMovie(path,window,5,signal);
-    const n=Math.min(pts.length,Math.max(4,Math.min(12,Math.ceil(window[1]-window[0])+1)));
-    // Python's round in the frozen sheet sampler resolves exact ties to even.
-    const indices=Array.from({length:n},(_,j)=>{
-      const pos=j*(pts.length-1)/Math.max(1,n-1);
-      return pos%2===.5?Math.floor(pos):Math.round(pos);
-    });
+    const hints=await strips(path,id,window,signal);
+    const indices=sheetIndices(pts,window,hints.cuts);
     const coordinates=indices.map(k=>({id:`F${String(++count).padStart(3,'0')}`,seconds:pts[k],clip_s:k/5}));
     const picture=await sheet(bytes,indices,coordinates.map(f=>f.id),signal);
     clips.push({id,window,coordinates,sourcePTS:pts,bytes,picture,local_transcript:localSpeech(d,window).map(s=>s.text),
-      ...await strips(path,id,window,signal)});
+      ...hints});
   }
   return clips;
 }
@@ -147,13 +166,19 @@ export function mentorBody(plan:CutPlan,clips:Prepared) {
 }
 export async function finalBody(path:string,clips:Prepared,mentor:Mentor,signal:AbortSignal) {
   const media=localParts(clips,3);
-  const refs=clips.map((c,i)=>c.coordinates.find(f=>f.id===mentor.segments[i].frame_id)!);
-  const images=await extract(path,refs.map(r=>r.seconds),signal);
+  const refs=clips.flatMap((clip,i)=>{
+    const s=mentor.segments[i];
+    return [s.frame_id,s.secondary_frame_id].map((id,j)=>({segment:clip.id,role:j?'备帧':'主帧',
+      frame:clip.coordinates.find(f=>f.id===id)!}));
+  });
+  const times=[...new Set(refs.map(r=>r.frame.seconds))].sort((x,y)=>x-y);
+  const images=await extract(path,times,signal);
+  const byTime=new Map(times.map((t,i)=>[t,images[i].bytes]));
   const hires=[];
-  for(const [i,r] of refs.entries()) {
-    const text=`${clips[i].id} · ${r.id} @ 原片 ${r.seconds.toFixed(6)}s / 切片 ${r.clip_s.toFixed(3)}s`;
+  for(const {segment,role,frame:r} of refs) {
+    const text=`${segment} · ${role} ${r.id} @ 原片 ${r.seconds.toFixed(6)}s / 切片 ${r.clip_s.toFixed(3)}s`;
     hires.push(text);
-    media.push({text},inline(await sharp(images[i].bytes).jpeg({quality:80,chromaSubsampling:'4:4:4'}).toBuffer()));
+    media.push({text},inline(await sharp(byTime.get(r.seconds)!).jpeg({quality:80,chromaSubsampling:'4:4:4'}).toBuffer()));
   }
   const evidence=clips.map(c=>({id:c.id,detected_cut_hints:c.cuts.map(({cut_id,segment_id,original_s,clip_s})=>
     ({cut_id,segment_id,original_s,clip_s})),local_transcript:c.local_transcript}));

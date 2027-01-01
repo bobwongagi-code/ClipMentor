@@ -274,6 +274,8 @@ export async function planDirectorForV2(doc:ProjectDoc,view:View,author:ReviewAp
   signal.throwIfAborted();
   const system=doc.clipMentorAnalysis?.blueprintMode==='v3'
     ? baseSystem+'\n当口播从前一个画面动作切到后一个动作，且 frames/teachingFrames 有对应的清晰画面时，优先按口播顺序切换不同 frame_ids，不要多拍一直停留在同一张静帧上。'
+      +'带 label_triggers 的核心拍优先选 teachingFrames（S3 高清核验的 frame_id 与 secondary_frame_id），确保核心短标与核验画面严格对应。'
+      +'单组口播超过12秒且 frames 有多张同窗清晰画面时，按动作推进切换不同清晰帧，避免同一静帧连续沿用超过10–12秒。严禁彩条、灰阶条、黑屏或糊帧。'
     : baseSystem;
   const started=Date.now(),generated_at=new Date(started).toISOString();
   const log=deps.log??(entry=>console.info('[clipmentor-director]',JSON.stringify(entry)));

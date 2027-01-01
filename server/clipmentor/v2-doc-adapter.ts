@@ -392,12 +392,16 @@ export async function checkedV2CopySubject(doc: ProjectDoc) {
         const frames=meta.stateAnchors??[];
         const fps=doc.timelines.find(t=>t.id===doc.activeTimelineId)?.fps??0;
         const primary=analysis.evidence.find(e=>e.evidence_id===unit.unit_id+'-frame');
-        if(!frames.length||frames.length>2||meta.teachingFrames?.length!==frames.length||meta.windowFrames?.length!==frames.length||
-          frames[0]?.id!==meta.frame_id||frames[0]?.seconds!==primary?.time_seconds||frames[0]?.observation!==primary?.text||
+        const pool=meta.windowFrames??[],teaching=meta.teachingFrames??[];
+        if(frames.length!==2||teaching.length!==2||pool.length<2||pool.length>6||
+          frames[0].id!==meta.frame_id||frames[1].id!==meta.secondary_frame_id||frames[0].id===frames[1].id||
+          frames[0].seconds!==primary?.time_seconds||frames[0].observation!==primary?.text||
           primary?.text!==meta.visible_action||!primary?.source_ids.includes(analysis.source.asset_id)||
-          new Set(frames.map(f=>f.id)).size!==frames.length||new Set(frames.map(f=>Math.round(f.seconds*fps))).size!==frames.length||
-          frames.some(f=>![f.seconds,Math.round(f.seconds*fps)/fps].every(t=>t>=start&&t<end)||
-            ![meta.teachingFrames,meta.windowFrames].every(pool=>pool?.some(t=>t.id===f.id&&t.seconds===f.seconds))))errors.push('状态帧未绑定');
+          new Set(pool.map(f=>f.id)).size!==pool.length||new Set(pool.map(f=>Math.round(f.seconds*fps))).size!==pool.length||
+          pool.some(f=>typeof f.id!=='string'||!f.id.trim()||!Number.isFinite(f.seconds)||
+            ![f.seconds,Math.round(f.seconds*fps)/fps].every(t=>t>=start&&t<end))||
+          frames.some((f,i)=>teaching[i].id!==f.id||teaching[i].seconds!==f.seconds||
+            !pool.some(t=>t.id===f.id&&t.seconds===f.seconds)))errors.push('状态帧未绑定');
         errors.push(...v3CalloutErrors(line.labels, quotes, meta.visible_action, {window:replay_window, frames}));
       }
       if (errors.length) throw Error('blueprint_v2_copy_validation:' + unit.unit_id + ':' + errors.join(','));

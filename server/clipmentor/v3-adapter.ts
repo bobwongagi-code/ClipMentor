@@ -64,33 +64,36 @@ export async function translateQuotes(plan:CutPlan,d:V2DossierFacts,doc:ProjectD
   return {values,degraded:!valid};
 }
 
-type Selected=Clip&{cuts:{original_s:number;cut_id?:string}[];sourcePTS:number[];
-  detection?:{kept:{original_s:number;score:number}[]}};
-export function anchorFrames(clip:Selected,segment:Segment,fps:number,alternate?:string) {
-  const [a,b]=clip.window;
-  const q=(s:number)=>Math.round(s*fps)/fps;
-  const inside=(s:number)=>s>=a&&s<b&&q(s)>=a&&q(s)<b;
-  const main=clip.coordinates.find(c=>c.id===segment.frame_id);
-  if(!main||!inside(main.seconds)||clip.sourcePTS.filter(t=>t===main.seconds).length!==1)throw Error('v3_primary_outside');
-  const eligible=clip.sourcePTS.filter(t=>inside(t)&&q(t)!==q(main.seconds));
-  const supplied=alternate&&clip.coordinates.find(c=>c.id===alternate);
-  if(alternate&&(!supplied||!eligible.includes(supplied.seconds)))throw Error('v3_secondary_outside');
-  let second=supplied?supplied.seconds:undefined;
-  const score=(t:number)=>clip.detection?.kept.find(c=>c.original_s===t)?.score??0;
-  for(const {original_s:t} of [...clip.cuts].sort((x,y)=>score(y.original_s)-score(x.original_s))) {
-    if(second!==undefined)break;
-    const side=main.seconds<t?1:-1;
-    for(const margin of [.5,.05]) {
-      second=eligible.filter(s=>(s-t)*side>=margin&&clip.cuts.every(c=>Math.abs(c.original_s-s)>=margin))
-        .sort((x,y)=>Math.abs(x-t)-Math.abs(y-t))[0];
-      if(second!==undefined)break;
-    }
+type Selected=Clip&{sourcePTS:number[]};
+function inWindow(seconds:number,[a,b]:Clip['window'],fps:number) {
+  const quantized=Math.round(seconds*fps)/fps;
+  return seconds>=a&&seconds<b&&quantized>=a&&quantized<b;
+}
+export function anchorFrames(clip:Selected,segment:Segment,fps:number,alternate=segment.secondary_frame_id) {
+  function resolve(id:string,error:string){
+    const matches=clip.coordinates.filter(f=>f.id===id);
+    const frame=matches[0];
+    if(!id||matches.length!==1||!inWindow(frame.seconds,clip.window,fps)||
+      clip.sourcePTS.filter(t=>t===frame.seconds).length!==1)throw Error(error);
+    return {id,seconds:frame.seconds};
   }
-  second??=eligible.sort((x,y)=>Math.abs(y-main.seconds)-Math.abs(x-main.seconds))[0];
-  const frames=[{id:main.id,seconds:main.seconds}];
-  if(second!==undefined)frames.push({id:clip.coordinates.find(f=>f.seconds===second)?.id??`F90${clip.id.slice(1)}`,seconds:second});
-  if(frames.length===1&&['split_compare','action_steps'].includes(segment.visual_emphasis.technique))throw Error('v3_two_states_missing');
-  return frames;
+  const main=resolve(segment.frame_id,'v3_primary_outside');
+  const second=resolve(alternate,'v3_secondary_outside');
+  if(alternate!==segment.secondary_frame_id||main.id===second.id||Math.round(main.seconds*fps)===Math.round(second.seconds*fps))
+    throw Error('v3_secondary_outside');
+  return [main,second];
+}
+function directorPool(clip:Selected,pair:ReturnType<typeof anchorFrames>,fps:number) {
+  const seen=new Set(pair.map(f=>Math.round(f.seconds*fps)));
+  const extra=clip.coordinates.filter(f=>{
+    const tick=Math.round(f.seconds*fps);
+    if(!inWindow(f.seconds,clip.window,fps)||seen.has(tick))return false;
+    seen.add(tick);
+    return true;
+  });
+  const count=Math.min(4,extra.length);
+  const spread=Array.from({length:count},(_,i)=>extra[Math.round(i*(extra.length-1)/Math.max(1,count-1))]);
+  return [...pair,...spread];
 }
 function clearObservation(text: string) {
   const remaining = text.replace(/(?:无|没有|未见)(?:明显)?(?:遮挡|冲突)/gu, '');
@@ -99,8 +102,8 @@ function clearObservation(text: string) {
 
 function limits(audit:Final['segment_audit'][number],final:Final) {
   return [...new Set([...(audit.has_conflict?[audit.conflict_note]:[]),
-    ...[audit.main_frame_check,audit.p0_action_and_occlusion_check,audit.continuity_and_cuts_check].flatMap(s=>
-      s.split(/[。；]/u).filter(x=>/遮挡|不可辨|看不清|无法确认|冲突/u.test(x)&&!/(?:无|没有|未见)(?:明显)?(?:遮挡|冲突)/u.test(x))),
+    ...[audit.main_frame_check,audit.secondary_frame_check,audit.p0_action_and_occlusion_check,audit.continuity_and_cuts_check].flatMap(s=>
+      s.split(/[。；，]/u).filter(x=>x.trim()&&!clearObservation(x))),
     ...final.uncertainties.filter(u=>u.segment_id===audit.segment_id).map(u=>u.reason)])].join('。');
 }
 export function compileBlueprint(plan:CutPlan,clips:Selected[],final:Final,translations:Translations,d:V2SourceDossier,
@@ -109,28 +112,18 @@ export function compileBlueprint(plan:CutPlan,clips:Selected[],final:Final,trans
   const speech=quotes(plan,d);
   const groups=final.segments.map((s,i):V2Group=>{
     const c=clips[i],audit=final.segment_audit[i];
-    const notes=audit.continuity_and_cuts_check.split(/[。；]/u);
-    const cuts=c.cuts.filter(cut=>!notes.some(note=>cut.cut_id&&note.includes(cut.cut_id)&&/叠图|图层|闪白|叠化|误报|非硬切/u.test(note)));
-    const pair=anchorFrames({...c,cuts},s,fps);
-    // Prefer an explicit frame or cut side. Only this segment can supply fallback evidence.
-    const stateAnchors=pair.map((f,j)=>{
-      if(j===0)return {...f,observation:audit.main_frame_check};
-      const reference=cuts.find(cut=>cut.cut_id&&(f.seconds-cut.original_s)*(pair[0].seconds-cut.original_s)<0);
-      const side=reference&&reference.cut_id+(f.seconds>reference.original_s?'后':'前');
-      const clear = audit.p0_action_and_occlusion_check.split(/[。；，]/u).filter(clearObservation);
-      const linked = clear.filter(text => text.includes(f.id) || (side && text.includes(side)));
-      const observation = (linked.length ? linked : clear).join('。');
-      return {...f,observation};
-    });
+    const pair=anchorFrames(c,s,fps,s.secondary_frame_id);
+    const stateAnchors=[{...pair[0],observation:audit.main_frame_check},
+      {...pair[1],observation:audit.secondary_frame_check.split(/[。；，]/u).filter(clearObservation).join('。')}];
     const sorted=[...pair].sort((x,y)=>x.seconds-y.seconds);
-    for(const f of sorted)frames.push({...f,frame:Math.round(f.seconds*d.transcription.fps)});
+    for(const {id,seconds} of directorPool(c,pair,fps))frames.push({id,seconds,frame:Math.round(seconds*d.transcription.fps)});
     const {technique,focus_note}=s.visual_emphasis;
     const detail=`定格 ${sorted.map(f=>f.id).join('、')}，${focus_note}`;
     const quoteMeanings=Object.fromEntries(speech[i].map(q=>[q.id,translations.values[c.id+'-'+q.id]]));
     const group:V2Group={stage:i===0?'hook':i===1?'core_proof':'reassurance',replay_window:c.window,
       mainline_role:plan.selected_clips[i].cut_intent,design_why_zh:s.filming_shift,visible_action:audit.main_frame_check,
       claim_boundary:limits(audit,final),sentence_ids:speech[i].map(q=>q.id),quoteMeanings,
-      quote_zh:Object.values(quoteMeanings).join(' ')||'本窗无对白。',frame_id:s.frame_id,focus_note,stateAnchors,
+      quote_zh:Object.values(quoteMeanings).join(' ')||'本窗无对白。',frame_id:s.frame_id,secondary_frame_id:s.secondary_frame_id,focus_note,stateAnchors,
       callout_labels:[...s.callout_labels],visual_emphasis:{technique,detail},narration_ms:s.narration_ms,narration_zh:s.narration_zh};
     const errors = v2GroupErrors(group, 'v3');
     errors.push(...v3CalloutErrors(group.callout_labels, speech[i].map(q => q.text), group.visible_action,
