@@ -266,6 +266,8 @@ export function assertPanelDeliveryReady(issues:string[],partnerIssue:string|und
 }
 
 export async function assertPanelStoryboardReady(doc:ProjectDoc,scope?:PanelScope,signal?:AbortSignal){
+ if(scope&&doc.clipMentorAnalysis?.blueprintMode==='v3'&&!panelStoryboardAsset(doc,await currentCreatorDocument(doc)))
+  throw Error('storyboard_document_v3_cover_missing');
  if(!scope||!partnerStoryboardRequired(doc,scope))return;
  const content=await currentCreatorDocument(doc);
  const issues=panelDeliveryIssues(doc,scope,content);

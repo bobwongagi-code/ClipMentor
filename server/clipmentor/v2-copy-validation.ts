@@ -2,7 +2,7 @@ import {checkCalloutEvidence} from './v2-callout-evidence';
 import {teachingCopyKey} from '../../src/clipmentor/teaching-selection';
 import {teachingCaptionLines} from '../../src/clipmentor/teaching-caption-cards';
 import type {V2Bilingual, V2Blueprint, V2Group, V2Revision} from './v2-blueprint-generator';
-import {v2ClaimErrors} from './v2-copy-claims';
+import {invalidV3TimingOrCamera,v2ClaimErrors} from './v2-copy-claims';
 import type {V2SourceDossier} from './v2-source-dossier';
 import {teachingMotionPlan} from './v2-teaching-motion';
 import {sentenceThrough} from './v2-replay-end';
@@ -51,12 +51,29 @@ export function v2TeachingErrors(group: V2Group, quotes: string[]) {
   return {errors, labelErrors, needsLabelReview};
 }
 
+// Compilation and local re-signing must agree on the evidence for both states in this window.
+export function v3CalloutErrors(labels: readonly string[], quotes: string[], visibleAction: string,
+  state: NonNullable<Parameters<typeof checkCalloutEvidence>[3]>) {
+  const errors: string[] = [];
+  if (labels.length < 1 || labels.length > 2) errors.push('短标数量错误');
+  for (const label of labels) {
+    if (!/^\S+(?:\s+\S+){1,4}$/u.test(label.trim()) || /[\p{Script=Han}\r\n]/u.test(label))
+      errors.push('短标须为 2–5 词，且不可含中文或换行');
+    const evidence = checkCalloutEvidence(label.normalize('NFKC'), quotes, visibleAction, state);
+    if (evidence.kind === 'invalid') errors.push(evidence.message);
+    errors.push(...v2ClaimErrors({ms:label, zh:''}));
+  }
+  return errors;
+}
+
 type Narration = Pick<V2Group,'narration_ms'|'narration_zh'> & {replay_window:readonly [number,number]};
-export function v2GroupErrors({narration_ms,narration_zh,replay_window}:Narration) {
+export function v2GroupErrors({narration_ms,narration_zh,replay_window}:Narration,mode:'v2'|'v3'='v2') {
   const errors = v2ClaimErrors({ms: narration_ms, zh: narration_zh});
   const {min_words}=narrationWindow(replay_window);
   const words=narrationWords(narration_ms);
-  if (words<min_words || words>narrationWordLimit) errors.push(`马来语口播需为 ${min_words}–${narrationWordLimit} 词`);
+  if(!narration_zh.trim()||!narration_ms.trim())errors.push('口播不可为空');
+  if(mode==='v3'&&[narration_zh,narration_ms].some(invalidV3TimingOrCamera))errors.push('教学口播不可报秒或断言物理机位');
+  if (mode==='v2'&&(words<min_words || words>narrationWordLimit)) errors.push(`马来语口播需为 ${min_words}–${narrationWordLimit} 词`);
   if(teachingCaptionLines(narration_ms).some(page=>Array.from(page).length>48))
     errors.push('口播有无法原样放进分页字幕的超长词，请在蓝图人审前处理');
   return errors;
@@ -68,6 +85,12 @@ const malayAudienceCondition =
   /\b(?:kalau|jika)\s+(?:(?:anda|korang|awak)\s+)?(?:(?:sudah|dah|belum)\s+(?:pernah\s+)?|pernah\s+)bekerjasama\b/iu;
 
 const metricNumber = /(?:\bRM\s*\d|\d+(?:[.,]\d+)?\s*(?:[KM]\b|万|亿|次播放|件售出)|(?:播放量|销量|营收|tontonan|terjual)\s*\d)/iu;
+
+export function validateV3Ending(line:{ms:string;zh:string}) {
+  if(!line.ms.trim()||!line.zh.trim()||chineseAudienceCondition.test(line.zh)||malayAudienceCondition.test(line.ms)||
+    metricNumber.test(line.ms+' '+line.zh)||v2ClaimErrors(line).length||teachingCaptionLines(line.ms).some(x=>[...x].length>48))
+    throw Error('片尾必须是可排版的双语邀请，不得自填业绩、保证效果或添加受众条件句。');
+}
 
 const sentences = new Intl.Segmenter('zh',{granularity:'sentence'});
 function mainlineError(value:string|undefined, min:number, max:number) {

@@ -1,3 +1,4 @@
+import {requestedBlueprintMode,sameBlueprintMode} from '../../shared/clipmentor-blueprint-mode';
 import { createHash } from 'node:crypto';
 import type { ServerResponse } from 'node:http';
 import { revisionOf } from '../../src/agent/external-edit-session';
@@ -12,7 +13,7 @@ import { isProjectConnected } from '../external-agent/broker';
 import { previewReviewCredential } from '../keystore';
 import { getStoredEntry } from '../plugins/project-store';
 import { retryDraftName } from './blueprint-draft-retry';
-import { checkedV2CopySubject } from './v2-doc-adapter';
+import { checkedV2CopySubject,editedV3Ending } from './v2-doc-adapter';
 import { withPictureTiming } from './blueprint-picture-timing';
 import { currentGroupReviewDisposition, groupProductionHold, requiresPictureChecks } from './blueprint-review-board-disposition';
 import { currentCreatorDocument } from './creator-storyboard-document';
@@ -134,6 +135,7 @@ export async function handlePanelPost(
       const salesFact = sales && performance ? panelSalesEvidence(source.id, sales.id, openingComparison.results) : undefined;
       releaseSlot = reserveSlot(projectId);
       const next = await createProductionTask({
+        blueprintMode: requestedBlueprintMode(body.blueprintMode===undefined?process.env.CLIPMENTOR_BLUEPRINT_MODE:body.blueprintMode),
         projectId, sourceAssetId: source.id, product: { name: typeof name === 'string' && name.trim() ? name.trim() : '当前商品', category: '待核实' },
         openingComparison, ...(doneCriteria ? { doneCriteria } : {}),
         brief: '说明原作者怎样把购买理由做成观众能看懂的动作。共用片头和教学主体，分别给已合作与新建联达人一段行动结尾。片头保留同款成绩提问意图。先交人审。',
@@ -256,7 +258,7 @@ export async function handlePanelPost(
         const guards = [{ key: policyKey, digest: policyEntry.found ? digestValue(policyEntry.value) : null }];
         await saveProductionControl(existing, next, productionTaskStore, guards, saved.doc, existing.sequence);
         launch(next);
-      } else if (body.action === 'edit_blueprint_group') {
+      } else if (body.action === 'edit_blueprint_group'||body.action==='edit_blueprint_ending') {
         if (existing.productionChild || existing.productionChildren?.length || existing.blueprintApproval || !isPanelBlueprintDraft(existing)
           || !['awaiting_blueprint', 'blocked'].includes(existing.status) || existing.stage !== 'copy_review'
           || existing.taskId !== body.taskId || existing.sequence !== body.sequence || saved.revision !== body.revision
@@ -267,6 +269,35 @@ export async function handlePanelPost(
         if (!access || !board || board.identity !== subject.identity || body.boardIdentity !== subject.identity
           || body.boardPresentation !== boardPresentation(saved.doc)) throw new PanelReviewIssue('binding', reviewMessages.refreshBoard);
         await board.file; await board.assertUnchanged?.();
+        if(!sameBlueprintMode(existing.input,saved.doc.clipMentorAnalysis??{}))throw Error('blueprint_mode_mismatch');
+        if(body.action==='edit_blueprint_ending') {
+          const {audience,ms,zh}=body;
+          if(existing.input.blueprintMode!=='v3'||existing.status!=='awaiting_blueprint'||existing.projectRevision!==saved.revision
+            ||existing.editorDecisions?.staged||existing.endingEdit||!draftChecked(existing,saved.revision,policy)
+            ||!(await checkCopyProduction(saved.doc,'clipmentor')).allowed)throw new PanelReviewIssue('binding',reviewMessages.refreshBoard);
+          if((audience!=='existing_partner'&&audience!=='new_contact')||typeof ms!=='string'||typeof zh!=='string'
+            ||ms.length>4000||zh.length>4000)throw new PanelReviewIssue('content',reviewMessages.editorInvalid);
+          const next=structuredClone(existing);
+          next.endingEdit={audience,ms:ms.trim(),zh:zh.trim(),revision:saved.revision,localCheckAt:Date.now()};
+          try {
+            const changed=editedV3Ending(saved.doc,next.endingEdit);
+            assertEditorLocks(changed,next);
+            await checkedV2CopySubject(changed);
+          }catch{throw new PanelReviewIssue('content',reviewMessages.editorInvalid);}
+          const key=handoffKey(projectId),entry=await getStoredEntry(key);
+          if ((entry.found && digestValue(entry.value) !== digestValue(policy))
+            || panelBlueprintRequirementsDigest(await readRequirements()) !== panelBlueprintRequirementsDigest(policy)
+            || boards.get(projectId) !== board)
+            throw new PanelReviewIssue('binding',reviewMessages.refreshBoard);
+          releaseSlot=reserveSlot(projectId);
+          next.status='queued';
+          next.repairs++;
+          delete next.completed.copy_review;
+          await saveProductionControl(existing,next,productionTaskStore,[{key,digest:entry.found?digestValue(entry.value):null}],saved.doc,existing.sequence);
+          launch(next);
+          send({accepted:true});
+          return;
+        }
         const unitId = body.unitId;
         const lines = typeof unitId === 'string' ? blueprintEditorLines(saved.doc, unitId) : [];
         if (typeof unitId !== 'string' || !lines.length) throw Error('请选择本组现行口播。');
@@ -309,7 +340,10 @@ export async function handlePanelPost(
               : Date.now() >= productionWorkDeadline(existing)))
             throw new PanelReviewIssue('content', reviewMessages.groupReviewUnavailable);
           if (local) {
-            try { await checkedV2CopySubject(saved.doc); }
+            try {
+              if(!sameBlueprintMode(existing.input,saved.doc.clipMentorAnalysis??{}))throw Error('blueprint_mode_mismatch');
+              await checkedV2CopySubject(saved.doc);
+            }
             catch { throw new PanelReviewIssue('content', reviewMessages.editorInvalid); }
           }
           releaseSlot = reserveSlot(projectId);
@@ -360,6 +394,9 @@ export async function handlePanelPost(
         }
         launch(existing);
       } else if (['approve_blueprint', 'revise_blueprint', 'produce_versions'].includes(String(body.action))) {
+        if (!sameBlueprintMode(existing.input,saved.doc.clipMentorAnalysis??{})) throw Error('blueprint_mode_mismatch');
+        if(existing.input.blueprintMode==='v3'&&body.action==='revise_blueprint')
+          throw new PanelReviewIssue('content','V3 尚未开放模型返修。已暂停，请使用原句微调和本地复核。');
         const approving = body.action === 'approve_blueprint' || body.action === 'produce_versions';
         if (editorWriteUnpublished(existing, saved.revision)) throw Error('上一笔原句保存未完成，请重新采用。');
         if (editedGroupAwaitingReview(existing, saved.doc, saved.revision)) throw Error('请先复核编辑修改的原句。');

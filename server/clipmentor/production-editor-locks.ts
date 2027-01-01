@@ -16,9 +16,16 @@ export function blueprintEditorLines(doc:ProjectDoc,unitId:string){
 }
 export function editorGroupFingerprint(doc:ProjectDoc,unitId:string){
  if(!doc.clipMentorAnalysis?.source_breakdown)return;
- const [material]=currentGroupMaterial(doc,undefined,unitId);
+ const analysis=doc.clipMentorAnalysis;
+ const v3=analysis.blueprintMode==='v3';
+ const [material]=currentGroupMaterial(doc,undefined,unitId,v3);
  if(!material?.content)return;
- return digestValue([material.selection,material.content,material.evidenceContent]);
+ const parts=[material.selection,material.content,material.evidenceContent];
+ if(v3){
+  const unit=analysis.blueprint.find(u=>u.unit_id===unitId) as {v2?:unknown}|undefined;
+  parts.push(digestValue({protocol:analysis.protocolHash,teaching:unit?.v2}));
+ }
+ return digestValue(parts);
 }
 export function assertEditorLocks(doc:ProjectDoc,task:ProductionTask){
  const submitted=task.editorDecisions?.staged;

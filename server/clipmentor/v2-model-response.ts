@@ -54,7 +54,8 @@ export function streamLiveness(initialMs = 90_000, idleMs = 60_000) {
 }
 
 export async function readStreamResponse(response: Response, signal: AbortSignal, onBytes: () => void,
-  onFirstText: () => void, onModelVersion?: (value:string) => void, schema?:unknown, metrics=streamMetrics(), onUsable?:()=>void) {
+  onFirstText: () => void, onModelVersion?: (value:string) => void, schema?:unknown, metrics=streamMetrics(), onUsable?:()=>void,
+  onUsage?:(usage:Record<string,number>)=>void,strictPackets=false) {
   if (!response.body) throw new V2PayloadError('blueprint_response_incomplete');
   const text: string[] = [];
   function invalid(location: ParseLocation, violation?:'missing_required'): never {
@@ -80,12 +81,36 @@ export async function readStreamResponse(response: Response, signal: AbortSignal
           || schema.required.some(key => !Object.hasOwn(value,key)))) invalid('model_text','missing_required');
     return value;
   }
-  const parser = createParser({onEvent({data}) {
+  // In strict mode a malformed HTTP 200 stream must never qualify for a paid MISSING retry.
+  const parser = createParser({onError(){if(strictPackets)invalid('sse_packet');},onEvent({data}) {
     if (!data.trim() || data.trim() === '[DONE]') return;
     metrics.sseEventCount++;
     const packet = parseJson(data, 'sse_packet') as {
-      modelVersion?:string; error?:{code?:number}; candidates?:Candidate[];
+      usageMetadata?:Record<string,unknown>; modelVersion?:string; error?:{code?:number}; candidates?:Candidate[];
     };
+    if(strictPackets&&(!packet||typeof packet!=='object'||Array.isArray(packet)||
+      !packet.candidates&&!packet.modelVersion&&!packet.usageMetadata&&!packet.error))invalid('sse_packet');
+    if(strictPackets) {
+      const {usageMetadata,modelVersion,candidates}=packet;
+      if(modelVersion!==undefined&&(typeof modelVersion!=='string'||!modelVersion.trim()))invalid('sse_packet');
+      if(usageMetadata!==undefined&&(!usageMetadata||typeof usageMetadata!=='object'||Array.isArray(usageMetadata)||
+        Object.entries(usageMetadata).some(([k,v])=>k.endsWith('TokenCount')&&(!Number.isSafeInteger(v)||Number(v)<0))))invalid('sse_packet');
+      if(candidates!==undefined&&(!Array.isArray(candidates)||(!candidates.length&&!usageMetadata&&!modelVersion)))invalid('sse_packet');
+      for(const candidate of candidates??[]) {
+        if(!candidate||typeof candidate!=='object'||candidate.index!==undefined&&candidate.index!==0)invalid('sse_packet');
+        const {finishReason,content}=candidate;
+        if(finishReason!==undefined&&(!isReason(finishReason)||finishReason==='MISSING'))invalid('sse_packet');
+        if(content===undefined&&finishReason)continue;
+        if(!Array.isArray(content?.parts)||!content.parts.length&&!finishReason)invalid('sse_packet');
+        for(const part of content.parts) {
+          if(!part||typeof part!=='object'||part.thought!==undefined&&typeof part.thought!=='boolean'||
+            (typeof part.text!=='string'&&!(part.text===undefined&&'thoughtSignature' in part&&typeof part.thoughtSignature==='string')))
+            invalid('sse_packet');
+        }
+      }
+    }
+    if(onUsage&&packet?.usageMetadata)onUsage(Object.fromEntries(Object.entries(packet.usageMetadata)
+      .filter((row):row is [string,number]=>/TokenCount$/u.test(row[0])&&Number.isSafeInteger(row[1]))));
     if (typeof packet?.modelVersion === 'string') onModelVersion?.(packet.modelVersion);
     if (packet?.error) throw new V2PayloadError('blueprint_response_incomplete','ERROR_PACKET',packet.error.code);
     const candidates: Candidate[] = packet?.candidates ?? [];
@@ -118,7 +143,7 @@ export async function readStreamResponse(response: Response, signal: AbortSignal
       onUsable = undefined;
     }
   }});
-  const decoder = new TextDecoder();
+  const decoder = new TextDecoder('utf-8',{fatal:strictPackets});
   const reader = response.body.getReader();
   const cancel = () => { void reader.cancel().catch(() => {}); };
   signal.addEventListener('abort', cancel, {once:true});

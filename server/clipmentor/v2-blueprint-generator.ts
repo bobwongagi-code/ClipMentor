@@ -46,6 +46,10 @@ const reviewSchema = (groups:number) => object({
 });
 export type V2Bilingual = {ms: string; zh: string};
 export type V2Group = {
+  focus_note?:string;
+  secondary_frame_id?:string;
+  stateAnchors?:Array<{id:string;seconds:number;observation:string}>;
+  quoteMeanings?:Record<string,string>;
   mainline_role?: string;
   stage: V2Stage; replay_window: V2Window; sentence_ids: string[]; quote_zh: string; frame_id: string;
   visible_action: string; design_why_zh: string; narration_ms: string; narration_zh: string; claim_boundary: string;
@@ -76,6 +80,8 @@ export type V2VisualReview = {
   accepts: (candidate: Pick<V2Generation, 'blueprint' | 'storyboard'>) => Promise<boolean>;
 };
 export interface V2Generation {
+  v3Evidence?:{operationId:string;bodies:Record<string,string>;translationDegraded:boolean;
+    sensors:Array<{id:string;degraded?:string;cuts:number[]}>};
   viewingNotesDegraded?:true;
   stage_trace?:StageTrace;
   blueprint: V2Blueprint;

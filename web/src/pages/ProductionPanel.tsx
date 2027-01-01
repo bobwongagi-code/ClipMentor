@@ -37,6 +37,8 @@ export type Task = {
   canSubmitBlueprintOpinions?: boolean
   blueprintOpinionDifferences?:{overall?:BlueprintOpinionDifference;groups:BlueprintOpinionDifference[]}
   productionDifferences?:Task['blueprintOpinionDifferences']
+  localBlueprintEditsOnly?:boolean
+  editableEndings?:Array<{audience:string;ms:string;zh:string}>
   editorGroups?:EditorGroup[]
   reviewGroups?:Array<{id:string;label:string}>
   previewChapters?:Array<{id:string;label:string;seconds:number}>
@@ -438,7 +440,9 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
   const editorGroup=selectedEditor&&selectedEditor.taskId===task?.taskId
     ?task?.editorGroups?.find(group=>group.id===selectedEditor.unitId):undefined
   const editing = lineDraft?.key===boardKey && lineDraft.unitId===editorGroup?.id ? lineDraft : undefined
-  const editorDirty = !!editing && editing.text!==editorGroup?.lines.find(line=>line.id===editing.id)?.text
+  const [endingDraft,setEndingDraft]=useState<{key:string;audience:string;ms:string;zh:string}>()
+  const currentEnding=endingDraft?.key===boardKey?endingDraft:undefined
+  const editorDirty = !!currentEnding || !!editing && editing.text!==editorGroup?.lines.find(line=>line.id===editing.id)?.text
   const editorGroups=task?.editorGroups
   const openGroup=useCallback((unitId:string)=>{
     if(!task?.taskId||actionController.current||editorDirty)return
@@ -452,7 +456,7 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
   useEffect(()=>{
     if(pendingOpinion)opinionPrompt.current?.focus()
   },[pendingOpinion])
-  const hasOpinionDraft=!task?.finalBlueprintReview&&opinionEntries?.some(entry=>entry.text.trim())===true
+  const hasOpinionDraft=!task?.localBlueprintEditsOnly&&!task?.finalBlueprintReview&&opinionEntries?.some(entry=>entry.text.trim())===true
   const filledGroups=groups.filter(group=>opinionEntries?.some(entry=>entry.unitId===group.id&&entry.text.trim()))
   const overallFilled=opinionEntries?.some(entry=>entry.unitId===null&&entry.text.trim())===true
   useEffect(()=>{
@@ -526,12 +530,12 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
   function syncGroupOpinions() {
     if(editorGroup)boardFrame.current?.contentWindow?.postMessage({type:'clipmentor:show-editor-group',unitId:editorGroup.id},'*')
     boardFrame.current?.contentWindow?.postMessage({type:'clipmentor:blueprint-viewport',height:window.innerHeight},'*')
-    boardFrame.current?.contentWindow?.postMessage({type:'clipmentor:blueprint-opinion-draft',entries:opinionEntries??[],opinionsEnabled:!task?.finalBlueprintReview,editorGroups:editorGroups?.map(({id,locked})=>({id,locked}))??[],pending:pending||editorDirty},'*')
+    boardFrame.current?.contentWindow?.postMessage({type:'clipmentor:blueprint-opinion-draft',entries:opinionEntries??[],opinionsEnabled:!task?.localBlueprintEditsOnly&&!task?.finalBlueprintReview,editorGroups:editorGroups?.map(({id,locked})=>({id,locked}))??[],pending:pending||editorDirty},'*')
   }
 
   useEffect(()=>{
-    boardFrame.current?.contentWindow?.postMessage({type:'clipmentor:blueprint-opinion-draft',editorGroups:editorGroups?.map(({id,locked})=>({id,locked}))??[],opinionsEnabled:!task?.finalBlueprintReview,pending:pending||editorDirty},'*')
-  },[currentBoard,pending,editorGroups,editorDirty,task?.finalBlueprintReview])
+    boardFrame.current?.contentWindow?.postMessage({type:'clipmentor:blueprint-opinion-draft',editorGroups:editorGroups?.map(({id,locked})=>({id,locked}))??[],opinionsEnabled:!task?.localBlueprintEditsOnly&&!task?.finalBlueprintReview,pending:pending||editorDirty},'*')
+  },[currentBoard,pending,editorGroups,editorDirty,task?.localBlueprintEditsOnly,task?.finalBlueprintReview])
 
   useEffect(()=>{
     if(externalOpinions&&!task?.finalBlueprintReview)boardFrame.current?.contentWindow?.postMessage({
@@ -687,9 +691,11 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
     }
   }, [currentBoard, boardUrl, requestApi, groups, writeOpinion, editorGroups,openGroup,editorGroup?.id])
 
-  async function action(name: string, opinions?:BlueprintOpinion[], opinionConfirmation?:string, keepPreviewDraft=false,groupEdit?:GroupEdit,choice?:string) {
+  async function action(name: string, opinions?:BlueprintOpinion[], opinionConfirmation?:string, keepPreviewDraft=false,groupEdit?:GroupEdit,choice?:string,ending?:{audience:string;ms:string;zh:string}) {
     if (actionController.current || awaitingAcceptance) return
-    if(editorDirty&&!groupEdit)return
+    if(ending){
+      if(!currentBoard||!currentEnding||pending||currentEnding.audience!==ending.audience)return
+    }else if(currentEnding||editorDirty&&!groupEdit)return
     if(name==='retry_preview_review'){
       if(!task?.retryOffer||task.retryOffer.renderId!==task.renderId)return
       const prompt=task.retryOffer.kind==='invalid_judgment_schema'
@@ -734,6 +740,7 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
           ...(name==='retry_preview_review'?{taskId:task?.taskId,sequence:task?.sequence,
             priorOperationId:task?.retryOffer?.priorOperationId,videoSha256:task?.retryOffer?.videoSha256,renderId:task?.retryOffer?.renderId,
             confirmed:true,chargeConfirmed:true,reason:'Operator authorized one additional review for the existing export'}:{}),
+          ...(name==='edit_blueprint_ending'?{taskId:task?.taskId,sequence:task?.sequence,...ending}:{}),
           ...(name==='edit_blueprint_group'?{taskId:task?.taskId,sequence:task?.sequence,...groupEdit}:{}),
           ...(name==='start'&&metrics?(metricsIdentity?{confirmOpeningMetrics:metricsIdentity}:{omitOpeningMetrics:true}):{}),
           ...(name==='start'?{expectedCreatorReference}:{}),
@@ -1052,7 +1059,8 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
           {task?.inheritedBlueprint&&<ConfirmationUse confirmation={task.inheritedBlueprint}/>}
           <div className="cm-blueprint-legend"><span>蓝条 原片</span><span>金条 讲解</span></div>
         </header>
-        {!task.finalBlueprintReview&&<nav className="cm-blueprint-opinion-nav" aria-label="蓝图意见">
+        {task.localBlueprintEditsOnly&&<p role="status">V3 支持本地微调口播、锁组和复核。暂未开放模型返修。</p>}
+        {!task.localBlueprintEditsOnly&&!task.finalBlueprintReview&&<nav className="cm-blueprint-opinion-nav" aria-label="蓝图意见">
           <span>已填意见：{filledGroups.length===0&&!overallFilled&&'无'}</span>
           {filledGroups.map(group=><button key={group.id} type="button" onClick={()=>{
             const frame=boardFrame.current
@@ -1108,8 +1116,29 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
             return {blob,windowSeconds:Number.isFinite(seconds)&&seconds>0?seconds:undefined}
           }}/>}
         </div>
+        {currentBoard&&task.editableEndings?.map(ending=>{
+          const editingHere=currentEnding?.audience===ending.audience
+          const value=editingHere?currentEnding:ending
+          return <details className="cm-overall-opinion" key={boardKey+ending.audience}>
+            <summary>{ending.audience==='existing_partner'?'已合作':'新建联'}版片尾微调</summary>
+            <form className="cm-feedback" onSubmit={event=>{
+              event.preventDefault()
+              if(editingHere)void action('edit_blueprint_ending',undefined,undefined,false,undefined,undefined,
+                {audience:ending.audience,ms:value.ms,zh:value.zh})
+            }}>
+              <fieldset disabled={pending||hasOpinionDraft||(editorDirty&&!editingHere)}>
+                <label>马来语口播<textarea required maxLength={4000} value={value.ms}
+                  onChange={e=>setEndingDraft({...value,key:boardKey,ms:e.target.value})}/></label>
+                <label>中文大意<textarea required maxLength={4000} value={value.zh}
+                  onChange={e=>setEndingDraft({...value,key:boardKey,zh:e.target.value})}/></label>
+                <button className="cm-button secondary" disabled={!editingHere}>保存片尾并本地复核</button>
+                {editingHere&&<button type="button" className="cm-button secondary" onClick={()=>setEndingDraft(undefined)}>取消修改</button>}
+              </fieldset>
+            </form>
+          </details>
+        })}
         {task.productionDifferences&&<ProductionChanges differences={task.productionDifferences} />}
-        {boardRevision&&!task.finalBlueprintReview&&<form id={blueprintFormId} className="cm-feedback" onSubmit={submitBlueprintOpinions}>
+        {boardRevision&&!task.localBlueprintEditsOnly&&!task.finalBlueprintReview&&<form id={blueprintFormId} className="cm-feedback" onSubmit={submitBlueprintOpinions}>
           {task.hasBlueprintFeedback&&!task.blueprintOpinionDifferences&&!task.blueprintMessage&&<p role="status">上次修改意见已保存。</p>}
           {task.blueprintOpinionDifferences && <BlueprintOpinionChanges differences={task.blueprintOpinionDifferences} />}
           <details className="cm-overall-opinion" id={`${overallOpinionId}-section`} ref={overallDetails}><summary>整体意见</summary>
@@ -1134,9 +1163,9 @@ export default function ProductionPanel({ assets, intakeReady, requestApi, outpu
           </div> : <p>{slotsFull&&canConfirm?'同时制作已满 5 个，有空位后可以继续。'
             :task.blueprintMessage?displayReviewCopy(task.blueprintMessage)
             :!canConfirm?displayReviewCopy(stopMessage??'蓝图还在核对，核对完才能开始制作。')
-            :hasOpinionDraft?`已填 ${filledGroups.length+Number(overallFilled)} 处意见`:'意见可不填'}</p>}
+            :hasOpinionDraft?`已填 ${filledGroups.length+Number(overallFilled)} 处意见`:task.localBlueprintEditsOnly?'请核对口播与两版片尾。':'意见可不填'}</p>}
           <div className="cm-task-actions">
-          {!task.finalBlueprintReview&&<button type="submit" form={blueprintFormId} className="cm-button secondary"
+          {!task.localBlueprintEditsOnly&&!task.finalBlueprintReview&&<button type="submit" form={blueprintFormId} className="cm-button secondary"
             disabled={pending||editorDirty||!!pendingOpinion||!hasOpinionDraft||!currentBoard||task.canSubmitBlueprintOpinions===false}>提交意见</button>}
             {task.canResumeBlueprint?<button className="cm-button" disabled={pending||slotsFull} onClick={()=>void action('resume_blueprint')}>从已保存的位置继续</button>
               :!canConfirm&&task.canContinueBlueprintReview

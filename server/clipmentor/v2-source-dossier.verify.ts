@@ -197,6 +197,10 @@ try {
     if (oldTmp===undefined) delete process.env.TMPDIR;
     else process.env.TMPDIR=oldTmp;
   }
+  // Reuse this runner's isolated media profile. The single-track fixture allows no network at all.
+  globalThis.fetch=async()=>assert.fail('V3 offline fixture attempted a network request');
+  const {verifyV3}=await import('./v3-blueprint.verify-suite');
+  await verifyV3(root);
 } finally {
   globalThis.fetch = originalFetch;
   await rm(root,{recursive:true,force:true});

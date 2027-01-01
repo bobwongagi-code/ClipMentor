@@ -1,4 +1,4 @@
-import {resumableBlueprint} from './v2-stage-checkpoints';
+import {blueprintRetries,resumableBlueprint} from './v2-stage-checkpoints';
 import {InterruptedStoryboardReview,StoryboardReviewError} from './v2-storyboard-review';
 import {randomUUID} from 'node:crypto';
 import {productionBudgetKind,remainingProductionEffect} from './production-budget';
@@ -66,6 +66,13 @@ export function createProductionStageEffects(
    if(request.outcome==='pending'){
     check();
     await checkPause();
+    if(task.input.blueprintMode==='v3'){
+     const first=rows.find(r=>r.phase===request.phase);
+     if(!['cutplan','mentor','final','translation'].includes(request.phase)||!request.bodySha256||rows.some(r=>r.outcome==='pending'))throw Error('v3_request_invalid');
+     if(first?(request.attempt!==2||first.attempt!==1||request.phase==='translation'||!blueprintRetries(task.input)
+      ||rows.at(-1)!==first||!first.incompleteFirstAttempt||first.outcome!=='invalid_payload'||first.finishReason!=='MISSING'||first.status!==200
+      ||first.bodySha256!==request.bodySha256||!(Number(first.elapsedMs)<300000)):request.attempt!==1)throw Error('v3_retry_unauthorized');
+    }
     if(rows.some(r=>r.requestId===request.requestId))throw Error('duplicate_request');
     rows.push({...request});
    }else{
@@ -85,7 +92,7 @@ export function createProductionStageEffects(
    await checkPause();
    await published();
    check();
-   if(task.editorDecisions?.staged?.localCheckAt)throw Error('editor_check_local_only');
+   if(task.endingEdit||task.editorDecisions?.staged?.localCheckAt)throw Error('editor_check_local_only');
    const id=effectKey(name);
    const old=task.effects[id];
    if(old&&old.kind!==budgetKind(kind))throw Error('production_effect_kind_mismatch');

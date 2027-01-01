@@ -1,3 +1,5 @@
+import {sameBlueprintMode,validBlueprintBinding} from '../../shared/clipmentor-blueprint-mode';
+import type {BlueprintBinding} from '../../shared/clipmentor-blueprint-mode';
 import {assertHandoffCopy} from './handoff-copy';
 import {handoffDigest,type OpeningComparisonCriterion} from '../../shared/clipmentor-handoff';
 import {assertNoReferenceMedia} from './delivery-bindings';
@@ -76,7 +78,7 @@ export interface CopyUnitJudgment {
   /** Historical receipts remain readable; current release requires both planned group layers. */
   group_checks?: GroupReview;
 }
-export type V2CopyAttempt = {
+export type V2CopyAttempt = BlueprintBinding & {
   stage: 'blueprint' | 'copy_review';
   base_revision: string | null;
   repairs: number;
@@ -105,7 +107,7 @@ export interface CopyProductionReview {
   visual_criteria_checks?: Array<{id:string;answer:'yes'|'no'|'unknown';observation:string;picture_stage:string}>;
   /** Blueprint V2 certifies source and document bindings only. Human approval remains task-owned. */
   blueprint_validation?: {method:'structured-output'; light_review:V2ReviewState; issue?:V2ReviewIssue;
-    editor_units?:string[]; attempt?: V2CopyAttempt};
+    editor_units?:string[]; editor_endings?:('existing_partner'|'new_contact')[]; attempt?: V2CopyAttempt};
 }
 type Row = Record<string, unknown>;
 const row = (v: unknown): v is Row => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -282,7 +284,7 @@ export function assessGroupReview(v: unknown, unit?: TeachingPacket['units'][num
   return { verdict: combinedVerdict([v.L2.verdict, ...(v.group_reviews ?? []).map(g => g.L2.verdict)]), layer: 'L2' as const };
 }
 function isV2CopyAttempt(value: unknown): value is V2CopyAttempt {
-  return row(value) && (value.stage === 'blueprint' || value.stage === 'copy_review')
+  return row(value) && validBlueprintBinding(value) && (value.stage === 'blueprint' || value.stage === 'copy_review')
     && (value.base_revision === null || text(value.base_revision))
     && Number.isSafeInteger(value.repairs) && Number(value.repairs) >= 0
     && typeof value.feedback_used === 'boolean'
@@ -305,6 +307,10 @@ export function isCopyProductionReview(v: unknown): v is CopyProductionReview {
         ? Array.isArray(v.blueprint_validation.editor_units) && v.blueprint_validation.editor_units.length>0
           && v.blueprint_validation.editor_units.every(text)
         : v.blueprint_validation.editor_units===undefined)
+      && (v.blueprint_validation.editor_endings===undefined||isV2CopyAttempt(v.blueprint_validation.attempt)
+        &&v.blueprint_validation.attempt.blueprintMode==='v3'&&Array.isArray(v.blueprint_validation.editor_endings)
+        &&v.blueprint_validation.editor_endings.length>0&&new Set(v.blueprint_validation.editor_endings).size===v.blueprint_validation.editor_endings.length
+        &&v.blueprint_validation.editor_endings.every(id=>id==='existing_partner'||id==='new_contact'))
       && (v.blueprint_validation.attempt === undefined || isV2CopyAttempt(v.blueprint_validation.attempt)))
     && (v.opening_comparison_digest === undefined || typeof v.opening_comparison_digest === 'string' && /^[a-f0-9]{64}$/.test(v.opening_comparison_digest))
     && (v.ending_picture_contract === undefined || v.ending_picture_contract === 'v1')
@@ -468,7 +474,10 @@ export async function checkCopyProduction(
   if (breakdown.status !== 'structurally_ready') return { ...result('source_breakdown_not_ready'), breakdown_issues: breakdown.issues };
   if (r.blueprint_validation?.method === 'structured-output') {
     const validation=r.blueprint_validation;
+    if(!sameBlueprintMode(a,validation.attempt??{}))return result('copy_review_stale');
     if (validation.light_review==='unavailable') return result('copy_review_incomplete');
+    if(validation.editor_endings?.some(id=>!subject.delivery_sections?.some(s=>s.kind==='creator_invitation'&&s.section_id===id)))
+      return result('copy_review_scope_incomplete');
     if (validation.editor_units?.some(id=>!subject.units.some(unit=>unit.unit_id===id))) return result('copy_review_scope_incomplete');
     if (r.verdict !== 'pass' || r.units.some(unit => unit.verdict !== 'pass' || unit.findings.length))
       return result('copy_review_not_passed');

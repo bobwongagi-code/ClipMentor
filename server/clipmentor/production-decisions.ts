@@ -1,3 +1,4 @@
+import {sameBlueprintMode} from '../../shared/clipmentor-blueprint-mode';
 import type {ProductionTask} from './production-types';
 import {createHash} from 'node:crypto';
 import {productionReferenceStop} from './production-references';
@@ -198,6 +199,7 @@ export function productionOutputsMatch(parent:ProductionTask,children:Production
  if(entries?.length!==2||children.length!==2||new Set(children.map(t=>t.taskId)).size!==2
   ||new Set(children.map(t=>t.projectId)).size!==2)return false;
  if(children.some((task,index)=>{const entry=entries[index];return entry.projectId!==task.projectId||entry.taskId!==task.taskId
+  ||!sameBlueprintMode(parent.input,task.input)
   ||entry.audience!==task.input.panelDelivery?.audience||task.input.sourceAssetId!==parent.input.sourceAssetId
   ||task.input.panelDelivery?.partnerEnding!==parent.input.panelDelivery?.partnerEnding
   ||task.input.openingComparison?.quote!==parent.input.openingComparison?.quote

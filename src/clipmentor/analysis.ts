@@ -1,3 +1,4 @@
+import {validBlueprintBinding,type BlueprintBinding} from '../../shared/clipmentor-blueprint-mode';
 /** Project-owned pre-edit analysis. No inference, model calls, or timeline edits. */
 import { isCopyProductionReview, type CopyProductionReview } from './production-gate';
 import type { ProjectDoc } from '../editor/types.js';
@@ -70,7 +71,7 @@ export interface AnalysisReview {
   at: number;
   reason: string;
 }
-export interface ClipMentorAnalysis {
+export interface ClipMentorAnalysis extends BlueprintBinding {
   source_breakdown?: SourceBreakdown;
   production_copy_review?: CopyProductionReview;
   schema_version: 1;
@@ -132,7 +133,7 @@ export function invalidAnalysisEvidenceField(value: unknown): string | null {
 
 /** Shape validation preserves uncertain/dangling records for review; handoff validates references. */
 export function isClipMentorAnalysis(v: unknown): v is ClipMentorAnalysis {
-  if (!row(v) || v.schema_version !== 1 || !nonempty(v.analysis_id)
+  if (!row(v) || !validBlueprintBinding(v) || v.schema_version !== 1 || !nonempty(v.analysis_id)
     || !Number.isSafeInteger(v.revision) || Number(v.revision) < 1 || !row(v.source)
     || !nonempty(v.source.asset_id) || !hash(v.source.sourceContentHash)
     || !finite(v.source.duration_seconds) || v.source.duration_seconds <= 0

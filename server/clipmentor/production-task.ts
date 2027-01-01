@@ -1,3 +1,4 @@
+import {V3_PROTOCOL_HASH,validBlueprintBinding} from '../../shared/clipmentor-blueprint-mode';
 import type {
   EffectKind, EntryPreconditions, ProductionInput, ProductionTask,
   StageContext, StageWorker, TaskStore,
@@ -149,6 +150,7 @@ export function cancelActiveProductionTask(projectId:string,id:string){
  return !!controller;
 }
 export function validateProductionInput(v:ProductionInput){
+ if(v&&!validBlueprintBinding(v))throw Error('blueprint_mode_invalid');
  if(!v||!/^[A-Za-z0-9_-]{1,160}$/.test(v.projectId)||!v.sourceAssetId||!v.product?.name?.trim()||typeof v.brief!=='string'||!v.brief.trim()||v.brief.length>32000)throw new Error('Invalid production input');
  if(v.doneCriteria!==undefined){
   if(!v.panelDelivery)throw Error('source_criteria_require_panel');
@@ -217,6 +219,7 @@ export function validateProductionInput(v:ProductionInput){
 /** New batches freeze recovery authority once; a resumed old task never infers it from spare calls. */
 export function freezeProductionInput(input:ProductionInput):ProductionInput{
  const frozen=structuredClone(input);
+ if(frozen.blueprintMode==='v3'&&frozen.protocolHash===undefined)frozen.protocolHash=V3_PROTOCOL_HASH;
  const scope=frozen.panelDelivery;
  if(scope){
   if(scope.salesAssetId===null||typeof scope.salesAssetId==='string'&&!scope.salesAssetId.trim())delete scope.salesAssetId;
@@ -463,6 +466,7 @@ async function advanceWithinExecution(task:ProductionTask,worker:StageWorker,sto
    if(humanApprovalRequired){
     if(isPanelBlueprintDraft(task)&&task.completed.blueprint)
      Object.assign(task.completed.blueprint.artifact,result.artifact);
+    delete task.endingEdit;
     if(task.editorDecisions?.staged?.reviewSubmitted){
      delete task.editorDecisions.staged;
      delete task.editorDecisions.change;
@@ -539,7 +543,8 @@ export async function runProductionWithRecovery(task:ProductionTask,worker:Stage
    }
   }
   await advance();
-  while(!task.editorDecisions?.staged?.reviewSubmitted&&task.status==='blocked'&&!(store===productionTaskStore&&await pendingBlueprintPause(task))
+  while(!task.endingEdit&&!task.editorDecisions?.staged?.reviewSubmitted&&task.status==='blocked'&&!(store===productionTaskStore&&await pendingBlueprintPause(task))
+   &&!(task.input.blueprintMode==='v3'&&task.stage==='blueprint')
    &&!task.input.budget.firstPassOnly&&!blueprintRepairStopped(task)){
    const from={stage:task.stage,repairs:task.repairs};
    const stop=(reason:'cancelled_or_expired'|'checkpoint_unpersisted'|'no_verified_progress')=>recordProductionDecision(task,{scope:'recovery',action:'stop',reason,fromStage:from.stage,fromEpoch:from.repairs});

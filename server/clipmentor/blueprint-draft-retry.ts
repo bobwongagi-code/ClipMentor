@@ -12,6 +12,7 @@ export function draftEffectKey(task: ProductionTask, name: string) {
 }
 
 export function currentDraftRetry(task: ProductionTask) {
+  if(task.input.blueprintMode==='v3')return;
   const grant = task.blueprintDraftRetry;
   if (grant && task.effects[draftEffectKey(task, grant.originalName)]?.operationId === grant.priorOperationId) return grant;
 }
@@ -23,7 +24,7 @@ function transientReviewFailure({phase, outcome, status}: BlueprintRequest) {
 }
 
 export function blueprintRecovery(task: ProductionTask, now = Date.now()) {
-  if (task.stage !== 'blueprint' || task.status !== 'blocked' || !task.completed.analysis || task.completed.blueprint ||
+  if (task.input.blueprintMode==='v3'||task.stage !== 'blueprint' || task.status !== 'blocked' || !task.completed.analysis || task.completed.blueprint ||
       !task.input.panelDelivery || task.effects[draftEffectKey(task, retryDraftName)] ||
       now >= productionWorkDeadline(task) || remainingProductionEffect(task, 'model') < 1) return;
   if (task.error === 'Error: ' + missingAsrKey || task.error === 'Error: ' + invalidAsrEndpoint) {

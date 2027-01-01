@@ -1,3 +1,6 @@
+export {sameBlueprintMode} from '../../shared/clipmentor-blueprint-mode';
+import {validBlueprintBinding,type BlueprintBinding} from '../../shared/clipmentor-blueprint-mode';
+import type {CutPlan,Mentor,Final} from './v3-protocol';
 import {digestValue} from '../agent-runs/store-values';
 import type {ProductionTask, StageContext} from './production-types';
 import type {DraftCheckpoint, V2Blueprint, V2Generation} from './v2-blueprint-generator';
@@ -12,7 +15,9 @@ type Results = {
   polish?: {checkedBlueprint:V2Blueprint|null; unpolished:number[]};
   review?: V2Generation;
 };
-export type BlueprintCheckpoint = Results & {
+type ThreeSteps={cutplan:CutPlan;mentor:Mentor;final:Final;bodies:Record<string,string>;
+  translations:{values:Record<string,string>;degraded:boolean}};
+export type BlueprintCheckpoint = Results & BlueprintBinding & Partial<ThreeSteps> & {
   schemaVersion:number; source_sha256:string; scope?:string; operationId:string; requestCount:number; trace:StageTrace;
 };
 
@@ -22,7 +27,10 @@ export function blueprintRetries(input:ProductionTask['input']) {
 
 export function sourceBlueprintCheckpoint(task:ProductionTask, sourceHash?:string) {
   const saved=task.blueprintCheckpoint;
-  if (saved?.schemaVersion !== schemaVersion) return;
+  if(!saved)return;
+  const v3=task.input?.blueprintMode==='v3';
+  if(!validBlueprintBinding(task.input??{})||saved.schemaVersion!==(v3?3:schemaVersion)||
+    (saved.blueprintMode??'v2')!==(task.input?.blueprintMode??'v2')||saved.protocolHash!==task.input?.protocolHash)return;
   const hash=sourceHash ?? task.completed.analysis?.artifact.source_sha256;
   if (hash && saved.source_sha256===hash) return saved;
 }
@@ -37,6 +45,7 @@ export function resumableBlueprint(task:ProductionTask, effect:ProductionTask['e
 
 export function stageCheckpoints(task:ProductionTask, persist:StageContext['saveBlueprintCheckpoint'],
   operationId:string|undefined, source_sha256:string, binding:()=>unknown) {
+  if(task.input?.blueprintMode==='v3')throw Error('blueprint_checkpoint_binding_changed');
   if (!persist || !operationId) return;
   const prior = task.blueprintCheckpoint;
   const source = sourceBlueprintCheckpoint(task,source_sha256);
@@ -64,3 +73,23 @@ export function stageCheckpoints(task:ProductionTask, persist:StageContext['save
   };
 }
 export type StageCheckpoints = ReturnType<typeof stageCheckpoints>;
+
+// A v3 reservation owns one source, protocol and ordered set of submitted bodies.
+export function v3Checkpoints(task:ProductionTask,operationId:string,source_sha256:string,binding:unknown,
+  persist:NonNullable<StageContext['saveBlueprintCheckpoint']>) {
+  const scope=digestValue({binding,source_sha256,protocolHash:task.input.protocolHash,repairs:task.repairs});
+  const prior=task.blueprintCheckpoint;
+  const source=sourceBlueprintCheckpoint(task,source_sha256);
+  const same=source?.operationId===operationId;
+  if(task.input.blueprintMode!=='v3'||!validBlueprintBinding(task.input)||
+    (prior?.operationId===operationId&&(!same||source.scope!==scope)))throw Error('blueprint_checkpoint_binding_changed');
+  const saved:BlueprintCheckpoint=same?structuredClone(source):{schemaVersion:3,blueprintMode:'v3',protocolHash:task.input.protocolHash,
+    scope,source_sha256,operationId,requestCount:0,trace:[],bodies:{}};
+  return {
+    saved,
+    async save(next:Partial<ThreeSteps>) {
+      Object.assign(saved,next);
+      await persist(structuredClone(saved));
+    },
+  };
+}

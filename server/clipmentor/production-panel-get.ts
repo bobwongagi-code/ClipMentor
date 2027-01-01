@@ -62,16 +62,27 @@ export function panelDirectorSummary(task:ProductionTask):DirectorPlanSummary|un
   return {degraded,degraded_reason,max_static_seconds,static_safe,label_alignment_pct,label_alignment_note};
 }
 
-function blueprintProgress(task: ProductionTask, running: boolean) {
+export function blueprintProgress(task: ProductionTask, running: boolean) {
   const checkpoint = sourceBlueprintCheckpoint(task);
   const retry = currentDraftRetry(task);
-  const prefix = draftEffectKey(task, 'blueprint-v2');
+  const v3=task.input.blueprintMode==='v3';
+  const prefix = draftEffectKey(task, v3?'blueprint-v3-'+task.input.protocolHash:'blueprint-v2');
   // Effects are appended on reservation. A retry grant invalidates the old operation even before dispatch.
   const candidates = Object.entries(task.effects).filter(([key, effect]) =>
     effect.kind === 'model' && (key === prefix || key.startsWith(prefix + '-')));
   const latest = candidates.findLast(([, effect]) => effect.status === 'reserved') ?? candidates.at(-1);
   const key = retry ? draftEffectKey(task, retry.effectName) : latest?.[0];
   const effect = key ? task.effects[key] : undefined;
+  if(v3) {
+    const phases=['cutplan','mentor','final'] as const;
+    const projection={cutplan:'notes',mentor:'draft',final:'review'} as const;
+    const done=phases.filter(p=>checkpoint?.operationId===effect?.operationId&&checkpoint?.[p]);
+    const completedPhases=done.map(p=>projection[p]);
+    const phase=phases[done.length];
+    if(!running||task.status!=='running'||!phase||effect&&effect.status!=='reserved')return {completedPhases};
+    const row=effect?.requests?.find(r=>r.phase===phase);
+    return {completedPhases,currentPhase:projection[phase],...(row?{phaseStartedAt:Date.parse(row.startedAt),serverNow:Date.now()}:{})};
+  }
   const completedPhases = blueprintPhases.filter(phase => checkpoint?.[phase] &&
     (phase === 'notes' || checkpoint.operationId === effect?.operationId));
   if (!running || task.status !== 'running' || (effect && effect.status !== 'reserved')) return {completedPhases};
@@ -82,7 +93,7 @@ function blueprintProgress(task: ProductionTask, running: boolean) {
     || key === prefix + '-storyboard-recovery';
   const last = completedPhases.at(-1);
   const next = last ? blueprintPhases.indexOf(last) + 1 : Number(skipNotes);
-  const index = requests.reduce((i, row) => Math.max(i, blueprintPhases.indexOf(row.phase)), next);
+  const index = requests.reduce((i, row) => Math.max(i, blueprintPhases.findIndex(p=>p===row.phase)), next);
   const currentPhase = blueprintPhases[index];
   if (!currentPhase) return {completedPhases};
   const starts = requests.filter(row => row.phase === currentPhase).map(row => Date.parse(row.startedAt)).filter(Number.isFinite);
@@ -416,9 +427,13 @@ export async function handlePanelGet(
         ? { productionDifferences: task.completed.copy_review.artifact.productionDifferences } : {}),
       ...(task.blueprintApproval ? { blueprintConfirmed: true } : {}),
       ...(blueprintRevision ? {
+        ...(task.input.blueprintMode==='v3'?{localBlueprintEditsOnly:true}:{}),
         blueprintRevision, boardIdentity: subject?.identity, boardPresentation: draft && boardPresentation(draft.doc), canApproveBlueprint, reviewGroups: groups,
+        ...(editorGroups&&draft&&task.input.blueprintMode==='v3'&&task.status==='awaiting_blueprint'&&!task.editorDecisions?.staged?
+          {editableEndings:deliverySectionsFromDoc(draft.doc).filter(s=>s.kind==='creator_invitation')
+            .map(s=>({audience:s.section_id,ms:s.line.narration_ms,zh:s.line.meaning_zh}))}:{}),
         ...(editorGroups ? { editorGroups: editorGroups.map(({ level: _level, ...group }) => group) } : {}),
-        canConfirmBlueprint, canSubmitBlueprintOpinions: !hasProductionOutputs && !finalReviewDue && draftChecked(task, blueprintRevision, policy),
+        canConfirmBlueprint, canSubmitBlueprintOpinions: task.input.blueprintMode!=='v3'&&!hasProductionOutputs && !finalReviewDue && draftChecked(task, blueprintRevision, policy),
         ...(blueprintMessage ? { blueprintMessage } : {}),
       } : {}),
       ...(task.input.panelDelivery ? {

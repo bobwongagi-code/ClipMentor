@@ -1,3 +1,4 @@
+import type {runSingleTrack} from './v3-blueprint';
 import {withViewingTrace} from './v2-viewing-trace';
 import {handoffDigest} from '../../shared/clipmentor-handoff';
 import {sha256File} from '../../shared/node-content-hash';
@@ -14,9 +15,9 @@ import {assertPanelStoryboardReady} from './production-panel-delivery';
 import {assertConfirmedReviewGroups, panelBlueprintRequirementsDigest, productionReviewRequirements, productionTeachingBrief} from './production-review-requirements';
 import type {ProductionTask, StageWorker} from './production-types';
 import {maxViewingSeconds} from './v2-viewing-media';
-import {blueprintRetries,stageCheckpoints} from './v2-stage-checkpoints';
+import {blueprintRetries,sameBlueprintMode,stageCheckpoints} from './v2-stage-checkpoints';
 import {generateV2Blueprint, type V2Generation, type V2Revision} from './v2-blueprint-generator';
-import {readV2Bookends, adaptV2Blueprint, bindV2CopyReceipt, checkedV2CopySubject, prepareV2Delivery, readV2Blueprint} from './v2-doc-adapter';
+import {editedV3Ending,readV2Bookends, adaptV2Blueprint, bindV2CopyReceipt, checkedV2CopySubject, prepareV2Delivery, readV2Blueprint} from './v2-doc-adapter';
 import {prepareV2SourceDossier, readV2ProductReference, v2UploadPath, type V2SourceDossier} from './v2-source-dossier';
 import {currentDraftRetry, draftEffectKey} from './blueprint-draft-retry';
 import {runV2StoryboardEffect} from './v2-storyboard-effect';
@@ -57,12 +58,13 @@ export async function v2RevisionForTask(task: ProductionTask, doc: ProjectDoc): 
 export function v2CopyAttempt(task: ProductionTask): V2CopyAttempt {
   if (task.stage !== 'blueprint' && task.stage !== 'copy_review') throw Error('blueprint_v2_stage_invalid');
   return {
+    ...(task.input.blueprintMode==='v3'?{blueprintMode:'v3',protocolHash:task.input.protocolHash}:{}),
     stage: task.stage, base_revision: task.projectRevision ?? null, repairs: task.repairs,
     feedback_used: task.feedbackUsed,
     feedback_digest: digestValue({
       blueprint: task.blueprintFeedback, units: task.blueprintFeedbackUnitIds,
       final: task.repairContext?.activeRepair?.final_feedback, text: task.feedback,
-      locks: task.editorDecisions?.locks,
+      locks: task.editorDecisions?.locks, ...(task.endingEdit?{endingEdit:task.endingEdit}:{}),
     }),
   };
 }
@@ -72,6 +74,7 @@ export async function isSavedV2StageResult(task: ProductionTask, doc: ProjectDoc
   const receipt = analysis?.production_copy_review;
   const attempt = receipt?.blueprint_validation?.attempt;
   if ((task.stage !== 'blueprint' && task.stage !== 'copy_review') || !sourceHash
+    || !sameBlueprintMode(task.input,analysis??{})
     || analysis?.import_origin !== 'blueprint_v2' || receipt?.blueprint_validation?.method !== 'structured-output'
     || receipt.author_run_id !== task.taskId || !attempt || digestValue(attempt) !== digestValue(v2CopyAttempt(task))
     || analysis.source.asset_id !== task.input.sourceAssetId || analysis.source.sourceContentHash !== sourceHash) return false;
@@ -115,7 +118,8 @@ async function previousVisualPlan(task: ProductionTask, doc: ProjectDoc, criteri
   if (parentCriteria) return reviewedVisualPlan(original.doc, parentCriteria);
 }
 
-export const runV2BlueprintStage: StageWorker = (task, stage) => withViewingTrace(task.taskId,async () => {
+export const blueprintStageWith = (single?:typeof runSingleTrack):StageWorker => (task, stage) => withViewingTrace(task.taskId,async () => {
+  if(!!single!==(task.input.blueprintMode==='v3'))throw Error('blueprint_mode_mismatch');
   const finalFeedback = task.repairContext?.activeRepair?.final_feedback;
   const editor = await openHeadlessProjectSession({
     projectId: task.projectId,
@@ -125,6 +129,7 @@ export const runV2BlueprintStage: StageWorker = (task, stage) => withViewingTrac
   });
   try {
     const doc = editor.getDoc();
+    if(task.stage==='copy_review'&&!sameBlueprintMode(task.input,doc.clipMentorAnalysis??{}))throw Error('blueprint_mode_mismatch');
     const fileSource = doc.assets.find(asset => asset.kind === 'video' && asset.id === task.input.sourceAssetId);
     const conflict = await checkV2ProjectRevision(task, editor.revision, doc, fileSource?.sourceContentHash);
     if (!fileSource) throw Error('blueprint_source_missing');
@@ -160,14 +165,17 @@ export const runV2BlueprintStage: StageWorker = (task, stage) => withViewingTrac
       authorSelfCheck: 'passed', panelDeliveryVerified: true, modelToolCalls: 0,
       author_self_check_source_digest: digest, teaching_baseline_digest: blueprintDigest,
       sourceCriteriaDigest: digestValue(task.input.doneCriteria ?? []),
+      ...(generation?.v3Evidence?{v3Evidence:generation.v3Evidence}:{}),
       ...(generation ? {stage_trace:generation.stage_trace,viewingNotesDegraded:generation.viewingNotesDegraded,lightReview: generation.review, generation_timeout_retries: generation.generationRetries} : {}),
     });
     let candidate = doc;
     let generation: Awaited<ReturnType<typeof generateV2Blueprint>> | undefined;
     const previous = criteria && !conflict ? await previousVisualPlan(task, doc, criteria) : undefined;
     if (!conflict && task.stage === 'blueprint') {
+      if(single&&(finalFeedback?.kind==='content'||task.blueprintFeedback||task.blueprintOpinions||Object.keys(task.editorDecisions?.locks??{}).length))
+        return {artifact:{revision:editor.revision},pause:'V3 尚未开放模型返修，请在审稿板微调原句。'};
       const revision = await v2RevisionForTask(task, doc);
-      const needsStoryboard=!!scope&&scope.audience!=='new_contact'&&!revision?.preserveDelivery;
+      const needsStoryboard=!!single||!!scope&&scope.audience!=='new_contact'&&!revision?.preserveDelivery;
       candidate = {...doc, assets: doc.assets.map(asset => asset.id === source.id ? source : asset)};
       let bookends:Awaited<ReturnType<typeof readV2Bookends>>|undefined;
       let background:V2SourceDossier['background'];
@@ -176,7 +184,7 @@ export const runV2BlueprintStage: StageWorker = (task, stage) => withViewingTrac
         const dossier = await prepareV2SourceDossier({taskId:task.taskId, projectId:task.projectId, source,
           metrics:opening?.results??null, signal:stage.signal, previous:doc.clipMentorAnalysis?.source_transcription, needsStoryboard,
           // A previously approved storyboard must be matched before choosing a copy-only operation.
-          deferBackground:!document,
+          singleTrack:!!single,deferBackground:!single&&!document,
           verifyAssets:scope&&!revision?.preserveDelivery ? async active=>{
             bookends=await readV2Bookends(draftDoc,scope,opening?.results??null,active);
           }:undefined});
@@ -215,6 +223,7 @@ export const runV2BlueprintStage: StageWorker = (task, stage) => withViewingTrac
         !!prior.error?.startsWith('Error: blueprint_storyboard_review_unverified:')} : undefined;
       const retry=currentDraftRetry(task);
       const produce=async()=>{
+        if(single)return single(task,stage,draftDoc,v2UploadPath(source),digest,prepare);
         if (needsStoryboard) return runV2StoryboardEffect(stage,digest,prepare,generate,reuse,retry);
         const dossier=await prepare();
         return {dossier,generation:await stage.effect('model',retry?.effectName ?? 'blueprint-v2',id=>generate(dossier,undefined,undefined,id))};
@@ -272,13 +281,22 @@ export const runV2BlueprintStage: StageWorker = (task, stage) => withViewingTrac
         return {artifact:artifact(editor.revision,current.digest,gate),pause:gate.code};
       }
     }
+    if(task.endingEdit){
+      if(!single||task.stage!=='copy_review'||task.endingEdit.revision!==editor.revision||task.blueprintApproval||change
+        ||!prior||!validation||validation.light_review==='unavailable')throw Error('blueprint_ending_binding_changed');
+      candidate=editedV3Ending(candidate,task.endingEdit);
+      assertEditorLocks(candidate,task);
+    }
+    // Invitation edits have their own scope. Never claim a teaching group was edited for them.
+    const editorEndings=single&&!generation?[...new Set([...(validation?.editor_endings??[]),
+      ...(task.endingEdit?[task.endingEdit.audience]:[])])].filter(id=>!scope?.audience||scope.audience===id):undefined;
     const review = change?.reviewSubmitted ? 'editor_checked'
       : generation?.review.status ?? validation?.light_review ?? 'unavailable';
     const editorUnits = change?.reviewSubmitted ? [...new Set([...(validation?.editor_units??[]),change.unitId])]
       : !generation ? validation?.editor_units : undefined;
     const issue = generation ? generation.review.issue : validation?.issue;
-    const bound = await bindV2CopyReceipt({doc: candidate, taskId: task.taskId, review, issue, editorUnits, opening, endingPictureRequired,
-      teachingBriefDigest, attempt: v2CopyAttempt(task), now: !generation && prior && !change?.reviewSubmitted ? prior.reviewed_at : Date.now(),
+    const bound = await bindV2CopyReceipt({doc: candidate, taskId: task.taskId, review, issue, editorUnits, editorEndings, opening, endingPictureRequired,
+      teachingBriefDigest, attempt: v2CopyAttempt(task), now: !generation && prior && !change?.reviewSubmitted && !task.endingEdit ? prior.reviewed_at : Date.now(),
       visualPlan: criteria ? {criteria, previous, review: generation?.visualReview,
         poster: scope && {assetId: scope.ctaAssetId, sha256: scope.ctaAssetHash}} : undefined});
     await stage.assertCurrent?.();
@@ -296,3 +314,5 @@ export const runV2BlueprintStage: StageWorker = (task, stage) => withViewingTrac
     await editor.close();
   }
 });
+
+export const runV2BlueprintStage=blueprintStageWith();

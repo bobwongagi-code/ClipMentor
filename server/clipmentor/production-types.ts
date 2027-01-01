@@ -1,3 +1,4 @@
+import type {BlueprintBinding} from '../../shared/clipmentor-blueprint-mode';
 import type {DirectorPlanSummary} from './director-plan-types';
 import type {StoryboardReviewFailure} from './v2-storyboard-review';
 import type {ProductionRepairContext} from './production-repair-state';
@@ -36,7 +37,7 @@ export type FrozenTeachingBrief={instruction:string;objective?:string;feedback?:
  confirmedGroups?:Array<{id:string;decision?:string;firstGlance?:string;points:Array<{id:string;question:string;boundary?:string;treatment:string}>}>};
 type OriginalEffectKind=Exclude<EffectKind,'preview_review'>;
 type EffectCounts=Record<OriginalEffectKind,number>&Partial<Record<'preview_review',number>>;
-export interface ProductionInput {
+export interface ProductionInput extends BlueprintBinding {
  projectId:string;sourceAssetId:string;product:{name:string;category:string};brief:string;
  openingComparison?:OpeningComparisonCriterion;
  doneCriteria?:ReturnType<typeof parseProductionSourceCriteria>;
@@ -55,11 +56,13 @@ export interface ProductionInput {
  budget:EffectCounts&{maxElapsedMs:number;maxRepairs:number;routine?:EffectCounts;firstPassOnly?:true};
 }
 export interface BlueprintRequest {
- phase:'notes'|'draft'|'review'|'polish'; route:'r2'|'inline_video'|'inline_audio'|'frames';
+ incompleteFirstAttempt?:true;requestedModel?:string;modelVersion?:string;bodySha256?:string;ttftMs?:number;usage?:Record<string,number>;finishReason?:string;
+ phase:'cutplan'|'mentor'|'final'|'translation'|'notes'|'draft'|'review'|'polish'; route:'text'|'r2'|'inline_video'|'inline_audio'|'frames';
  requestId:string; attempt:number; startedAt:string; elapsedMs?:number; status?:number;
  outcome:'pending'|'cancelled'|'timeout'|'http_error'|'unsupported_media'|'invalid_payload'|'response_parsed'|'request_failed';
 }
 export interface ProductionTask {
+ endingEdit?:{audience:'existing_partner'|'new_contact';ms:string;zh:string;revision:string;localCheckAt:number};
  directorPlanSummary?: DirectorPlanSummary;
  productionChild?:{projectId:string;taskId:string;audience:ProductionAudience};
  productionChildren?:Array<{projectId:string;taskId:string;audience:ProductionAudience}>;

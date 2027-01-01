@@ -22,7 +22,7 @@ export class V2TransportError extends Error {
 }
 export type V2RequestPolicy = {allowRetry:boolean; record?:(entry:BlueprintRequest)=>Promise<void>};
 type GeminiAdmission = Extract<ReturnType<typeof enterGeminiChannel>,{skip:false}>;
-type RequestPhase = BlueprintRequest['phase'];
+type RequestPhase = 'notes'|'draft'|'polish'|'review';
 export type V2ModelRequest = ((instruction: string, input: unknown, schema: unknown,
   visualFrames: Buffer[] | undefined, phase: RequestPhase,
   stageDeadline?: AbortSignal) => Promise<unknown>) & {

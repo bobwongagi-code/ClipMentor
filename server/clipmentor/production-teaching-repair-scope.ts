@@ -1,6 +1,6 @@
 import type {ProjectDoc} from '../../src/editor/types';
 import type {AgentToolSchema} from '../../src/agent/tool-schema';
-import {deliverySectionsFromDoc} from '../../src/clipmentor/delivery-bindings';
+import {deliverySectionsFromDoc,type DeliverySection} from '../../src/clipmentor/delivery-bindings';
 import {picturePhaseLineIds} from '../../src/clipmentor/blueprint-picture-notices';
 import {originalPlaybackRanges,type SourceBreakdown} from '../../src/clipmentor/source-breakdown';
 import {revisionOf} from '../../src/agent/external-edit-session';
@@ -27,7 +27,16 @@ export function assertTeachingDependencies(ids:readonly string[],reviewUnits:rea
  }))throw Error(unlocatedTeachingRepair);
 }
 
-export function currentGroupMaterial(doc:ProjectDoc,reviewed?:BaselineReview,unitId?:string){
+// The first teaching group also stores the two invitations. Keep their pictures and
+// identities locked, but leave the independently reviewed invitation copy editable.
+function teachingLockPlan(plan:unknown){
+ const picture=plan as {delivery_sections?:DeliverySection[]}|undefined;
+ if(!Array.isArray(picture?.delivery_sections))return plan;
+ return {...picture,delivery_sections:picture.delivery_sections.map(section=>section.kind==='creator_invitation'
+  ?{...section,line:{...section.line,narration_ms:undefined,meaning_zh:undefined,caption_lines:undefined}}:section)};
+}
+
+export function currentGroupMaterial(doc:ProjectDoc,reviewed?:BaselineReview,unitId?:string,teachingLock=false){
  const analysis=doc.clipMentorAnalysis!;
  const baseline=analysis.source_breakdown!;
  const evidenceById=new Map(analysis.evidence.map(entry=>[entry.evidence_id,entry]));
@@ -53,7 +62,8 @@ export function currentGroupMaterial(doc:ProjectDoc,reviewed?:BaselineReview,uni
   const candidateId=review?.current_script_candidate;
   const planId=review?.current_picture_plan;
   const candidate=typeof candidateId==='string'?review?.[candidateId] as {lines?:Array<{id?:string;narration_ms?:string;caption_lines?:string[]}>}:undefined;
-  const plan=typeof planId==='string'?review?.[planId]:undefined;
+  const originalPlan=typeof planId==='string'?review?.[planId]:undefined;
+  const plan=teachingLock?teachingLockPlan(originalPlan):originalPlan;
   const assets=new Set<string>([analysis.source.asset_id]);
   const bindReferences=(value:unknown):void=>{
    if(typeof value==='string'){

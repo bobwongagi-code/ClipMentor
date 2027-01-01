@@ -11,7 +11,7 @@ import {DIRECTOR_PLAN_VERSION,MAX_STATIC_BEAT_SECONDS,TAIL_STATIC_BEAT_SECONDS,M
 type View=Awaited<ReturnType<typeof currentExecutionView>>;
 type Unit=View['packet']['units'][number];
 type Voice=Extract<View['audio'][number],{status:'reusable'}>;
-type V2={frame_id?:string;visual_emphasis:{detail:string};windowFrames?:WindowFrameRef[];teachingFrames?:WindowFrameRef[];
+type V2={stateAnchors?:WindowFrameRef[];frame_id?:string;visual_emphasis:{detail:string};windowFrames?:WindowFrameRef[];teachingFrames?:WindowFrameRef[];
   visible_action?:string;stage?:string;design_why_zh?:string;mainline_role?:string};
 type Row=Record<string,unknown>;
 export type DirectorProposal={status:'ready';units:Row[]}|{status:'unavailable';reason:'planner_unavailable'};
@@ -23,11 +23,12 @@ const mismatch=():never=>{throw Error('director_plan_shared_digest_mismatch');};
 
 export function bodyBlueprintDigest(doc:ProjectDoc,packet:View['packet']){
   const {asset_id,sourceContentHash,fps,duration_seconds}=doc.clipMentorAnalysis!.source;
-  return digestValue({source:{asset_id,sourceContentHash,fps,duration_seconds},units:packet.units.map(unit=>{
-    const {frame_id,visual_emphasis,teachingFrames,windowFrames}=v2For(doc,unit.unit_id)??{};
+  const {blueprintMode,protocolHash}=doc.clipMentorAnalysis!;
+  return digestValue({...(blueprintMode==='v3'?{blueprintMode,protocolHash}:{}),source:{asset_id,sourceContentHash,fps,duration_seconds},units:packet.units.map(unit=>{
+    const {frame_id,visual_emphasis,teachingFrames,windowFrames,stateAnchors}=v2For(doc,unit.unit_id)??{};
     const {original_source_ranges,line_source_ranges}=unit.picture_plan??{};
     return {unit_id:unit.unit_id,lines:unit.lines.map(({line_id,narration_ms,labels})=>({line_id,narration_ms,labels})),
-      original_source_ranges,line_source_ranges,emphasis:emphasis(unit),frame_id,visual_emphasis,teachingFrames,windowFrames};
+      original_source_ranges,line_source_ranges,emphasis:emphasis(unit),frame_id,visual_emphasis,teachingFrames,windowFrames,...(stateAnchors?{stateAnchors}:{})};
   })});
 }
 export function bodyAudioDigest(packet:View['packet'],audio:View['audio']){

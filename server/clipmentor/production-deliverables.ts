@@ -13,21 +13,22 @@ import {loadCreatorStoryboardDocument,currentCreatorDocument} from './creator-st
 
 /** A supplement without a declared storyboard layout does not gate the MP4. */
 export function storyboardAttachmentRequired(doc:ProjectDoc,scope?:ProductionInput['panelDelivery']){
- return partnerStoryboardRequired(doc,scope)
+ return doc.clipMentorAnalysis?.blueprintMode==='v3'||partnerStoryboardRequired(doc,scope)
   ||deliverySectionsFromDoc(doc).some(section=>section.picture.layout?.kind==='product_storyboard');
 }
 
 /** The task determines obligations. The current plan supplies the bound output slots. */
 export async function productionAttachmentSlots(doc:ProjectDoc,io={resolve:resolveUploadFile,read:readFile},at=Date.now(),scope?:ProductionInput['panelDelivery']){
  const outputs=[],sections=deliverySectionsFromDoc(doc);
- const required=partnerStoryboardRequired(doc,scope);
+ const required=partnerStoryboardRequired(doc,scope)||doc.clipMentorAnalysis?.blueprintMode==='v3';
  const slots=sections.flatMap(section=>section.picture.layout?.kind==='product_storyboard'
   ?[{sectionId:section.section_id,expected:section.picture.layout.attachment}]:[]);
  const sourceId=doc.clipMentorAnalysis?.source.asset_id;
  const hasStoryboardCover=sourceId&&doc.assets.some(asset=>asset.props?.clipmentorStoryboardSource===sourceId);
  if(required||scope?.audience&&hasStoryboardCover){
   const attachment=panelStoryboardAsset(doc,await currentCreatorDocument(doc));
-  if(required&&!slots.some(slot=>slot.sectionId==='existing_partner'&&slot.expected.asset_id===attachment?.id))
+  if(required&&!attachment)throw Error('required_delivery_output_unbound:'+ (scope?.audience??'existing_partner'));
+  if(partnerStoryboardRequired(doc,scope)&&!slots.some(slot=>slot.sectionId==='existing_partner'&&slot.expected.asset_id===attachment?.id))
    throw Error('required_delivery_output_unbound:existing_partner');
   if(!slots.length&&attachment?.sourceContentHash)slots.push({sectionId:scope?.audience??'existing_partner',
    expected:{asset_id:attachment.id,src:attachment.src,sha256:attachment.sourceContentHash}});

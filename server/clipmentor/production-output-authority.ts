@@ -8,6 +8,7 @@ import {runProjectMigrations} from '../../src/persist/migrations';
 import {revisionOf} from '../../src/agent/external-edit-session';
 import {copyReviewSubject} from '../../src/clipmentor/production-gate';
 import {confirmedTeachingDigest} from './teaching-baseline-source';
+import {sameBlueprintMode} from '../../shared/clipmentor-blueprint-mode';
 import {confirmedOutputCopyLocks} from './production-blueprint-opinions';
 import {digestValue} from '../agent-runs/store-values';
 import {agentSessionGenerationKey} from '../../shared/agent-session-generation';
@@ -63,7 +64,7 @@ export async function readProductionOutputs(parent:ProductionTask):Promise<Produ
 /** A status or media read for one version must not depend on its sibling's checkpoint. */
 export async function readProductionOutput(parent:ProductionTask,entry:NonNullable<ProductionTask['productionChild']>){
  const child=await productionTaskStore.load(entry.projectId,entry.taskId);
- if(child.projectId===parent.projectId||child.input.panelDelivery?.audience!==entry.audience
+ if(!sameBlueprintMode(parent.input,child.input)||child.projectId===parent.projectId||child.input.panelDelivery?.audience!==entry.audience
   ||child.blueprintApproval?.sourceProjectId!==parent.projectId||child.blueprintApproval.sourceTaskId!==parent.taskId
   ||child.input.sourceAssetId!==parent.input.sourceAssetId)throw Error('production_outputs_binding_invalid');
  return child;
@@ -74,7 +75,7 @@ export async function readProductionOutput(parent:ProductionTask,entry:NonNullab
 export function retainedProducerMatches(parent:ProductionTask,producer:ProductionTask,deleted:NonNullable<ProductionTask['productionChild']>){
  const entry=parent.productionChildren?.find(item=>item.audience==='existing_partner');
  const approval=producer.blueprintApproval,shared=producer.sharedProduction;
- return entry?.taskId===producer.taskId&&entry.projectId===producer.projectId
+ return sameBlueprintMode(parent.input,producer.input)&&entry?.taskId===producer.taskId&&entry.projectId===producer.projectId
   &&deleted.taskId!==producer.taskId&&deleted.projectId!==producer.projectId
   &&parent.projectId!==producer.projectId&&parent.projectId!==deleted.projectId
   &&producer.input.panelDelivery?.audience==='existing_partner'&&producer.input.sourceAssetId===parent.input.sourceAssetId
@@ -89,7 +90,7 @@ export async function publishedProductionParent(task:ProductionTask,options?:{pl
  if(Array.isArray(index)&&index.some(row=>row?.deletedAt&&(row.id===task.projectId||row.id===approval.sourceProjectId)))
   throw Error('production_output_project_deleted');
  const parent=await latestPanelProductionTask(approval.sourceProjectId);
- if(parent?.taskId!==approval.sourceTaskId)throw Error('production_outputs_binding_invalid');
+ if(parent?.taskId!==approval.sourceTaskId||!sameBlueprintMode(parent.input,task.input))throw Error('production_outputs_binding_invalid');
  if(options?.playbackOnly){
   const outputs=parent.productionChildren?.length?parent.productionChildren:parent.productionChild?[parent.productionChild]:[];
   if(task.input.sourceAssetId!==parent.input.sourceAssetId||!outputs.some(output=>output.taskId===task.taskId

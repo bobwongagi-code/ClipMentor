@@ -51,9 +51,9 @@ export async function readV2ProductReference(assets: MediaAsset[], binding: {pro
     .flatten({background:'white'}).jpeg({quality:78}).toBuffer();
 }
 
-async function captureFrames(path: string, scratch: string, fps: number, signal: AbortSignal) {
+async function captureFrames(path: string, scratch: string, fps: number, signal: AbortSignal, interval=2) {
   const metadata = await extractStoryboardSamples(path, scratch,
-    'isnan(prev_selected_t)+gte(t-prev_selected_t,2)+gt(scene,0.35)', signal);
+    `isnan(prev_selected_t)+gte(t-prev_selected_t,${interval})+gt(scene,0.35)`, signal);
   if (!metadata.length || metadata.some(({seconds}) => !Number.isFinite(seconds) || seconds < 0)) {
     throw Error('blueprint_source_frames_missing');
   }
@@ -181,7 +181,7 @@ function dossierBackground(scratch:string, external:AbortSignal, work:(signal:Ab
 export async function prepareV2SourceDossier(input: {
   source: MediaAsset; metrics: V2Metrics | null; signal: AbortSignal; previous?: SourceTranscription;
   taskId:string; projectId:string; needsStoryboard?:boolean;
-  deferBackground?:boolean; verifyAssets?:(signal:AbortSignal)=>Promise<void>;
+  singleTrack?:boolean; deferBackground?:boolean; verifyAssets?:(signal:AbortSignal)=>Promise<void>;
 }): Promise<V2SourceDossier> {
   const {source, metrics, signal, previous} = input;
   const path = v2UploadPath(source);
@@ -213,8 +213,9 @@ export async function prepareV2SourceDossier(input: {
         transcribeClipMentorSource({src: source.src, expectedSourceHash: hash, sourceSize: probe.bytes,
           language: 'auto', operationId: input.taskId, projectId: input.projectId, maxRequests: 12},
         deps, signal),
-      captureFrames(path, scratch, probe.fps, signal),
-      prepareViewingMedia(path, probe.duration, scratch, deps.encode, signal),
+      // Short V3 sources also need distinct representatives on both sides of long ASR sentences.
+      captureFrames(path, scratch, probe.fps, signal, input.singleTrack?Math.min(2,probe.duration/25):2),
+      input.singleTrack?undefined:prepareViewingMedia(path, probe.duration, scratch, deps.encode, signal),
     ]);
     const [audio, picture, media] = jobs;
     if (audio.status === 'rejected') throw audio.reason;
@@ -223,7 +224,7 @@ export async function prepareV2SourceDossier(input: {
     const transcription = audio.value;
     if (transcription.status !== 'completed') throw Error('blueprint_source_asr_incomplete:' + transcription.issues.join(','));
     const base = picture.value;
-    const extra = await actionFrames(path,scratch,probe.fps,signal,base);
+    const extra = input.singleTrack?[]:await actionFrames(path,scratch,probe.fps,signal,base);
     if (await deps.hash(path) !== hash) throw Error('blueprint_source_hash_changed');
     const captures = [...base,...extra].sort((a,b)=>a.frame.seconds-b.frame.seconds);
     const frames = captures.map(c=>c.frame);
@@ -232,8 +233,8 @@ export async function prepareV2SourceDossier(input: {
       frames,sheets:[],viewingMedia:media.value,metrics};
     const background=dossierBackground(scratch,signal,async active=>{
       const assemble=async()=>{
-        const plan=input.needsStoryboard ? planV2Storyboard({transcription,frames:base.map(c=>c.frame)}) : undefined;
-        const sheets=await frameSheets(captures,active,plan);
+        const plan=input.needsStoryboard ? planV2Storyboard({transcription,frames:base.map(c=>c.frame)},input.singleTrack?5:undefined) : undefined;
+        const sheets=input.singleTrack?[]:await frameSheets(captures,active,plan);
         active.throwIfAborted();
         dossier.storyboardPlan=plan;
         dossier.sheets=sheets;

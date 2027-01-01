@@ -1,0 +1,161 @@
+import {execFile} from 'node:child_process';
+import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {promisify} from 'node:util';
+import sharp from 'sharp';
+import {ffmpegBin} from '../media-binaries';
+import {detectCuts} from './v3-cut-sensor';
+import {encodeRequest,type CutPlan,type Mentor,type Part} from './v3-protocol';
+import type {V2DossierFacts} from './v2-source-dossier';
+import type {V2Window,V2Sentence} from './v2-source-sentences';
+
+const inline=(data:Buffer,mimeType='image/jpeg')=>({inlineData:{mimeType,data:data.toString('base64')}});
+const video=(data:Buffer)=>inline(data,'video/mp4');
+async function scratch<T>(work:(dir:string)=>Promise<T>) {
+  const dir=await mkdtemp(join(tmpdir(),'clipmentor-v3-'));
+  try {return await work(dir);} finally {await rm(dir,{recursive:true,force:true});}
+}
+async function ffmpeg(path:string,args:string[],signal:AbortSignal) {
+  const result=await promisify(execFile)(ffmpegBin(),['-nostdin','-nostats','-i',path,...args],
+    {signal,timeout:120000,killSignal:'SIGKILL',maxBuffer:16*1024*1024});
+  const base=result.stderr.match(/config in time_base: (\d+)\/(\d+)/u);
+  if(!base)throw Error('v3_timebase_missing');
+  return Array.from(result.stderr.matchAll(/\bn:\s*\d+\s+pts:\s*(-?\d+)\s+pts_time:/gu),
+    m=>Number(m[1])*Number(base[1])/Number(base[2]));
+}
+const scale=(w:number,h:number)=>`scale=${w}:${h}:force_original_aspect_ratio=decrease,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2,setsar=1`;
+export function encodeMovie(path:string,[a,b]:V2Window,fps:3|5,signal:AbortSignal) {
+  return scratch(async dir=>{
+    const output=join(dir,'clip.mp4');
+    // Preserve the selected source PTS and shorten only the final packet to the cut boundary.
+    const ticks=Math.round((b-a)*60000);
+    const n=`selected_n/${fps}`;
+    const cutoff=`if(gt(selected_n,0),min(${a}+${n},${b}-.045),${a})`;
+    const filter=`select='gte(t,${a})*lt(t,${b})*lt(${n},${b-a}-.0000001)*gte(t,${cutoff}-.0000001)',showinfo`;
+    const pts=await ffmpeg(path,['-map','0:v:0','-map','0:a:0','-vf',
+      `${filter},settb=1/60000,setpts=N*60000/${fps},${fps===3?scale(202,360):scale(270,480)}`,
+      '-af',`atrim=start=${a}:end=${b},asetpts=PTS-STARTPTS`,'-c:a','aac','-ar','24000','-ac','1','-b:a','48k',
+      // Wait for both streams. Flushing queued audio during x264 lookahead changes MP4 chunk tables.
+      '-max_interleave_delta','0','-map_metadata','-1','-threads','1','-flags','+bitexact','-fflags','+bitexact',
+      '-c:v','libx264','-pix_fmt','yuv420p','-b:v',fps===3?'124k':'240k','-bf','0','-enc_time_base:v','1:60000',
+      '-fps_mode','passthrough','-bsf:v',`setts=duration='min(${60000/fps},${ticks}-PTS)'`,'-movflags','+faststart','-t',String(b-a),output],signal);
+    if(!pts.length||pts.some((t,i)=>t<a||t>=b||i>0&&t<=pts[i-1]))throw Error('v3_media_pts_invalid');
+    return {pts,bytes:await readFile(output)};
+  });
+}
+export function cutplanBody(bytes:Buffer,duration_seconds:number,transcript?:V2Sentence[]) {
+  return encodeRequest(1,{transcript_mode:transcript?'sha256_matched':'audio_visual_only',duration_seconds,fps:3,transcript},[video(bytes)]);
+}
+// Decode all requested frames in one pass. PTS, not a similarly named dossier frame, owns the lookup.
+async function extract(path:string,times:number[],signal:AbortSignal,exact=true) {
+  return scratch(async dir=>{
+    const condition=times.map((t,i)=>`eq(selected_n,${i})*gte(t,${t}-.0000001)`).join('+');
+    const pts=await ffmpeg(path,['-an','-vf',`select='${condition}',showinfo,${scale(576,1024)}`,
+      '-fps_mode','passthrough','-frames:v',String(times.length),join(dir,'%d.png')],signal);
+    if(pts.length!==times.length||exact&&pts.some((t,i)=>Math.abs(t-times[i])>.000001))throw Error('v3_frame_pts_mismatch');
+    return Promise.all(pts.map(async(t,i)=>({t,bytes:await readFile(join(dir,`${i+1}.png`))})));
+  });
+}
+function canvas(width:number,height:number) {
+  return sharp({create:{width,height,channels:3,background:'#151920'}});
+}
+function label(text:string,width:number) {
+  return Buffer.from(`<svg width="${width}" height="22"><rect width="100%" height="100%"/><text x="4" y="16" font-size="14" fill="white">${text}</text></svg>`);
+}
+function sheet(bytes:Buffer,indices:number[],ids:string[],signal:AbortSignal) {
+  return scratch(async dir=>{
+    const file=join(dir,'slice.mp4');
+    await writeFile(file,bytes);
+    const filter=indices.map(i=>`eq(n,${i})`).join('+');
+    const pts=await ffmpeg(file,['-an','-vf',`select='${filter}',showinfo,scale=171:304`,'-fps_mode','passthrough',join(dir,'%d.png')],signal);
+    if(pts.length!==indices.length||pts.some((t,i)=>Math.abs(t-indices[i]/5)>.0001))throw Error('v3_sheet_pts_mismatch');
+    const cols=Math.min(4,indices.length);
+    const cells=ids.flatMap((id,i)=>{
+      const left=i%cols*171,top=Math.floor(i/cols)*326;
+      return [{input:label(id,171),left,top},{input:join(dir,`${i+1}.png`),left,top:top+22}];
+    });
+    return canvas(cols*171,326*Math.ceil(ids.length/cols)).composite(cells).jpeg({quality:88}).toBuffer();
+  });
+}
+async function strips(path:string,id:string,window:V2Window,signal:AbortSignal) {
+  const detection=await detectCuts(path,window,signal);
+  const [a,b]=window;
+  const cuts=detection.kept.map(({original_s},i)=>({segment_id:id,cut_id:`${id}_C${i+1}`,original_s,clip_s:Number((original_s-a).toFixed(6))}));
+  if(!cuts.length)return {detection,cuts,grids:[]};
+  try {
+    const images=await extract(path,cuts.flatMap(c=>[c.original_s-.05,c.original_s+.05]),signal,false);
+    const tiles=await Promise.all(images.map(async({bytes,t},i)=>{
+      const j=Math.floor(i/2);
+      if(t<a||t>=b||(t<cuts[j].original_s)!==(i%2===0))throw Error('v3_strip_outside');
+      return {left:i%2*288,top:j*512,input:await sharp(bytes).resize(288,512).png().toBuffer()};
+    }));
+    const grids=await Promise.all([2,3].map(step=>{
+      const captions=cuts.map((c,i)=>{
+        const times=step===3?` · 原片 ${c.original_s.toFixed(3)}s / 切片 ${c.clip_s.toFixed(3)}s`:'';
+        return {left:0,top:i*512,input:label(`${c.cut_id}${times} · 前 | 后`,576)};
+      });
+      return canvas(576,512*cuts.length).composite([...tiles,...captions]).jpeg({quality:80}).toBuffer();
+    }));
+    return {detection,cuts,grids};
+  } catch {
+    signal.throwIfAborted();
+    return {detection:{...detection,kept:[],degraded:'cut_grid'},cuts:[],grids:[]};
+  }
+}
+export function localSpeech(d:V2DossierFacts,[a,b]:V2Window) {
+  const words=d.transcription.words.filter(w=>w.start_seconds>=a&&w.end_seconds<=b&&w.end_seconds>w.start_seconds);
+  return d.sentences.flatMap(({id,window:[u,v]})=>{
+    const text=words.filter(w=>w.start_seconds>=u&&w.end_seconds<=v).map(w=>w.text).join(' ').trim();
+    return text?[{id,text}]:[];
+  });
+}
+export async function prepareClips(path:string,plan:CutPlan,d:V2DossierFacts,signal:AbortSignal) {
+  const clips=[];
+  let count=0;
+  for(const {id,window} of plan.selected_clips) {
+    const {pts,bytes}=await encodeMovie(path,window,5,signal);
+    const n=Math.min(pts.length,Math.max(4,Math.min(12,Math.ceil(window[1]-window[0])+1)));
+    // Python's round in the frozen sheet sampler resolves exact ties to even.
+    const indices=Array.from({length:n},(_,j)=>{
+      const pos=j*(pts.length-1)/Math.max(1,n-1);
+      return pos%2===.5?Math.floor(pos):Math.round(pos);
+    });
+    const coordinates=indices.map(k=>({id:`F${String(++count).padStart(3,'0')}`,seconds:pts[k],clip_s:k/5}));
+    const picture=await sheet(bytes,indices,coordinates.map(f=>f.id),signal);
+    clips.push({id,window,coordinates,sourcePTS:pts,bytes,picture,local_transcript:localSpeech(d,window).map(s=>s.text),
+      ...await strips(path,id,window,signal)});
+  }
+  return clips;
+}
+export type Prepared=Awaited<ReturnType<typeof prepareClips>>;
+function localParts(clips:Prepared,step:2|3) {
+  const media:Part[]=[];
+  for(const c of clips) {
+    media.push({text:c.id},video(c.bytes));
+    if(step===2)media.push(inline(c.picture));
+  }
+  for(const c of clips)if(c.grids.length)media.push({text:c.id},inline(c.grids[step-2]));
+  return media;
+}
+export function mentorBody(plan:CutPlan,clips:Prepared) {
+  const {conventional_trap,core_move}=plan;
+  const selected_clips=plan.selected_clips.map(({id,cut_intent})=>({id,cut_intent}));
+  const evidence=clips.map(c=>({id:c.id,coordinates:c.coordinates.map(f=>f.id),local_transcript:c.local_transcript,
+    detected_cut_hints:c.cuts.map(({segment_id,cut_id})=>({segment_id,cut_id}))}));
+  return encodeRequest(2,{transcript_mode:'sha256_matched',conventional_trap,core_move,selected_clips,evidence},localParts(clips,2));
+}
+export async function finalBody(path:string,clips:Prepared,mentor:Mentor,signal:AbortSignal) {
+  const media=localParts(clips,3);
+  const refs=clips.map((c,i)=>c.coordinates.find(f=>f.id===mentor.segments[i].frame_id)!);
+  const images=await extract(path,refs.map(r=>r.seconds),signal);
+  const hires=[];
+  for(const [i,r] of refs.entries()) {
+    const text=`${clips[i].id} · ${r.id} @ 原片 ${r.seconds.toFixed(6)}s / 切片 ${r.clip_s.toFixed(3)}s`;
+    hires.push(text);
+    media.push({text},inline(await sharp(images[i].bytes).jpeg({quality:80,chromaSubsampling:'4:4:4'}).toBuffer()));
+  }
+  const evidence=clips.map(c=>({id:c.id,detected_cut_hints:c.cuts.map(({cut_id,segment_id,original_s,clip_s})=>
+    ({cut_id,segment_id,original_s,clip_s})),local_transcript:c.local_transcript}));
+  return encodeRequest(3,{transcript_mode:'sha256_matched',mentor,evidence,hires},media);
+}

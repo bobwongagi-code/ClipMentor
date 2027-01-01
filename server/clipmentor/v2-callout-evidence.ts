@@ -52,7 +52,8 @@ function identifiers(text: string): string[] {
 
 type CalloutEvidence = {kind: 'supported' | 'review_frame'} | {kind: 'invalid'; message: string};
 
-export function checkCalloutEvidence(normalized: string, quotes: string[], visibleAction: string): CalloutEvidence {
+export function checkCalloutEvidence(normalized: string, quotes: string[], visibleAction: string,
+  state?:{window:readonly [number,number];frames:readonly {seconds:number;observation:string}[]}): CalloutEvidence {
   const label = identifierText(normalized);
   if (commercialLabel.test(normalized) || numberOnly.test(label.trim())
     || /\p{N}/u.test(label.replace(objectiveIdentifier, ''))) {
@@ -61,7 +62,9 @@ export function checkCalloutEvidence(normalized: string, quotes: string[], visib
   let needsFrame = false;
   for (const id of identifiers(label)) {
     if (quotes.some(text => identifiers(identifierText(text)).includes(id))) continue;
-    if (!identifiers(identifierText(visibleAction)).includes(id)) {
+    const bound=state?.frames.some(f=>f.seconds>=state.window[0]&&f.seconds<state.window[1]
+      &&identifiers(identifierText(f.observation)).includes(id));
+    if (state ? !bound : !identifiers(identifierText(visibleAction)).includes(id)) {
       return {kind: 'invalid', message: '短标签的客观标识须能对应本组原话或绑定帧：' + id};
     }
     needsFrame = true;

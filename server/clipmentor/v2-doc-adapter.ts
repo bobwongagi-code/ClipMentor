@@ -1,3 +1,4 @@
+import {validBlueprintBinding} from '../../shared/clipmentor-blueprint-mode';
 import {randomUUID} from 'node:crypto';
 import sharp from 'sharp';
 import {sha256File} from '../../shared/node-content-hash';
@@ -13,10 +14,11 @@ import {panelEndingEvidence, panelPartnerPicture, panelSalesEvidence, partnerSto
 import {currentTeachingGroup, teachingCaptionLines} from './production-teaching-edits';
 import type {WindowFrameRef} from './director-plan-types';
 import type {ProductionTask} from './production-types';
-import {v2GroupErrors} from './v2-copy-validation';
+import {v2GroupErrors, v3CalloutErrors, validateV3Ending} from './v2-copy-validation';
 import type {V2Bilingual, V2Blueprint, V2Generation, V2Group, V2Revision} from './v2-blueprint-generator';
 import {v2UploadPath, type V2DossierFacts} from './v2-source-dossier';
-import type {V2Window} from './v2-source-sentences';
+import {v2SourceSentences,type V2Window,type V2Sentence} from './v2-source-sentences';
+import {isSourceTranscription} from '../../shared/clipmentor-asr';
 import {bindV2VisualPlan, type V2VisualPlanBinding} from './v2-visual-plan';
 import {OPENING_UNDERLAY_MIN_SECONDS, resolveCleanOpeningStart, v2OpeningQuestion} from './v2-opening';
 import {v2ClaimErrors} from './v2-copy-claims';
@@ -29,7 +31,7 @@ type Line = {
   source_seconds: V2Window; labels: string[];
 };
 type V2Unit = AnalysisUnit & {
-  v2: Pick<V2Group, 'mainline_role' | 'stage' | 'sentence_ids' | 'quote_zh' | 'frame_id' | 'visible_action' | 'claim_boundary' | 'visual_emphasis'> & {
+  v2: Pick<V2Group, 'focus_note'|'stateAnchors'|'secondary_frame_id'|'mainline_role' | 'stage' | 'sentence_ids' | 'quote_zh' | 'frame_id' | 'visible_action' | 'claim_boundary' | 'visual_emphasis'> & {
     teachingFrames?: WindowFrameRef[];
     windowFrames?: WindowFrameRef[];
   };
@@ -54,7 +56,7 @@ function quoteEvidence(group: V2Group, dossier: V2DossierFacts, source: Source, 
     const sentence = registered && sentenceThrough(registered, stop, dossier.transcription.words, from);
     if (!sentence) throw Error('blueprint_quote_outside_replay:' + id);
     return {evidence_id: unitId + '-' + id, kind: 'original_claim', status: 'source_asr_not_listening_verified',
-      text: sentence.text, ...(index === 0 ? {meaning_zh: group.quote_zh} : {}), source_ids: [source.asset_id],
+      text: sentence.text, ...(group.quoteMeanings?.[id]?{meaning_zh:group.quoteMeanings[id]}:index === 0 ? {meaning_zh: group.quote_zh} : {}), source_ids: [source.asset_id],
       supporting_evidence_ids: [], source_range_seconds: sentence.window, provenance: 'Fun-ASR · 原片说法'};
   });
 }
@@ -85,7 +87,7 @@ function mapGroup(group: V2Group, index: number, dossier: V2DossierFacts, source
   const evidence = [visible, ...quote];
   const segment: SourceBreakdown['segments'][number] = {
     segment_id: segmentId, source_range_seconds: window, visible_evidence_ids: [visible.evidence_id],
-    claim_evidence_ids: quote.map(entry => entry.evidence_id), interpretation_evidence_ids: [], unknowns: [group.claim_boundary],
+    claim_evidence_ids: quote.map(entry => entry.evidence_id), interpretation_evidence_ids: [], unknowns: group.claim_boundary?[group.claim_boundary]:[],
   };
   const legacy = legacyPointFields(group.design_why_zh);
   const point: SourceBreakdown['points'][number] = {
@@ -99,7 +101,7 @@ function mapGroup(group: V2Group, index: number, dossier: V2DossierFacts, source
   const analysisPoint: ClipMentorAnalysis['points'][number] = {
     point_id: pointId, unit_id: unitId, source_range_seconds: window, ...legacy.analysis,
     filming_conditions: [group.visible_action], evidence_ids: evidence.map(entry => entry.evidence_id),
-    uncertainties: [group.claim_boundary], required: true, explanation_priority: 'primary', status: 'planned',
+    uncertainties: group.claim_boundary?[group.claim_boundary]:[], required: true, explanation_priority: 'primary', status: 'planned',
     review_status: 'pending', provenance: 'blueprint_v2',
   };
   const inWindow = dossier.frames.filter(f => f.seconds >= window[0] && f.seconds < window[1])
@@ -108,11 +110,13 @@ function mapGroup(group: V2Group, index: number, dossier: V2DossierFacts, source
   const v2: V2Unit['v2'] = {stage: group.stage, sentence_ids: group.sentence_ids, quote_zh: group.quote_zh,
     frame_id: group.frame_id, visible_action: group.visible_action, claim_boundary: group.claim_boundary,
     ...(group.mainline_role!==undefined ? {mainline_role:group.mainline_role} : {}),
+    ...(group.stateAnchors?{stateAnchors:group.stateAnchors,focus_note:group.focus_note}:{}),
+    ...(group.secondary_frame_id?{secondary_frame_id:group.secondary_frame_id}:{}),
     visual_emphasis: group.visual_emphasis,
     teachingFrames: inWindow.filter(f => named.has(f.id)),
     windowFrames: [...new Map(inWindow.map(f => [f.id, f])).values()].sort((a, b) => a.seconds - b.seconds),
   };
-  const unit: V2Unit = {unit_id: unitId, intent_zh: group.design_why_zh, point_ids: [pointId], line_guidance: group.claim_boundary, v2,
+  const unit: V2Unit = {unit_id: unitId, intent_zh: group.design_why_zh, point_ids: [pointId], line_guidance: group.claim_boundary||group.mainline_role||group.design_why_zh, v2,
     internal_review: {current_script_candidate: 'copy', current_picture_plan: 'picture',
       copy: {lines: [{id: lineId, point_ids: [pointId], narration_ms: group.narration_ms,
         zh: group.narration_zh, caption_lines: teachingCaptionLines(group.narration_ms), labels: group.callout_labels, source_seconds: window}]},
@@ -272,6 +276,7 @@ function v2SourceAnalysis(doc: ProjectDoc, task: ProductionTask, source: MediaAs
   return {
     schema_version: 1, analysis_id: previous?.analysis_id ?? randomUUID(), revision: (previous?.revision ?? 0) + 1,
     source: {asset_id: source.id, sourceContentHash: source_hash, duration_seconds, fps},
+    ...(task.input.blueprintMode==='v3'?{blueprintMode:'v3',protocolHash:task.input.protocolHash}:{}),
     product: task.input.product, import_origin: 'blueprint_v2', source_transcription: dossier.transcription,
     transcripts: [], reviews: [], audit: previous?.audit ?? [], evidence: [], points: [], blueprint: [],
   };
@@ -284,7 +289,7 @@ export async function prepareV2Delivery(
 ) {
   const scope = task.input.panelDelivery;
   const base = {...doc, clipMentorAnalysis: v2SourceAnalysis(doc, task, source, dossier)};
-  const needsStoryboard=scope&&partnerStoryboardRequired(base,scope);
+  const needsStoryboard=scope&&(task.input.blueprintMode==='v3'||partnerStoryboardRequired(base,scope));
   if(needsStoryboard&&!result.storyboard)throw Error('storyboard_document_v2_shots_missing');
   const prepared=scope&&result.storyboard?await prepareV2StoryboardEnding(base,scope,result.storyboard,signal):base;
   const {sections, evidence} = await buildV2Delivery(prepared, task, source, dossier, result.blueprint,signal,assets);
@@ -358,11 +363,43 @@ export async function readV2Blueprint(doc: ProjectDoc): Promise<V2Blueprint> {
 export async function checkedV2CopySubject(doc: ProjectDoc) {
   const analysis = doc.clipMentorAnalysis;
   if (analysis?.import_origin !== 'blueprint_v2') throw Error('blueprint_v2_document_missing');
+  let sentences:V2Sentence[]=[];
+  if(!validBlueprintBinding(analysis))throw Error('blueprint_mode_mismatch');
+  if(analysis.blueprintMode==='v3') {
+    const asr=analysis.source_transcription;
+    if(!isSourceTranscription(asr)||asr.status!=='completed'||!asr.words.length||asr.source_hash!==analysis.source.sourceContentHash||
+      asr.duration_seconds!==analysis.source.duration_seconds||asr.fps!==analysis.source.fps)throw Error('v3_formal_asr_required');
+    sentences=v2SourceSentences(asr.words,asr.duration_seconds);
+    if(!(analysis.blueprint[0] as V2Unit)?.v2MainlineZh?.trim())throw Error('v3_mainline_missing');
+  }
   const subject = await copyReviewSubject(doc);
   for (const unit of subject.units) {
     const replay_window=analysis.source_breakdown!.units.find(row=>row.unit_id===unit.unit_id)!.original_source_ranges![0];
     for (const line of unit.lines) {
-      const errors = v2GroupErrors({replay_window,narration_ms: line.narration_ms, narration_zh: line.meaning_zh});
+      const errors = v2GroupErrors({replay_window,narration_ms: line.narration_ms, narration_zh: line.meaning_zh},analysis.blueprintMode);
+      if(analysis.blueprintMode==='v3') {
+        const meta=(analysis.blueprint.find(u=>u.unit_id===unit.unit_id) as V2Unit).v2;
+        const [start,end]=replay_window;
+        const speech=sentences.flatMap(s=>sentenceThrough(s,end,analysis.source_transcription!.words,start)??[]);
+        if(!meta.mainline_role?.trim()||!meta.quote_zh?.trim())errors.push('主线分工或原声译义缺失');
+        if(meta.sentence_ids.length!==speech.length||speech.some((s,i)=>meta.sentence_ids[i]!==s.id))errors.push('本窗原声句号不匹配');
+        const quotes=speech.map(s=>{
+          const e=analysis.evidence.find(item=>item.evidence_id===unit.unit_id+'-'+s.id);
+          if(e?.kind!=='original_claim'||!e.source_ids.includes(analysis.source.asset_id)||e.text!==s.text||
+            e.source_range_seconds?.[0]!==s.window[0]||e.source_range_seconds[1]!==s.window[1])errors.push('原声证据与转写不符');
+          return s.text;
+        });
+        const frames=meta.stateAnchors??[];
+        const fps=doc.timelines.find(t=>t.id===doc.activeTimelineId)?.fps??0;
+        const primary=analysis.evidence.find(e=>e.evidence_id===unit.unit_id+'-frame');
+        if(!frames.length||frames.length>2||meta.teachingFrames?.length!==frames.length||meta.windowFrames?.length!==frames.length||
+          frames[0]?.id!==meta.frame_id||frames[0]?.seconds!==primary?.time_seconds||frames[0]?.observation!==primary?.text||
+          primary?.text!==meta.visible_action||!primary?.source_ids.includes(analysis.source.asset_id)||
+          new Set(frames.map(f=>f.id)).size!==frames.length||new Set(frames.map(f=>Math.round(f.seconds*fps))).size!==frames.length||
+          frames.some(f=>![f.seconds,Math.round(f.seconds*fps)/fps].every(t=>t>=start&&t<end)||
+            ![meta.teachingFrames,meta.windowFrames].every(pool=>pool?.some(t=>t.id===f.id&&t.seconds===f.seconds))))errors.push('状态帧未绑定');
+        errors.push(...v3CalloutErrors(line.labels, quotes, meta.visible_action, {window:replay_window, frames}));
+      }
       if (errors.length) throw Error('blueprint_v2_copy_validation:' + unit.unit_id + ':' + errors.join(','));
     }
   }
@@ -374,6 +411,7 @@ export async function checkedV2CopySubject(doc: ProjectDoc) {
     ...sections.map(section => ({id: section.section_id, text: {ms: section.line.narration_ms, zh: section.line.meaning_zh}})),
   ];
   for (const {id, text} of bookends) {
+    if(analysis.blueprintMode==='v3'&&['existing_partner','new_contact'].includes(id))validateV3Ending(text);
     const errors = v2ClaimErrors(text);
     if (errors.length) throw Error('blueprint_v2_copy_validation:' + id + ':' + errors.join(','));
   }
@@ -382,6 +420,7 @@ export async function checkedV2CopySubject(doc: ProjectDoc) {
 
 export async function bindV2CopyReceipt(input: {
   doc: ProjectDoc; taskId: string; now: number; review: V2ReviewState; issue?:V2ReviewIssue; editorUnits?:string[];
+  editorEndings?:Array<'existing_partner'|'new_contact'>;
   opening?: OpeningComparisonCriterion; teachingBriefDigest?: string; endingPictureRequired?: boolean;
   visualPlan?: V2VisualPlanBinding;
   attempt?: V2CopyAttempt;
@@ -396,6 +435,7 @@ export async function bindV2CopyReceipt(input: {
     author_run_id: taskId, reviewer_run_id: taskId + ':v2-validation', verdict,
     blueprint_validation: {method: 'structured-output', light_review: review,
       ...(input.issue ? {issue:input.issue} : {}), ...(input.editorUnits ? {editor_units:input.editorUnits} : {}),
+      ...(input.editorEndings?.length ? {editor_endings:input.editorEndings} : {}),
       ...(input.attempt ? {attempt: input.attempt} : {})},
     units: subject.units.map(unit => ({unit_id: unit.unit_id, candidate_id: unit.candidate_id, verdict, findings: []})),
     ...visualReceipt,
@@ -407,4 +447,19 @@ export async function bindV2CopyReceipt(input: {
   const gate = await checkCopyProduction(reviewed, 'clipmentor', undefined, opening, endingPictureRequired, teachingBriefDigest);
   if (!gate.allowed && gate.code !== 'copy_review_incomplete') throw Error('blueprint_v2_copy_gate:' + JSON.stringify(gate));
   return {doc: reviewed, digest: subject.digest, gate};
+}
+
+// Apply only a submitted bilingual ending. The owning stage will re-sign the full subject.
+export function editedV3Ending(doc:ProjectDoc,edit:NonNullable<ProductionTask['endingEdit']>) {
+  const next=structuredClone(doc);
+  const a=next.clipMentorAnalysis;
+  if(a?.blueprintMode!=='v3'||!validBlueprintBinding(a)||!['existing_partner','new_contact'].includes(edit.audience))
+    throw Error('blueprint_ending_binding_changed');
+  validateV3Ending(edit);
+  const unit=a.blueprint[0] as V2Unit;
+  const target=unit.internal_review[unit.internal_review.current_picture_plan].delivery_sections?.find(x=>x.section_id===edit.audience);
+  if(!target||target.kind!=='creator_invitation')throw Error('blueprint_ending_missing');
+  target.line={...target.line,narration_ms:edit.ms,meaning_zh:edit.zh,caption_lines:teachingCaptionLines(edit.ms)};
+  a.revision++;
+  return next;
 }

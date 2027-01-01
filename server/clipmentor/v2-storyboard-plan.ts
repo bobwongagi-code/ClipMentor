@@ -24,18 +24,38 @@ function representativeFrames(inside: SampledFrame[], [start, end]: V2Window, op
   return [sustained[0] ?? inside[0]];
 }
 
-export function planV2Storyboard(dossier: Pick<V2DossierFacts, 'transcription' | 'frames'>): V2StoryboardPlan {
+export function planV2Storyboard(dossier: Pick<V2DossierFacts, 'transcription' | 'frames'>,targetRows?:5): V2StoryboardPlan {
   const {duration_seconds:duration}=dossier.transcription;
   const frames=dossier.frames.filter((frame):frame is SampledFrame=>!!frame.sample&&frame.sample.seconds>=0
     &&frame.sample.seconds<duration).sort((a,b)=>a.sample.pts-b.sample.pts);
   if (!frames.length) throw Error('storyboard_document_v2_frames_missing');
   const {sentences,unavailable}=verifiedStoryboardSpeech(dossier.transcription);
-  const count = Math.min(24, frames.length, Math.ceil(duration / 8));
+  const count = Math.min(24, frames.length, targetRows??Math.ceil(duration / 8));
   const targets=Array.from({length:count-1},(_,i)=>(i+1)*duration/count);
   const safeCuts=[...sentences.map(sentence=>sentence.window[1]),...targets]
     .filter(cut=>cut>0&&cut<duration&&!sentences.some(({window:[start,end]})=>start<cut&&end>cut));
   const boundaries=[0];
-  for(const target of targets){
+  // Preserve complete ASR sentences. Reserve distinct frames for all remaining rows when possible.
+  if(targetRows) {
+    const slots=new Map<number,number[]>();
+    // A long sentence can cover every nominal target. Include other safe gaps between source frames.
+    const gaps=frames.slice(1).map(({sample})=>sample.seconds)
+      .filter(cut=>!sentences.some(({window:[a,b]})=>a<cut&&cut<b));
+    for(const cut of [...safeCuts,...gaps]){
+      const at=frames.findIndex(f=>f.sample.seconds>=cut);
+      if(at>0)slots.set(at,[...slots.get(at)??[],cut]);
+    }
+    let choices=[...slots.keys()].sort((a,b)=>a-b);
+    for(const [index,target] of targets.entries()){
+      if(!choices.length)break;
+      const candidates=choices.slice(0,Math.max(1,choices.length-targets.length+index+1));
+      const best=candidates.flatMap(key=>slots.get(key)!.map(cut=>({key,cut})))
+        .sort((a,b)=>Math.abs(a.cut-target)-Math.abs(b.cut-target))[0];
+      boundaries.push(best.cut);
+      choices=choices.filter(k=>k>best.key);
+    }
+  }
+  for(const target of targetRows?[]:targets){
     const start=boundaries.at(-1)!;
     const first=frames.find(({sample})=>sample.seconds>=start)!;
     const cut=safeCuts.filter(cut=>cut>first.sample.seconds&&cut<=frames.at(-1)!.sample.seconds)
@@ -46,7 +66,7 @@ export function planV2Storyboard(dossier: Pick<V2DossierFacts, 'transcription' |
   return boundaries.slice(1).map((end,index)=>{
     const range:V2Window=[boundaries[index],end];
     const inside=frames.filter(({sample})=>sample.seconds>=range[0]&&sample.seconds<end);
-    return {id:'R'+(index+1),range,frames:representativeFrames(inside,range,index===0),
+    return {id:(targetRows?'S':'R')+(index+1),range,frames:representativeFrames(inside,range,index===0),
       sentences:sentences.filter(({window})=>window[0]>=range[0]&&window[1]<=end),
       uncertain:unavailable.some(window=>speechOverlaps(window,range))};
   });

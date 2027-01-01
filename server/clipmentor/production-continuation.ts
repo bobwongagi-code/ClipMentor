@@ -1,3 +1,4 @@
+import {sameBlueprintMode} from '../../shared/clipmentor-blueprint-mode';
 import type {BlueprintReviewRecord} from './production-panel-review';
 import {outputProductionBudget} from './production-budget';
 import {assertPanelStoryboardReady} from './production-panel-delivery';
@@ -48,11 +49,12 @@ export async function upgradeContinuationBrief(task:ProductionTask){
 /** This is called only by a user's confirmation. Old effects and failed receipts remain on the source task. */
 export async function createBlueprintContinuation(parent:ProductionTask,source:{doc:ProjectDoc;revision:string},audience:ProductionAudience,
  requirements:HandoffPolicy|null,origin:string){
+ if(!sameBlueprintMode(parent.input,source.doc.clipMentorAnalysis??{}))throw Error('blueprint_mode_mismatch');
  const projectId='cm-output-'+digestValue({project:parent.projectId,task:parent.taskId,revision:source.revision,audience,
   requirements:requirements?.digest??null}).slice(0,40);
  const existing=await latestPanelProductionTask(projectId);
  if(existing){
-  if(existing.blueprintApproval?.sourceTaskId!==parent.taskId||existing.blueprintApproval.sourceRevision!==source.revision)
+  if(!sameBlueprintMode(parent.input,existing.input)||existing.blueprintApproval?.sourceTaskId!==parent.taskId||existing.blueprintApproval.sourceRevision!==source.revision)
    throw Error('制作记录不匹配，请刷新');
   return existing;
  }
@@ -272,6 +274,7 @@ export function assertSharedProduction(task:ProductionTask,doc:ProjectDoc){
 
 /** Reuse actual saved common editing and audio, while the second ending keeps its own formal review. */
 export async function sharedProductionDocument(first:ProjectDoc,next:ProjectDoc){
+ if(!sameBlueprintMode(first.clipMentorAnalysis??{},next.clipMentorAnalysis??{}))throw Error('blueprint_mode_mismatch');
  const [a,b]=await Promise.all([copyTeachingPacketFromDoc(first),copyTeachingPacketFromDoc(next)]);
  if(digestValue({...a,delivery_sections:[]})!==digestValue({...b,delivery_sections:[]})
   ||digestValue(first.clipMentorAnalysis!.source)!==digestValue(next.clipMentorAnalysis!.source))throw Error('shared_body_blueprint_changed');
@@ -306,6 +309,7 @@ export async function sharedProductionDocument(first:ProjectDoc,next:ProjectDoc)
  * its own previously chosen ending is retained byte-for-byte. This grants no
  * review permission. The caller archives the old waiting document before save. */
 export async function alignUnstartedSharedBlueprint(first:ProjectDoc,next:ProjectDoc){
+ if(!sameBlueprintMode(first.clipMentorAnalysis??{},next.clipMentorAnalysis??{}))throw Error('blueprint_mode_mismatch');
  if(next.timelines.some(t=>t.items.length)||digestValue(first.clipMentorAnalysis?.source)!==digestValue(next.clipMentorAnalysis?.source))
   throw Error('shared_rebase_requires_untouched_same_source');
  const own=deliverySectionsFromDoc(next).filter(s=>s.kind==='creator_invitation');
