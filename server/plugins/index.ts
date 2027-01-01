@@ -191,7 +191,7 @@ export function serverPlugins(options: { projectStoreHttp?: boolean } = {}): Plu
         return getKey("MINIMAX_API_KEY");
       },
       get minimaxModel() {
-        return getKey("MINIMAX_TTS_MODEL") || "speech-2.6-hd";
+        return getKey("MINIMAX_TTS_MODEL") || "speech-2.8-turbo";
       },
       get inworldBaseUrl() {
         return getKey("INWORLD_TTS_BASE_URL") || "https://api.inworld.ai";

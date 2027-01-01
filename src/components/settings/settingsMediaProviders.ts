@@ -124,8 +124,8 @@ export const VOICE_SETTINGS_GROUP: SettingsGroup = {
       key: 'voice/minimax', vendor: 'minimax', title: 'MiniMax', note: MINIMAX_NOTE, fields: [
         secret('MINIMAX_API_KEY', 'API Key'),
         text('MINIMAX_BASE_URL', 'Base URL', '默认 https://api.minimaxi.com'),
-        modelSelect('MINIMAX_TTS_MODEL', '配音模型', 'speech-2.6-hd',
-          ['speech-2.6-hd', 'speech-2.8-hd', 'speech-2.8-turbo', 'speech-2.6-turbo', 'speech-02-hd', 'speech-02-turbo']),
+        modelSelect('MINIMAX_TTS_MODEL', '配音模型', 'speech-2.8-turbo',
+          ['speech-2.8-turbo', 'speech-2.6-hd', 'speech-2.8-hd', 'speech-2.6-turbo', 'speech-02-hd', 'speech-02-turbo']),
       ],
     },
     {

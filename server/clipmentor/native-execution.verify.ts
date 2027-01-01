@@ -65,7 +65,7 @@ const project=nativeFixture;
  tl.items.push({...textBase,id:'old-caption',props:{text:narration}},
   {...textBase,id:'old-partial-caption',props:{text:'Dia angkat barang itu perlahan,'}},
   {...textBase,id:'key-label',durationInFrames:30,props:{text:'Fokus bahagian tepi',
-   boxMode:'pill',backgroundColor:'#141821',borderRadius:14,paddingY:10,shadow:0}});
+   boxMode:'pill',backgroundColor:'#141821',borderRadius:14,paddingY:10,shadow:0,textShadow:'0 2px 3px black'}});
  const visual=tl.items.find(item=>item.id==='ref')!;
  visual.transform={scale:1.1};
  tl.items.find(item=>item.id==='revisit1')!.durationInFrames=50;
@@ -94,22 +94,21 @@ const project=nativeFixture;
  assert.equal(flat(placed.map(i=>i.props!.text).join(' ')),narration);
  assert(placed.every((i,k)=>i.props?.fontSize===36&&i.props?.fontWeight===700
   && (!k||i.startFrame===placed[k-1].startFrame+placed[k-1].durationInFrames)));
- assert(placed.every(i=>i.props?.backgroundOpacity===0 && i.props.color==='#FFFFFF'
-  && nativeTextStyle(i.props).backgroundColor===undefined));
- assert.match(nativeTextStyle(placed[0].props!).textShadow,/-2px 0px 0 #000, 2px 0px 0 #000/);
+ for(const item of placed){
+  assert.deepEqual(item.props,{text:item.name,align:'center',fontSize:36,fontWeight:700,color:'#FFFFFF',
+   boxMode:'pill',backgroundColor:'#141821',backgroundOpacity:.8,borderRadius:12,paddingX:22,paddingY:8,shadow:0});
+  assert.equal(nativeTextStyle(item.props!).backgroundColor,'color-mix(in srgb, #141821 80%, transparent)');
+  assert.equal(nativeTextStyle(item.props!).textShadow,'none');
+ }
  assert.equal(placed.at(-1)!.startFrame+placed.at(-1)!.durationInFrames,210);
  assert(!items.some(i=>i.id==='old-caption'));
  assert(!items.some(i=>i.id==='old-partial-caption'));
  const keyLabel=items.find(i=>i.id==='key-label')!;
  assert.deepEqual(keyLabel.transform,{y:16});
  assert.deepEqual(keyLabel.props,{text:'Fokus bahagian tepi',align:'center',fontSize:30,fontWeight:700,color:'#FFF4CC',
-  backgroundOpacity:0,paddingX:28,textShadow:'-2px 0px 0 #000, 2px 0px 0 #000, 0px -2px 0 #000, 0px 2px 0 #000, '+
-   '-2px -2px 0 #000, 2px -2px 0 #000, -2px 2px 0 #000, 2px 2px 0 #000, 0 3px 10px rgba(0,0,0,0.65)'});
- for(const key of ['boxMode','backgroundColor','borderRadius','paddingY','shadow']){
-  assert.equal(Object.hasOwn(keyLabel.props!,key),false,key);
- }
- assert.equal(nativeTextStyle(keyLabel.props!).backgroundColor,undefined);
- assert.equal(nativeTextStyle(keyLabel.props!).textShadow,keyLabel.props!.textShadow);
+  boxMode:'pill',backgroundColor:'#141821',backgroundOpacity:.78,borderRadius:10,paddingX:18,paddingY:6,shadow:0});
+ assert.equal(nativeTextStyle(keyLabel.props!).backgroundColor,'color-mix(in srgb, #141821 78%, transparent)');
+ assert.equal(nativeTextStyle(keyLabel.props!).textShadow,'none');
  for(const position of [undefined,{x:8,y:-17,scale:.9}]){
   const positioned=structuredClone(cut);
   positioned.timelines[0].items.find(i=>i.id==='key-label')!.transform=position;
@@ -123,18 +122,22 @@ const project=nativeFixture;
  assert.deepEqual(mobileCaptionIssues(next.timelines[0],plans),[]);
  const restyled=structuredClone(next.timelines[0]);
  const restyledCard=restyled.items.find(i=>i.id===placed[0].id)!;
- Object.assign(restyledCard.props!,{backgroundColor:'#121212',backgroundOpacity:.82});
- assert(mobileCaptionIssues(restyled,plans).some(issue=>issue.id===restyledCard.id));
- restyledCard.props!.backgroundOpacity=0;
- restyledCard.props!.textShadow='none';
+ for(const [key,value] of Object.entries({backgroundOpacity:.82,backgroundColor:'#121212',borderRadius:13,
+  paddingX:23,paddingY:9,shadow:1,textShadow:'0 2px 3px black'})){
+  restyledCard.props={...placed[0].props,[key]:value};
+  assert(mobileCaptionIssues(restyled,plans).some(issue=>issue.id===restyledCard.id),key);
+ }
+ restyledCard.props={...placed[0].props};
+ delete restyledCard.props.boxMode;
  assert(mobileCaptionIssues(restyled,plans).some(issue=>issue.id===restyledCard.id));
  restyledCard.props={...placed[0].props,placement:'top_strip'};
  assert(mobileCaptionIssues(restyled,plans).some(issue=>issue.id===restyledCard.id),
-  'top-strip rendering would remove the outline and move the card');
+  'top-strip rendering would change the box and move the card');
  const fullHd=applyProductionCaptionCards({...cut,timelines:[{...tl,width:1080,height:1920}]},plans).timelines[0];
  const fullHdCard=fullHd.items.find(i=>i.id===placed[0].id)!;
- assert.equal(fullHdCard.props!.fontSize,54);
- assert.match(nativeTextStyle(fullHdCard.props!).textShadow,/-3px 0px 0 #000/);
+ assert.deepEqual(fullHdCard.props,{...placed[0].props,fontSize:54,borderRadius:18,paddingX:33,paddingY:12});
+ assert.deepEqual(fullHd.items.find(i=>i.id==='key-label')!.props,
+  {...keyLabel.props,fontSize:45,borderRadius:15,paddingX:27,paddingY:9});
  assert.deepEqual(mobileCaptionIssues(fullHd,plans),[]);
  const mistimed=structuredClone(next.timelines[0]);
  mistimed.items.find(i=>i.id===placed[1].id)!.startFrame--;
@@ -156,6 +159,10 @@ const project=nativeFixture;
  for(const item of sharedBefore.items.filter(item=>item.track===productionCaptionTrack)){
   Object.assign(item.props!,{backgroundColor:'#121212',backgroundOpacity:.82,textShadow:'none'});
  }
+ const legacy=sharedBefore.items.find(item=>item.id===placed[0].id)!;
+ legacy.props={text:legacy.name,align:'center',fontSize:36,fontWeight:700,color:'#FFFFFF',
+  backgroundOpacity:0,paddingX:42,textShadow:'-2px 0px 0 #000, 2px 0px 0 #000'};
+ assert(mobileCaptionIssues(sharedBefore,plans).some(issue=>issue.id===legacy.id));
  const edited=applyProductionCaptionCards(shared,bothPlans,210).timelines[0];
  assert.deepEqual(edited.items.filter(item=>item.startFrame<210),sharedBefore.items.filter(item=>item.startFrame<210));
  assert.deepEqual(edited.trackOrder,sharedBefore.trackOrder);
@@ -176,7 +183,7 @@ const project=nativeFixture;
   assert.equal(plannedCaptionCardY(recruitment,packet,'opening-voice'),25);
   const [plan]=await readMobileCaptionPlans(recruitment,packet,[{lineId:'ending-voice',assetId:'a2',durationSeconds:2}]);
   assert(plan.y && plan.y>42 && plan.y<43);
-  const middle=1280*(.5+plan.y/100),half=36*1.2+2;
+  const middle=1280*(.5+plan.y/100),half=36*1.2+8;
   assert(middle-half>=1095 && middle+half<=1280);
   const rendered=applyProductionCaptionCards(recruitment,[plan]).timelines[0];
   const card=rendered.items.find(i=>i.id==='clipmentor-caption-ending-voice-0')!;
@@ -187,6 +194,8 @@ const project=nativeFixture;
   section.section_id='existing_partner';
   assert.equal(plannedCaptionCardY(recruitment,packet,'ending-voice'),25);
   section.section_id='new_contact';
+  Object.assign(poster,{width:720,height:1080}); // A 100px margin fits the old outline but clips the new box.
+  assert.equal(plannedCaptionCardY(recruitment,packet,'ending-voice'),25);
   Object.assign(poster,{width:720,height:1280});
   assert.equal(plannedCaptionCardY(recruitment,packet,'ending-voice'),25);
   assert(1280*.75+half<=1280);
@@ -302,11 +311,34 @@ const project=nativeFixture;
    {text:pages[1],status:'ready',start_word:3,end_word:5,start_seconds:1.4,end_seconds:2.7},
   ]};
  assert.deepEqual(captionCardTiming(pages,3,anchors).map(c=>[c.start_seconds,c.end_seconds]),[[.2,1.1],[1.4,2.7]]);
- anchors.caption_anchors[1]={text:pages[1],status:'unavailable',reason:'phrase_missing_or_ambiguous'};
- const fallback=captionCardTiming(pages,3,anchors);
- assert.equal(fallback[0].start_seconds,0);
- assert.equal(fallback[0].end_seconds,fallback[1].start_seconds);
- assert.equal(fallback[1].end_seconds,3);
+ const [first,last]=anchors.caption_anchors;
+ assert(first.status==='ready'&&last.status==='ready');
+ const missing=(text:string)=>({text,status:'unavailable',reason:'phrase_missing_or_ambiguous'} as const);
+ const timed=(...entries:typeof anchors.caption_anchors)=>captionCardTiming(entries.map(a=>a.text),3,
+  {...anchors,caption_anchors:entries});
+ const bounds=(...entries:typeof anchors.caption_anchors)=>timed(...entries).map(c=>[c.start_seconds,c.end_seconds]);
+ assert.deepEqual(bounds(first,missing(pages[1])),[[.2,1.1],[1.1,3]]);
+ assert.deepEqual(bounds(missing(pages[0]),last),[[0,1.4],[1.4,2.7]]);
+ assert.deepEqual(bounds({...first,end_seconds:1},missing('a'),missing('bcd'),{...last,start_seconds:2}),
+  [[.2,1],[1,1.25],[1.25,2],[2,2.7]]);
+ assert.deepEqual(bounds(first,{...last,start_seconds:1.1}),[[.2,1.1],[1.1,2.7]]);
+ const expectFallback=(...entries:typeof anchors.caption_anchors)=>{
+  const cards=timed(...entries);
+  assert.deepEqual(cards,captionCardTiming(entries.map(a=>a.text),3));
+  assert.equal(cards[0].start_seconds,0);
+  assert.equal(cards.at(-1)!.end_seconds,3);
+  assert(cards.every((c,i)=>c.start_seconds<c.end_seconds&&(!i||cards[i-1].end_seconds===c.start_seconds)));
+ };
+ expectFallback(first,missing('gap'),{...last,start_seconds:1.1});
+ expectFallback(first,missing('gap'),{...last,start_seconds:1});
+ expectFallback(missing('head'),{...last,start_seconds:0});
+ expectFallback({...first,end_seconds:3},missing('tail'));
+ expectFallback(last,first);
+ expectFallback(first,{...last,start_seconds:1});
+ expectFallback({...first,start_seconds:-.1},last);
+ expectFallback(first,{...last,end_seconds:3.1});
+ expectFallback(first,{...last,end_seconds:1.4});
+ expectFallback(missing('a'),missing('b'));
 }
 {
  const cut=structuredClone(project);
@@ -862,9 +894,10 @@ console.log('native execution mapping: shared original block, measured audio, dy
    assert.equal(item.props?.textShadow,'0 4px 18px rgba(0,0,0,0.78), 0 1px 4px rgba(0,0,0,0.9)');
   }
   const label=items.find(item=>item.track==='cm-labels')!;
-  assert.equal(label.props?.boxMode,undefined);
-  assert.equal(label.props?.backgroundColor,undefined);
-  assert.equal(label.props?.backgroundOpacity,0);
+  assert.equal(label.props?.boxMode,'pill');
+  assert.equal(label.props?.backgroundColor,'#141821');
+  assert.equal(label.props?.backgroundOpacity,.78);
+  assert.equal(nativeTextStyle(label.props!).textShadow,'none');
   assert.equal(label.props?.color,'#FFF4CC');
   assert.deepEqual(label.transform,{y:16});
   assert(longOpening.doc.timelines[0].items.some(i=>i.kind==='video' && i.volume===0 && i.srcInFrame===60 && i.durationInFrames===390));

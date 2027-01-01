@@ -65,10 +65,16 @@ export function createSpeechAnchorReader(){
    if(sound.sha256!==b.audioSha256||subtitle.sha256!==b.subtitleSha256)return{status:'conflict',reason:'word_subtitle_file_changed'};
    const words=wordTimes(JSON.parse(subtitle.bytes!.toString('utf8')),text,duration,timeline.fps);
    const lexical=words.map(w=>tokens(w.text)[0]!);
-   const caption_anchors:Extract<SpeechAnchors,{status:'ready'}>['caption_anchors']=captions.map(caption=>{
-    const phrase=tokens(caption),starts=lexical.flatMap((_,i)=>phrase.length&&same(lexical.slice(i,i+phrase.length),phrase)?[i]:[]);
-    if(starts.length!==1)return{text:caption,status:'unavailable',reason:'phrase_missing_or_ambiguous'};
+   const phrases=captions.map(tokens);
+   // Only a complete partition gives repeated phrases an unambiguous position.
+   const complete=same(phrases.flat(),lexical);
+   let cursor=0;
+   const caption_anchors:Extract<SpeechAnchors,{status:'ready'}>['caption_anchors']=captions.map((caption,index)=>{
+    const phrase=phrases[index];
+    const starts=complete?[cursor]:lexical.flatMap((_,i)=>same(lexical.slice(i,i+phrase.length),phrase)?[i]:[]);
+    if(!phrase.length||starts.length!==1)return{text:caption,status:'unavailable',reason:'phrase_missing_or_ambiguous'};
     const start=starts[0],end=start+phrase.length-1;
+    cursor=end+1;
     return{text:caption,status:'ready',start_word:start,end_word:end,start_seconds:words[start].start_seconds,end_seconds:words[end].end_seconds};
    });
    const placements:Placement[]=timeline.items.filter(i=>i.kind==='audio'&&i.sourceAssetId===asset.id).map(item=>{

@@ -363,6 +363,39 @@ try{
   assert.equal(actual.authority,'current_execution_facts_not_review_approval');
   console.log('handoff bytes with one timed line',Buffer.byteLength(prepared.messages[0].content as string));
  });
+ await test('INTERSECTION FOREST P1 resolves the final muka only in a complete caption partition',async()=>{
+  const {createSpeechAnchorReader}=await import('./word-anchors');
+  const {teachingCaptionLines}=await import('../../src/clipmentor/teaching-caption-cards');
+  const {voiceWords}=await import('../../shared/voice-word-timing');
+  const f=await fixture(),text=[
+   'Buka terus dengan syot dekat muka sambil hos titikkan krim pada pipi dan dahi, letak tajuk masalah',
+   'di atas serta foto perbandingan kulit kiri kanan di bahagian bawah untuk visualkan isu jeragat lama.',
+   'Masuk bahagian Nana jelaskan formula upgrade yang memang khas untuk jeragat bertahun dan teruk,',
+   'potong kemas ke komposisi dekat yang serupa sambil buang foto bawah dan naikkan kad produk',
+   'berspesifikasi 30g di sebelah kiri skrin supaya imej produk terus melekat sebelah muka.',
+  ].join(' ');
+  const tokens=voiceWords(text),pages=teachingCaptionLines(text);
+  assert.equal(pages.length,13);
+  assert.equal(pages.at(-1),'muka.');
+  assert.equal(tokens.indexOf('muka'),5);
+  const step=f.duration*1000/tokens.length;
+  const words=tokens.map((word,i)=>({word,time_begin:i*step,time_end:(i+.9)*step}));
+  (f.asset.props!.generation as any).text=text;
+  (f.asset.props!.minimaxSubtitleBinding as any).textSha256=sha(text);
+  await f.replace([{text,time_begin:0,time_end:f.duration*1000,timestamped_words:words}]);
+  const read=createSpeechAnchorReader();
+  const result=await read(f.asset,text,f.duration,f.doc.timelines[0],pages);
+  assert(result?.status==='ready');
+  assert.equal(result.caption_anchors.length,13);
+  assert(result.caption_anchors.every(page=>page.status==='ready'));
+  const last=result.caption_anchors.at(-1)!;
+  assert.equal(last.start_word,tokens.length-1);
+  assert.equal(last.end_word,tokens.length-1);
+  assert.equal(last.start_seconds,words.at(-1)!.time_begin/1000);
+  const partial=await read(f.asset,text,f.duration,f.doc.timelines[0],['muka.']);
+  assert(partial?.status==='ready');
+  assert.equal(partial.caption_anchors[0].status,'unavailable');
+ });
  await test('repeated caption phrases are not silently assigned to the first occurrence',async()=>{
   const {createSpeechAnchorReader}=await import('./word-anchors');
   const f=await fixture();

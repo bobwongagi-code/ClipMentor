@@ -11,41 +11,51 @@ export const productionCaptionTrack = 'clipmentor-mobile-captions';
 export const timelineTextKey = (text: unknown) => typeof text === 'string' ? text.replace(/\s+/gu,' ').trim() : '';
 
 export function teachingLabelStyle(scale:number){
-  const edge=Math.max(1,Math.round(2*scale));
-  const shadow=`0 ${Math.round(3*scale)}px ${Math.round(10*scale)}px rgba(0,0,0,0.65)`;
   return {align:'center',fontSize:Math.round(30*scale),fontWeight:700,color:'#FFF4CC',
-    backgroundOpacity:0,paddingX:Math.round(28*scale),textShadow:`${outlineShadow(edge)}, ${shadow}`};
+    boxMode:'pill',backgroundColor:'#141821',backgroundOpacity:0.78,borderRadius:Math.round(10*scale),
+    paddingX:Math.round(18*scale),paddingY:Math.round(6*scale),shadow:0};
 }
 
-/** Times are relative to the measured voice, never an inferred word clock. */
-export function captionCardTiming(pages: string[], duration: number, anchors?: SpeechAnchors): CaptionCard[] {
-  if (anchors?.status === 'ready' && anchors.caption_anchors.length === pages.length) {
-    const measured = anchors.caption_anchors.flatMap((anchor, index) => anchor.status === 'ready'
-      && anchor.text === pages[index] && anchor.start_seconds >= 0
-      && anchor.end_seconds > anchor.start_seconds && anchor.end_seconds <= duration ? [anchor] : []);
-    if (measured.length === pages.length
-      && measured.every((anchor,index) => index === 0 || anchor.start_seconds >= measured[index-1].end_seconds)) {
-      return measured.map(({text,start_seconds,end_seconds}) => ({text,start_seconds,end_seconds}));
-    }
-  }
-  const weights = pages.map(text => Array.from(timelineTextKey(text)).length);
+function weightedCards(pages: string[], from: number, to: number): CaptionCard[] {
+  const weights = pages.map(text => Math.max(1, Array.from(timelineTextKey(text)).length));
   const total = weights.reduce((sum,n) => sum+n,0);
-  let elapsed = 0, weight = 0;
+  let elapsed = from, weight = 0;
   return pages.map((text,index) => {
     weight += weights[index];
-    const end = index === pages.length-1 ? duration : duration*weight/total;
+    const end = index === pages.length-1 ? to : from+(to-from)*weight/total;
     const card = {text,start_seconds:elapsed,end_seconds:end};
     elapsed = end;
     return card;
   });
 }
 
+/** Keep measured pages fixed. Only missing runs may consume the space between anchors. */
+export function captionCardTiming(pages: string[], duration: number, anchors?: SpeechAnchors): CaptionCard[] {
+  const fallback = () => weightedCards(pages,0,duration);
+  if (anchors?.status !== 'ready' || anchors.caption_anchors.length !== pages.length) return fallback();
+  const cards: CaptionCard[] = [];
+  let left = 0;
+  for (const [index,anchor] of anchors.caption_anchors.entries()) {
+    if (anchor.text !== pages[index]) return fallback();
+    if (anchor.status !== 'ready') continue;
+    const {text,start_seconds,end_seconds} = anchor;
+    if (!(left <= start_seconds && start_seconds < end_seconds && end_seconds <= duration)) return fallback();
+    if (index > cards.length) {
+      if (start_seconds <= left) return fallback();
+      cards.push(...weightedCards(pages.slice(cards.length,index),left,start_seconds));
+    }
+    cards.push({text,start_seconds,end_seconds});
+    left = end_seconds;
+  }
+  if (cards.length === pages.length) return cards;
+  if (!cards.length || left >= duration) return fallback();
+  return cards.concat(weightedCards(pages.slice(cards.length),left,duration));
+}
+
 export type PlannedCards = {
   line_id: string; assetId: string; text: string; durationSeconds: number; caption_cards: CaptionCard[];
   approvedCaptions: string[]; labels: string[]; y?: number;
 };
-
-const captionOutline = (width:number) => Math.max(1,Math.round(2*width/720));
 
 export function plannedCaptionCardY(doc:ProjectDoc,packet:TeachingPacket,lineId:string) {
   const section=packet.delivery_sections?.find(s=>s.section_id==='new_contact' && s.line.line_id===lineId);
@@ -55,10 +65,9 @@ export function plannedCaptionCardY(doc:ProjectDoc,packet:TeachingPacket,lineId:
   if(!poster?.width || !poster.height)return 25;
   const rect=visibleVisualFrameRect(timeline,{width:poster.width,height:poster.height},timeline.fit??'contain');
   const gap=timeline.height-rect.y-rect.height;
-  const {fontSize}=captionCardStyle(timeline.width);
-  const outline=captionOutline(timeline.width);
-  // Transform y is a percentage from canvas centre. Fit both lines and the outline in the margin.
-  if(gap<2*(fontSize*1.2+outline))return 25;
+  const {fontSize,paddingY}=captionCardStyle(timeline.width);
+  // Transform y is a percentage from canvas centre. Fit both lines and both insets in the margin.
+  if(gap<2*(fontSize*1.2+paddingY))return 25;
   return 50-50*gap/timeline.height;
 }
 
@@ -115,20 +124,12 @@ function competingCaption(item:TimelineItem,voice:TimelineItem,line:PlannedCards
   return !line.labels.some(label=>timelineTextKey(label)===text)&&narrationText(text,line);
 }
 
-function outlineShadow(edge: number) {
-  const offsets = [
-    [-edge, 0], [edge, 0], [0, -edge], [0, edge],
-    [-edge, -edge], [edge, -edge], [-edge, edge], [edge, edge],
-  ];
-  return offsets.map(([x, y]) => `${x}px ${y}px 0 #000`).join(', ');
-}
-
 function captionCardStyle(canvasWidth: number) {
   const scale = canvasWidth / 720;
   return {
     align: 'center', fontSize: Math.round(36 * scale), fontWeight: 700, color: '#FFFFFF',
-    backgroundOpacity: 0, paddingX: Math.round(42 * scale),
-    textShadow: outlineShadow(captionOutline(canvasWidth)),
+    boxMode: 'pill', backgroundColor: '#141821', backgroundOpacity: 0.8, borderRadius: Math.round(12 * scale),
+    paddingX: Math.round(22 * scale), paddingY: Math.round(8 * scale), shadow: 0,
   };
 }
 
@@ -138,7 +139,7 @@ function sameCaptionCard(
 ) {
   const props=item.props;
   const transform=item.transform;
-  const {backgroundOpacity,textShadow,...typography}=captionCardStyle(timeline.width);
+  const {align,fontSize,fontWeight,color,...paint}=captionCardStyle(timeline.width);
   return item.kind==='text' && item.startFrame===frames.startFrame && item.durationInFrames===frames.durationInFrames
     && card.text.split('\n').length<=2 && Array.from(card.text).length<=48
     && item.width===timeline.width && item.height===timeline.height && !item.zoom
@@ -147,8 +148,10 @@ function sameCaptionCard(
     && [transform.scale,transform.scaleX,transform.scaleY,transform.opacity].every(value=>value===undefined||value===1)
     && !Object.values(item.keyframes??{}).some(frames=>frames?.length)
     && props?.text===card.text
-    && Object.entries(typography).every(([key,value])=>props[key]===value)
-    && (frozenPaint || props.backgroundOpacity===backgroundOpacity && props.textShadow===textShadow);
+    && props.align===align && props.fontSize===fontSize && props.fontWeight===fontWeight && props.color===color
+    && (frozenPaint
+      ? props.paddingX===paint.paddingX || props.paddingX===Math.round(42*(timeline.width/720))
+      : props.textShadow===undefined && Object.entries(paint).every(([key,value])=>props[key]===value));
 }
 
 /** Compare each saved text instance to the same frame schedule used to place it. */
@@ -236,7 +239,8 @@ export function applyProductionCaptionCards(doc: ProjectDoc, lines: PlannedCards
     }
     if (replaced.has(item.id)) return [];
     if (!callouts.has(item.id)) return [item];
-    const {boxMode,backgroundColor,borderRadius,paddingY,shadow,...props}=item.props??{};
+    const props={...item.props};
+    delete props.textShadow; // An explicit legacy outline overrides shadow: 0 in nativeTextStyle.
     return [{...item,width:timeline.width,height:timeline.height,
       transform:item.transform===undefined?{y:16}:item.transform,
       props:{...props,...teachingLabelStyle(scale)}}];
