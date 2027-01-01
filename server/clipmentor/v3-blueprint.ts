@@ -43,7 +43,7 @@ export async function runSingleTrack(task:ProductionTask,stage:StageContext,doc:
     if(!saved.mentor)await save({mentor});
     const final=checkFinal(await request('final',await finalBody(path,clips,mentor,signal),saved.final),mentor,clips);
     if(!saved.final)await save({final});
-    const translations=saved.translations??await translateQuotes(plan,d,doc,body=>request('translation',body));
+    const translations=saved.translations??await translateQuotes(plan,final,d,doc,body=>request('translation',body));
     if(!saved.translations)await save({translations});
     const result=compileBlueprint(plan,clips,final,translations,d,fps,task.input.product);
     result.generation.v3Evidence={operationId,bodies,translationDegraded:translations.degraded,

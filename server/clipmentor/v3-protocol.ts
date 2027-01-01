@@ -1,15 +1,15 @@
 import {invalidV3TimingOrCamera} from './v2-copy-claims';
 import {createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
-import spec from './protocol-v3.7.json' with {type:'json'};
+import spec from './protocol-v3.8.json' with {type:'json'};
 import type {V2Window} from './v2-source-sentences';
-import type {V2Group} from './v2-blueprint-generator';
+import type {V2Group,V2Stage} from './v2-blueprint-generator';
 
-export type CutPlan={conventional_trap:string;core_move:string;
-  selected_clips:Array<{id:string;window:V2Window;cut_intent:string}>;
+export type CutPlan={conventional_trap:string;core_move:string;closing_cta_kind:'none'|'plain'|'crafted';
+  selected_clips:Array<{id:string;stage:V2Stage;window:V2Window;cut_intent:string}>;
   dropped_clips:Array<{window:V2Window;topic:string;drop_reason:string}>};
 export type Segment={segment_id:string;filming_shift:string;viewer_doubt_cleared:string;
-  narration_zh:string;narration_ms:string;frame_id:string;secondary_frame_id:string;callout_labels:string[];
+  narration_ms:string;frame_id:string;secondary_frame_id:string;callout_labels:string[];
   visual_emphasis:{technique:V2Group['visual_emphasis']['technique'];focus_note:string}};
 export type Mentor={segments:Segment[]};
 export type Final=Mentor & {
@@ -26,8 +26,8 @@ export const requestModel=spec.models[0];
 export function encodeRequest(i:1|2|3,input:unknown,media:Part[]) {
   return JSON.stringify({systemInstruction:{parts:[{text:spec.instructions[i]}]},
     contents:[{role:'user',parts:[{text:JSON.stringify(input)},...media]}],generationConfig:{
-      responseMimeType:'application/json',responseSchema:spec.schemas[i],temperature:[0,.35,.55,.1][i],
-      maxOutputTokens:i===3?16384:8192,thinkingConfig:spec.thinkingByStep[i]}});
+      responseMimeType:'application/json',responseSchema:spec.schemas[i],temperature:[0,.1,.55,.1][i],
+      maxOutputTokens:[0,8192,12288,20480][i],thinkingConfig:spec.thinkingByStep[i]}});
 }
 
 type Shape={type:string;properties?:Record<string,Shape>;items?:Shape;enum?:string[];minItems?:number;maxItems?:number};
@@ -58,7 +58,11 @@ export function checkPlan(value:unknown,duration:number) {
   validate(spec.schemas[1] as unknown as Shape,value);
   // Leave the raw response intact. Persist the clamped end so replay sees the same window.
   const plan = structuredClone(value as CutPlan);
-  const all = [...plan.selected_clips, ...plan.dropped_clips];
+  const clips=plan.selected_clips;
+  if(clips[0].stage!=='hook'&&clips[0].stage!=='pain_or_hook')throw Error('v3_opening_stage');
+  if(clips.slice(0,-1).some(c=>c.stage==='advanced_cta')||
+    (plan.closing_cta_kind==='crafted')!==(clips.at(-1)?.stage==='advanced_cta'))throw Error('v3_closing_cta');
+  const all = [...clips, ...plan.dropped_clips];
   for (const {window} of all) {
     const [a, b] = window;
     const atEnd = b >= duration - 1e-6 && b <= duration + 1e-6;
@@ -89,7 +93,7 @@ function checkedSegments(doc:Mentor,clips:Clip[]) {
     const focus=s.visual_emphasis.focus_note;
     if([...focus].length>15||!/[㐀-鿿]/u.test(focus)||/F\d+/iu.test(focus))throw Error('v3_focus');
     if(s.callout_labels.some(l=>!/^\S+(?:\s+\S+){1,4}$/u.test(l.trim())))throw Error('v3_labels');
-    for(const text of [s.filming_shift,s.viewer_doubt_cleared,s.narration_ms,s.narration_zh,...s.callout_labels,focus]) {
+    for(const text of [s.filming_shift,s.viewer_doubt_cleared,s.narration_ms,...s.callout_labels,focus]) {
       if(invalidV3TimingOrCamera(text))throw Error('v3_camera_or_seconds');
     }
   });

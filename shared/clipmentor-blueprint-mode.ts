@@ -1,4 +1,4 @@
-export const V3_PROTOCOL_HASH='0f3441bd3e3cdfbc9fe5c8333c3247fcba648777de5e84fcadb5b934b36a39ba';
+export const V3_PROTOCOL_HASH='bc16a8808fd5eb9267c52c3f0853a15086b3b385d3a904466c3b52b01f87f851';
 export type BlueprintBinding={blueprintMode?:'v2'|'v3';protocolHash?:string};
 export function validBlueprintBinding(input:{blueprintMode?:unknown;protocolHash?:unknown}) {
   return input.blueprintMode==='v3'?input.protocolHash===V3_PROTOCOL_HASH:

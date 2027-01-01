@@ -214,7 +214,7 @@ function localParts(clips:Prepared,step:2|3) {
 }
 export function mentorBody(plan:CutPlan,clips:Prepared) {
   const {conventional_trap,core_move}=plan;
-  const selected_clips=plan.selected_clips.map(({id,cut_intent})=>({id,cut_intent}));
+  const selected_clips=plan.selected_clips.map(({id,stage,cut_intent})=>({id,stage,cut_intent}));
   const evidence=clips.map(c=>({id:c.id,coordinates:c.coordinates.map(f=>f.id),local_transcript:c.local_transcript,
     detected_cut_hints:c.cuts.map(({segment_id,cut_id})=>({segment_id,cut_id}))}));
   return encodeRequest(2,{transcript_mode:'sha256_matched',conventional_trap,core_move,selected_clips,evidence},localParts(clips,2));

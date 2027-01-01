@@ -96,11 +96,12 @@ async function transportChecks() {
   assert.equal(getGeminiChannelHealth(),health);
 }
 const plan=checkPlan({conventional_trap:'只展示成品',core_move:'把两个状态放到相同大小的画面里，让人一眼看出区别。'.repeat(3),
-  selected_clips:[{id:'P1',window:[0,4],cut_intent:'让人看见对照依据'},{id:'P2',window:[6,10],cut_intent:'回看差异'}],
+  closing_cta_kind:'plain',
+  selected_clips:[{id:'P1',stage:'pain_or_hook',window:[0,4],cut_intent:'让人看见对照依据'},{id:'P2',stage:'reassurance',window:[6,10],cut_intent:'回看差异'}],
   dropped_clips:[{window:[4,6],topic:'过渡',drop_reason:'不影响判断'}]},12);
 const ms='Biar dua gambar sama besar supaya orang boleh banding sendiri. '.repeat(7).trim();
 const draft:Mentor={segments:plan.selected_clips.map(({id},i)=>({segment_id:id,filming_shift:'别只拍结果，把两边都拍清。',
-  viewer_doubt_cleared:'差异能否看清',narration_zh:'用同样的构图让人一眼看见区别。',narration_ms:ms,frame_id:i?'F006':'F001',
+  viewer_doubt_cleared:'差异能否看清',narration_ms:i?ms+' Cuba pula.':ms,frame_id:i?'F006':'F001',
   secondary_frame_id:i?'F007':'F005',
   visual_emphasis:{technique:'action_steps',focus_note:'留意两边变化'},callout_labels:['Sebelum perubahan','Selepas perubahan']}))};
 const final:Final={...structuredClone(draft),uncertainties:[],fact_edits:[{segment_id:'P1',field:'callout_labels[0]',
@@ -150,8 +151,27 @@ function protocolChecks() {
   assert.throws(()=>checkPlan({...plan,selected_clips:[{...plan.selected_clips[0],cut_intent:'长'.repeat(36)},plan.selected_clips[1]]},12));
   assert.throws(()=>checkPlan({...plan,selected_clips:[{...plan.selected_clips[0],cut_intent:'固定机位'},plan.selected_clips[1]]},12));
   assert.throws(()=>checkPlan({...plan,dropped_clips:[...plan.dropped_clips,...plan.dropped_clips]},12));
+  const selection=(stages:string[],closing_cta_kind='none')=>checkPlan({...plan,closing_cta_kind,
+    selected_clips:stages.map((stage,i)=>({id:`P${i+1}`,stage,window:[i,i+1],cut_intent:'对比'})),
+    dropped_clips:[{...plan.dropped_clips[0],window:[6,7]}]},7);
+  for(let n=2;n<=5;n++){
+    const middle=Array<string>(n-2).fill('core_proof');
+    assert.equal(selection(['hook',...middle,'reassurance']).selected_clips.length,n);
+    assert.equal(selection(['pain_or_hook',...middle,'advanced_cta'],'crafted').selected_clips.length,n);
+  }
+  assert.throws(()=>selection(['hook']),/schema_invalid/);
+  assert.throws(()=>selection(['hook',...Array<string>(5).fill('core_proof')]),/schema_invalid/);
+  assert.throws(()=>selection(['core_proof','reassurance']),/opening_stage/);
+  assert.throws(()=>selection(['hook','advanced_cta','core_proof'],'crafted'),/closing_cta/);
+  assert.throws(()=>selection(['hook','advanced_cta','advanced_cta'],'crafted'),/closing_cta/);
+  for(const kind of ['plain','none'])assert.throws(()=>selection(['hook','advanced_cta'],kind),/closing_cta/);
+  assert.throws(()=>selection(['hook','core_proof'],'crafted'),/closing_cta/);
   checkMentor(draft,clips);
   checkFinal(final,draft,clips);
+  const extra={...draft.segments[0],narration_zh:'多余译文'};
+  assert.throws(()=>checkMentor({segments:[extra,draft.segments[1]]},clips),/schema_invalid/);
+  assert.throws(()=>checkFinal({...final,segments:[extra,draft.segments[1]]},draft,clips),/schema_invalid/);
+  assert.throws(()=>checkFinal({...final,fact_edits:[{...final.fact_edits[0],field:'narration_zh'}]},draft,clips),/schema_invalid/);
   for(const patch of [{frame_id:'F006'},{secondary_frame_id:'F006'},{secondary_frame_id:'F001'},{secondary_frame_id:undefined},{narration_zh:'看三秒'},{narration_ms:'kamera tetap'},
     {callout_labels:['one']},{callout_labels:['a b c d e f']},{visual_emphasis:{technique:'x',focus_note:'错'}}])
     assert.throws(()=>checkMentor({segments:[{...draft.segments[0],...patch},draft.segments[1]]},clips));
@@ -182,6 +202,8 @@ function protocolChecks() {
     assert.deepEqual(checkCalloutEvidence(label,['kod 05'],''),{kind:'invalid',
       message:'画面短标签不可含业绩、价格、折扣或无对象的数字'},label);
   }
+  assert.equal(checkCalloutEvidence('Banding Code 03 dan 07',[], '',state).kind,'invalid');
+  assert.equal(checkCalloutEvidence('Banding tona kiri kanan',[], '',state).kind,'supported');
   assert.equal(checkCalloutEvidence('model A1',[],'',state).kind,'review_frame');
   assert.equal(checkCalloutEvidence('model A1',[],'',{...state,window:clips[1].window}).kind,'invalid');
   assert.equal(checkCalloutEvidence('model A1',[],'型号 A1',{...state,window:clips[1].window}).kind,'invalid');
@@ -373,8 +395,11 @@ async function integrationChecks(root:string) {
   assert.deepEqual(hostStoryboard(d.storyboardPlan),hostStoryboard(structuredClone(d.storyboardPlan)));
   assert.throws(()=>requireSource({...d,sentences:[]},hash));
   assert.throws(()=>requireSource({...d,transcription:{...previous,status:'failed'}},hash));
-  const failed=await translateQuotes(plan,d,doc,async()=>{throw new GatewayFailure();});
-  assert(failed.degraded&&failed.values['P1-S01'].includes('待核'));
+  const failed=await translateQuotes(plan,final,d,doc,async()=>{throw new GatewayFailure();});
+  assert(failed.degraded&&failed.values['P1-S01'].endsWith('（译义待核）'));
+  assert.equal(failed.values['P1-narration'],ms+'（译义待核）');
+  const translated=['用同样的构图让人一眼看见区别。','再试一次，用一样大的画面对比。'];
+  const translations=[...sentences.slice(0,6).map(w=>'译文 '+w.text),...translated];
   const api={provider:'openai',model:'fixture',apiMode:'responses',origin:'http://127.0.0.1:5173'} as const;
   const input=freezeProductionInput({projectId,sourceAssetId:source.id,product:{name:'Fixture',category:'uji'},brief:'离线测试',
     author:api,reviewer:api,blueprintMode:'v3',humanBlueprintReview:true,budget:panelProductionBudget(),voice:{provider:'minimax',voiceId:'test'},
@@ -395,10 +420,15 @@ async function integrationChecks(root:string) {
       const {thinkingConfig,temperature,maxOutputTokens}=body.generationConfig;
       assert.equal(thinkingConfig.thinkingLevel,'LOW');
       const i=calls++;
-      assert.equal(temperature,[.35,.55,.1,.1][i]);
-      assert.equal(maxOutputTokens,[8192,8192,16384,4096][i]);
+      assert.equal(temperature,[.1,.55,.1,.1][i]);
+      assert.equal(maxOutputTokens,[8192,12288,20480,6144][i]);
       if(!i)assert.equal(parts[1].inlineData.mimeType,'video/mp4');
-      if(i===1||i===2)assert(!parts[0].text.includes('Dibuang'));
+      if(i===1||i===2){
+        assert(!parts[0].text.includes('Dibuang'));
+        assert.match(body.systemInstruction.parts[0].text,/callout_labels 禁止数字/u);
+        const labels=body.generationConfig.responseSchema.properties.segments.items.properties.callout_labels;
+        assert.match(labels.description,/只放在 narration_ms/u);
+      }
       if(i===1)assert(!/window|original_s|clip_s|dropped_clips/u.test(parts[0].text));
       if(i===2){
         assert.deepEqual(payload.mentor,draft);
@@ -408,8 +438,12 @@ async function integrationChecks(root:string) {
           assert.deepEqual([m.width,m.height,m.chromaSubsampling],[576,1024,'4:4:4']);
         }
       }
-      if(i===3)assert.equal(parts.length,1);
-      return ok([plan,draft,final,{translations:sentences.slice(0,6).map(w=>'译文 '+w.text)}][i]);
+      if(i===1)assert.deepEqual(payload.selected_clips,plan.selected_clips.map(({id,stage,cut_intent})=>({id,stage,cut_intent})));
+      if(i===3){
+        assert.equal(parts.length,1);
+        assert.deepEqual(payload.slice(-2),final.segments.map(s=>({id:s.segment_id+'-narration',text:s.narration_ms})));
+      }
+      return ok([plan,draft,final,{translations}][i]);
     }});
   const {generation,dossier}=await runSingleTrack(task,stage,doc,path,hash,async()=>d,fake);
   assert.equal(calls,4);
@@ -468,6 +502,8 @@ async function integrationChecks(root:string) {
   assert(!sourceBlueprintCheckpoint({...task,input:{...input,blueprintMode:'v2',protocolHash:undefined}}));
   assert(!sourceBlueprintCheckpoint({...task,blueprintCheckpoint:{...task.blueprintCheckpoint!,schemaVersion:1}}));
   const [g,h]=generation.blueprint.groups;
+  assert.deepEqual([g.stage,h.stage],['pain_or_hook','reassurance']);
+  assert.deepEqual([g.narration_zh,h.narration_zh],translated);
   assert.equal(g.sentence_ids.length,6);
   assert.deepEqual(h.sentence_ids,[]);
   assert(g.quote_zh.startsWith('译文'));
@@ -490,7 +526,7 @@ async function integrationChecks(root:string) {
   const plan24 = structuredClone(plan);
   plan24.selected_clips[1].window[0] = 6.1;
   const clips24 = await prepareClips(path24, plan24, d24, signal);
-  const quotes = await translateQuotes(plan24, d24, doc24, async()=>({translations:sentences.slice(0,6).map(s=>s.text)}));
+  const quotes = await translateQuotes(plan24, final, d24, doc24, async()=>({translations}));
   function compile(note: string, labels = ['model A1','kod 05']) {
     const initial = structuredClone(draft);
     initial.segments[0].callout_labels = labels;
@@ -501,6 +537,9 @@ async function integrationChecks(root:string) {
     const checked = checkFinal(raw, checkMentor(initial, clips24), clips24);
     return compileBlueprint(plan24, clips24, checked, quotes, d24, fps, input.product);
   }
+  const polluted=structuredClone(quotes);
+  polluted.values['P1-narration']='固定机位拍三秒。';
+  assert.throws(()=>compileBlueprint(plan24,clips24,final,polluted,d24,fps,input.product),/v3_invalid_group:P1/);
   const clear = '型号 A1 无明显遮挡，色号 05 未见冲突';
   const blocked=compile('无明显遮挡，型号 A1 被遮挡',['Lihat botol']).generation.blueprint.groups[0];
   assert.match(blocked.claim_boundary,/型号 A1 被遮挡/);
@@ -545,13 +584,34 @@ async function integrationChecks(root:string) {
   await assert.rejects(checkedV2CopySubject(missingSpeech),/formal_asr/);
   assert(!await isSavedV2StageResult({...task,input:{...task.input,blueprintMode:'v2',protocolHash:undefined}},bound.doc,hash));
   assert(await isSavedV2StageResult(task,bound.doc,hash));
-  assert(!(await translateQuotes(plan,d,bound.doc,async()=>assert.fail('cache missed'))).degraded);
+  assert(!(await translateQuotes(plan,final,d,bound.doc,async()=>assert.fail('cache missed'))).degraded);
+  const edited=structuredClone(final);
+  edited.segments[0].narration_ms+='!';
+  let refreshes=0;
+  const refreshed=await translateQuotes(plan,edited,d,bound.doc,async body=>{
+    refreshes++;
+    assert.deepEqual(JSON.parse(JSON.parse(body).contents[0].parts[0].text),[{id:'P1-narration',text:ms+'!'}]);
+    return {translations:['用同样大小的画面对比！']};
+  });
+  assert.equal(refreshes,1);
+  assert.equal(refreshed.values['P1-narration'],'用同样大小的画面对比！');
+  assert.equal(refreshed.values['P2-narration'],translated[1]);
+  for(const field of ['source','protocol','pending']){
+    const stale=structuredClone(bound.doc);
+    const a=stale.clipMentorAnalysis;
+    if(field==='source')a.source.sourceContentHash='0'.repeat(64);
+    if(field==='protocol')a.protocolHash='0'.repeat(64);
+    if(field==='pending')Object.assign(a.blueprint[0],{internal_review:{current_script_candidate:'copy',
+      copy:{lines:[{narration_ms:ms,zh:'译义待核'}]}}});
+    const miss=await translateQuotes(plan,final,d,stale,async()=>{throw new GatewayFailure();});
+    assert(miss.degraded&&miss.values['P1-narration'].endsWith('（译义待核）'));
+  }
   const otherMode=structuredClone(bound.doc);
   delete otherMode.clipMentorAnalysis.blueprintMode;
   delete otherMode.clipMentorAnalysis.protocolHash;
   await assert.rejects(sharedProductionDocument(otherMode,bound.doc),/mode_mismatch/);
   await assert.rejects(alignUnstartedSharedBlueprint(otherMode,bound.doc),/mode_mismatch/);
-  assert((await translateQuotes(plan,d,otherMode,async()=>{throw new GatewayFailure();})).degraded);
+  assert((await translateQuotes(plan,final,d,otherMode,async()=>{throw new GatewayFailure();})).degraded);
   const {packet}=await currentExecutionView(bound.doc);
   assert.notEqual(bodyBlueprintDigest(otherMode,packet),bodyBlueprintDigest(bound.doc,packet));
   const pair=g.stateAnchors!.map(({id,seconds})=>({id,seconds}));
@@ -668,7 +728,7 @@ async function integrationChecks(root:string) {
   }finally{await editor.close();}
 }
 export async function verifyV3(scratch:string) {
-  assert.equal(hashBody(await readFile(new URL('./protocol-v3.7.json',import.meta.url))),protocolHash);
+  assert.equal(hashBody(await readFile(new URL('./protocol-v3.8.json',import.meta.url))),protocolHash);
   protocolChecks();
   await transportChecks();
   await integrationChecks(scratch);

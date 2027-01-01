@@ -1,7 +1,7 @@
 import {execFile, spawn} from 'node:child_process';
 import {promisify} from 'node:util';
 import {ffmpegBin, ffprobeBin} from '../media-binaries';
-import protocol from './protocol-v3.7.json' with {type:'json'};
+import protocol from './protocol-v3.8.json' with {type:'json'};
 
 const rule = protocol.sensor;
 const size = 576 * 1024 * 3;
