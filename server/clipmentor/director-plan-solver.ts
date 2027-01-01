@@ -88,8 +88,20 @@ function laneFor(zones:TextAvoidZone[]){
   return zones.includes('lower_mid') && !zones.includes('bottom') ? 35 : 16;
 }
 type BeatFamily={start:number;end:number};
+// A split at the start of a family can show both states. Look for the actual change inside it.
+function laterState(beats:DirectorBeat[],family:BeatFamily,start:number,end:number,min:number,reserve:number){
+  const previous=beats.find(b=>b.end_frame===family.start)?.frame_ids;
+  for(const [i,beat] of beats.entries()){
+    if(beat.start_frame<=family.start||beat.start_frame>=end||beat.frame_ids.length!==1)continue;
+    const id=beat.frame_ids[0],prior=beats[i-1].frame_ids;
+    if((previous?.length===1&&previous[0]===id)||(prior.length===1&&prior[0]===id))continue;
+    const lo=Math.max(start,beat.start_frame);
+    const hi=Math.min(beat.end_frame,end-reserve);
+    if(hi-lo>=min)return {lo,hi};
+  }
+}
 function cueLabels(labels:string[],requests:Row[],voice:Voice,beats:DirectorBeat[],fps:number,lane_y:number,
-  families:Map<string,BeatFamily>){
+  families:Map<string,BeatFamily>,singleTrack:boolean){
   const min=Math.max(1,Math.round(fps*.4)),n=beats.at(-1)!.end_frame,count=labels.length;
   const moving=beats[0].motion_source_range?beats[0].end_frame:0;
   const cover=Math.min(moving,Math.max(min,Math.round(moving/2)));
@@ -114,8 +126,13 @@ function cueLabels(labels:string[],requests:Row[],voice:Voice,beats:DirectorBeat
         while(slots[label_index+remaining]?.family===family)remaining++;
         const after=count-label_index-remaining;
         const end=Math.min(family.end,n-after*(min+gap));
+        const state=singleTrack&&label_index>=1?laterState(beats,family,start,end,min,(remaining-1)*(min+gap)):undefined;
         const share=Math.floor((end-start+gap)/remaining)-gap;
-        if(share>=min){
+        if(state){
+          lo=state.lo;
+          hi=state.hi;
+          length=Math.min(target,hi-lo);
+        }else if(share>=min){
           lo=start;
           length=Math.min(target,share);
           hi=end-(remaining-1)*(length+gap);
@@ -184,6 +201,7 @@ function replaceFrame(target:DirectorBeat,id:string){
 }
 function solveUnit(doc:ProjectDoc,view:View,unit:Unit,proposal:Row|undefined,allowMotion:boolean):DirectorUnitPlan{
   const {voice,n,fps,v2,range,main,pool,priority}=clock(doc,view,unit);
+  const singleTrack=doc.clipMentorAnalysis?.blueprintMode==='v3';
   const primary_technique=emphasis(unit)!,split=primary_technique==='split_compare';
   const motion=teachingMotionPlan({visual_emphasis:{technique:primary_technique,detail:v2.visual_emphasis.detail},
     replay_window:range},v2.teachingFrames??pool);
@@ -226,7 +244,12 @@ function solveUnit(doc:ProjectDoc,view:View,unit:Unit,proposal:Row|undefined,all
     const cuts=1+Math.max(0,Math.ceil((span-(end===n?tail:cap))/cap));
     const boundary=(k:number)=>k===cuts?end:start+Math.min(cap*k,Math.round(span*k/cuts));
     const row:Row=raw[i]??{},cue=cues[i];
-    const wanted=choices[i]??[];
+    let wanted=choices[i]??[];
+    // Compare once against the preceding family, before sub-beats mutate last.
+    if(singleTrack&&cuts>1&&wanted.length>1&&last.includes(wanted[0])){
+      const fresh=wanted.filter(id=>!last.includes(id));
+      if(fresh.length)wanted=fresh;
+    }
     const originBeatId=typeof row.beat_id==='string'&&/^[\w-]{1,50}$/.test(row.beat_id)?row.beat_id:'';
     if(originBeatId&&!families.has(originBeatId))families.set(originBeatId,{start,end});
     for(let k=0;k<cuts;k++){
@@ -271,7 +294,7 @@ function solveUnit(doc:ProjectDoc,view:View,unit:Unit,proposal:Row|undefined,all
   }
   const source_text_zones=zones.filter(z=>Array.isArray(proposal?.source_text_zones)&&proposal.source_text_zones.includes(z));
   const lane=laneFor(source_text_zones);
-  const cue_labels=cueLabels(unit.lines[0].labels,rows(proposal?.label_triggers),voice,beats,fps,lane,families);
+  const cue_labels=cueLabels(unit.lines[0].labels,rows(proposal?.label_triggers),voice,beats,fps,lane,families,singleTrack);
   const longest=Math.max(0,...beats.filter(b=>!b.motion_source_range).map(b=>b.end_frame-b.start_frame));
   return {unit_id:unit.unit_id,primary_technique,beats,cue_labels,source_text_zones,max_static_seconds:longest/fps,
     static_frame_warn:pool.length<2&&beats.filter(b=>!b.motion_source_range).length>1,degraded:!proposal,...(!proposal?{degraded_reason:'planner_unavailable'}:{})};

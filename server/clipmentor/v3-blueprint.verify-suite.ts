@@ -161,10 +161,14 @@ function protocolChecks() {
     assert.throws(() => checkFinal({...final, uncertainties:[{...speechNote, ...bad}]}, draft, clips), /v3_audit_invalid/);
   }
   const state={window:clips[0].window,frames:[{seconds:2,observation:'型号 A1'}]};
-  for(const label of ['Toleh kiri dengar harga','Belek botol semak harga','Tanya harga','Tengok harga',
-    'Baca harga','Tunjuk harga','Cek harga'])assert.equal(checkCalloutEvidence(label,[],'').kind,'supported',label);
+  for(const label of ['Dua orang soal harga','Cerita harga','Tanya pasal harga','Dua botol semak harga',
+    'Orang bincang harga','Toleh kiri dengar harga','Belek botol semak harga','Tanya harga','Tengok harga',
+    'Baca harga','Tunjuk harga','Cek harga'])assert.equal(checkCalloutEvidence(label,['dua botol'],'').kind,'supported',label);
+  assert.equal(checkCalloutEvidence('Dua orang soal harga',[],'',undefined,'v2').kind,'invalid');
+  assert.equal(checkCalloutEvidence('Dua botol semak harga',[],'').kind,'invalid');
   for(const label of ['Harga murah gila','Harga promosi','Harga RM19','Diskaun 20%','100 jualan','Tontonan 1M',
-    'Cerita harga','harga','Tanya pasal harga','Semak harga harga','Dengar harga dua','Dua botol semak harga',
+    'harga','Semak harga harga','Dengar harga dua','Harga murah','Dengar harga RM19','Semak harga murah',
+    'Harga dua puluh','Tanya harga 19','Tawar harga diskaun','Kod 01 harga','Harga sekitar d u a','Dua sen harga',
     'Kod 05 semak harga','Baca harga RM','Promo dengar harga','Tengok harga murah','Tanya harga tinggi',
     'Semak harga d u a','Tunjuk harga jualan','Cek harga tontonan','Dengar harga $']){
     assert.deepEqual(checkCalloutEvidence(label,['kod 05'],''),{kind:'invalid',
@@ -174,8 +178,9 @@ function protocolChecks() {
   assert.equal(checkCalloutEvidence('model A1',[],'',{...state,window:clips[1].window}).kind,'invalid');
   assert.equal(checkCalloutEvidence('model A1',[],'型号 A1',{...state,window:clips[1].window}).kind,'invalid');
   const clip={...clips[0],cuts:[{original_s:.5}],sourcePTS:[0,.2,.4,.6,.8,1]};
-  assert.equal(anchorFrames(clip,draft.segments[0],30)[1].seconds,.6);
-  assert.equal(anchorFrames(clip,{...draft.segments[0],frame_id:'F002'},30)[1].seconds,.4);
+  assert.equal(anchorFrames(clip,draft.segments[0],30)[1].seconds,1);
+  assert.equal(anchorFrames({...clip,sourcePTS:clip.sourcePTS.slice(0,-1)},draft.segments[0],30)[1].seconds,.6);
+  assert.equal(anchorFrames(clip,{...draft.segments[0],frame_id:'F002'},30)[1].seconds,0);
   assert.throws(()=>anchorFrames({...clip,window:[.001,2],coordinates:[{id:'F001',seconds:.002,clip_s:0}],sourcePTS:[.002]},draft.segments[0],30));
   assert.throws(()=>validateV3Ending({ms:'Kalau anda dah bekerjasama',zh:'合作'}));
 }
@@ -239,13 +244,21 @@ async function integrationChecks(root:string) {
       const start=pauses?Math.floor(i/6)*2.4+i%6*.2:i*.4;
       return {text:`w${i}`,start_seconds:start,end_seconds:start+(pauses ? .2 : .4)};
     });
-    const display_sentences=[{start_seconds:0,end_seconds:12,text:timed.map(w=>w.text).join(' ')}];
+    ['dis','chase','lem','bab'].forEach((word,i)=>{timed[i].text=word;});
+    const raw=timed.map(w=>w.text).join(' ');
+    const display_sentences=[{start_seconds:0,end_seconds:12,text:raw.replace('dis chase lem bab','dischase lembab')}];
     const asr:SourceTranscription={...previous,words:timed,chunks:[{...previous.chunks[0],words:timed,display_sentences}]};
     const makeRows=()=>planV2Storyboard({transcription:asr,frames:d.frames},5);
     const rows=makeRows();
     assert.deepEqual(rows.map(r=>r.id),['S1','S2','S3','S4','S5']);
     assert.equal(rows.flatMap(r=>r.sentences.map(s=>s.text)).join(' '),display_sentences[0].text);
     assert(rows.every(r=>r.frames.length&&r.sentences.length));
+    const original=display_sentences[0].text;
+    display_sentences[0].text=original.replace('lembab','lembap');
+    const unmatched=makeRows();
+    assert.equal(unmatched.flatMap(r=>r.sentences.map(s=>s.text)).join(' '),raw);
+    assert.deepEqual(unmatched.map(r=>r.range),rows.map(r=>r.range));
+    display_sentences[0].text=original;
     const sourceInfo={asset_id:'source',sourceContentHash:hash,duration_seconds:12,fps:30} as Parameters<typeof storyboardRows>[0];
     for(const disputed of [false,true]){
       if(disputed)asr.conflicts=[{range_seconds:[0,.1],chunk_ids:['one','two']}];

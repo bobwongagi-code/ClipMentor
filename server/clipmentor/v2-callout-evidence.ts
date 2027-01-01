@@ -13,7 +13,15 @@ const numeralWord = `(?:${numberWords})\\b`;
 const priceNumber = new RegExp(`\\b${numeralWord}`, 'iu');
 const priceModifier = /\b(?:murah|promosi|promo|turun|jimat|percuma|best|runtuh|gila|rendah|tinggi|mahal|sale|offer|free|deal|cashback|bonus|istimewa|berbaloi|terbaik|terendah|termurah|usd|sgd|eur|idr|gbp|yuan|dolar)\b/iu;
 
+const priceAmount = new RegExp(String.raw`\bharga\b[\s:,-]+(?:(?:hanya|cuma|sekitar|dari|bawah|atas)\s+)?${numeralWord}|\b${numeralWord}\s+(?:ringgit|sen)\b`, 'iu');
 function invalidPriceLabel(label: string) {
+  const prices = label.match(/\bharga\b/gu);
+  if (!prices) return false;
+  return prices.length > 1 || !/\p{L}/u.test(label.replace(/\bharga\b/u, ''))
+    || /[\p{N}\p{Sc}]/u.test(label) || priceModifier.test(label) || priceAmount.test(label);
+}
+
+function invalidV2PriceLabel(label: string) {
   if (!label.includes('harga')) return false;
   const rest = label.replace(/\b(?:dengar|semak|tanya|tengok|baca|tunjuk|cek)\s+harga\b/gu, '');
   return rest.includes('harga') || /[\p{N}\p{Sc}]/u.test(label) || priceNumber.test(label) || priceModifier.test(label);
@@ -61,9 +69,10 @@ function identifiers(text: string): string[] {
 type CalloutEvidence = {kind: 'supported' | 'review_frame'} | {kind: 'invalid'; message: string};
 
 export function checkCalloutEvidence(normalized: string, quotes: string[], visibleAction: string,
-  state?:{window:readonly [number,number];frames:readonly {seconds:number;observation:string}[]}): CalloutEvidence {
+  state?:{window:readonly [number,number];frames:readonly {seconds:number;observation:string}[]},
+  mode: 'v2' | 'v3' = 'v3'): CalloutEvidence {
   const label = identifierText(normalized);
-  if (commercialLabel.test(normalized) || invalidPriceLabel(label) || numberOnly.test(label.trim())
+  if (commercialLabel.test(normalized) || (mode === 'v2' ? invalidV2PriceLabel(label) : invalidPriceLabel(label)) || numberOnly.test(label.trim())
     || /\p{N}/u.test(label.replace(objectiveIdentifier, ''))) {
     return {kind: 'invalid', message: '画面短标签不可含业绩、价格、折扣或无对象的数字'};
   }

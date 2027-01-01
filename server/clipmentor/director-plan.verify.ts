@@ -62,6 +62,35 @@ function fixture(techniques=['freeze_overlay'],duration=20){
 }
 const proposal=(units:Record<string,unknown>[]):DirectorResult=>({status:'ready',units});
 const save=async(seconds:number)=>({name:'frame',durationInFrames:1,id:'frame-'+seconds,src:'offline-'+seconds,kind:'image',props:{sourceSeconds:seconds}} satisfies MediaAsset);
+{
+  const {doc,view,blueprint}=fixture(['split_compare'],28);
+  const {v2}=blueprint[0];
+  v2.visual_emphasis.detail='定格对照';
+  v2.teachingFrames[0].id='F022';
+  v2.teachingFrames[1].id='F032';
+  v2.frame_id='F032';
+  v2.windowFrames=v2.teachingFrames;
+  const planFor=(ids:string[])=>solveDirectorPlan(doc,view,proposal([{unit_id:'U0',beats:[
+    {beat_id:'b1',frame_ids:['F022']},{beat_id:'b2',frame_ids:ids,trigger_span:'warna'}],
+    label_triggers:[{label_index:0,beat_id:'b1'},{label_index:1,beat_id:'b2',trigger_span:'warna'}]}]));
+  const pair=['F022','F032'];
+  assert.deepEqual(planFor(pair).units[0].beats[3].frame_ids,['F022']); // V2
+  doc.clipMentorAnalysis!.blueprintMode='v3';
+  const plan=planFor(pair);
+  verifySharedDirectorPlan(plan,doc,view);
+  const {beats,cue_labels}=plan.units[0];
+  assert.deepEqual(beats.map(b=>b.frame_ids),[pair,['F022'],['F022'],...Array(4).fill(['F032'])]);
+  assert.equal(cue_labels[1].beat_id,'b2');
+  assert(cue_labels[1].start_frame>=beats[3].start_frame&&cue_labels[1].end_frame<=beats[3].end_frame);
+  v2.windowFrames=[...v2.teachingFrames,{id:'F033',seconds:3}];
+  const switched=planFor(['F033','F032']);
+  verifySharedDirectorPlan(switched,doc,view);
+  const unit=switched.units[0];
+  assert.deepEqual(unit.beats[3].frame_ids,['F033']);
+  assert.equal(unit.cue_labels[1].beat_id,unit.beats[4].beat_id);
+  assert.deepEqual(unit.beats[4].frame_ids,['F032']);
+  console.log('PASS V3 split family stays on fresh frame and later cue follows internal change');
+}
 async function assemble(doc:ProjectDoc,view:View,plan:DirectorPlan){
   const seen=new Set<number>();
   const result=await assembleV2Timeline(doc,view,async seconds=>{
@@ -523,6 +552,15 @@ const stageFor=(task:ProductionTask):StageContext=>({signal,...createProductionS
   assert(typeof init.body==='string'&&!init.body.includes(key));
   const body=JSON.parse(init.body);
   assert(body.systemInstruction.parts[0].text.length>0);
+  assert(!body.systemInstruction.parts[0].text.includes('按口播顺序切换'));
+  doc.clipMentorAnalysis!.blueprintMode='v3';
+  let prompt='';
+  await run(async(_,init)=>{
+    prompt=JSON.parse(String(init?.body)).systemInstruction.parts[0].text;
+    return sse(envelope);
+  });
+  assert(prompt.includes('按口播顺序切换不同 frame_ids'));
+  delete doc.clipMentorAnalysis!.blueprintMode;
   assert.deepEqual(body.contents.map((c:{role:string})=>c.role),['user']);
   const parts=body.contents[0].parts;
   assert.equal(parts.length,2);

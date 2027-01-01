@@ -4,19 +4,45 @@ export type V2Window = [number, number];
 export type V2Sentence = {id: string; window: V2Window; text: string};
 export const speechOverlaps = ([start,end]:V2Window,[left,right]:V2Window) => start<right&&end>left;
 
+// Use raw display spacing only. Even a single punctuation or spelling difference invalidates the map.
+function displaySpacing(asr: SourceTranscription) {
+  const raw = asr.chunks.flatMap(chunk => chunk.display_sentences ?? []).map(s => s.text).join(' ');
+  const compact = (text: string) => text.replace(/\s/gu, '');
+  if (!raw || compact(raw) !== compact(asr.words.map(w => w.text).join(''))) return;
+  const spaces = new Set<number>();
+  let offset = 0;
+  for (const token of raw.split(/\s+/u)) {
+    offset += token.length;
+    spaces.add(offset);
+  }
+  return (words: SourceWord[], sentences: V2Sentence[]) => {
+    const first = asr.words.indexOf(words[0]);
+    if (words.some((word, i) => word !== asr.words[first + i])) return sentences;
+    let position = compact(asr.words.slice(0, first).map(w => w.text).join('')).length;
+    return sentences.map(sentence => ({...sentence, text: sentence.text.replace(/\s+|\S+/gu, token => {
+      if (/^\s/u.test(token)) return spaces.has(position) ? ' ' : '';
+      position += token.length;
+      return token;
+    })}));
+  };
+}
+
 /** V3 uses word timing. A fallback frame cut can bisect a word: assign it once
  * by midpoint and bind only the part of its time range inside that row. */
 export function v3StoryboardSpeech(asr: SourceTranscription) {
   const unavailable = asr.conflicts.map(conflict => conflict.range_seconds);
   const sentences = v2SourceSentences(asr.words, asr.duration_seconds);
+  const align = displaySpacing(asr);
   function inRow([start, end]: V2Window, index: number) {
     const words = asr.words.filter(word => {
       const middle = (word.start_seconds + Math.min(word.end_seconds, asr.duration_seconds)) / 2;
       return middle >= start && middle < end && !unavailable.some(range =>
         speechOverlaps(range, [word.start_seconds, word.end_seconds]));
-    }).map(word => ({...word, start_seconds: Math.max(start, word.start_seconds), end_seconds: Math.min(end, word.end_seconds)}));
+    });
     if (!words.length) return [];
-    return v2SourceSentences(words, end).map(sentence => ({...sentence, id: `S${index + 1}-${sentence.id}`}));
+    const timed = words.map(word => ({...word, start_seconds: Math.max(start, word.start_seconds), end_seconds: Math.min(end, word.end_seconds)}));
+    const parts = v2SourceSentences(timed, end);
+    return (align?.(words, parts) ?? parts).map(sentence => ({...sentence, id: `S${index + 1}-${sentence.id}`}));
   }
   return {sentences, unavailable, inRow};
 }

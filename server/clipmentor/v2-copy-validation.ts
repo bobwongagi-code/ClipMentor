@@ -39,7 +39,7 @@ export function v2TeachingErrors(group: V2Group, quotes: string[]) {
     const words = normalized.match(/[\p{L}\p{N}]+(?:[-’'][\p{L}\p{N}]+)*/gu) ?? [];
     if (words.length < 2 || words.length > 5 || /[\p{Script=Han}\r\n]/u.test(label) || Array.from(label).length > 36)
       labelErrors.push('画面短标签须为 2–5 个马来语词，限 36 字符且不可含中文或换行');
-    const evidence = checkCalloutEvidence(normalized, quotes, group.visible_action);
+    const evidence = checkCalloutEvidence(normalized, quotes, group.visible_action, undefined, 'v2');
     if (evidence.kind === 'invalid') labelErrors.push(evidence.message);
     needsLabelReview ||= evidence.kind === 'review_frame';
     labelErrors.push(...v2ClaimErrors({ms:label,zh:''}));

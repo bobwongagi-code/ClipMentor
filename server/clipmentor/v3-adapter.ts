@@ -80,8 +80,11 @@ export function anchorFrames(clip:Selected,segment:Segment,fps:number,alternate?
   for(const {original_s:t} of [...clip.cuts].sort((x,y)=>score(y.original_s)-score(x.original_s))) {
     if(second!==undefined)break;
     const side=main.seconds<t?1:-1;
-    second=eligible.filter(s=>(s-t)*side>=.05&&clip.cuts.every(c=>Math.abs(c.original_s-s)>=.05))
-      .sort((x,y)=>Math.abs(x-t)-Math.abs(y-t))[0];
+    for(const margin of [.5,.05]) {
+      second=eligible.filter(s=>(s-t)*side>=margin&&clip.cuts.every(c=>Math.abs(c.original_s-s)>=margin))
+        .sort((x,y)=>Math.abs(x-t)-Math.abs(y-t))[0];
+      if(second!==undefined)break;
+    }
   }
   second??=eligible.sort((x,y)=>Math.abs(y-main.seconds)-Math.abs(x-main.seconds))[0];
   const frames=[{id:main.id,seconds:main.seconds}];
