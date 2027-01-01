@@ -5,7 +5,7 @@ import {join} from 'node:path';
 import {promisify} from 'node:util';
 import sharp from 'sharp';
 import {ffmpegBin} from '../media-binaries';
-import {detectCuts} from './v3-cut-sensor';
+import {detectCuts,type Detection} from './v3-cut-sensor';
 import {encodeRequest,type CutPlan,type Mentor,type Part} from './v3-protocol';
 import type {V2DossierFacts} from './v2-source-dossier';
 import type {V2Window,V2Sentence} from './v2-source-sentences';
@@ -63,7 +63,41 @@ function canvas(width:number,height:number) {
 function label(text:string,width:number) {
   return Buffer.from(`<svg width="${width}" height="22"><rect width="100%" height="100%"/><text x="4" y="16" font-size="14" fill="white">${text}</text></svg>`);
 }
-function sheet(bytes:Buffer,indices:number[],ids:string[],signal:AbortSignal) {
+// Inspect the unlabelled thumbnails only. These flags never enter model evidence.
+async function unsuitableForDirector(file:string) {
+  const {data,info:{width,height}}=await sharp(file).removeAlpha().toColourspace('srgb').raw().toBuffer({resolveWithObject:true});
+  const size=width*height;
+  let sum=0,squares=0,dark=0;
+  for(let i=0;i<data.length;i+=3){
+    const y=.299*data[i]+.587*data[i+1]+.114*data[i+2];
+    sum+=y;
+    squares+=y*y;
+    if(y<16)dark++;
+  }
+  const mean=sum/size;
+  if(mean<14||dark>.9*size||squares/size-mean*mean<64)return true;
+  // Test cards have several separated, vertically constant bands. Use RGB so
+  // equally bright colours count, and ignore the surrounding matte and footer.
+  const top=Math.floor(height*.15),bottom=Math.floor(height*.5);
+  let vertical=0,columns=0,edges=0,lastEdge=-10;
+  for(let x=Math.floor(width*.15);x<width*.85;x++){
+    let across=0;
+    for(let y=top;y<bottom;y++){
+      const i=3*(y*width+x);
+      for(let k=i;k<i+3;k++){
+        vertical+=Math.abs(data[k]-data[k-3*width]);
+        across+=Math.abs(data[k]-data[k-9]);
+      }
+    }
+    columns++;
+    if(across>8*3*(bottom-top)&&x-lastEdge>=10){
+      lastEdge=x;
+      edges++;
+    }
+  }
+  return edges>=4&&vertical<2*3*columns*(bottom-top);
+}
+export function sheet(bytes:Buffer,indices:number[],ids:string[],signal:AbortSignal) {
   return scratch(async dir=>{
     const file=join(dir,'slice.mp4');
     await writeFile(file,bytes);
@@ -71,37 +105,51 @@ function sheet(bytes:Buffer,indices:number[],ids:string[],signal:AbortSignal) {
     const pts=await ffmpeg(file,['-an','-vf',`select='${filter}',showinfo,scale=171:304`,'-fps_mode','passthrough',join(dir,'%d.png')],signal);
     if(pts.length!==indices.length||pts.some((t,i)=>Math.abs(t-indices[i]/5)>.0001))throw Error('v3_sheet_pts_mismatch');
     const cols=Math.min(4,indices.length);
+    const files=ids.map((_,i)=>join(dir,`${i+1}.png`));
+    const excluded=await Promise.all(files.map(unsuitableForDirector));
     const cells=ids.flatMap((id,i)=>{
       const left=i%cols*171,top=Math.floor(i/cols)*326;
-      return [{input:label(id,171),left,top},{input:join(dir,`${i+1}.png`),left,top:top+22}];
+      return [{input:label(id,171),left,top},{input:files[i],left,top:top+22}];
     });
-    return canvas(cols*171,326*Math.ceil(ids.length/cols)).composite(cells).jpeg({quality:88}).toBuffer();
+    const picture=await canvas(cols*171,326*Math.ceil(ids.length/cols)).composite(cells).jpeg({quality:88}).toBuffer();
+    return {picture,directorExclude:ids.filter((_,i)=>excluded[i])};
   });
 }
-async function strips(path:string,id:string,window:V2Window,signal:AbortSignal) {
-  const detection=await detectCuts(path,window,signal);
-  const [a,b]=window;
-  const cuts=detection.kept.map(({original_s},i)=>({segment_id:id,cut_id:`${id}_C${i+1}`,original_s,clip_s:Number((original_s-a).toFixed(6))}));
-  if(!cuts.length)return {detection,cuts,grids:[]};
+export async function strips(path:string,id:string,[a,b]:V2Window,signal:AbortSignal,detection:Detection) {
+  const empty={detection,cuts:[],grids:[]};
+  if(!detection.kept.length)return empty;
+  const unavailable={...empty,detection:{...detection,kept:[],degraded:'cut_grid'}};
+  const targets=detection.kept.filter(c=>c.original_s>a+.001&&c.original_s<b)
+    .sort((x,y)=>x.original_s-y.original_s).map(c=>({cut:c,before:Math.max(a,c.original_s-.05),
+      after:c.original_s+.05<=b-.05?c.original_s+.05:c.original_s}));
+  if(!targets.length)return unavailable;
+  const times=[...new Set(targets.flatMap(c=>[c.before,c.after]))].sort((x,y)=>x-y);
+  let images;
   try {
-    const images=await extract(path,cuts.flatMap(c=>[c.original_s-.05,c.original_s+.05]),signal,false);
-    const tiles=await Promise.all(images.map(async({bytes,t},i)=>{
-      const j=Math.floor(i/2);
-      if(t<a||t>=b||(t<cuts[j].original_s)!==(i%2===0))throw Error('v3_strip_outside');
-      return {left:i%2*288,top:j*512,input:await sharp(bytes).resize(288,512).png().toBuffer()};
-    }));
-    const grids=await Promise.all([2,3].map(step=>{
-      const captions=cuts.map((c,i)=>{
-        const times=step===3?` · 原片 ${c.original_s.toFixed(3)}s / 切片 ${c.clip_s.toFixed(3)}s`:'';
-        return {left:0,top:i*512,input:label(`${c.cut_id}${times} · 前 | 后`,576)};
-      });
-      return canvas(576,512*cuts.length).composite([...tiles,...captions]).jpeg({quality:80}).toBuffer();
-    }));
-    return {detection,cuts,grids};
+    images=await extract(path,times,signal,false);
   } catch {
     signal.throwIfAborted();
-    return {detection:{...detection,kept:[],degraded:'cut_grid'},cuts:[],grids:[]};
+    return unavailable;
   }
+  const byTime=new Map(times.map((t,i)=>[t,images[i]]));
+  const valid=targets.flatMap(({cut,before,after})=>{
+    const left=byTime.get(before)!,right=byTime.get(after)!;
+    return left.t>=a&&left.t<cut.original_s&&right.t>=cut.original_s&&right.t<b?[{cut,left,right}]:[];
+  });
+  if(!valid.length)return unavailable;
+  const kept=valid.map(v=>v.cut);
+  const cuts=kept.map(({original_s},i)=>({segment_id:id,cut_id:`${id}_C${i+1}`,original_s,clip_s:Number((original_s-a).toFixed(6))}));
+  const tiles=await Promise.all(valid.flatMap(v=>[v.left,v.right]).map(async({bytes},i)=>({
+    left:i%2*288,top:Math.floor(i/2)*512,input:await sharp(bytes).resize(288,512).png().toBuffer(),
+  })));
+  const grids=await Promise.all([2,3].map(step=>{
+    const captions=cuts.map((c,i)=>{
+      const times=step===3?` · 原片 ${c.original_s.toFixed(3)}s / 切片 ${c.clip_s.toFixed(3)}s`:'';
+      return {left:0,top:i*512,input:label(`${c.cut_id}${times} · 前 | 后`,576)};
+    });
+    return canvas(576,512*cuts.length).composite([...tiles,...captions]).jpeg({quality:80}).toBuffer();
+  }));
+  return {detection:{...detection,kept},cuts,grids};
 }
 export function localSpeech(d:V2DossierFacts,[a,b]:V2Window) {
   const words=d.transcription.words.filter(w=>w.start_seconds>=a&&w.end_seconds<=b&&w.end_seconds>w.start_seconds);
@@ -138,11 +186,11 @@ export async function prepareClips(path:string,plan:CutPlan,d:V2DossierFacts,sig
   let count=0;
   for(const {id,window} of plan.selected_clips) {
     const {pts,bytes}=await encodeMovie(path,window,5,signal);
-    const hints=await strips(path,id,window,signal);
+    const hints=await strips(path,id,window,signal,await detectCuts(path,window,signal));
     const indices=sheetIndices(pts,window,hints.cuts);
     const coordinates=indices.map(k=>({id:`F${String(++count).padStart(3,'0')}`,seconds:pts[k],clip_s:k/5}));
-    const picture=await sheet(bytes,indices,coordinates.map(f=>f.id),signal);
-    clips.push({id,window,coordinates,sourcePTS:pts,bytes,picture,local_transcript:localSpeech(d,window).map(s=>s.text),
+    const {picture,directorExclude}=await sheet(bytes,indices,coordinates.map(f=>f.id),signal);
+    clips.push({id,window,coordinates,sourcePTS:pts,bytes,picture,directorExclude,local_transcript:localSpeech(d,window).map(s=>s.text),
       ...hints});
   }
   return clips;

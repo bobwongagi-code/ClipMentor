@@ -64,7 +64,7 @@ export async function translateQuotes(plan:CutPlan,d:V2DossierFacts,doc:ProjectD
   return {values,degraded:!valid};
 }
 
-type Selected=Clip&{sourcePTS:number[]};
+type Selected=Clip&{sourcePTS:number[];directorExclude?:string[]};
 function inWindow(seconds:number,[a,b]:Clip['window'],fps:number) {
   const quantized=Math.round(seconds*fps)/fps;
   return seconds>=a&&seconds<b&&quantized>=a&&quantized<b;
@@ -87,7 +87,7 @@ function directorPool(clip:Selected,pair:ReturnType<typeof anchorFrames>,fps:num
   const seen=new Set(pair.map(f=>Math.round(f.seconds*fps)));
   const extra=clip.coordinates.filter(f=>{
     const tick=Math.round(f.seconds*fps);
-    if(!inWindow(f.seconds,clip.window,fps)||seen.has(tick))return false;
+    if(clip.directorExclude?.includes(f.id)||!inWindow(f.seconds,clip.window,fps)||seen.has(tick))return false;
     seen.add(tick);
     return true;
   });

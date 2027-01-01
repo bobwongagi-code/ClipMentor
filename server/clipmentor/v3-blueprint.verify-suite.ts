@@ -10,7 +10,7 @@ import {alignUnstartedSharedBlueprint,sharedProductionDocument} from './producti
 import {verifyV2StoryboardRows} from './creator-storyboard-document';
 import {storyboardRows} from './v2-storyboard';
 import {planV2Storyboard} from './v2-storyboard-plan';
-import {encodeMovie, finalBody, prepareClips, sheetIndices} from './v3-media';
+import {encodeMovie, finalBody, prepareClips, sheetIndices, strips} from './v3-media';
 import {ffmpegBin,ffprobeBin} from '../media-binaries';
 import {uploadDir} from '../media-dir';
 import {sha256File} from '../../shared/node-content-hash';
@@ -205,7 +205,7 @@ async function integrationChecks(root:string) {
   const path=join(dir,'v3-fixture.mp4');
   const ff=(args:string[])=>execFileSync(ffmpegBin(),['-nostdin','-v','error',...args]);
   ff(['-f','lavfi','-i','color=gray:s=180x320:r=30:d=12','-f','lavfi','-i','sine=duration=12',
-    '-vf',"drawbox=c=white:t=fill:enable='gte(t,2)'",'-c:v','libx264','-c:a','aac',path]);
+    '-vf',"drawbox=c=white:t=fill:enable='gte(t,2)',drawgrid=w=48:h=48:t=2:c=black@0.5",'-c:v','libx264','-c:a','aac',path]);
   for(const fps of [3,5] as const){
     const movie=await encodeMovie(path,[.103,2.613],fps,signal);
     const repeat=await encodeMovie(path,[.103,2.613],fps,signal);
@@ -251,11 +251,33 @@ async function integrationChecks(root:string) {
   const d=await prepareV2SourceDossier({taskId:'fixture',projectId,previous,source,metrics:null,signal,needsStoryboard:true,singleTrack:true});
   const shortPath=join(dir,'short-shots.mp4');
   ff(['-f','lavfi','-i','color=black:s=180x320:r=30:d=8','-f','lavfi','-i','sine=duration=8',
-    '-vf',"drawbox=c=white:t=fill:enable='between(t,3,3.799)+gte(t,7.767)'",'-c:v','libx264','-c:a','aac',shortPath]);
+    '-vf',"drawbox=c=white:t=fill:enable='between(t,3,3.799)+gte(t,7.766)'",'-c:v','libx264','-c:a','aac',shortPath]);
   const [short]=await prepareClips(shortPath,{...plan,selected_clips:[{...plan.selected_clips[0],window:[0,8]}]},d,signal);
   assert.equal(short.cuts.length,3);
   assert(short.coordinates.some(f=>f.seconds===3.4)&&short.coordinates.some(f=>f.seconds===7.8));
   assert.equal(short.coordinates.length,9);
+  assert.deepEqual(short.directorExclude,short.coordinates.map(f=>f.id));
+  const nearEnd=await prepareClips(shortPath,{...plan,selected_clips:[{...plan.selected_clips[0],window:[0,7.833]}]},d,signal);
+  assert.deepEqual(nearEnd[0].cuts.map(c=>c.cut_id),['P1_C1','P1_C2','P1_C3']);
+  assert.equal(nearEnd[0].detection.degraded,undefined);
+  const mixed=[7.766667,.001,3,7.833,.005].map(original_s=>({...short.detection.kept[0],original_s}));
+  const isolated=await strips(shortPath,'P1',[.001,7.833],signal,{candidates:mixed,kept:mixed});
+  assert.deepEqual(isolated.cuts.map(c=>[c.cut_id,c.original_s]),[['P1_C1',3],['P1_C2',7.766667]]);
+  assert.deepEqual(isolated.detection.kept,[mixed[2],mixed[0]]);
+  assert.equal(isolated.detection.degraded,undefined);
+  assert.equal((await sharp(isolated.grids[0]).metadata()).height,1024);
+  const none=await strips(shortPath,'P1',[.001,7.833],signal,{candidates:mixed,kept:[mixed[1],mixed[3]]});
+  assert.equal(none.detection.degraded,'cut_grid');
+  const cards=join(dir,'cards.mp4');
+  const stripes=['white','yellow','cyan','green','magenta','red','blue','black'].map((color,i)=>
+    `drawbox=x=${i*22}:w=22:c=${color}:t=fill:enable='lt(t,2)'`);
+  ff(['-f','lavfi','-i','color=black:s=180x320:r=30:d=4','-f','lavfi','-i','sine=duration=4',
+    '-vf',[...stripes,"hue=s=0:enable='gte(t,1)'"].join(','),'-c:v','libx264','-c:a','aac',cards]);
+  const [bars]=await prepareClips(cards,{...plan,selected_clips:plan.selected_clips.slice(0,1)},d,signal);
+  assert(bars.coordinates.some(f=>f.seconds<1));
+  assert(bars.coordinates.some(f=>f.seconds>=1&&f.seconds<2));
+  assert(bars.coordinates.some(f=>f.seconds>=2));
+  assert.deepEqual(bars.directorExclude,bars.coordinates.map(f=>f.id));
   const reversed=structuredClone(draft.segments[0]);
   reversed.frame_id=short.coordinates.at(-1)!.id;
   reversed.secondary_frame_id=short.coordinates[0].id;
@@ -466,11 +488,14 @@ async function integrationChecks(root:string) {
   assert.equal(directed.pool.find(f=>f.id===directed.main)?.seconds, 184 / 30);
   const reverse=structuredClone(final);
   Object.assign(reverse.segments[0],{frame_id:'F005',secondary_frame_id:'F001'});
-  const flipped=compileBlueprint(plan24,clips24,reverse,quotes,d24,fps,input.product);
+  const filtered=[bars,clips24[1]];
+  const flipped=compileBlueprint(plan24,filtered,reverse,quotes,d24,fps,input.product);
   const reverseDoc=await adaptV2Blueprint({task,doc:doc24,source:source24,...flipped,result:flipped.generation,signal});
   await checkedV2CopySubject(reverseDoc);
-  assert.deepEqual(directorFrames(reverseDoc,(await currentExecutionView(reverseDoc)).packet.units[0]).v2
-    .teachingFrames?.map(f=>f.id),['F005','F001']);
+  const locked=directorFrames(reverseDoc,(await currentExecutionView(reverseDoc)).packet.units[0]).v2;
+  assert.deepEqual(locked.teachingFrames?.map(f=>f.id),['F005','F001']);
+  assert.deepEqual(locked.stateAnchors?.map(f=>f.id),['F005','F001']);
+  assert.deepEqual(locked.windowFrames?.map(f=>f.id).sort(),['F001','F005']);
   const candidate=await adaptV2Blueprint({task,doc,source,dossier,result:generation,signal});
   const attempt=v2CopyAttempt(task);
   const bound=await bindV2CopyReceipt({doc:candidate,taskId:task.taskId,attempt,now:Date.now(),review:'revised'});
